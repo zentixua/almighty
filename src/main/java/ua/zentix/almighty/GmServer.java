@@ -510,6 +510,8 @@ public final class GmServer {
             if (!(params.get("for") instanceof com.google.gson.JsonPrimitive f) || !f.isString()) {
                 throw RpcException.badRequest("for: the name of the person whose line you serve");
             }
+            // A confirmed call runs again with the parameters it was bound with: its ticket stands.
+            if (minds.holdsTicket(caller.mind(), f.getAsString())) return params;
             var b = minds.resolveFor(caller.mind(), f.getAsString());
             JsonObject bound = params.deepCopy();
             bound.addProperty("for", b.ticket());

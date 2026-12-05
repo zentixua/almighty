@@ -223,6 +223,10 @@ public final class MindMethods {
         Minds minds = gm.minds();
         Caller c = a.caller();
         String name = name(a);
+        // A person's companion is the default route's alone: a mind of that name would take their lines and act for them.
+        if (name.startsWith("companion-")) {
+            throw RpcException.badRequest("name: companion-<person> is the default route's own mind for that person; pick another name");
+        }
         String brief = brief(a, true);
         List<String> drop = a.has("drop") ? drop(a) : List.of();
         double budget = a.number("budget_usd", 0, 0, 1_000_000);

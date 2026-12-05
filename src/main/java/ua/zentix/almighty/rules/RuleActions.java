@@ -79,12 +79,12 @@ public final class RuleActions implements Guard {
 
     @Override
     public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
-        return c.agent() == null || gm.gate().role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
+        return c.agent() == null || gm.gate().role(c.agent(), c.player(), c.mind()) == ua.zentix.almighty.policy.Role.OWNER;
     }
 
     @Override
     public String lacks(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
-        return gm.gate().holds(c.agent(), c.player(), node) ? null : "no " + node.key() + " any more";
+        return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
     /** The event's place: a block event's position, else its entity's; null for an event without one. */
@@ -99,14 +99,14 @@ public final class RuleActions implements Guard {
         Object[] at = place(e);
         if (at == null) return lacks(c, ua.zentix.almighty.policy.Node.RULES_EVERYWHERE) == null ? null
                 : "this event has no place in the world; a server-wide cancel needs " + ua.zentix.almighty.policy.Node.RULES_EVERYWHERE.key();
-        if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD)) return c.describe() + " may not build";
+        if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD, c.mind())) return c.describe() + " may not build";
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
         int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
+        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(level), p, p);
         if (zone != null) return zone;
-        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player())), c.player(), level, p[0], p[2], p[0], p[2]);
+        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), level, p[0], p[2], p[0], p[2]);
     }
 
     @Override
@@ -117,7 +117,7 @@ public final class RuleActions implements Guard {
             String forged = ua.zentix.almighty.policy.Forgery.text(text);
             if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
             ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
-            if (!gm.gate().holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
+            if (!gm.gate().holds(c.agent(), c.player(), node, c.mind())) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
         }
         // One delivery through say's own path (C6): its line is on the readers' to/<p> streams, the rule its source.
         JsonObject d = new JsonObject();
@@ -143,7 +143,7 @@ public final class RuleActions implements Guard {
         }
         net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
-        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player());
+        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
         // owner the decision by effect picks the source and level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || gm.server().getPlayerList().getPlayer(c.player()) == null

@@ -53,6 +53,13 @@ public final class Declarative {
             return new Creator(agent, player, name, scope);
         }
 
+        /** The mind that made it (gm-sessions WP3: its scope's root is {@code mind:<m>}), or null. */
+        public String mind() {
+            if (scope == null) return null;
+            String root = ua.zentix.almighty.scope.ScopePaths.root(scope);
+            return root.startsWith("mind:") ? root.substring(5) : null;
+        }
+
         public JsonObject json() {
             JsonObject o = new JsonObject();
             if (agent != null) o.addProperty("agent", agent);

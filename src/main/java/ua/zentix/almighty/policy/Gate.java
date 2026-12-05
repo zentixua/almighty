@@ -345,34 +345,43 @@ public final class Gate implements Dispatch.Check {
     }
 
     public Rights rights(Caller caller, JsonObject params) throws RpcException {
-        Policy policy = policies.current();
         String agent = caller.name();
-        Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
-        Set<String> drop = Set.of();
-        if (caller.mind() != null) {
-            MindCap cap = minds.apply(caller.mind());
-            if (cap == null) throw new RpcException(403, "mind", "Mind " + caller.mind() + " is closed: it acts no more");
-            if (cap.capAgent() != null) {
-                ceiling = Role.min(ceiling, policy.ceiling(cap.capAgent()));
-                floor = Role.min(floor, policy.floor(cap.capAgent()));
-            }
-            for (UUID p : cap.capPersons()) floor = Role.min(floor, Role.min(Nodes.role(p), ceiling));
-            floor = Role.min(floor, ceiling);
-            drop = dropKeys(cap.drop());
-        }
         Confirmations.Pending running = Confirmations.running();
         if (running != null && running.kind == Confirmations.Kind.ADMIN && running.decider != null) {
             // One call an admin approved: their rights, for this call only (nothing is stored or handed out).
             Tickets.Ticket approved = new Tickets.Ticket("approved", running.decider, running.deciderName, agent, 0,
                     System.currentTimeMillis(), Identity.verified(running.decider));
-            return new Rights(agent, ceiling, floor, approved, drop);
+            return capped(agent, approved, caller.mind());
         }
         Tickets.Ticket ticket = null;
         if (params.has("for")) {
             if (!params.get("for").isJsonPrimitive()) throw RpcException.badRequest("for: the ticket of the player's message");
             ticket = tickets.check(params.get("for").getAsString(), agent);
         }
-        return new Rights(agent, ceiling, floor, ticket, drop);
+        return capped(agent, ticket, caller.mind());
+    }
+
+    /**
+     * The rights of {@code agent} (the transport's: a mind's is the host agent) acting with {@code ticket}, for a mind
+     * those of its opener (gm-sessions WP3): an opener agent other than the host is the subject (its ceiling, floor and
+     * its own rows of the table), each person it was opened for caps both ends, and its drops are gone. 403 for a mind
+     * that is not live.
+     */
+    private Rights capped(String agent, Tickets.Ticket ticket, String mind) throws RpcException {
+        Policy policy = policies.current();
+        Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
+        if (mind == null) return new Rights(agent, ceiling, floor, ticket, Set.of());
+        MindCap cap = minds.apply(mind);
+        if (cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
+        String subject = agent;
+        if (cap.capAgent() != null) {
+            subject = cap.capAgent();
+            ceiling = Role.min(ceiling, policy.ceiling(subject));
+            floor = Role.min(floor, policy.floor(subject));
+        }
+        for (UUID p : cap.capPersons()) ceiling = Role.min(ceiling, Nodes.role(p));
+        floor = Role.min(floor, ceiling);
+        return new Rights(subject, ceiling, floor, ticket, dropKeys(cap.drop()));
     }
 
     @Override
@@ -513,11 +522,34 @@ public final class Gate implements Dispatch.Check {
         return player == null ? p.floor(agent) : Role.min(Nodes.role(player), p.ceiling(agent));
     }
 
+    /** As {@link #role(String, UUID)}, for a creator that is a mind (its opener's rights, capped): GUEST once it closed. */
+    public Role role(String agent, java.util.UUID player, String mind) {
+        if (mind == null) return role(agent, player);
+        Rights r = creatorRights(agent, player, mind);
+        return r == null ? Role.GUEST : r.effective();
+    }
+
     /** Whether a rule creator holds {@code node} now (the same answer a call with their ticket would get). */
     public boolean holds(String agent, java.util.UUID player, Node node) {
-        Policy p = policies.current();
-        return holds(new Rights(agent, p.ceiling(agent), p.floor(agent), player == null ? null
-                : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player))), node, null);
+        return holds(agent, player, node, null);
+    }
+
+    /**
+     * As {@link #holds(String, UUID, Node)} for what a mind made (a rule, a button): the mind's rights now, its drops
+     * included; nothing once the mind closed.
+     */
+    public boolean holds(String agent, java.util.UUID player, Node node, String mind) {
+        Rights r = creatorRights(agent, player, mind);
+        return r != null && holds(r, node, null);
+    }
+
+    private Rights creatorRights(String agent, java.util.UUID player, String mind) {
+        Tickets.Ticket t = player == null ? null : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player));
+        try {
+            return capped(agent, t, mind);
+        } catch (RpcException closed) {
+            return null;
+        }
     }
 
     /** The node a call needs (for methods that check zones themselves). */

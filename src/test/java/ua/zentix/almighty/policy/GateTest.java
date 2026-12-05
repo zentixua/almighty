@@ -269,4 +269,29 @@ class GateTest {
         }
         assertDoesNotThrow(() -> MethodNodes.node("bot.spawn", json("{\"marker\":null}"), n -> false));
     }
+
+    /**
+     * gm-sessions WP3 (the mind tool: "Its rights are yours (the opener's) minus drop"): a mind's call is decided as its
+     * opener agent, that agent's own rows of the table included; a dropped node is refused with no ask; a closed mind
+     * acts no more; what a mind made (a rule) is held to the same rights at each fire.
+     */
+    @Test
+    void aMindActsAsItsOpenerMinusDrop() throws Exception {
+        Gate g = gate("preset = \"private\"\n[agents.mod]\ndeny = [\"build\"]\n");
+        g.minds(m -> switch (m) {
+            case "judge" -> new Gate.MindCap("mod", Set.of(), Set.of());
+            case "blind" -> new Gate.MindCap(null, Set.of(), Set.of("observe.players"));
+            default -> null;
+        });
+        assertDoesNotThrow(() -> g.check(gm, "build", new JsonObject()), "the host agent builds");
+        assertThrows(RpcException.class, () -> g.check(gm.withMind("judge"), "build", new JsonObject()), "mod's own deny row holds for its mind");
+        assertDoesNotThrow(() -> g.check(gm.withMind("blind"), "status", new JsonObject()));
+        RpcException dropped = assertThrows(RpcException.class, () -> g.check(gm.withMind("blind"), "players", new JsonObject()));
+        assertEquals(403, dropped.status());
+        RpcException closed = assertThrows(RpcException.class, () -> g.check(gm.withMind("gone"), "status", new JsonObject()));
+        assertEquals("mind", closed.code());
+        assertTrue(g.holds("gm", null, Node.OBSERVE_PLAYERS, null));
+        assertFalse(g.holds("gm", null, Node.OBSERVE_PLAYERS, "blind"), "a rule the mind made sees no more than the mind");
+        assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
+    }
 }

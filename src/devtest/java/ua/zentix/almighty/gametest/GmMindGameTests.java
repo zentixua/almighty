@@ -214,4 +214,40 @@ public final class GmMindGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * C4 with confirmations: a mind's call for a person that the person must confirm first ({@code [safety]
+     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_confirm", timeoutTicks = 100)
+    public static void aConfirmedCallOfAMindRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "mt-confirm", UUID.randomUUID());
+        String name = Minds.companionName("mt-confirm");
+        net.minecraft.core.BlockPos at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]\n");
+            GmDecideGameTests.ticket(h, gm, alex, "a gold block here");
+            check(gm.minds().isLive(name), "the line opened Alex's companion");
+            RpcException asked = refused(as(gm, GM.withMind(name), "command", "{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"mt-confirm\"}",
+                    at.getX(), at.getY(), at.getZ()), "asked first");
+            check(asked.status() == 202, "confirm_first asks Alex: " + asked.status() + " " + asked.getMessage());
+            ua.zentix.almighty.policy.Confirmations.Pending p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
+            check(gm.decisions().decide(p.nonce(), alex, true).decided(), "Alex allows it");
+        } catch (Exception | AssertionError e) {
+            GmDecideGameTests.restore(h, gm, before);
+            close(gm, name);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new net.minecraft.core.BlockPos(1, 2, 1)))
+                .thenExecute(() -> {
+                    GmDecideGameTests.restore(h, gm, before);
+                    close(gm, name);
+                    h.getLevel().getServer().getPlayerList().remove(alex);
+                })
+                .thenSucceed();
+    }
 }

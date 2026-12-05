@@ -173,7 +173,7 @@ public final class ChatActions {
         }
         try {
             ua.zentix.almighty.policy.Node node = gm.gate().nodeOf(method, params);
-            return node == null || !gm.gate().holds(sender.name(), sender.requester(), node);
+            return node == null || !gm.gate().holds(sender.name(), sender.requester(), node, sender.mind());
         } catch (RpcException e) {
             return true;
         }

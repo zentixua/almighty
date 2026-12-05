@@ -361,7 +361,7 @@ public final class Dispatch {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }
         if (key == null || readOnly.test(name, p)) return method.call(new Args(p, caller));
-        String slot = caller.name() + "\u0000" + key;
+        String slot = caller.principal() + "\u0000" + key;
         // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
         JsonObject same = p;
@@ -381,7 +381,7 @@ public final class Dispatch {
             }
             while (keys.size() >= MAX_KEYS) keys.remove(keys.keySet().iterator().next());
             // Each agent keeps at most its share: one agent's keys never push out another's retry protection.
-            String prefix = caller.name() + "\u0000";
+            String prefix = caller.principal() + "\u0000";
             int own = 0;
             for (String k : keys.keySet()) if (k.startsWith(prefix)) own++;
             if (own >= MAX_KEYS_PER_AGENT) {

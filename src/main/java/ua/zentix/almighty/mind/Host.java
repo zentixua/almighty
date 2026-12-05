@@ -247,7 +247,7 @@ public final class Host {
                     if (why != null) all.add(new Held(d.seq, d.person, why));
                     if (!d.person.equals(person)) continue;
                     any = true;
-                    if (why == null && d.item > 0) taken = true;
+                    if (why == null && d.item > 0 && present()) taken = true;   // a host gone quiet no longer has it: told, never "thinking" for ever
                 }
             }
             if (!any) return null;

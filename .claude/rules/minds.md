@@ -9,7 +9,8 @@ paths:
 Details: [minds.md](../../docs/architecture/minds.md).
 
 - Lock order: `Minds.lock`, then `Scopes` (synchronized). `Host` works under `Minds.lock`; never call into `Minds`
-  while holding the `Scopes` monitor (a holder's `stop` runs outside it), and tell listeners (`Minds.Told`) outside the lock.
+  while holding the `Scopes` monitor (a holder's `stop` runs outside it). `Minds.Told` hooks may run under
+  `Minds.lock`: they only post to the server thread (`server.execute`) and must stay that way.
 - Tokens: only the SHA-256 is kept or written; a restart mints new ones and queues a `set` item with the token.
 - `host.*` is for the host agent on `/rpc` only (`MindMethods.hostOnly`, `Tools` refuses it through `call`); a mind's
   caller carries the host agent with `mind` set.

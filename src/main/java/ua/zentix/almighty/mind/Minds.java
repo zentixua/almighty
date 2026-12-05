@@ -247,6 +247,9 @@ public final class Minds {
             host.control(Host.open(m));
             saveSoon();
         }
+        // A mind of this name before was closed with a fenced stop of its root (nobody is left to confirm it): the new
+        // mind starts unfenced.
+        if (scopes.exists(m.root())) scopes.lift(m.root());
         JsonObject out = describe(m);
         out.addProperty("opened", true);
         return out;
@@ -414,7 +417,9 @@ public final class Minds {
     String companion(UUID person, String name) {
         String mind = companionName(name);
         synchronized (lock) {
-            if (live.containsKey(mind)) return mind;
+            // Only the route's own companion takes the person's lines (the name is reserved for it: MindMethods).
+            Mind m = live.get(mind);
+            if (m != null) return ROUTE.equals(m.opener) ? mind : null;
         }
         try {
             open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name), null, null, 0, 0,
@@ -468,6 +473,7 @@ public final class Minds {
             }
             // A line past its ticket hold no longer lets the mind act for its person: it goes (bounds the list).
             m.lines.removeIf(l -> now - l.time() >= ticketMs());
+            while (m.lines.size() >= MAX_INBOX) m.lines.remove(0);   // a flood within the hold: the oldest goes
             m.lines.add(new Mind.Line(id, person, name, now, ticket));
             saveSoon();
             host.changed();
@@ -529,6 +535,19 @@ public final class Minds {
                 + ticketMinutes.get() + " minutes. Act for a person only while serving their line; " + person
                 + " can allow more by a grant (their own rights, through a button they click), or the server's owner by"
                 + " giving you the right itself").detail("for", person);
+    }
+
+    /**
+     * Whether {@code ticket} is one of the tickets this mind's {@code for} resolved to (a confirmed call runs again with
+     * its bound parameters: the ticket stands, it is not a name).
+     */
+    public boolean holdsTicket(String mind, String ticket) {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            if (m == null) return false;
+            for (Mind.Line l : m.lines) if (ticket.equals(l.ticket())) return true;
+            return false;
+        }
     }
 
     /** The delivery a ticket was minted for, if it was a line delivered to a mind; else null. */

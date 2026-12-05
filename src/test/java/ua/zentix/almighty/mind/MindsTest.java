@@ -101,6 +101,26 @@ class MindsTest {
         assertFalse(m.serves("judge", alex));
     }
 
+    /**
+     * The default route: a person's lines go to the companion the route opened, never to a mind someone else opened
+     * under that name; a ticket for already resolved stays bound (a confirmed call runs again with it).
+     */
+    @Test
+    void onlyTheRoutesCompanionTakesAPersonsLines() throws Exception {
+        Minds m = minds(null);
+        String name = Minds.companionName("Alex");
+        assertEquals(name, m.route(alex, "Alex"), "opened on first use");
+        assertEquals(Minds.ROUTE, m.opener(name));
+        String d = line(m, name, "hi");
+        String ticket = m.resolveFor(name, "Alex").ticket();
+        assertTrue(m.holdsTicket(name, ticket));
+        assertFalse(m.holdsTicket(name, Tickets.newId()));
+        assertEquals(d, m.deliveryOf(ticket));
+        Minds other = minds(null);
+        other.open(opening(Minds.companionName("Bob"), List.of(), 0));
+        assertNull(other.route(UUID.randomUUID(), "Bob"), "a mind not opened by the route never takes Bob's lines");
+    }
+
     /** The mind tool: a drop only grows; file:<path> hides the file or the folder, nothing beside it. */
     @Test
     void dropsOnlyGrowAndHideFiles() throws Exception {

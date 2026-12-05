@@ -264,6 +264,8 @@ export class Host implements MindEvents {
    * max_live), unless the hourly budget or the provider's limit holds new turns. `force` (a stop) passes every hold. */
   private pump(m: Mind, force = false) {
     if (m.closed || this.stopping || !m.backlog.length) return;
+    // A stop line waiting (after a crash, say) passes every hold: until it is read the mind stays fenced.
+    force ||= m.backlog.some(p => p.kind === 'stop');
     if (!force) {
       const hold = this.hold();
       if (hold) return this.tell(hold, m);
@@ -385,6 +387,7 @@ export class Host implements MindEvents {
 
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
+    this.told.delete(`failed:${m.name}`);
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, p.id);
       else if (p.kind === 'stop') this.call('stopped', () => this.api.stopped(m.name, p.id));

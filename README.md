@@ -115,12 +115,11 @@ The agent is an MCP app on a computer you control: Claude Code, Codex (also insi
 VS Code, opencode, Gemini CLI, Antigravity, a local model app, or your own script.
 [One page per app](docs/guide/connect/README.md).
 
-**How many players.** A measured figure, not a promise: with the [GM runner](docs/guide/many-players.md), 50 players
-writing at once lost nothing and the server kept 20 TPS (the memory study's run, first reply p50 4.6 s); on two GM
-cores the runner's own load test answered 50 players at p50 17.8 s with 21 live sessions, and 20 players at p50 3.6 s
-with every conversation live. Every release runs the load test
-with 10, 50 and 100 bot players (stub model sessions; 10 and 50 gate the release, 100 is reported): nothing lost, nobody left in silence, no worse
-than the last release; its table is in the release notes ([tools/loadtest](tools/loadtest/README.md)).
+**How many players.** A measured figure, not a promise: with the [GM host](docs/guide/many-players.md) (its
+prototype: one Claude Code session per person, Opus 5.5 at low effort), 10 players talking for 20 minutes lost no
+line, every reply reached the right player and none leaked to another, and chat replies came at p50 1.8–2.0 s (three
+runs of 170 lines each). The release load test ([tools/loadtest](tools/loadtest/README.md)) is being moved onto the
+host.
 
 ## About the AI
 

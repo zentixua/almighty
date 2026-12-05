@@ -18,8 +18,8 @@ cd almighty
 ./gradlew runGameTestServer      # GameTests on a headless server
 ```
 
-The jars are in `versions/<version>-<loader>/build/libs/`. The chat channel is tested with
-`node --test` in `mcp/gm/almighty-chat`, the runner with `python3 -m unittest discover -s mcp/gm/runner/tests`.
+The jars are in `versions/<version>-<loader>/build/libs/`. The GM host is tested with
+`npm ci && npm test` in `mcp/gm/host`.
 
 One source tree serves every version: code that differs between versions sits in Stonecutter conditions, and the
 committed source is the 1.21.1 NeoForge one. [docs/developers.md](docs/developers.md) gives an overview and the

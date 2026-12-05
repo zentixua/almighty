@@ -119,8 +119,8 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 | `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](docs/architecture/scripts-and-rules.md) |
 | `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](docs/architecture/bots-compat-voice.md), [Bots and vision](docs/agent-bots.md) |
 
-Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/` (Claude Code GM kit and the
-runner for many players), `tools/loadtest/`, `tools/replay/` ([harness](docs/architecture/harness.md)); versions, CI and
+Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
+session per mind), `tools/loadtest/`, `tools/replay/` ([harness](docs/architecture/harness.md)); versions, CI and
 release gates: [versions-and-loaders](docs/architecture/versions-and-loaders.md); what each test covers:
 [testing](docs/architecture/testing.md).
 

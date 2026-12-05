@@ -1,5 +1,9 @@
 # Load test: the GM runner with many players
 
+**Out of service.** The Python runner and its stub sessions (`stub.py`) are deleted; the GM is now the host
+(`mcp/gm/host/`) on the mod's host protocol. `run` cannot start a GM until the rig drives the host (and a stub mode
+of it); `analyze.py` and its tests still run. Everything below describes the runner-era rig.
+
 Measures the shipped runner (`mcp/gm/runner/`) on a real dedicated server with real players (mineflayer bots), at
 any number of players, against the gates in VISION V2 (speed), V4 (done), V15 (cost and the owner's cap) and V21
 (nothing lost, TPS 20). Ported from the memory study's load harness (bots, host monitor, pinning); the scenario is

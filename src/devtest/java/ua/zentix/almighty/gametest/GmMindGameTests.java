@@ -162,7 +162,11 @@ public final class GmMindGameTests {
         GmServer gm = gm(h);
         ServerPlayer alex = player(h, "mt-alex", UUID.randomUUID());
         String name = Minds.companionName("mt-alex");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
         try {
+            // Alex owns the server: their line reaches the agent whatever the preset.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             check(gm.inbox().gm(alex, "build me a hut", "gm", () -> {}), "the line was accepted");
             check(gm.minds().isLive(name), "the default route opened the companion");
             List<JsonObject> lines = items(gm, name, "line");
@@ -176,6 +180,7 @@ public final class GmMindGameTests {
             check(items(gm, name, "line").isEmpty(), "an acked line never goes again");
         } finally {
             close(gm, name);
+            gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();

@@ -331,6 +331,7 @@ public final class Minds {
             item.addProperty("mind", name);
             if (reason != null) item.addProperty("reason", reason);
             host.control(item);
+            host.closed(name);
             saveSoon();
         }
         // Never silent: a line the closed mind never read is told to its person.

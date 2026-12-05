@@ -612,11 +612,6 @@ public final class GmRuleGameTests {
                 // Not added.
             }
             for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
-            for (int i = 0; i < 20; i++) {
-                JsonObject r = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
-                if (!r.has("lease") || r.get("lease").isJsonNull()) break;
-                if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
-            }
         }
         h.succeed();
     }

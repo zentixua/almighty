@@ -68,6 +68,11 @@ public final class Host {
         changed();
     }
 
+    /** Under the lock: a closed mind's limit holds no one any more. */
+    void closed(String mind) {
+        limits.remove(mind);
+    }
+
     /** Under the lock: a standing poll looks again. */
     void changed() {
         minds.lock.notifyAll();
@@ -328,8 +333,9 @@ public final class Host {
                 // Rolls up the tree (C2): the mind's own root, and the scope it was opened in (the game it serves).
                 minds.scopes.spend(m.root(), spendUsd);
                 if (m.scope != null) minds.scopes.spend(m.scope, spendUsd);
-                limits.remove(mind);
             }
+            // A report follows a turn the mind ran: whatever held it has passed.
+            limits.remove(mind);
             held(m);
             minds.saveSoon();
             changed();

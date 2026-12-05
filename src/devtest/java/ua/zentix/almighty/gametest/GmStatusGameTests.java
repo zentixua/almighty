@@ -135,7 +135,14 @@ public final class GmStatusGameTests {
                     }
                 })
                 .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK, new BlockPos(6, 2, 4)))
-                // The server's receipt forms the request's group once the calls go quiet.
+                .thenExecute(() -> {
+                    // The agent's reply to the player: the receipt goes once the jobs are done, forming the request's group.
+                    try {
+                        gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/status-undo\",\"text\":\"done\"}],\"for\":\"%s\"}", ticket)).join();
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("reply: " + e);
+                    }
+                })
                 .thenWaitUntil(() -> check(!gm.receipts().waiting(ticket), "the receipt is not sent yet"))
                 .thenExecute(() -> {
                     check(gm.receiptSender().requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.receiptSender().requestChanges(ids[2]));
@@ -410,7 +417,9 @@ public final class GmStatusGameTests {
                     check(gm.status().thinking(ann.getUUID()) && gm.status().position(ann.getUUID()) == 0,
                             "taken with no hold: thinking, no place in line");
                     try {
-                        host.limit("limit", null, "max_live");
+                        // Each mind's own limit (a global one would hold the status lines of tests beside this one).
+                        host.limit("limit", annMind, "max_live");
+                        host.limit("limit", bobMind, "max_live");
                     } catch (Exception e) {
                         throw new GameTestAssertException("limit: " + e);
                     }
@@ -430,9 +439,10 @@ public final class GmStatusGameTests {
                 .thenExecuteAfter(11, () -> {
                     check(gm.status().line(bob.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(bob.getUUID()));
                     try {
-                        // The host works again: an ack ends its limit; Bob's budget is raised.
+                        // The host works again: an ack or a report ends a mind's limit; Bob's budget is raised.
                         host.ack(annMind, annLines.getFirst());
                         gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.0, null, null, null));
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0);
                     } catch (Exception e) {
                         throw new GameTestAssertException("lift: " + e);
                     }

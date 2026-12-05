@@ -312,11 +312,13 @@ public final class GmDocumentsGameTests {
 
     /** The game master's own call to a file, as {@code who} (an agent, or a mind under it). */
     private static JsonObject file(GmServer gm, Caller who, String json) throws Exception {
+        if (who.mind() != null) GmGameTests.mind(gm, who.mind());
         return gm.dispatch().invoke(who, "file", params(json)).join().getAsJsonObject();
     }
 
     /** The status of a refused file call (0: it ran). */
     private static int refused(GmServer gm, Caller who, String json) {
+        if (who.mind() != null) GmGameTests.mind(gm, who.mind());
         try {
             gm.dispatch().invoke(who, "file", params(json)).join();
             return 0;
@@ -435,6 +437,7 @@ public final class GmDocumentsGameTests {
 
     /** An undo as {@code who}; its status when refused (0: it ran). */
     private static int undoAs(GmServer gm, Caller who, long change) {
+        if (who.mind() != null) GmGameTests.mind(gm, who.mind());
         try {
             gm.dispatch().invoke(who, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change))).join();
             return 0;

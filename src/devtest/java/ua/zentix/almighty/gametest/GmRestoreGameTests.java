@@ -117,9 +117,9 @@ public final class GmRestoreGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -405,7 +405,7 @@ public final class GmRestoreGameTests {
         try {
             String t = ticket(h, gm, alex.player(), "make Bob glow");
             command(gm, t, "effect give f7victim minecraft:glowing 30", "summon minecraft:pig " + xyz(bob.player().blockPosition()));
-            gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":\"f7alex\",\"for\":\"%s\"}", t));
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/f7alex\",\"text\":\"done\"}],\"for\":\"%s\"}", t));
             check(bob.player().hasEffect(MobEffects.GLOWING), "the prank ran");
         } catch (Exception | Error ex) {
             leave(h, alex, bob);

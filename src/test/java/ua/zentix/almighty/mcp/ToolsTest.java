@@ -52,7 +52,7 @@ class ToolsTest {
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
         call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
         call("script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}", "script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}");
-        call("events", "{\"after\":3,\"mine\":true}", "events", "{\"after\":3,\"mine\":true}");
+        call("events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}", "events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}");
         call("rule", "{\"action\":\"add\",\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
                 "rule.add", "{\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}");
         call("area", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[100,100],\"wait\":10}", "area.prepare", "{\"from\":[0,0],\"to\":[100,100],\"wait\":10}");
@@ -84,12 +84,12 @@ class ToolsTest {
     /** Plan 4.13: every tool takes the player's ticket, and it reaches the bridge call (so the gate acts as that player). */
     @Test
     void everyToolPassesThePlayersTicket() throws Tools.ToolError {
-        call("say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}", "say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}");
+        call("say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}");
         call("build", "{\"undo\":3,\"for\":\"t1\"}", "undo", "{\"job\":3,\"for\":\"t1\"}");
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}", "command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}");
         call("call", "{\"method\":\"changes\",\"params\":{\"limit\":3},\"for\":\"t1\"}", "changes", "{\"limit\":3,\"for\":\"t1\"}");
         call("call", "{\"method\":\"changes\",\"params\":{\"for\":\"t2\"},\"for\":\"t1\"}", "changes", "{\"for\":\"t2\"}");
-        assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"hi\",\"for\":5}"));
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi\"}],\"for\":5}"));
         for (Profile profile : Profile.values()) {
             for (var e : Tools.list(profile)) {
                 JsonObject t = e.getAsJsonObject();
@@ -105,7 +105,7 @@ class ToolsTest {
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}", "command",
                 "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}");
         call("build", "{\"undo\":3,\"summary\":\"put it back\"}", "undo", "{\"job\":3,\"summary\":\"put it back\"}");
-        assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"hi\",\"summary\":[1]}"));
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi\"}],\"summary\":[1]}"));
     }
 
     @Test
@@ -134,7 +134,7 @@ class ToolsTest {
                         "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
                         "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
-                java.util.Map.entry("say", List.of("{\"text\":\"hi\"}")),
+                java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
                 java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"event\":\"tick\"}", "{\"action\":\"remove\",\"id\":1}")),
                 java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo\":1}")),
@@ -176,7 +176,7 @@ class ToolsTest {
         assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
         assertEquals("secret", route("events", "{\"request\":\"done\",\"lease\":\"l1\",\"keep_private\":\"secret\"}").params()
                 .get("keep_private").getAsString(), "E7.6: done carries keep_private");
-        assertEquals("prank", route("say", "{\"text\":\"ok\",\"lease\":\"l1\",\"keep_private\":\"prank\"}").params()
+        assertEquals("prank", route("say", "{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"ok\"}],\"lease\":\"l1\",\"keep_private\":\"prank\"}").params()
                 .get("keep_private").getAsString(), "E7.6: say carries keep_private");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"keep_private\":\"secret\"}"), "keep_private only with request done");
         assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");

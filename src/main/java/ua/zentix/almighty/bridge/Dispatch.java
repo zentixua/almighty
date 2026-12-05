@@ -129,6 +129,28 @@ public final class Dispatch {
     }
 
     /**
+     * C4: the delivery a call serves ({@code d<seq>}, the person's line on {@code mind/<m>} that {@code for} resolves
+     * to), or null. The hook the mind registry (WP3) sets once {@code for} names a person; until then nothing is
+     * delivered to a mind and every call answers null. Read with {@link #deliveryOf}; the audit row and journal change
+     * carry it there.
+     */
+    @FunctionalInterface
+    public interface Delivery {
+        String of(Caller caller, JsonObject params);
+    }
+
+    private volatile Delivery delivery = (c, p) -> null;
+
+    public void delivery(Delivery d) {
+        this.delivery = d;
+    }
+
+    /** The delivery this call serves ({@link Delivery}), or null. */
+    public String deliveryOf(Caller caller, JsonObject params) {
+        return delivery.of(caller, params);
+    }
+
+    /**
      * What a lease ({@code requests.take}) binds a call to (scaling X2): the request's player and their newest live
      * ticket (null when it expired). Throws 409 when the lease has ended, 403 when it is another agent's.
      */

@@ -339,30 +339,6 @@ class RequestsTest {
         one.close();
     }
 
-    /** G75: a drop kept for an offline player survives a restart and is told once. */
-    @Test
-    void anUntoldDropSurvivesARestart(@TempDir Path dir) throws Exception {
-        Path file = dir.resolve("requests.json");
-        Requests one = new Requests(clock::get, file);
-        java.util.UUID bob = java.util.UUID.randomUUID();
-        one.untold(bob, "idle");
-        one.save(true);
-        Requests two = new Requests(clock::get, file);
-        two.load((player, name, agent, created, verified, named) -> "t");
-        assertEquals("almighty.request.dropped.idle", two.missed(bob).get(0).get("key").getAsString(), "kept across the restart");
-        assertTrue(two.missed(bob).isEmpty(), "told once");
-        // G87: a reply and a receipt for a player who left wait with it, the newest few per player.
-        JsonObject reply = new JsonObject();
-        reply.addProperty("text", "Your house is ready");
-        for (int i = 0; i < 10; i++) two.untold(bob, reply);
-        List<JsonObject> kept = two.missed(bob);
-        assertEquals(8, kept.size(), "eight lines, the owner's feed.kept_lines");
-        // G132: never cut silently: the first line counts what went (10 replies, 7 kept).
-        assertEquals(Requests.CUT, kept.get(0).get("key").getAsString());
-        assertEquals(3, kept.get(0).getAsJsonArray("args").get(0).getAsInt(), "three replies cut");
-        assertEquals("Your house is ready", kept.get(1).get("text").getAsString());
-    }
-
     /** G69: downtime never counts toward a restored request's idle hour; its clock starts again at the load. */
     @Test
     void aRestoredRequestsIdleHourStartsAtTheLoad(@TempDir Path dir) throws Exception {
@@ -586,7 +562,7 @@ class RequestsTest {
     @Test
     void theOwnersCeilings() {
         Requests small = new Requests(clock::get, null);
-        small.ceilings(16, 5 * 60_000L, 8);
+        small.ceilings(16, 5 * 60_000L);
         String first = say(small, "q0", "x");
         for (int i = 1; i < 16; i++) say(small, "q" + i, "x");
         say(small, "q16", "x");
@@ -595,14 +571,14 @@ class RequestsTest {
         clock.addAndGet(5 * 60_000L + 1);
         small.tick(clock.get() + 60_000);
         assertEquals(0, small.size(), "idle after the owner's 5 minutes");
-        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000, 8));
+        assertThrows(IllegalArgumentException.class, () -> small.ceilings(0, 60_000));
     }
 
     /** G1 (#369): with every open request leased, a rule's wake is dropped at once (it ran on the server thread holding the lock). */
     @Test
     void aWakeWithEveryRequestLeasedReturnsAtOnce() throws Exception {
         Requests small = new Requests(clock::get, null);
-        small.ceilings(16, 5 * 60_000L, 8);
+        small.ceilings(16, 5 * 60_000L);
         for (int i = 0; i < 16; i++) say(small, "p" + i, "x");
         for (int i = 0; i < 16; i++) assertNotNull(small.take("gm", null, null, 0, (a, p) -> true));
         String woke = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(2),

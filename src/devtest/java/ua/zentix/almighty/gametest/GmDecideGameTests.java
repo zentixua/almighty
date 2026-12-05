@@ -68,9 +68,9 @@ public final class GmDecideGameTests {
     }
 
     static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
         }
         throw new GameTestAssertException("no ticket for " + text);

@@ -71,7 +71,7 @@ public final class RuleActions implements Guard {
         e.addProperty("agent", agent);
         e.addProperty("rule", rule);
         e.addProperty("request", request);
-        gm.feed().add("wake", e);
+        gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.rule(rule), ua.zentix.almighty.GmServer.typed("wake", e));
     }
 
     /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
@@ -113,7 +113,7 @@ public final class RuleActions implements Guard {
     }
 
     @Override
-    public void say(ua.zentix.almighty.rules.Declarative.Creator c, String text, String to, String style) throws RpcException {
+    public void say(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String text, String to, String style) throws RpcException {
         // Only a chat line to the creator themself is a reply; anyone else, or a title, speaks to all.
         boolean all = ua.zentix.almighty.rules.Declarative.speaksToAll(to, style, c);
         if (!owner(c)) {
@@ -122,11 +122,18 @@ public final class RuleActions implements Guard {
             ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
             if (!gm.gate().holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
         }
+        // One delivery through say's own path (C6): its line is on the readers' to/<p> streams, the rule its source.
+        JsonObject d = new JsonObject();
+        d.addProperty("to", to == null ? "to/all" : "to/" + to);
+        d.addProperty("text", text);
+        d.addProperty("style", style == null ? "chat" : style);
         JsonObject p = new JsonObject();
-        p.addProperty("text", text);
-        p.addProperty("style", style);
-        if (to != null) p.addProperty("to", to);
-        ua.zentix.almighty.act.Chat.say(gm.server(), new ua.zentix.almighty.bridge.Args(p));
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        list.add(d);
+        p.add("deliveries", list);
+        var parsed = ua.zentix.almighty.act.Deliveries.parse(new ua.zentix.almighty.bridge.Args(p));
+        ua.zentix.almighty.act.Deliveries.deliver(gm, ua.zentix.almighty.bridge.Caller.INTERNAL, p, parsed,
+                ua.zentix.almighty.stream.Streams.Source.rule(rule), false);
     }
 
     @Override

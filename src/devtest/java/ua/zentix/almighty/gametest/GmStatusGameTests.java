@@ -46,9 +46,9 @@ public final class GmStatusGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -138,7 +138,7 @@ public final class GmStatusGameTests {
                 .thenExecute(() -> {
                     // The agent's closing reply is the receipt (design 4.3): the request's group is formed now.
                     try {
-                        gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"status-undo\"],\"for\":\"%s\",\"done\":true}", ticket)).join();
+                        gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/status-undo\",\"text\":\"done\"}],\"for\":\"%s\",\"done\":true}", ticket)).join();
                     } catch (Exception e) {
                         throw new GameTestAssertException("reply: " + e);
                     }
@@ -193,7 +193,7 @@ public final class GmStatusGameTests {
                         // A second call and a reply for the same request: still no receipt while the build runs.
                         second.set(gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"for\":\"%s\"}",
                                 at(h, 20, 10, 20), ticket)));
-                        reply.set(gm.dispatch().invoke(GM, "say", params("{\"text\":\"on it\",\"to\":[\"status-alex\"],\"for\":\"%s\"}", ticket)));
+                        reply.set(gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/status-alex\",\"text\":\"on it\"}],\"for\":\"%s\"}", ticket)));
                     } catch (Exception e) {
                         throw new GameTestAssertException("calls: " + e);
                     }
@@ -257,7 +257,7 @@ public final class GmStatusGameTests {
         JsonElement set = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
                 h.absolutePos(new BlockPos(1, 2, 1)).getX(), h.absolutePos(new BlockPos(1, 2, 1)).getY(), h.absolutePos(new BlockPos(1, 2, 1)).getZ(), ticket))
                 .join();
-        JsonObject said = gm.dispatch().invoke(GM, "say", params("{\"text\":\"Here is your gold block\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"done\":true}", ticket))
+        JsonObject said = gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/done-alex\",\"text\":\"Here is your gold block\"}],\"for\":\"%s\",\"done\":true}", ticket))
                 .join().getAsJsonObject();
         check(said.get("request").getAsString().equals("closed"), "the work is done: this line is the receipt: " + said);
         check(said.has("undo_change"), "its [Undo] reverts the request's change: " + said + " after " + set);
@@ -266,11 +266,11 @@ public final class GmStatusGameTests {
         BlockPos other = h.absolutePos(new BlockPos(2, 2, 1));
         gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
                 other.getX(), other.getY(), other.getZ(), ticket3)).join();
-        JsonObject kept = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"done-alex\"],\"style\":\"actionbar\",\"for\":\"%s\",\"done\":true}", ticket3))
+        JsonObject kept = gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/done-alex\",\"text\":\"done\",\"style\":\"actionbar\"}],\"for\":\"%s\",\"done\":true}", ticket3))
                 .join().getAsJsonObject();
         check(kept.get("request").getAsString().equals("kept"), "an actionbar line is not the receipt: " + kept);
         String ticket2 = ticket(h, gm, alex, "build something");
-        gm.dispatch().invoke(GM, "say", params("{\"text\":\"Where: here or at spawn?\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
+        gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/done-alex\",\"text\":\"Where: here or at spawn?\"}],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
         h.runAfterDelay(30, () -> {
             check(gm.receiptSender().receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptSender().receiptsSent() - sent));
             JsonObject mine = null;
@@ -303,12 +303,12 @@ public final class GmStatusGameTests {
             build(h, gm, null, 0, 40);
             Job a = jobsFor(gm, alex.getUUID()).getFirst(), b = jobsFor(gm, bob.getUUID()).getFirst();
             Job own = gm.jobs().active().stream().filter(j -> j.requester() == null && j.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm stop");
             check(a.state() == Job.State.CANCELLED, "Alex's build stopped: " + a.describe());
             check(!b.state().finished() && !own.state().finished(), "Bob's and the agent's builds go on");
             AtomicBoolean told = new AtomicBoolean();
-            for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("gm_stop")) {
                     told.set(o.getAsJsonArray("jobs").size() == 1 && o.getAsJsonArray("jobs").get(0).getAsLong() == a.id());
@@ -407,10 +407,10 @@ public final class GmStatusGameTests {
                     try {
                         // A public line answering no request of Alex's (another request's, with for) is not Alex's reply.
                         String other = ticket(h, gm, bob, "hello there");
-                        call(gm, "say", params("{\"text\":\"hi Bob\",\"for\":\"%s\"}", other));
+                        call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi Bob\"}],\"for\":\"%s\"}", other));
                         check(gm.status().thinking(alex.getUUID()), "Bob's reply leaves Alex's line");
                         check(gm.status().line(bob.getUUID()) == null, "Bob's own line ended with his reply");
-                        call(gm, "say", params("{\"text\":\"Follow the bridges\",\"to\":[\"until-alex\"],\"lease\":\"%s\"}", lease));
+                        call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/until-alex\",\"text\":\"Follow the bridges\"}],\"lease\":\"%s\"}", lease));
                     } catch (Exception e) {
                         throw new GameTestAssertException("calls: " + e);
                     }

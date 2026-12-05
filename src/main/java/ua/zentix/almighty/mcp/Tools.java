@@ -193,9 +193,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("text", "component", "to", "style", "done", "ask", "keep_private");
-                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"),
-                        "done", a.get("done"), "ask", a.get("ask"), "keep_private", a.get("keep_private"));
+                a.allow("deliveries", "done", "ask", "keep_private");
+                a.need("deliveries");
+                yield call("say", "deliveries", a.get("deliveries"), "done", a.get("done"), "ask", a.get("ask"), "keep_private", a.get("keep_private"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -204,10 +204,10 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker", "keep_private");
+                a.allow("streams", "after", "wait", "limit", "request", "lane", "note", "worker", "keep_private");
                 if (a.has("request")) yield request(a);
                 a.only("events", "lane", "note", "worker", "keep_private");
-                yield call("events", "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"), "mine", a.get("mine"));
+                yield call("events", "streams", a.get("streams"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
             }
             case "view" -> view(a);
             case "build" -> {
@@ -295,7 +295,19 @@ public final class Tools {
                     }
                     case "say" -> {
                         a.only("act say", "commands", "ops", "undo", "dimension");
-                        yield call("say", "text", a.get("text"), "to", a.get("to"));
+                        // One delivery per player named, else one to everyone online.
+                        JsonArray deliveries = new JsonArray();
+                        JsonElement to = a.get("to");
+                        java.util.List<String> names = new java.util.ArrayList<>();
+                        if (to instanceof JsonArray list) for (JsonElement n : list) names.add(n.getAsString());
+                        else if (to != null && to.isJsonPrimitive()) names.add(to.getAsString());
+                        for (String n : names.isEmpty() ? java.util.List.of("all") : names) {
+                            JsonObject d = new JsonObject();
+                            d.addProperty("to", "to/" + n);
+                            d.add("text", a.get("text"));
+                            deliveries.add(d);
+                        }
+                        yield call("say", "deliveries", deliveries);
                     }
                     default -> throw new ToolError("act: kind is command, build or say, not " + kind);
                 };
@@ -307,7 +319,7 @@ public final class Tools {
     /** {@code events} with {@code request}: the request queue (scaling X1). */
     private static Call request(A a) throws ToolError {
         String action = a.string("request", "take");
-        a.only("events request", "after", "limit", "mine");
+        a.only("events request", "streams", "after", "limit");
         return switch (action) {
             case "take" -> {
                 a.only("events request take", "note", "keep_private");

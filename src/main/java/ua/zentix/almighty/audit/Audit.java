@@ -80,6 +80,12 @@ public final class Audit {
     /** Record a finished call; {@code readOnly}: a successful read is not recorded. */
     public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
                       long nanos, boolean readOnly, long change) {
+        ended(caller, method, params, paramsText, result, error, nanos, readOnly, change, null);
+    }
+
+    /** As above; {@code delivery}: the person's line the call served ({@code d<seq>}, C4), or null. */
+    public void ended(Caller caller, String method, JsonObject params, String paramsText, JsonElement result, Throwable error,
+                      long nanos, boolean readOnly, long change, String delivery) {
         if (readOnly && error == null) return;
         JsonObject e = new JsonObject();
         e.addProperty("n", seq.incrementAndGet());
@@ -91,6 +97,8 @@ public final class Audit {
         e.addProperty("params", paramsText);
         if (change > 0) e.addProperty("change", change);
         if (ua.zentix.almighty.platform.JsonFields.string(params, "for") instanceof String ticket) e.addProperty("ticket", ticket);
+        if (caller.mind() != null) e.addProperty("mind", caller.mind());
+        if (delivery != null) e.addProperty("delivery", delivery);
         if (error == null && gameRefused(method, result)) {
             // F12: the call went through but the game itself refused every command: not "ok" in the owner's record.
             e.addProperty("outcome", "game_refused");

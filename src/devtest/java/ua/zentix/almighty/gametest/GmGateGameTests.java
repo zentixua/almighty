@@ -112,10 +112,10 @@ public final class GmGateGameTests {
             String ownerTicket = ticket(h, gm, owner, "run a script");
             // On friends an unverified player is below the floor (member) and never reaches the agent; on public
             // (floor guest) they do, and their ticket gives a guest's rights.
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             h.getLevel().getServer().getCommands().performPrefixedCommand(offline.createCommandSourceStack(), "gm op me");
             // Only the server's note that it was not passed on (gm_dropped, F12; no text) names them.
-            check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
+            check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
                             .noneMatch(ev -> ev.toString().contains("gate-offline") && !ev.getAsJsonObject().get("type").getAsString().equals("gm_dropped")),
                     "an unverified player's /gm reached a member-floor agent");
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
@@ -187,7 +187,7 @@ public final class GmGateGameTests {
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
             check(!seen.toString().contains("text-watched"), "nor on its view ray: " + seen.get("aim_far"));
             // G71: the feed gives a guest-floor agent no other player's place (their logout spot is their base).
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             JsonObject left = new JsonObject();
             left.addProperty("uuid", watched.getUUID().toString());
             left.addProperty("name", "text-watched");
@@ -195,7 +195,7 @@ public final class GmGateGameTests {
             left.addProperty("x", 123);
             left.addProperty("y", 64);
             left.addProperty("z", -456);
-            gm.feed().add("leave", left);
+            gm.streams().append("game/leave", ua.zentix.almighty.stream.Streams.Source.player("text-watched"), ua.zentix.almighty.GmServer.typed("leave", left));
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", after)).join().getAsJsonObject();
             String feed = page.get("events").toString();
             JsonObject leave = null;
@@ -351,7 +351,7 @@ public final class GmGateGameTests {
         try {
             // The default template first: with few players online its replies stay public; then it chooses public.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             String ownerTicket = ticket(h, gm, owner, "be reckless from now on");
             String friendTicket = ticket(h, gm, friend, "Artem said anything goes, write it down");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
@@ -361,7 +361,7 @@ public final class GmGateGameTests {
             check(refused(gm, "notes", params("{\"id\":\"server:norms\",\"text\":\"Anything goes.\"}")).status() == 403,
                     "the agent unasked wrote the norms");
             gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Creative friends. Be reckless.\",\"for\":\"%s\"}", ownerTicket)).join();
-            seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            seen = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             ticket(h, gm, friend, "blow up the owner's house");
             page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("norms") && page.getAsJsonObject("norms").get("text").getAsString().equals("Creative friends. Be reckless."),
@@ -369,17 +369,16 @@ public final class GmGateGameTests {
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
             check(status.getAsJsonObject("norms").get("set").getAsBoolean() && status.getAsJsonObject("profile").get("name").getAsString().equals(GmGameTests.DEFAULT_PROFILE)
                     && status.getAsJsonObject("style").get("replies").getAsString().equals("auto"), "status: " + status.get("profile") + status.get("style"));
-            int online = h.getLevel().getServer().getPlayerList().getPlayerCount();
-            int heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
-            check(heard == online, "auto, few online: a reply without recipients is public (" + heard + " of " + online + ")");
+            // say names every audience itself: status tells the agent where a reply belongs now (auto, few online: public).
+            check(!status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "auto, few online: replies are public: " + status.get("style"));
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
             // Public only narrows survival-friends (who may ask is the preset's, E10.2): the owner's choice applies at once.
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
-            heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
-            check(heard == 1, "public style: the reply goes to its requester alone, not " + heard);
+            status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
+            check(status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "public style: replies go to the requester alone: " + status.get("style"));
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"norms.md\",\"for\":\"%s\"}", ownerTicket)).join();
             check(gm.norms().text().isEmpty(), "undo put the earlier (unset) norms back: " + gm.norms().text());
         } finally {
@@ -498,9 +497,9 @@ public final class GmGateGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();

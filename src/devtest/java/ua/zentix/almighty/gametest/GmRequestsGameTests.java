@@ -105,20 +105,20 @@ public final class GmRequestsGameTests {
             check(b.get("attempts").getAsInt() == 1, "one lease lost: " + b);
             String live = b.get("lease").getAsString();
             try {
-                gm.dispatch().invoke(GM, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"lease\":\"%s\"}", dead));
+                gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/x1-ann\",\"text\":\"On it!\"}],\"lease\":\"%s\"}", dead));
                 throw new GameTestAssertException("the dead worker's late reply ran");
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("lease"), "refused as an ended lease: " + e.getMessage());
             }
             // G39: nor with the request's ticket beside its old lease, while worker b holds the request.
             try {
-                gm.dispatch().invoke(GM, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"for\":\"%s\",\"lease\":\"%s\"}",
+                gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/x1-ann\",\"text\":\"On it!\"}],\"for\":\"%s\",\"lease\":\"%s\"}",
                         a.get("ticket").getAsString(), dead));
                 throw new GameTestAssertException("the dead worker's late reply with its ticket ran");
             } catch (RpcException e) {
                 check(e.status() == 409 && e.code().equals("lease"), "refused: another lease holds it: " + e.getMessage());
             }
-            call(gm, "say", params("{\"text\":\"On it!\",\"to\":[\"x1-ann\"],\"lease\":\"%s\"}", live));
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/x1-ann\",\"text\":\"On it!\"}],\"lease\":\"%s\"}", live));
             check(call(gm, "requests.done", params("{\"lease\":\"%s\"}", live)).get("closed").getAsBoolean(), "closed");
             String ctx = gm.memory().context(ann.getUUID(), "x1-ann", "lighthouse", null, null);
             check(count(ctx, "you: On it!") == 1, "the player got one reply:\n" + ctx);
@@ -148,7 +148,7 @@ public final class GmRequestsGameTests {
             JsonObject a = call(gm, "requests.take", params("{\"worker\":\"a\"}"));
             check(a.get("player").getAsString().equals("s4-ann") && !a.has("answered") && !a.has("acted"), "worker a takes it fresh: " + a);
             String lease = a.get("lease").getAsString();
-            call(gm, "say", params("{\"text\":\"Building the lighthouse now\",\"to\":[\"s4-ann\"],\"for\":\"%s\",\"lease\":\"%s\"}",
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/s4-ann\",\"text\":\"Building the lighthouse now\"}],\"for\":\"%s\",\"lease\":\"%s\"}",
                     a.get("ticket").getAsString(), lease));
             gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:stone\"],\"lease\":\"%s\"}",
                     at.getX(), at.getY(), at.getZ(), lease)).join();
@@ -208,10 +208,10 @@ public final class GmRequestsGameTests {
             check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0, "nobody told while offline");
             // Joining runs the login hook (FeedListeners.onLogin), which tells the missed drop.
             ann = player(h, "g69-ann", id);
-            if (gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0) gm.tellMissedDrop(ann);
+            if (gm.inbox().toldAt(id, "almighty.request.dropped.idle") == 0) gm.showKept(ann);
             long told = gm.inbox().toldAt(id, "almighty.request.dropped.idle");
             check(told > 0, "told at the join");
-            gm.tellMissedDrop(ann);
+            gm.showKept(ann);
             check(gm.inbox().toldAt(id, "almighty.request.dropped.idle") == told, "told once");
         } finally {
             if (ann != null) restore(h, gm, before, ann);
@@ -383,15 +383,15 @@ public final class GmRequestsGameTests {
             JsonObject taken = call(gm, "requests.take", new JsonObject());
             check(!taken.has("private"), "plain words: not flagged by the server: " + taken);
             String lease = taken.get("lease").getAsString(), request = taken.get("request").getAsString();
-            call(gm, "say", params("{\"text\":\"On it\",\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"On it\"}],\"keep_private\":\"secret\",\"lease\":\"%s\"}", lease));
             check(gm.requests().flags(request).secret(), "say's keep_private raised it to secret");
-            call(gm, "say", params("{\"text\":\"Still on it\",\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
+            call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"Still on it\"}],\"keep_private\":\"none\",\"lease\":\"%s\"}", lease));
             check(gm.requests().flags(request).secret(), "none never lowers it");
             JsonObject shared = call(gm, "memory.share", params("{\"text\":\"e76_eve may use the shed\",\"players\":[\"e76_eve\"],"
                     + "\"lease\":\"%s\"}", lease));
             check(shared.has("result") && shared.get("result").getAsString().contains("not shared"), "rule 0: a secret request shares nothing: " + shared);
             try {
-                gm.dispatch().invoke(GM, "say", params("{\"text\":\"x\",\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
+                gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"x\"}],\"keep_private\":\"maybe\",\"lease\":\"%s\"}", lease));
                 throw new GameTestAssertException("an unknown keep_private ran");
             } catch (RpcException e) {
                 check(e.status() == 400, "unknown value refused: " + e.getMessage());

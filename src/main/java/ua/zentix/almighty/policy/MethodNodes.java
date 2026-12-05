@@ -96,20 +96,22 @@ public final class MethodNodes {
     }
 
     /**
-     * A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. A rule's
-     * say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
+     * A private reply to the requester alone: every delivery of the {@code say} is a chat or actionbar line to
+     * {@code to/<requester>}, or a note to a mind ({@code mind/<name>}: no person reads it). The only {@code say}
+     * below {@code speak.all}; any other audience (another player, a selector, everyone, a connector) needs it. A
+     * rule's say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
      */
-    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
-        Args a = new Args(p);
-        if (t == null || !a.has("to")) return false;
-        String style = a.string("style", null);
-        if (style != null && !Set.of("chat", "actionbar").contains(style.toLowerCase(java.util.Locale.ROOT))) return false;
-        JsonElement to = p.get("to");
-        if (to.isJsonPrimitive()) return Nodes.isSelf(t.player(), t.name(), to.getAsString());
-        if (to.isJsonArray() && to.getAsJsonArray().size() == 1 && to.getAsJsonArray().get(0).isJsonPrimitive()) {
-            return Nodes.isSelf(t.player(), t.name(), to.getAsJsonArray().get(0).getAsString());
+    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
+        if (t == null || !(p.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
+        for (JsonElement e : list) {
+            if (!(e instanceof JsonObject d) || !(d.get("to") instanceof com.google.gson.JsonPrimitive to) || !to.isString()) return false;
+            String address = to.getAsString();
+            if (address.startsWith("mind/")) continue;
+            String style = d.get("style") instanceof com.google.gson.JsonPrimitive s && s.isString() ? s.getAsString().toLowerCase(java.util.Locale.ROOT) : "chat";
+            if (!Set.of("chat", "actionbar").contains(style)) return false;
+            if (!address.startsWith("to/") || !Nodes.isSelf(t.player(), t.name(), address.substring(3))) return false;
         }
-        return false;
+        return true;
     }
 
     static boolean payload(JsonObject p) {

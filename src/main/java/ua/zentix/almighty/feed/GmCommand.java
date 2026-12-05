@@ -143,8 +143,8 @@ public final class GmCommand {
 
     /**
      * {@code /gm stop}: cancel the builds and undos waiting or running for this player's requests and the bot
-     * programs given for them; nothing of other players or of the agent's own. The agent learns it from the feed
-     * ({@code gm_stop}). Returns 1 if anything stopped.
+     * programs given for them; nothing of other players or of the agent's own. The agent learns it from the player's stream
+     * ({@code player/<p>}, type {@code gm_stop}). Returns 1 if anything stopped.
      */
     static int stop(GmServer gm, ServerPlayer player) {
         java.util.UUID me = player.getUUID();
@@ -160,7 +160,9 @@ public final class GmCommand {
         jobs.forEach(j -> ids.add(j.id()));
         d.add("jobs", ids);
         d.addProperty("programs", programs);
-        gm.feed().add("gm_stop", d);
+        // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
+        String name = Mc.name(player.getGameProfile());
+        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("gm_stop", d));
         player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
                 .copy().withStyle(ChatFormatting.GRAY));
         return any ? 1 : 0;

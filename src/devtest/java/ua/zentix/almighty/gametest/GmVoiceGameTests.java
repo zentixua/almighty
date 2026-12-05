@@ -174,12 +174,12 @@ public final class GmVoiceGameTests {
         try {
             gm.policies().set(Policy.parse("preset = \"public\""));
             UiChannel.transport(rec);
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm build a bridge");
             UiChannel.receive(p, UiProtocol.ask("  build a tower\n", "voice"));
             UiChannel.receive(p, UiProtocol.ask("x".repeat(UiProtocol.MAX_ASK + 1), "voice"));
             List<JsonObject> events = new ArrayList<>();
-            for (JsonElement e : gm.feed().read(after, 4096, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("gm") && "voice_ask".equals(o.has("player") ? o.get("player").getAsString() : null)) events.add(o);
             }

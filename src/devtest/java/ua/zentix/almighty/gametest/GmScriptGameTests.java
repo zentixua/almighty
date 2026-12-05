@@ -96,7 +96,7 @@ public final class GmScriptGameTests {
 
     private static long feedEnd(GmServer gm) {
         try {
-            return gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            return gm.streams().read(0, 4096, 0).get("next").getAsLong();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new GameTestAssertException("feed interrupted");
@@ -107,7 +107,7 @@ public final class GmScriptGameTests {
     private static JsonObject find(GmServer gm, long after, String type, Predicate<JsonObject> test) {
         JsonArray events;
         try {
-            events = gm.feed().read(after, 4096, 0).getAsJsonArray("events");
+            events = gm.streams().read(after, 4096, 0).getAsJsonArray("events");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new GameTestAssertException("feed interrupted");
@@ -275,7 +275,7 @@ public final class GmScriptGameTests {
             every = rule(h, "tick", "gm-test-every", "(state.gmTicks = state.gmTicks ?: []) << server.tickCount",
                     "every", 5, "limit", 3, "persist", true, "budget_ms", 50);
             check(read(store).contains("gm-test-every"), "rule was not saved: " + read(store));
-            Rules copy = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.feed(), new HashMap<>(), store);
+            Rules copy = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.streams(), new HashMap<>(), store);
             copy.load();
             JsonArray loaded = copy.describe();
             copy.stop();
@@ -360,7 +360,7 @@ public final class GmScriptGameTests {
         Path dir = h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty");
         Path store = dir.resolve("rules-store-test.json"), broken = dir.resolve("rules-broken-test.json");
         GmServer gm = gm(h);
-        Rules rules = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.feed(), new HashMap<>(), store);
+        Rules rules = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.streams(), new HashMap<>(), store);
         try {
             Files.createDirectories(dir);
             Files.writeString(store, "{\"rules\": [{\"event\": \"NoSuchGmTestEvent\", \"name\": \"gm-test-lost\", \"persist\": true}]}");
@@ -380,11 +380,11 @@ public final class GmScriptGameTests {
             check(!read(store).contains("gm-test-lost") && rules.describe().size() == 1, "removed: " + read(store));
 
             Files.writeString(broken, "{\"rules\": [");
-            Rules other = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.feed(), new HashMap<>(), broken);
+            Rules other = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.streams(), new HashMap<>(), broken);
             other.load();
             check(!Files.exists(broken) && read(dir.resolve("rules-broken-test.json.bad")).equals("{\"rules\": ["), "corrupt file was not moved aside");
             Files.writeString(broken, "{}");
-            new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.feed(), new HashMap<>(), broken).load();
+            new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.streams(), new HashMap<>(), broken).load();
             check(!Files.exists(broken) && read(dir.resolve("rules-broken-test.json.bad")).equals("{}"), "file without rules list was not moved aside");
         } catch (IOException | RpcException e) {
             throw new GameTestAssertException(e.toString());

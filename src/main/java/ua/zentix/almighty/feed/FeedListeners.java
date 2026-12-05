@@ -18,9 +18,10 @@ import ua.zentix.almighty.policy.Identity;
 import java.util.Set;
 
 /**
- * Game events to the GM feed: chat, joins and leaves, player deaths with cause, advancements, dimension changes
- * and player commands (except private messages). The loader calls these as an observer, last
- * (NeoForge: {@code LOWEST} priority; the bus does not deliver events canceled by another mod there).
+ * Game events to the streams (C3): chat ({@code chat}, and a line addressed to the GM on {@code player/<p>} too:
+ * {@link Inbox}), joins and leaves, player deaths with cause, advancements, dimension changes and player commands
+ * (except private messages) on {@code game/<type>}, each with its player as the source. The loader calls these as an
+ * observer, last (NeoForge: {@code LOWEST} priority; the bus does not deliver events canceled by another mod there).
  */
 public final class FeedListeners {
     /** Players' private messages to each other are hidden from the GM; {@code /gm} has its own event ({@link GmCommand}). */
@@ -30,7 +31,7 @@ public final class FeedListeners {
     private FeedListeners() {}
 
     public static void onChat(ServerPlayer player, String raw) {
-        JsonObject d = player(player);
+        JsonObject d = who(player);
         d.addProperty("text", raw);
         d.add("untrusted", Inbox.untrusted("text"));
         GmServer gm = GmServer.of(Mc.server(player));
@@ -46,8 +47,8 @@ public final class FeedListeners {
         if (gm != null && gm.bots().of(p) == null && gm.policies().current().safety().privacyNotice()) privacyNotice(p);
         // E10.2 (principle 7): a lifted default that concerns players is told at every join; not to bots.
         if (gm != null && gm.bots().of(p) == null) gm.lifted().joined(gm, p);
-        // G69: a request dropped while this player was offline is told at their join.
-        if (gm != null && gm.bots().of(p) == null) gm.tellMissedDrop(p);
+        // G69, G87: what reached this player while offline (to/<p> lines kept for them) is shown at their join.
+        if (gm != null && gm.bots().of(p) == null) gm.showKept(p);
         // E6.6: vanilla re-sends no resource pack on reconnect: the packs active for this player go again.
         if (gm != null) gm.packs().joined(p);
         // A single-player world opened to LAN: the first guest makes the agent ask the host once (F16).
@@ -100,13 +101,13 @@ public final class FeedListeners {
     public static void onAdvancement(ServerPlayer p, AdvancementHolder advancement) {
         DisplayInfo display = advancement.value().display().orElse(null);
         if (display == null || !ua.zentix.almighty.platform.Mc.announces(display)) return;
-        JsonObject d = player(p);
+        JsonObject d = who(p);
         d.addProperty("title", ua.zentix.almighty.platform.Mc.title(display).getString());
         add(p, "advancement", d);
     }
 
     public static void onDimension(ServerPlayer p, ResourceKey<Level> from, ResourceKey<Level> to) {
-        JsonObject d = player(p);
+        JsonObject d = who(p);
         d.addProperty("from", Mc.id(from).toString());
         d.addProperty("to", Mc.id(to).toString());
         add(p, "dimension", d);
@@ -136,7 +137,7 @@ public final class FeedListeners {
         // the server's source, so private words never fall into the feed.
         if (ua.zentix.almighty.policy.CommandWalk.roots(dispatcher, parse).isEmpty() && privateCommand(Mc.server(p), command)) return;
         // Player-authored text: each agent reads it only if the player may reach it (ApiRequests.heardBy, by trust floor).
-        JsonObject d = player(p);
+        JsonObject d = who(p);
         d.addProperty("command", command);
         d.add("untrusted", Inbox.untrusted("command"));
         add(p, "command", d);
@@ -146,7 +147,7 @@ public final class FeedListeners {
      * Who: name, UUID, whether the identity is verified ({@link Identity}), Bedrock through Floodgate, and the client
      * language (so the GM answers in it).
      */
-    static JsonObject player(Player p) {
+    public static JsonObject who(Player p) {
         JsonObject d = new JsonObject();
         d.addProperty("player", Mc.name(p.getGameProfile()));
         d.addProperty("uuid", p.getUUID().toString());
@@ -159,7 +160,7 @@ public final class FeedListeners {
     }
 
     static JsonObject where(ServerPlayer p) {
-        JsonObject d = player(p);
+        JsonObject d = who(p);
         d.addProperty("dimension", Mc.id(p.level().dimension()).toString());
         d.addProperty("x", p.getBlockX());
         d.addProperty("y", p.getBlockY());
@@ -167,8 +168,10 @@ public final class FeedListeners {
         return d;
     }
 
+    /** A game event on {@code game/<type>}, its player the source. */
     private static void add(ServerPlayer p, String type, JsonObject data) {
         GmServer gm = GmServer.of(Mc.server(p));
-        if (gm != null) gm.feed().add(type, data);
+        if (gm != null) gm.streams().append("game/" + type, ua.zentix.almighty.stream.Streams.Source.player(Mc.name(p.getGameProfile())),
+                GmServer.typed(type, data));
     }
 }

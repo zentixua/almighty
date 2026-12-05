@@ -5,6 +5,7 @@
     "notes.write": "member",
     "observe.world": "guest",
     "observe.players": "admin",
+    "observe.lines": "admin",
     "observe.self": "guest",
     "web.read": "member",
     "speak.reply": "guest",

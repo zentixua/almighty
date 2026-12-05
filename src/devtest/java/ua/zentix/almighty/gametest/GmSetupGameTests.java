@@ -47,9 +47,9 @@ public final class GmSetupGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -114,7 +114,7 @@ public final class GmSetupGameTests {
             check(hint.contains("two sentences") && hint.contains("survival-friends"), "approve reply: " + hint);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
             check(status.has("setup") && status.getAsJsonObject("setup").get("hint").getAsString().contains("almighty:setup"), "status: " + status.get("setup"));
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().read(0, 4096, 0).get("next").getAsLong();
             ticket(h, gm, owner, "hello");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("setup"), "the hint beside each request until setup is done: " + page.keySet());
@@ -196,13 +196,13 @@ public final class GmSetupGameTests {
             ServerPlayer guest = player(h, "lan-guest", UUID.randomUUID());
             ServerPlayer second = player(h, "lan-second", UUID.randomUUID());
             try {
-                long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+                long seen = gm.streams().read(0, 4096, 0).get("next").getAsLong();
                 gm.lanGuest(guest, host.getUUID(), false);
                 gm.lanGuest(host, host.getUUID(), true);
-                check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
+                check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
                 gm.lanGuest(guest, host.getUUID(), true);
                 gm.lanGuest(second, host.getUUID(), true);
-                var events = gm.feed().read(seen, 100, 0).getAsJsonArray("events");
+                var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();
                 check(ev.get("type").getAsString().equals("setup") && ev.get("kind").getAsString().equals("lan_guest")

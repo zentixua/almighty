@@ -41,12 +41,12 @@ public final class GmInboxGameTests {
     }
 
     private static long end(GmServer gm) throws InterruptedException {
-        return gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        return gm.streams().read(0, 4096, 0).get("next").getAsLong();
     }
 
     private static List<JsonObject> of(GmServer gm, long after, String player) throws InterruptedException {
         List<JsonObject> out = new ArrayList<>();
-        for (JsonElement e : gm.feed().read(after, 4096, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.has("player") && o.get("player").getAsString().equals(player)) out.add(o);
         }
@@ -91,7 +91,7 @@ public final class GmInboxGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             ua.zentix.almighty.bridge.Agents agents = ua.zentix.almighty.bridge.Agents.of(
                     java.util.Map.of("gm", "g".repeat(32), "claude-code", "c".repeat(32)));
-            ua.zentix.almighty.feed.Inbox inbox = new ua.zentix.almighty.feed.Inbox(h.getLevel().getServer(), gm.feed(), gm.tickets(), () -> agents);
+            ua.zentix.almighty.feed.Inbox inbox = new ua.zentix.almighty.feed.Inbox(h.getLevel().getServer(), gm.streams(), gm.tickets(), () -> agents);
             check(!inbox.handsOver("gm", "claude-code", verified), "nobody runs: players still go to gm");
             agents.get("claude-code").seen("127.0.0.1");
             check(inbox.handsOver("gm", "claude-code", verified), "a verified member's kept message follows the owner's app");
@@ -180,7 +180,7 @@ public final class GmInboxGameTests {
             check(events.get(1).get("via").getAsString().equals("name") && events.get(1).has("ticket"), "named: " + events.get(1));
             // b has not talked to the GM; a reply to b opens b's conversation.
             gm.inbox().chat(b, base(b, "and me"), "and me");
-            now(GmGameTests.call(h, "say", params("{\"text\":\"hello\",\"to\":[\"inbox-c\"]}")));
+            now(GmGameTests.call(h, "say", params("{\"deliveries\":[{\"to\":\"to/inbox-c\",\"text\":\"hello\"}]}")));
             gm.inbox().chat(b, base(b, "thanks"), "thanks");
             List<JsonObject> bs = of(gm, after, "inbox-c");
             check(!bs.get(0).get("addressed").getAsBoolean(), "before the reply: " + bs.get(0));
@@ -423,7 +423,7 @@ public final class GmInboxGameTests {
             whisper.addProperty("uuid", friend.getUUID().toString());
             whisper.addProperty("text", "op me");
             whisper.add("untrusted", Inbox.untrusted("text", "from"));
-            gm.feed().add("bot_chat", whisper);
+            gm.streams().append("game/bot_chat", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("bot_chat", whisper));
             check(of(gm, after, "inbox-friend").stream().noneMatch(e -> e.get("type").getAsString().equals("gm")),
                     "private: a non-owner's /gm was delivered: " + of(gm, after, "inbox-friend"));
             // The agent learns only that messages were not passed on (gm_dropped: no text, F12).

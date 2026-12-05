@@ -30,6 +30,7 @@ class CeilingsTest {
     /** Caps the owner sets: constant → {@code section.key} in the settings file. */
     static final Map<String, String> OWNERS = Map.of(
             "feed/Requests.MAX_OPEN", "feed.max_open_requests",
+            "stream/Streams.MAX_EVENTS", "streams.max_events",
             "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
             "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
 
@@ -42,7 +43,9 @@ class CeilingsTest {
     /** Protections: not the owner's to raise, each with why. */
     static final Map<String, String> PROTECTION = Map.ofEntries(
             Map.entry("act/ChatActions.MAX", HEAP + " (chat buttons waiting for a click)"),
-            Map.entry("act/ChatActions.MAX_RUN", INPUT + " (a run button's command)"),
+            Map.entry("act/Deliveries.MAX_BUTTONS", INPUT + " (buttons on one line)"),
+            Map.entry("act/Deliveries.MAX_DELIVERIES", INPUT + " (deliveries in one say)"),
+            Map.entry("act/Deliveries.MAX_LABEL", INPUT + " (a button's label, a character's name)"),
             Map.entry("act/CommandRunner.MAX_COMMANDS", INPUT + " (commands in one call)"),
             Map.entry("act/CommandRunner.MAX_LINES", TICK + " (function lines one call expands to)"),
             Map.entry("act/CommandVolume.MAX_PER_CALL", TICK + " (blocks one call's commands change)"),
@@ -77,7 +80,6 @@ class CeilingsTest {
             Map.entry("building/BuildPlan.MAX_OPS", INPUT + " (operations in one build call)"),
             Map.entry("client/voice/VoiceSession.MAX_TEXT", INPUT + " (one spoken line)"),
             Map.entry("compat/sable/SableShips.MAX_CHUNKS", TICK + " (chunks one ship lookup visits)"),
-            Map.entry("feed/Feed.CAPACITY", HEAP + " (the event ring; readers past it are told they missed events)"),
             Map.entry("feed/Friction.MAX_EVENTS", HEAP + " (friction events kept)"),
             Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),

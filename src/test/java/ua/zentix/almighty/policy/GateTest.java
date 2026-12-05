@@ -71,15 +71,16 @@ class GateTest {
         assertThrows(RpcException.class, () -> g.check(gm, "player", json("{\"name\":\"Bob\"}")));
         Gate pub = gate("preset = \"public\"");
         assertThrows(RpcException.class, () -> pub.check(gm, "build", new JsonObject()), "public floor is guest");
-        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\"}")), "everyone needs speak.all");
-        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":[\"Bob\"]}")),
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/all\",\"text\":\"hi\"}]}")), "everyone needs speak.all");
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Bob\",\"text\":\"hi\"}]}")),
                 "unasked, even a whisper is speak.all: speak.reply is a reply to the requester alone");
         String t = Tickets.newId();
         tickets.mint(t, guest, "Guest", "gm", 1, true);
-        pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":[\"guest\"],\"for\":\"" + t + "\"}"));
-        pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":\"Guest\",\"style\":\"actionbar\",\"for\":\"" + t + "\"}"));
-        for (String bad : new String[]{"\"to\":null", "\"to\":[\"Guest\",\"Bob\"]", "\"to\":[\"Guest\"],\"style\":\"TITLE\""}) {
-            assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\"," + bad + ",\"for\":\"" + t + "\"}")),
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/guest\",\"text\":\"hi\"},{\"to\":\"mind/gm\",\"text\":\"noted\"}],\"for\":\"" + t + "\"}"));
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"actionbar\"}],\"for\":\"" + t + "\"}"));
+        for (String bad : new String[]{"[]", "[{\"to\":\"to/all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
+                "[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"TITLE\"}]", "[{\"to\":\"to/@a\",\"text\":\"hi\"}]", "[{\"to\":\"out/log\",\"text\":\"hi\"}]"}) {
+            assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");
         }
     }
@@ -113,7 +114,7 @@ class GateTest {
         assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
         assertEquals(Node.NOTES_WRITE, MethodNodes.node("notes", json("{\"id\":\"world:a\",\"text\":\"t\"}"), n -> false));
-        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"to\":[\"a\"],\"style\":\"title\"}"), n -> false));
+        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
         assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());

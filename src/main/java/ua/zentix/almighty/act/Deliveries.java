@@ -227,12 +227,12 @@ public final class Deliveries {
         boolean clicks = owner || Chat.clicksLifted(gm, caller, raw);
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
-            reaches.add(d.people() ? reach(server, d) : null);
+            reaches.add(d.people() ? reach(gm, d) : null);
             if (d.as() != null && !owner) {
                 // A character's name is never a game master's, the server's marker, or a player's (no one speaks as Steve).
                 String forged = ua.zentix.almighty.policy.Forgery.text(d.as() + ": .");
                 if (forged != null) throw new RpcException(403, "policy", "as: " + forged);
-                if (Mc.playerByName(server, d.as()) != null || Mc.cachedProfile(server, d.as()) != null) {
+                if (Mc.playerByName(server, d.as()) != null || gm.knownPlayer(d.as(), null) != null) {
                     throw new RpcException(403, "policy", "as: " + d.as() + " is a player's name; a character speaks under its own");
                 }
             }
@@ -358,13 +358,14 @@ public final class Deliveries {
         return e;
     }
 
-    private static Reach reach(MinecraftServer server, Delivery d) throws RpcException {
+    private static Reach reach(GmServer gm, Delivery d) throws RpcException {
+        MinecraftServer server = gm.server();
         List<ServerPlayer> players = new ArrayList<>();
         switch (d.audience()) {
             case ToPlayer p -> {
                 ServerPlayer online = Mc.playerByName(server, p.name());
                 if (online != null) return new Reach(List.of(online), null, null);
-                var known = Mc.cachedProfile(server, p.name());
+                var known = gm.knownPlayer(p.name(), null);
                 if (known == null) throw RpcException.notFound("No player " + p.name() + " on this server");
                 return new Reach(List.of(), Mc.name(known), Mc.id(known));
             }

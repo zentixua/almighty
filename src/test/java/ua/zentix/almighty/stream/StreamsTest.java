@@ -1,0 +1,235 @@
+package ua.zentix.almighty.stream;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** C3 streams: the store, its patterns, retention, restart and the per-reader view the events ACL is built on. */
+class StreamsTest {
+    private final AtomicLong now = new AtomicLong(1_000_000);
+
+    private Streams memory(int maxEvents, long maxAgeMs) {
+        return new Streams(null, () -> new Streams.Retention(maxEvents, maxAgeMs), now::get);
+    }
+
+    private static JsonObject typed(String type) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", type);
+        return o;
+    }
+
+    private static List<String> streams(JsonObject page) {
+        List<String> out = new java.util.ArrayList<>();
+        for (var e : page.getAsJsonArray("events")) out.add(e.getAsJsonObject().get("stream").getAsString());
+        return out;
+    }
+
+    /** C3: one global seq across every stream; the mod stamps seq, time, stream and source, and a caller cannot forge them. */
+    @Test
+    void oneSeqAndStampedFields() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        JsonObject forged = typed("chat");
+        forged.addProperty("seq", 99);
+        forged.addProperty("stream", "server");
+        forged.addProperty("time", 5);
+        assertEquals(1, s.append("chat", Streams.Source.player("Alex"), forged));
+        assertEquals(2, s.append("player/Alex", Streams.Source.player("Alex"), typed("gm")));
+        assertEquals(3, s.append("server", Streams.Source.SERVER, typed("lag")));
+        JsonObject e = s.get(1);
+        assertEquals(1, e.get("seq").getAsLong());
+        assertEquals("chat", e.get("stream").getAsString());
+        assertEquals(now.get(), e.get("time").getAsLong());
+        assertEquals("player", e.getAsJsonObject("source").get("kind").getAsString());
+        assertEquals("Alex", e.getAsJsonObject("source").get("name").getAsString());
+        assertEquals(3, s.last());
+        assertThrows(IllegalArgumentException.class, () -> s.append("bad name", Streams.Source.SERVER, typed("x")));
+        assertThrows(IllegalArgumentException.class, () -> s.append("game/*", Streams.Source.SERVER, typed("x")));
+        assertThrows(IllegalArgumentException.class, () -> new Streams.Source("god", "x"));
+    }
+
+    /** C3 patterns: names and {@code *} globs mixed in one read, case-insensitive; no regular expression from a caller. */
+    @Test
+    void patterns() throws Exception {
+        assertTrue(Streams.matches(List.of("player/*"), "player/Alex"));
+        assertTrue(Streams.matches(List.of("PLAYER/alex"), "player/Alex"));
+        assertTrue(Streams.matches(List.of("*"), "system"));
+        assertTrue(Streams.matches(List.of("chat", "game/*"), "chat"), "a name beside a glob still matches");
+        assertTrue(Streams.matches(List.of("chat", "game/*"), "game/death"));
+        assertFalse(Streams.matches(List.of("game/*"), "game"));
+        assertFalse(Streams.matches(List.of("player/*"), "to/Alex"));
+        assertTrue(Streams.matches(List.of("*/alex"), "to/Alex"));
+        assertFalse(Streams.matches(List.of("chat"), "chatter"));
+        assertTrue(Patterns.glob("a*b*c", "axxbyyc"));
+        assertFalse(Patterns.glob("a*b*c", "axxbyy"));
+        assertFalse(Patterns.glob("[a]", "a"), "brackets are literal");
+        Streams s = memory(100, Long.MAX_VALUE);
+        s.append("chat", Streams.Source.player("Alex"), typed("chat"));
+        s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        s.append("game/death", Streams.Source.player("Alex"), typed("death"));
+        s.append("system", Streams.Source.SERVER, typed("job"));
+        s.append("player/Bob", Streams.Source.player("Bob"), typed("gm"));
+        assertEquals(List.of("chat", "player/Alex", "game/death", "player/Bob"),
+                streams(s.read(List.of("player/*", "chat", "game/*"), 0, 100, 0, Streams.ALL)));
+        assertEquals(List.of("player/Alex", "player/Bob"), streams(s.read(List.of("player/bob", "player/alex"), 0, 100, 0, Streams.ALL)),
+                "exact names read their indexes, merged in seq order");
+        assertEquals(5, s.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events").size());
+        assertEquals(List.of("player/Bob"), streams(s.read(List.of("player/*"), 2, 100, 0, Streams.ALL)), "after the cursor only");
+    }
+
+    /** C3 read: limit pages with next as the cursor; a page never skips an event and next covers what was read. */
+    @Test
+    void limitAndNext() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        for (int i = 0; i < 10; i++) s.append(i % 2 == 0 ? "chat" : "system", Streams.Source.SERVER, typed("t" + i));
+        JsonObject page = s.read(List.of("chat"), 0, 2, 0, Streams.ALL);
+        assertEquals(2, page.getAsJsonArray("events").size());
+        assertEquals(3, page.get("next").getAsLong(), "next is the last event returned");
+        page = s.read(List.of("chat"), 3, 100, 0, Streams.ALL);
+        assertEquals(3, page.getAsJsonArray("events").size());
+        assertEquals(10, page.get("next").getAsLong(), "a full read covers up to the newest");
+        page = s.read(List.of("ch*"), 0, 2, 0, Streams.ALL);
+        assertEquals(3, page.get("next").getAsLong(), "the same through the scan");
+        assertTrue(s.caughtUp(10));
+        assertFalse(s.caughtUp(3));
+        assertEquals(5, s.read(List.of("chat"), 999, 100, 0, Streams.ALL).getAsJsonArray("events").size(),
+                "a cursor from another world reads from the start");
+    }
+
+    /** C3 read: a long-poll waits for the first matching event and returns as soon as one lands. */
+    @Test
+    void longPollWakesOnAppend() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        CompletableFuture<JsonObject> waiting = CompletableFuture.supplyAsync(() -> {
+            try {
+                return s.read(List.of("player/*"), 0, 10, 10_000, Streams.ALL);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        });
+        Thread.sleep(50);
+        s.append("system", Streams.Source.SERVER, typed("job"));
+        Thread.sleep(50);
+        assertFalse(waiting.isDone(), "an event on another stream does not end the wait");
+        long start = System.nanoTime();
+        s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        JsonObject page = waiting.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertTrue(System.nanoTime() - start < 5_000_000_000L);
+        assertEquals(List.of("player/Alex"), streams(page));
+        long t0 = System.nanoTime();
+        JsonObject empty = s.read(List.of("chat"), 2, 10, 100, Streams.ALL);
+        assertTrue(empty.getAsJsonArray("events").isEmpty());
+        assertTrue(System.nanoTime() - t0 >= 90_000_000L, "an empty read waits its time out");
+        assertEquals(2, empty.get("next").getAsLong());
+    }
+
+    /** C3 ACL: a reader sees its own view of each event (null: unreadable, or a redacted copy); the cursor still moves. */
+    @Test
+    void readerViewDecidesWhatIsSeen() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        s.append("player/Bob", Streams.Source.player("Bob"), typed("gm"));
+        s.append("mind/scout", Streams.Source.SERVER, typed("note"));
+        Streams.Reader onlyAlex = e -> {
+            if (e.get("stream").getAsString().equals("player/Bob")) return null;
+            JsonObject copy = e.deepCopy();
+            copy.addProperty("redacted", true);
+            return copy;
+        };
+        JsonObject page = s.read(List.of("player/*", "mind/*"), 0, 100, 0, onlyAlex);
+        assertEquals(List.of("player/Alex", "mind/scout"), streams(page));
+        assertTrue(page.getAsJsonArray("events").get(0).getAsJsonObject().get("redacted").getAsBoolean());
+        assertFalse(s.get(1).has("redacted"), "a view never changes the stored event");
+        assertEquals(3, page.get("next").getAsLong());
+        JsonObject none = s.read(List.of("player/Bob"), 0, 100, 0, onlyAlex);
+        assertTrue(none.getAsJsonArray("events").isEmpty());
+        assertEquals(3, none.get("next").getAsLong(), "unreadable events are passed, not re-read");
+    }
+
+    /** [streams] max_events and days: the oldest go first; a reader behind them learns how many it missed. */
+    @Test
+    void retentionByCountAndAge() throws Exception {
+        Streams s = memory(5, 60_000);
+        for (int i = 0; i < 8; i++) s.append("chat", Streams.Source.SERVER, typed("c" + i));
+        assertNull(s.get(3), "past the count");
+        assertEquals(4, s.get(4).get("seq").getAsLong());
+        JsonObject page = s.read(List.of("chat"), 0, 100, 0, Streams.ALL);
+        assertEquals(5, page.getAsJsonArray("events").size());
+        assertEquals(3, page.get("dropped").getAsLong());
+        assertEquals(2, s.stream("chat", 6).size(), "the index is pruned with the log");
+        now.addAndGet(61_000);
+        s.append("system", Streams.Source.SERVER, typed("late"));
+        assertNull(s.get(8), "past the age");
+        assertEquals(List.of("system"), streams(s.read(List.of("*"), 0, 100, 0, Streams.ALL)));
+        assertTrue(s.stream("chat", 0).isEmpty());
+        assertEquals(9, s.last(), "seq never goes back");
+    }
+
+    /** C3 durability: a restart reads the log back and numbering continues; segments past retention go, the newest stays. */
+    @Test
+    void restartKeepsSeqAndEvents(@TempDir Path dir) throws Exception {
+        Streams s = new Streams(dir, () -> new Streams.Retention(100_000, Long.MAX_VALUE), now::get);
+        s.append("chat", Streams.Source.player("Alex"), typed("chat"));
+        s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        s.append("server", Streams.Source.SERVER, typed("stop"));
+        s.stop();
+        Streams again = new Streams(dir, () -> new Streams.Retention(100_000, Long.MAX_VALUE), now::get);
+        assertEquals(3, again.last());
+        assertEquals(now.get(), again.lastTime(), "when the server was last up (server start's down_since)");
+        assertEquals(List.of("player/Alex"), streams(again.read(List.of("player/*"), 0, 100, 0, Streams.ALL)), "the index is rebuilt");
+        assertEquals(4, again.append("server", Streams.Source.SERVER, typed("start")));
+        again.stop();
+
+        // Many events across segments, a retention of a few: old segments are deleted, the newest always stays.
+        Streams big = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
+        for (int i = 0; i < StreamFiles.SEGMENT * 2 + 5; i++) big.append("chat", Streams.Source.SERVER, typed("c"));
+        big.stop();
+        long segments;
+        try (var files = Files.list(dir)) {
+            segments = files.filter(f -> f.toString().endsWith(".jsonl")).count();
+        }
+        assertTrue(segments <= 2, "old segments go: " + segments);
+        Streams after = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
+        long last = 4 + StreamFiles.SEGMENT * 2L + 5;
+        assertEquals(last, after.last());
+        assertEquals(10, after.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events").size());
+        after.stop();
+
+        // Everything but the seq file lost: numbering still continues.
+        try (var files = Files.list(dir)) {
+            for (Path f : files.filter(f -> f.toString().endsWith(".jsonl")).toList()) Files.delete(f);
+        }
+        Streams bare = new Streams(dir, () -> new Streams.Retention(10, Long.MAX_VALUE), now::get);
+        assertEquals(last + 1, bare.append("chat", Streams.Source.SERVER, typed("c")));
+        bare.stop();
+    }
+
+    /** A log whose tail was lost (the seq file is ahead of it) keeps numbering and reads nothing broken. */
+    @Test
+    void aLostTailIsNotReadBack(@TempDir Path dir) throws Exception {
+        Streams s = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.stop();
+        Files.writeString(dir.resolve("seq"), "7");
+        Streams again = new Streams(dir, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        assertEquals(7, again.last());
+        JsonArray events = again.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events");
+        assertTrue(events.isEmpty(), "no broken run: " + events);
+        assertEquals(8, again.append("chat", Streams.Source.SERVER, typed("c")));
+        assertEquals(8, again.get(8).get("seq").getAsLong());
+        again.stop();
+    }
+}

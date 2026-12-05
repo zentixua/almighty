@@ -166,10 +166,9 @@ def _said(name, inp, player):
     params = inp.get("params", {}) if short == "call" else inp
     if method != "say" or not isinstance(params, dict):
         return False
-    to = params.get("to") or []
-    if isinstance(to, str):
-        to = [to]
-    return not to or any(str(t).lower() == (player or "").lower() for t in to)
+    # A delivery to the player alone or to everyone online reaches them (selectors and @near may not: not counted).
+    wanted = {"to/all", "to/" + (player or "").lower()}
+    return any(isinstance(d, dict) and str(d.get("to", "")).lower() in wanted for d in params.get("deliveries") or [])
 
 
 def with_lease(tool_name, tool_input, lease):

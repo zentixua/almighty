@@ -754,7 +754,7 @@ class Messages(Base):
         self.factory.script = lambda s, t: TurnResult(final="Done, the tower is up.", said=False)
         r.accept(fakes.take("Ann", "l1"))
         await self.settle()
-        self.assertEqual([{"text": "Done, the tower is up.", "to": ["Ann"], "lease": "l1"}], self.bridge.of("say"))
+        self.assertEqual([{"deliveries": [{"to": "to/Ann", "text": "Done, the tower is up."}], "lease": "l1"}], self.bridge.of("say"))
 
     async def test_a_follow_up_after_the_last_turn_stays_open(self):
         """The review's race: a take or heartbeat delivers a line after the turn, before done reaches the server."""
@@ -1375,10 +1375,12 @@ class Tools(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_API_KEY", config.model_env(self.s, {"PATH": "/bin"}))
 
     def test_said_counts_say_to_the_player(self):
-        self.assertTrue(sessions._said("mcp__almighty__say", {"text": "hi", "to": ["Ann"]}, "ann"))
-        self.assertTrue(sessions._said("mcp__almighty__say", {"text": "hi"}, "Ann"))
-        self.assertTrue(sessions._said("mcp__almighty__call", {"method": "say", "params": {"text": "x", "to": "Ann"}}, "Ann"))
-        self.assertFalse(sessions._said("mcp__almighty__say", {"text": "hi", "to": ["Bob"]}, "Ann"))
+        self.assertTrue(sessions._said("mcp__almighty__say", {"deliveries": [{"to": "to/Ann", "text": "hi"}]}, "ann"))
+        self.assertTrue(sessions._said("mcp__almighty__say", {"deliveries": [{"to": "to/all", "text": "hi"}]}, "Ann"))
+        self.assertTrue(sessions._said("mcp__almighty__call", {"method": "say", "params": {"deliveries": [
+            {"to": "mind/scout", "text": "n"}, {"to": "to/Ann", "text": "x"}]}}, "Ann"))
+        self.assertFalse(sessions._said("mcp__almighty__say", {"deliveries": [{"to": "to/Bob", "text": "hi"}]}, "Ann"))
+        self.assertFalse(sessions._said("mcp__almighty__say", {"deliveries": [{"to": "mind/Ann", "text": "hi"}]}, "Ann"))
         self.assertFalse(sessions._said("mcp__almighty__command", {"commands": ["say hi"]}, "Ann"))
 
     def test_prompts_name_only_mod_tools(self):

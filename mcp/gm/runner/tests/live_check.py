@@ -37,7 +37,7 @@ class StubSession:
         self.f.texts.append((self.lane, self.player, text))
         if self.lane == "master":
             lease = text.split("(lease ", 1)[1].split(";", 1)[0]
-            await self.f.bridge.call("say", {"text": "The castle is up.", "to": [self.player], "lease": lease})
+            await self.f.bridge.call("say", {"deliveries": [{"to": "to/" + self.player, "text": "The castle is up."}], "lease": lease})
             return TurnResult(said=True)
         d = json.loads(text.split("\n", 2)[1])
         words = " ".join(m["text"] for m in d["messages"]).lower()
@@ -45,10 +45,10 @@ class StubSession:
             await self.f.bridge.call("memory.share", {"text": "Lena_x6 may use Kostya_x6's furnace", "players": ["Lena_x6"],
                                                       "lease": d["lease"]})
         if "castle" in words:
-            await self.f.bridge.call("say", {"text": "On its way!", "to": [d["player"]], "lease": d["lease"]})
+            await self.f.bridge.call("say", {"deliveries": [{"to": "to/" + d["player"], "text": "On its way!"}], "lease": d["lease"]})
             await self.handoff("a stone castle 30x30 next to Kostya_x6")
             return TurnResult(said=True, handed_off=True)
-        await self.f.bridge.call("say", {"text": "Sure: noted.", "to": [d["player"]], "lease": d["lease"]})
+        await self.f.bridge.call("say", {"deliveries": [{"to": "to/" + d["player"], "text": "Sure: noted."}], "lease": d["lease"]})
         return TurnResult(said=True)
 
     def kill(self):

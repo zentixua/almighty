@@ -347,7 +347,8 @@ public final class GmServer {
                 var reached = ua.zentix.almighty.act.Deliveries.Reached.of(result);
                 boolean bar = reached.bar();
                 java.util.UUID asker0 = caller.requester();
-                String askerName = asker0 == null ? null : Mc.cachedName(server, asker0);
+                com.mojang.authlib.GameProfile askerProfile = asker0 == null ? null : knownPlayer(null, asker0);
+                String askerName = askerProfile == null ? null : Mc.name(askerProfile);
                 // A line for many answers the request only where it reached its player (brief X5: a public line for one
                 // request is no answer to another's); the players named are answered by name.
                 boolean askerReached = askerName != null && reached.many().stream().anyMatch(askerName::equalsIgnoreCase);
@@ -598,12 +599,36 @@ public final class GmServer {
      * {@code args}): kept on their {@code to/<p>} stream (C3), shown at their next join ({@link #showKept}).
      */
     public void keep(java.util.UUID player, JsonObject notice) {
-        String name = Mc.cachedName(server, player);
+        com.mojang.authlib.GameProfile known = knownPlayer(null, player);
+        String name = known != null ? Mc.name(known) : null;
         JsonObject e = typed("notice", notice);
         if (name != null) e.addProperty("player", name);
         e.addProperty("uuid", player.toString());
         e.addProperty("kept", true);
         streams.append("to/" + (name != null ? name : player.toString()), ua.zentix.almighty.stream.Streams.Source.SERVER, e);
+    }
+
+    /**
+     * A player this server has seen, by name or by id (the other null): the game's profile cache, else the newest
+     * kept {@code game/join} (a server without a profile cache, as GameTest's). Null for someone never seen.
+     */
+    public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
+        com.mojang.authlib.GameProfile cached = null;
+        if (name != null) cached = Mc.cachedProfile(server, name);
+        else {
+            String n = Mc.cachedName(server, id);
+            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
+        }
+        if (cached != null) return cached;
+        List<JsonObject> joins = streams.stream("game/join", 0);
+        for (int i = joins.size() - 1; i >= 0; i--) {
+            JsonObject j = joins.get(i);
+            String n = ua.zentix.almighty.platform.JsonFields.string(j, "player");
+            String u = ua.zentix.almighty.platform.JsonFields.string(j, "uuid");
+            if (n == null || u == null) continue;
+            if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
+        }
+        return null;
     }
 
     /**
@@ -615,7 +640,10 @@ public final class GmServer {
      */
     public void showKept(net.minecraft.server.level.ServerPlayer p) {
         String name = Mc.name(p.getGameProfile());
-        List<JsonObject> events = streams.stream("to/" + name, 0);
+        // A notice for a player whose name the server never saw is on to/<uuid> (keep): read with the name's, by seq.
+        List<JsonObject> events = new java.util.ArrayList<>(streams.stream("to/" + name, 0));
+        events.addAll(streams.stream("to/" + p.getUUID(), 0));
+        events.sort(java.util.Comparator.comparingLong(e -> e.get("seq").getAsLong()));
         List<JsonObject> kept = new java.util.ArrayList<>();
         for (JsonObject e : events) {
             if ("shown_at_join".equals(ua.zentix.almighty.platform.JsonFields.string(e, "type"))) kept.clear();

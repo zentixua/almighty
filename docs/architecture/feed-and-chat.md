@@ -1,6 +1,6 @@
-# Commands, chat, feed and status
+# Commands, chat, streams and status
 
-Running commands and functions, chat markup and buttons, the feed, `/gm`, the player's status line, addressing and tickets.
+Running commands and functions, chat markup and buttons, streams and deliveries, `/gm`, the player's status line, addressing and tickets.
 
 - `act/`: commands and functions (`CommandRunner`), messages to players (`Chat`). Chat markup (`Markup`): an agent's
   `say {text}` in MiniMessage, parsed by Kyori Adventure's own MiniMessage bundled in the jar and relocated to
@@ -8,22 +8,59 @@ Running commands and functions, chat markup and buttons, the feed, `/gm`, the pl
   non-strict with a resolver set per line: below owner only colours, b/i/u, br, hover show_text and open_url, copy and
   `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
   one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines (a rule's say, filled from players' text) are never
-  parsed; each recipient reads it in their language (`Markup.forPlayer`). Buttons (`ChatActions`: `<action:run '<command>'>`,
-  `<action:tp x y z [dim]>` and `<coords:x y z>` as sugar for it, `<action:undo>`): minted per line, bound to its recipients (each once) and the agent, 10
-  minutes; `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`) and runs a `command` call through
-  `Dispatch` with a ticket minted for the click (gate, deny list, confirmations, receipt, journal), undo through
-  `/almighty undo` (`MarkupTest`, `GmMarkupGameTests`). A run button (E2.15, one lever instead of a button per
-  scenario) carries one command of at most 256 characters, shown exactly on hover, run as the clicker's own request and
-  decided by the table; it is never more than its sender may do: what the sending agent's own call would be refused
-  when it is clicked (for the player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod
-  commands at its own level; `EffectDecisions.senderRefusal`) refuses the click; no formatting, control or format characters
-  in the command (`GmMarkupGameTests.aRunButtonIsTheClickersRequest`). A tp button's click is decided
-  as the clicker's own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
-  `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512
-  and more than 32 open tags stay literal: the parse runs on the server thread once per recipient. `feed/`: event feed and a player's
-  private channel to the GM: `/gm <text>` (any player) emits `gm` in the feed, invisible to others, and echoes "You → Almighty: <text>"
+  parsed; each recipient reads it in their language (`Markup.Line.forPlayer`). Buttons (`ChatActions`): a delivery's
+  `buttons: [{label, call: {tool, args}, ttl_minutes}]` (C6) and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
+  and `<action:undo>`; minted once per line, bound to its recipients (each once) and the sender, `ttl_minutes` (default
+  10, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed
+  when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` and `lease` are
+  dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
+  confirmations, receipt, journal), decided by the table; it is never more than its sender may do
+  (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
+  player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
+  line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A tp button's click is decided as the clicker's
+  own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
+  `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512 and more than 32
+  open tags stay literal: the parse runs on the server thread once per recipient.
+- `stream/Streams` (C3): the one durable event log, replacing the feed ring. Every event carries `seq` (one global
+  number across streams that survives restarts), `time`, `stream` and `source {kind: player|agent|mind|rule|server|out,
+  name}`, all stamped by the mod (a caller's fields of those names are dropped); `type` is a field of the event.
+  Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
+  public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, bot
+  events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `lag_guard`),
+  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, `wake`), `to/<p>` (what a
+  person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
+  `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
+  `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
+  queue: a full queue keeps events in memory only and says so once); `seq` holds the last number, so numbering
+  continues even when every segment is gone; a lost tail is not read back. Retention `[streams] max_events` (50000) and
+  `days` (7) in memory; a segment whose every event is past it is deleted, never the newest. Each stream has an index:
+  a read of names only walks the indexes; a pattern with `*` scans (`Patterns`: a plain glob, case-insensitive, no
+  regex). `read(patterns, after, limit, wait, reader)` long-polls under one lock and returns `{next, dropped, events}`;
+  `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
+- `events {streams, after, wait ≤ 60, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
+  (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
+  that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
+  sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `player/` and
+  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
+  from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
+  `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
+- `say {deliveries: [{to, text | component, style, as, buttons}], done, ask, keep_private}` (C6, `act/Deliveries`):
+  parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
+  delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
+  a refused delivery sends none. Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next
+  join by `GmServer.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
+  never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/all` (spoken lines; muted players skipped), `mind/<m>`
+  (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that
+  person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no
+  player's name. `MethodNodes.replyToRequester`: speak.reply covers chat or actionbar lines to the requester alone and
+  notes to minds; anything else is speak.all. `Dispatch.delivery(...)` is the hook C4 fills (`d<seq>` per call; the audit
+  row stamps it). `GmStreamsGameTests`, `DeliveriesTest`.
+- `feed/`: a player's
+  private channel to the GM: `/gm <text>` (any player) puts `gm` on `player/<p>`, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
-  (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` and `to`. Status
+  (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` to `to/<p>`. Status
   (`feed/Status`, vanilla UI only): a message the agent took (/gm, its name, an open conversation) shows "Almighty
   heard you · thinking…" on the sender's actionbar, sent again every 2 s, until the first real answer (brief X5, V2):
   the request's first `say` reaching that player (without `to`: the requester's own; a public line for another

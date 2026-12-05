@@ -1,0 +1,236 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.policy.Nodes;
+import ua.zentix.almighty.stream.Streams;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * C3 streams and C6 say on a live server: deliveries to different audiences in one tick, a line kept for an offline
+ * player and shown at their join, vanilla selectors as audiences, game events on {@code game/<type>}, and who reads
+ * which stream through {@code events}. Buttons: GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmStreamsGameTests {
+    private GmStreamsGameTests() {}
+
+    private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "spy", "s".repeat(32)));
+    private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
+    private static final Caller SPY = new Caller(AGENTS.get("spy"), "test");
+
+    private static void check(boolean ok, String what) {
+        if (!ok) throw new GameTestAssertException(what);
+    }
+
+    private static boolean heard(List<Component> lines, String text) {
+        for (Component c : lines) if (c.getString().contains(text)) return true;
+        return false;
+    }
+
+    private static JsonArray read(GmServer gm, long after, String... streams) throws InterruptedException {
+        return gm.streams().read(List.of(streams), after, 100, 0, Streams.ALL).getAsJsonArray("events");
+    }
+
+    /**
+     * C6: one say, several audiences, all delivered in the same tick: each person hears only their own line, each
+     * line is on that person's {@code to/} stream, and a mind's note lands on {@code mind/<m>} with its delivery id.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_audiences")
+    public static void twoAudiencesInOneTick(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        List<Component> toA = new ArrayList<>(), toB = new ArrayList<>();
+        List<Integer> ticks = new ArrayList<>();
+        ServerPlayer a = player(h, "wp1-ann", UUID.randomUUID(), c -> {
+            toA.add(c);
+            ticks.add(server.getTickCount());
+        });
+        ServerPlayer b = player(h, "wp1-ben", UUID.randomUUID(), c -> {
+            toB.add(c);
+            ticks.add(server.getTickCount());
+        });
+        try {
+            long after = gm.streams().last();
+            JsonObject r = gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-ann\", \"text\": \"for ann alone\"},"
+                    + " {\"to\": \"to/wp1-ben\", \"text\": \"for ben alone\", \"as\": \"Old Hermit\"},"
+                    + " {\"to\": \"mind/scout\", \"text\": \"watch the gate\"}, {\"to\": \"out/log\", \"text\": \"told both\"}]}")).join().getAsJsonObject();
+            check(heard(toA, "for ann alone") && !heard(toA, "for ben alone"), "ann hears hers only: " + toA);
+            check(heard(toB, "for ben alone") && !heard(toB, "for ann alone"), "ben hears his only: " + toB);
+            check(heard(toB, "Old Hermit"), "a character speaks under its name: " + toB);
+            check(ticks.stream().distinct().count() == 1, "all in one tick: " + ticks);
+            JsonArray ds = r.getAsJsonArray("deliveries");
+            check(ds.size() == 4, "one result per delivery: " + r);
+            check(ds.get(0).getAsJsonObject().getAsJsonArray("received").get(0).getAsString().equals("wp1-ann"), "received: " + r);
+            JsonArray ann = read(gm, after, "to/wp1-ann");
+            check(ann.size() == 1 && ann.get(0).getAsJsonObject().get("text").getAsString().contains("for ann alone")
+                    && ann.get(0).getAsJsonObject().getAsJsonObject("source").get("name").getAsString().equals("gm"),
+                    "what ann was shown is on her to/ stream, sent by gm: " + ann);
+            JsonArray note = read(gm, after, "mind/scout");
+            check(note.size() == 1 && note.get(0).getAsJsonObject().get("type").getAsString().equals("note"), "the mind's note: " + note);
+            String delivery = ds.get(2).getAsJsonObject().get("delivery").getAsString();
+            check(delivery.equals("d" + note.get(0).getAsJsonObject().get("seq").getAsLong()), "delivery id d<seq>: " + r);
+            check(read(gm, after, "out/log").size() == 1, "out/ is a stream too");
+            check(read(gm, after, "to/wp1-ben").size() == 1, "and ben's line on his");
+        } finally {
+            server.getPlayerList().remove(a);
+            server.getPlayerList().remove(b);
+        }
+        h.succeed();
+    }
+
+    /**
+     * C6: a line to an offline player is kept on {@code to/<p>} (kept: true) and shown when they join next, once
+     * (replacing the receipts' kept lines and {@code kept_for_join}); a player the server never saw is a 404.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_offline")
+    public static void anOfflineLineIsShownAtJoin(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        UUID id = UUID.randomUUID();
+        ServerPlayer gone = player(h, "wp1-away", id);
+        server.getPlayerList().remove(gone);
+        long after = gm.streams().last();
+        JsonObject r = gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-away\", \"text\": \"the bridge is fixed\"}]}"))
+                .join().getAsJsonObject();
+        check(r.getAsJsonArray("deliveries").get(0).getAsJsonObject().get("kept").getAsBoolean(), "kept for later: " + r);
+        try {
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-never-seen\", \"text\": \"hi\"}]}")).join();
+            check(false, "an unknown player is refused");
+        } catch (java.util.concurrent.CompletionException e) {
+            check(e.getCause() instanceof ua.zentix.almighty.bridge.RpcException x && x.status() == 404, "404: " + e.getCause());
+        }
+        List<Component> back = new ArrayList<>();
+        ServerPlayer again = player(h, "wp1-away", id, back::add);
+        try {
+            check(heard(back, "the bridge is fixed"), "shown at join: " + back);
+            JsonArray to = read(gm, after, "to/wp1-away");
+            check(to.size() == 2 && to.get(1).getAsJsonObject().get("type").getAsString().equals("shown_at_join"), "marked shown: " + to);
+            server.getPlayerList().remove(again);
+            List<Component> third = new ArrayList<>();
+            ServerPlayer once = player(h, "wp1-away", id, third::add);
+            check(!heard(third, "the bridge is fixed"), "shown once: " + third);
+            server.getPlayerList().remove(once);
+        } finally {
+            if (server.getPlayerList().getPlayer(id) != null) server.getPlayerList().remove(server.getPlayerList().getPlayer(id));
+        }
+        h.succeed();
+    }
+
+    /** C6: {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
+    @GameTest(template = "floor", batch = "gm_streams_selector")
+    public static void aSelectorPicksItsAudience(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        List<Component> tagged = new ArrayList<>(), other = new ArrayList<>();
+        ServerPlayer q = player(h, "wp1-quest", UUID.randomUUID(), tagged::add);
+        ServerPlayer p = player(h, "wp1-plain", UUID.randomUUID(), other::add);
+        q.addTag("wp1_quest");
+        try {
+            JsonObject r = gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/@a[tag=wp1_quest]\", \"text\": \"the quest begins\"}]}"))
+                    .join().getAsJsonObject();
+            check(heard(tagged, "the quest begins"), "the tagged player hears it: " + tagged);
+            check(!heard(other, "the quest begins"), "the other does not: " + other);
+            JsonArray received = r.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("received");
+            check(received.size() == 1 && received.get(0).getAsString().equals("wp1-quest"), "received: " + r);
+            try {
+                gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/@a[bogus=1]\", \"text\": \"x\"}]}")).join();
+                check(false, "a bad selector is refused");
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                check(e.status() == 400, "400: " + e.getMessage());
+            }
+        } finally {
+            server.getPlayerList().remove(q);
+            server.getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** C3: game events land on {@code game/<type>}, stamped with the player as their source. */
+    @GameTest(template = "floor", batch = "gm_streams_game")
+    public static void aGameEventLandsOnItsStream(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        ServerPlayer p = player(h, "wp1-joiner", UUID.randomUUID());
+        h.getLevel().getServer().getPlayerList().remove(p);
+        JsonArray joins = read(gm, after, "game/join");
+        check(joins.size() == 1 && joins.get(0).getAsJsonObject().get("player").getAsString().equals("wp1-joiner"), "join: " + joins);
+        JsonObject source = joins.get(0).getAsJsonObject().getAsJsonObject("source");
+        check(source.get("kind").getAsString().equals("player") && source.get("name").getAsString().equals("wp1-joiner"), "source: " + source);
+        check(read(gm, after, "game/leave").size() == 1, "leave too");
+        check(read(gm, after, "game/*").size() >= 2, "game/* reads both");
+        h.succeed();
+    }
+
+    /**
+     * C3 ACL through {@code events}: what a person was shown ({@code to/}) and their lines to another agent
+     * ({@code player/}) are read by the sender, the agent they went to and holders of observe.lines, not by another
+     * agent; a mind's inbox by that mind alone.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_acl")
+    public static void eventsReadsOnlyWhatTheCallerMay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID aliceId = UUID.randomUUID();
+        ServerPlayer alice = player(h, "wp1-alice", aliceId);
+        try {
+            // gm at the owner floor (holds observe.lines), spy at the friends floor (member: it does not).
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
+            Nodes.refresh(server);
+            long after = gm.streams().last();
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-alice\", \"text\": \"secret plan\"},"
+                    + " {\"to\": \"mind/scout\", \"text\": \"for the scout\"}]}")).join();
+            JsonObject line = new JsonObject();
+            line.addProperty("type", "gm");
+            line.addProperty("player", "wp1-alice");
+            line.addProperty("uuid", aliceId.toString());
+            line.addProperty("agent", "gm");
+            line.addProperty("text", "only for gm");
+            gm.streams().append("player/wp1-alice", Streams.Source.player("wp1-alice"), line);
+            String ask = String.format(java.util.Locale.ROOT, "{\"streams\": [\"to/*\", \"mind/*\", \"player/*\"], \"after\": %d}", after);
+            JsonArray spy = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
+            check(spy.isEmpty(), "another agent reads none of it: " + spy);
+            JsonArray own = gm.dispatch().invoke(GM, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
+            List<String> streams = new ArrayList<>();
+            for (JsonElement e : own) streams.add(e.getAsJsonObject().get("stream").getAsString());
+            check(streams.contains("to/wp1-alice") && streams.contains("player/wp1-alice") && streams.contains("mind/scout"),
+                    "the sender reads what it sent and its own lines: " + streams);
+            Caller scout = new Caller(AGENTS.get("spy"), "test", null, null, "scout");
+            JsonArray inbox = gm.dispatch().invoke(scout, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
+            check(inbox.size() == 1 && inbox.get(0).getAsJsonObject().get("stream").getAsString().equals("mind/scout"), "the mind reads its inbox: " + inbox);
+            Caller other = new Caller(AGENTS.get("spy"), "test", null, null, "other");
+            check(gm.dispatch().invoke(other, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events").isEmpty(),
+                    "another mind does not");
+            JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
+            check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+        } finally {
+            gm.policies().set(before);
+            Nodes.refresh(server);
+            server.getPlayerList().remove(alice);
+        }
+        h.succeed();
+    }
+}

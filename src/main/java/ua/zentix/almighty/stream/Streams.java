@@ -118,6 +118,12 @@ public final class Streams {
             StreamFiles.Loaded loaded = files.load();
             for (JsonObject e : loaded.events()) keep(e);
             last = Math.max(loaded.last(), all.isEmpty() ? 0 : all.peekLast().get("seq").getAsLong());
+            if (!all.isEmpty() && all.peekLast().get("seq").getAsLong() != last) {
+                // Lines after the disk's tail were lost (the writer fell behind): seq continues, the broken run is not kept.
+                LOG.warn("Almighty streams: the log ends before seq {}; earlier events are not read back", last);
+                all.clear();
+                byStream.clear();
+            }
             first = all.isEmpty() ? last + 1 : all.peekFirst().get("seq").getAsLong();
             prune();
             if (last > 0) LOG.info("Almighty: streams continue at seq {} ({} events kept)", last + 1, all.size());
@@ -264,7 +270,7 @@ public final class Streams {
      * Exact names read their streams' indexes (merged by seq); a pattern with {@code *} scans every kept event.
      */
     private long scan(Patterns match, long after, int limit, Reader reader, JsonArray out) {
-        if (match.exact() == null) {
+        if (!match.indexed()) {
             for (long seq = Math.max(after + 1, first); seq <= last; seq++) {
                 JsonObject e = all.get((int) (seq - first));
                 if (match.test(key(e.get("stream").getAsString())) && add(reader, e, out) && out.size() >= limit) return seq;
@@ -376,6 +382,12 @@ public final class Streams {
             head = (head + 1) & (items.length - 1);
             size--;
             return e;
+        }
+
+        void clear() {
+            items = new JsonObject[16];
+            head = 0;
+            size = 0;
         }
 
         /** The index of the first event whose seq is above {@code seq} ({@link #size} when none). */

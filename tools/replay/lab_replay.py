@@ -67,7 +67,7 @@ def ticket(player, text, retry=True):
     cursor = rpc.call("events", {"after": cursor, "limit": 500}, "gm")["result"]["next"]
     rpc.chat(player, "/gm " + text)
     for _ in range(20):
-        res = rpc.call("events", {"after": cursor, "mine": True, "wait": 1}, "gm")["result"]
+        res = rpc.call("events", {"streams": ["player/*"], "after": cursor, "wait": 1}, "gm")["result"]
         cursor = res["next"]
         for e in res["events"]:
             if e.get("type") == "gm" and e.get("player") == player and e.get("ticket"):

@@ -385,7 +385,7 @@ class Runner:
         if res.final and not res.err:
             self.stats["rescued"] += 1
             try:
-                await self.bridge.call("say", {"text": res.final[:1000], "to": [item.player], "lease": item.lease})
+                await self.bridge.call("say", {"deliveries": [{"to": "to/" + item.player, "text": res.final[:1000]}], "lease": item.lease})
             except Exception as e:   # BridgeError or the transport's own (a timeout, a reset): never fatal here
                 self.log(f"rescue say {item.player}: {e}")
 

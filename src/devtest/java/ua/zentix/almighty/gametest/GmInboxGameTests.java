@@ -48,6 +48,10 @@ public final class GmInboxGameTests {
         List<JsonObject> out = new ArrayList<>();
         for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
+            // An addressed line is on chat (as everyone saw it) and on player/<p> (as delivered): the delivered copy.
+            if (o.get("stream").getAsString().equals("chat") && o.get("addressed").getAsBoolean()) continue;
+            // What the player was shown is not what they said.
+            if (o.get("stream").getAsString().startsWith("to/")) continue;
             if (o.has("player") && o.get("player").getAsString().equals(player)) out.add(o);
         }
         return out;

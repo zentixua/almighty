@@ -20,12 +20,17 @@ record Patterns(List<String> globs, Set<String> exact) {
             if (k.indexOf('*') >= 0) globs.add(k);
             else exact.add(k);
         }
-        return new Patterns(List.copyOf(globs), globs.isEmpty() ? Set.copyOf(exact) : null);
+        return new Patterns(List.copyOf(globs), Set.copyOf(exact));
+    }
+
+    /** Names only, no {@code *}: a read can use the streams' indexes instead of scanning every event. */
+    boolean indexed() {
+        return globs.isEmpty();
     }
 
     /** Whether a stream name (lowercase) matches any pattern. */
     boolean test(String stream) {
-        if (exact != null) return exact.contains(stream);
+        if (exact.contains(stream)) return true;
         for (String g : globs) if (glob(g, stream)) return true;
         return false;
     }

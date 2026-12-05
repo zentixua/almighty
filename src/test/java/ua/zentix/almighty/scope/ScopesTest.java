@@ -76,6 +76,49 @@ class ScopesTest {
         assertThrows(RpcException.class, () -> s.use(MIND, "mind:companion-Alex/nothing"), "use needs an existing scope");
     }
 
+    /**
+     * "/gm stop stops the work done for that player": a call made for a person in a scope that does not serve them acts
+     * in its child for-<name>, so the person's stop takes exactly that work and nobody else's.
+     */
+    @Test
+    void workForAPersonGoesToTheirChildAndTheirStopTakesOnlyThat() throws RpcException {
+        Scopes s = scopes();
+        UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
+        s.names(id -> id.equals(alex) ? "Alex" : null);
+        Fake jobs = new Fake();
+        s.hold(Scopes.Kind.JOB, jobs);
+        String forAlex = s.acting(GM.withRequester(alex)), forBob = s.acting(GM.withRequester(bob));
+        assertEquals("agent:gm/for-Alex", forAlex, "a call for Alex at the root acts in agent:gm/for-Alex");
+        assertTrue(forBob.startsWith("agent:gm/for-") && !forBob.equals(forAlex), "a person without a known name gets their own child");
+        assertEquals("agent:gm", s.acting(GM), "the agent's own calls stay at its root");
+        jobs.live.put("a", forAlex);
+        jobs.live.put("b", forBob);
+        jobs.live.put("own", "agent:gm");
+        assertEquals(List.of(forAlex), s.serving(alex), "Alex's /gm stop finds the scope serving them");
+        s.stop(forAlex, alex, "Alex", true);
+        assertEquals(Map.of("b", forBob, "own", "agent:gm"), jobs.live, "Bob's and the agent's own work go on");
+        assertTrue(s.fenced(GM.withRequester(alex)), "more work for Alex is refused until they speak");
+        assertFalse(s.fenced(GM.withRequester(bob)), "work for Bob goes on");
+        s.heard(alex);
+        assertFalse(s.fenced(GM.withRequester(alex)), "Alex spoke: work for them goes on");
+        assertEquals(forAlex, s.acting(GM.withRequester(alex)), "in their child, live again");
+        assertFalse(s.isStopped(forAlex));
+        // A scope opened for Alex serves them: a call for Alex acts in it, one for Bob in its child.
+        s.open(GM, ScopePaths.resolve("agent:gm", "game"), alex, "Alex");
+        assertEquals("agent:gm/game", s.acting(GM.withRequester(alex)));
+        assertTrue(s.acting(GM.withRequester(bob)).startsWith("agent:gm/game/for-"));
+    }
+
+    /** "/almighty stop <agent>" finds the agent's roots, also a root made by serve() before the agent's first call. */
+    @Test
+    void aRootMadeBeforeItsAgentGetsItsAgent() {
+        Scopes s = scopes();
+        s.serve("mind:companion-Alex", UUID.randomUUID(), "Alex");
+        assertTrue(s.roots("gm").isEmpty());
+        s.current(MIND);
+        assertEquals(List.of("mind:companion-Alex"), s.roots("gm"));
+    }
+
     @Test
     void pathsAreNamesBelowARoot() throws RpcException {
         assertEquals("agent:gm/war", ScopePaths.resolve("agent:gm", "war"));

@@ -122,10 +122,65 @@ public final class Scopes {
         return current.getOrDefault(root, root);
     }
 
-    /** The scope a new call of {@code caller} acts in: a button's own, else the caller's current. */
+    /**
+     * The scope a new call of {@code caller} acts in: a button's own, else the caller's current; a call made for a
+     * person ({@code for}) in a scope that does not serve them acts in its child {@code for-<name>}, which does. So a
+     * {@code /gm stop} by that person stops exactly the work done for them (gm-sessions WP2).
+     */
     public String acting(Caller caller) {
         String a = ACTING.get();
-        return a != null ? a : current(caller);
+        if (a != null) return a;
+        String at = current(caller);
+        return caller.requester() != null ? personal(at, caller.requester()) : at;
+    }
+
+    /** Who a person is called in a scope's name (the server's profile cache); null when not known. */
+    public void names(java.util.function.Function<UUID, String> names) {
+        this.names = names;
+    }
+
+    private volatile java.util.function.Function<UUID, String> names = u -> null;
+
+    /** {@code at}, or its child {@code for-<name>} serving {@code person} when {@code at} does not (made on first use). */
+    private String personal(String at, UUID person) {
+        String name;
+        synchronized (this) {
+            Scope s = tree.get(at);
+            if (s == null || person.equals(s.serves) || ScopePaths.depth(at) >= ScopePaths.MAX_DEPTH) return at;
+        }
+        // Outside the lock: the name may be read from the server's profile cache.
+        try {
+            name = names.apply(person);
+        } catch (RuntimeException e) {
+            name = null;
+        }
+        synchronized (this) {
+            String hex = person.toString().replace("-", "");
+            String seg = name != null ? ScopePaths.forSegment(name) : null;
+            String path = seg != null ? at + "/" + seg : null;
+            Scope child = path != null ? tree.get(path) : null;
+            if (path == null || child != null && !person.equals(child.serves)) {
+                path = at + "/for-" + hex.substring(0, 28);
+                child = tree.get(path);
+            }
+            if (child == null) {
+                if (tree.size() >= MAX && !prune()) return at;
+                child = new Scope(path, clock.getAsLong());
+                Scope parent = tree.get(at);
+                child.agent = parent != null ? parent.agent : null;
+                tree.put(path, child);
+            } else if (child.state != Scope.State.STOPPED || child.fenced) {
+                // Live or paused: acts there; stopped and fenced: the fence refuses the call.
+                return path;
+            }
+            child.state = Scope.State.LIVE;
+            child.joined.clear();
+            child.serves = person;
+            child.servesName = name;
+            recount();
+            saveSoon();
+            return path;
+        }
     }
 
     /**
@@ -142,8 +197,12 @@ public final class Scopes {
         Scope s = tree.get(root);
         if (s == null) {
             s = new Scope(root, clock.getAsLong());
-            s.agent = agent;
             tree.put(root, s);
+            saveSoon();
+        }
+        // Made by serve() before its agent called: the first call names it, so /almighty stop <agent> finds it.
+        if (s.agent == null && agent != null) {
+            s.agent = agent;
             saveSoon();
         }
         return s;

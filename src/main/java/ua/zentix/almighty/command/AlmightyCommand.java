@@ -438,6 +438,7 @@ public final class AlmightyCommand {
         java.util.function.ToIntFunction<String> n = k -> removed.has(k) ? removed.getAsJsonArray(k).size() : 0;
         source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + (r.has("restart_cancelled") ? "the pending server stop called off, " : "")
                 + n.applyAsInt("job") + " job(s) cancelled, " + n.applyAsInt("bot") + " bot(s) removed, "
+                + (r.get("bots_stopped").getAsInt() > 0 ? r.get("bots_stopped").getAsInt() + " controlled bot(s) stopped, " : "")
                 + n.applyAsInt("program") + " bot program(s) ended, " + n.applyAsInt("rule") + " rule(s) removed, "
                 + n.applyAsInt("area") + " area(s) released; paused until /almighty resume"
                 + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);

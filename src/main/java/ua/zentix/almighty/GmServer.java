@@ -151,6 +151,8 @@ public final class GmServer {
         this.scopes = new ua.zentix.almighty.scope.Scopes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("scopes.json"), System::currentTimeMillis);
         jobs.scopes(scopes::here, scopes::ticks);
+        // A person's work scope is named for them (for-<name>); the profile cache is safe off the server thread.
+        scopes.names(id -> ua.zentix.almighty.platform.Mc.cachedName(server, id));
         rules.scopes(scopes::paused, scopes::ticks);
         ua.zentix.almighty.scope.ScopeHolders.register(this, scopes);
         // Every stop is an event (gm-sessions C3/C5: the stream's stop event, from which the host interrupts the minds).
@@ -336,8 +338,10 @@ public final class GmServer {
                 }
                 // The change acts in the caller's scope: the index names it (scope undo), and a stop of it after this
                 // moment fences what the call still does on the server thread (onMain).
+                // The stop count first: a stop between the two reads then fences this call rather than slipping past.
+                long seq = scopes.seq();
                 Journal.Change c = journal.begin(caller.name(), method, caller.requester(), scopes.acting(caller));
-                c.scopeSeq = scopes.seq();
+                c.scopeSeq = seq;
                 // G13: a script declares no box first, so its commands meet other requests' holds one by one; the owner's
                 // and in-process work pass (as a build's override does).
                 if (method.equals("script") && caller.agent() != null && !ownersWork(caller, params)) c.guarded = true;
@@ -1079,9 +1083,10 @@ public final class GmServer {
         Journal.Change open = ruleChanges.get(key);
         if (open != null) return open;
         // In the rule's scope: what its fires make (jobs, bots driven, buttons) joins it, and scope undo finds its writes.
+        long seq = scopes.seq();
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player(), c.scope());
-        change.scopeSeq = scopes.seq();
+        change.scopeSeq = seq;
         // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !ruleActions.owner(c);
         ruleChanges.put(key, change);
@@ -1196,6 +1201,8 @@ public final class GmServer {
         }
         out.add("scopes", roots);
         out.add("removed", removed);
+        // Bots the agent controls (handed to it by bot.control, spawned by another) stop too, as a pause stops them.
+        out.addProperty("bots_stopped", pause(agent));
         // E6.3: the GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
         if (agent == null) out.addProperty("datapacks_disabled", dataPacks.disableAll());
         // Its rules' open changes close now, so /almighty undo reverts their work at once.

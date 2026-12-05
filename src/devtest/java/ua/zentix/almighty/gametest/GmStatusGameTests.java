@@ -21,6 +21,7 @@ import ua.zentix.almighty.work.Job;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -31,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * What a player sees of the GM's work for them: the "thinking" line after a message the agent took, the echo before
  * any notice, a progress bar only for the requester while their build runs, one receipt per request only once its
- * jobs are done. ({@code /gm stop} stopping only the scopes that serve that player: {@code GmScopeGameTests}.)
+ * jobs are done, and {@code /gm stop} stopping only that player's work (the scope serving them).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -281,6 +282,55 @@ public final class GmStatusGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.succeed();
         });
+    }
+
+    /**
+     * {@code /gm stop} cancels Alex's build only: Bob's and the agent's own go on. The agent opened no scope: a call for
+     * a player acts in the scope serving them ({@code agent:<gm>/for-<name>}), which their stop takes.
+     */
+    @GameTest(template = "floor", batch = "gm_status_stop", timeoutTicks = 400, skyAccess = true)
+    public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
+        Object clock = Ticks.testClock(400);
+        ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
+        try {
+            gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String ta = ticket(h, gm, alex, "build a"), tb = ticket(h, gm, bob, "build b");
+            // Apart: another owner's running build holds its box (GmConsistencyGameTests), and this test is about stop.
+            loadNow(h, 0, 0, 71, 71);
+            build(h, gm, ta, 0, 0);
+            build(h, gm, tb, 40, 0);
+            build(h, gm, null, 0, 40);
+            Job a = jobsFor(gm, alex.getUUID()).getFirst(), b = jobsFor(gm, bob.getUUID()).getFirst();
+            Job own = gm.jobs().active().stream().filter(j -> j.requester() == null && j.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
+            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm stop");
+            check(a.state() == Job.State.CANCELLED, "Alex's build stopped: " + a.describe());
+            check(!b.state().finished() && !own.state().finished(), "Bob's and the agent's builds go on");
+            AtomicBoolean told = new AtomicBoolean();
+            for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("gm_stop")) {
+                    JsonObject removed = o.getAsJsonObject("removed");
+                    told.set(removed.has("job") && removed.getAsJsonArray("job").size() == 1
+                            && removed.getAsJsonArray("job").get(0).getAsString().equals(String.valueOf(a.id())));
+                }
+            }
+            check(told.get(), "the agent reads what the player stopped");
+            gm.jobs().cancel(b.id());
+            gm.jobs().cancel(own.id());
+        } finally {
+            Ticks.releaseTestClock(clock);
+            gm.scopes().heard(alex.getUUID());
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        // The cancelled builds' leases go at a later tick end: a test that counts GM tickets may run next.
+        h.startSequence().thenWaitUntil(() -> check(GmTickets.count(h.getLevel()) == 0, "leases of the stopped builds released")).thenSucceed();
     }
 
     /** P3: the echo of a /gm line reaches the player before the "paused" notice; a paused agent shows no thinking line. */

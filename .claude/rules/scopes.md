@@ -19,3 +19,7 @@ Everything a call makes joins the scope it acts in, and a stop removes it in one
   fence refuses a call in flight in a stopped scope (`Change.scopeSeq`). A new path around it misses the fence.
 - A scope never widens rights: undo of a scope reverts each change with the caller's own right to.
 - Pause is checked where the artifact acts (rule fire, job tick, bot program, button click), not when it is made.
+- Work for a person lands in a scope serving them (`Scopes.acting`: the `for-<name>` child), so `/gm stop` needs no
+  per-request list. Do not stamp an artifact with anything but `Scopes.here()` or a scope captured from it.
+- A future chain that outlives its call (a bot's login) captures scope and `Scopes.seq()` itself and checks
+  `stoppedSince` at each server-thread stage: no change is current there for `onMain` to fence.

@@ -39,6 +39,19 @@ public final class ScopePaths {
         return path.indexOf('/') < 0;
     }
 
+    /** How many levels {@code path} lies below its root (a root is 0). */
+    public static int depth(String path) {
+        int n = 0;
+        for (int i = 0; i < path.length(); i++) if (path.charAt(i) == '/') n++;
+        return n;
+    }
+
+    /** The segment of the scope that holds work done for a person: {@code for-<name>} (a Minecraft name fits one). */
+    public static String forSegment(String name) {
+        String seg = "for-" + name;
+        return SEGMENT.matcher(seg).matches() ? seg : null;
+    }
+
     /**
      * {@code name} as an absolute path: absolute when its first part is a root ({@code mind:x/war}), else below
      * {@code root}. 400 for anything that is not a path of plain names.

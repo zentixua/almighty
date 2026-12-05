@@ -13,6 +13,11 @@ paused, stopped or undone as a whole. Package `scope/`.
   (`Scopes.ticks`, from `Jobs.run` and `Rules.fire`); totals roll up in the list. Each principal's current scope is
   its root until `open` or `use` sets another (`Scopes.current`). At most 1000 scopes; beyond, the oldest stopped leaf
   goes first.
+- **Work for a person** (`Scopes.acting`): a call made for a person (`for`, `Caller.requester`) whose current scope
+  does not serve them acts in its child `for-<name>` (the name from the profile cache, `Scopes.names`; else
+  `for-<28 hex of the UUID>`), made on first use and serving them. So work done for a player sits in a scope of its
+  own, and their `/gm stop` takes exactly it. A stopped `for-` child opens again on the next call for the person once
+  its fence lifted; while fenced, the call is refused. At the depth limit the call stays in its scope.
 - **Persistence**: `<world>/almighty/scopes.json` (the tree, states, totals, joined minds and current scopes), written
   whole through `AtomicFiles` on its own thread at most once a second (`ScopeFile`), never on the server thread;
   GameTest keeps it in memory. A restart ends fences (their calls are gone), revives a stopped root and forgets joined
@@ -49,6 +54,9 @@ paused, stopped or undone as a whole. Package `scope/`.
   places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`). The fence lifts with
   `Scopes.lift(path)` (WP3: `host.stopped`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
   `GmServer.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
+  `Around.begin` reads the stop count before the acting scope, so a stop between the two fences the call. A bot's
+  login stages are futures with no current change: `Bots.spawn` captures scope and stop count itself and refuses (lease
+  released) before preparing chunks and before placing when the scope was stopped since;
   on lift, those acting in a stopped scope move to the nearest live scope above, and a stopped root is live again.
 - **Pause** (`scope pause|resume`): rules of the subtree skip their fires (`Rules.fire`), jobs with effects freeze
   (`Jobs.paused` takes the job: its agent paused by the owner or its scope paused), bot programs hold in place with
@@ -59,12 +67,16 @@ paused, stopped or undone as a whole. Package `scope/`.
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it
   (another requester's change still needs `undo.any`: a scope never widens rights; refused ones are listed in
   `failed`). The answer: `changes`, `reverted`, `conflicts` (kept: changed since), `failed`, `open`.
-- **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`), fenced until their next
-  line; feed `gm_stop {scopes, removed}`. **`/almighty stop [agent]`** (`GmServer.stop`): pauses the agent, then the
-  same stop for each of its roots (`Scopes.roots`: the roots whose principal acts through that agent; every agent's
-  but `agent:internal`).
-- Tests: `ScopesTest` (tree, current scope, serving, stop of a subtree only, fence and in-flight, lift, minds'
+- **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`: scopes opened `for`
+  them, their `for-` children, companion roots), fenced until their next line; feed `gm_stop {scopes, removed}`.
+  Others' work and the agent's own go on. **`/almighty stop [agent]`** (`GmServer.stop`): pauses the agent, then the
+  same stop for each of its roots (`Scopes.roots`: the roots whose principal acts through that agent, the agent set on
+  the first call even when `Scopes.serve` made the root; every agent's but `agent:internal`), then stops the bots it
+  controls (`bot.control` hands a bot to another agent; `bots_stopped`).
+- Tests: `ScopesTest` (tree, current scope, serving, `for-` children and their stop, fence and in-flight, lift, minds'
   trees, pause, list totals, persistence, select), `ToolsTest.scopeActionsAreMethods`; GameTest `GmScopeGameTests`
   (stop in one tick removes the rule, job, bot and area of the subtree and not a sibling's; a build in flight after the
   stop places nothing; pause freezes a rule and a job and resume continues; a scope's undo reverts only its changes;
-  `/gm stop` of A stops A's companion and not B's, fence until A's next line), `GmAuditGameTests.stopEndsJobsRulesAndBots`.
+  `/gm stop` of A stops A's companion and not B's, fence until A's next line), `GmAuditGameTests.stopEndsJobsRulesAndBots`,
+  `GmStatusGameTests.stopTouchesOnlyThatPlayersWork` (no scope opened: `/gm stop` cancels Alex's build, Bob's and the
+  agent's own go on).

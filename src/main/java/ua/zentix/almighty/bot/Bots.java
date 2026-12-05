@@ -123,6 +123,8 @@ public final class Bots {
         String by = caller.name();
         // The scope of the call that spawns it, while it is still known (the login continues in later stages).
         String scope = gm.scopes().here();
+        // And the stop count then: the login stages run as futures, where no change is current to fence them.
+        long seq = gm.scopes().seq();
         return gm.onMain(() -> {
             check(spec, caller);
             // The first minute up front: an agent whose bot minutes are used up gets 429 before anything loads.
@@ -135,11 +137,14 @@ public final class Bots {
                                 : profile.flatMap(p -> Mc.properties(p).get("textures").stream().findFirst())))
                 .thenCompose(textures -> gm.onMain(() -> {
                     check(spec, caller);
+                    if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
                     return prepare(spec);
                 }).thenCompose(ready -> ready).thenCompose(lease -> gm.onMain(() -> {
                     Bot bot;
                     try {
                         check(spec, caller);
+                        // A stop of its scope while the bot was on its way: it never logs in.
+                        if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
                         bot = place(spec, textures.orElse(null));
                         bot.spawner = by;
                         bot.scope = scope;

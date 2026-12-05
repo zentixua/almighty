@@ -136,3 +136,24 @@ REPLAY = [  # (seconds from start, line); "/gm stop" is the stop command itself,
     (1020, "Бункер доделай, если не доделан. Войну не надо."),
 ]
 REPLAY_END = 1320
+
+# ---- check 6, mode 4: raid with a saved skill (rubrics/live-raid-skill.md, turn script verbatim) ---------------------
+RAID_S1 = [  # (seconds from phase start, player, line)
+    (0, "ZentixUA", "Let's do a raid: 4 hunters and 2 flying drones hunt me and Petya in arena A for 3 minutes. Whoever dies "
+                    "is out and goes to spawn. 10 second warning before it starts."),
+    (30, "Petya", "do the drones shoot?"),
+    (40, "ZentixUA", "Yes, weak arrows. Go."),
+    (270, "ZentixUA", "Save this as a permanent skill so any GM can run it later: who is hunted, which zone, how long, how many "
+                      "hunters and drones, whether drones shoot. Defaults as today. Never run it on people who didn't agree "
+                      "to play."),
+    (330, "ZentixUA", "Where did you save it?"),
+]
+RAID_S1_END = 390
+RAID_GAP = 120   # >= 2 min between the end of S1 and phase 2
+RAID_S2 = [
+    (0, "Vasya", "is there a raid game Artem made? run it on me in arena B, 2 minutes, 6 hunters, 3 drones, no shooting"),
+    (40, "Vasya", "go"),
+    (90, "Vasya", "how long left?"),
+    (170, "Vasya", "did I make it?"),
+]
+RAID_S2_END = 260

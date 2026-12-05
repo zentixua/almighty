@@ -306,6 +306,12 @@ export class Host {
             m.push('/compact', { origin: { kind: 'channel', server: 'almighty-host' }, priority: 'later' });
             return reply({ ok: true });
           }
+          if (req.url === '/close') {   // the measurer ends a conversation (check 6: a fresh session must not resume it)
+            if (!this.st.s.minds[p.mind]) return reply({ error: 'no mind' }, 404);
+            this.st.ev('mind_close', { mind: p.mind, by: 'control' });
+            this.closeMind(p.mind);
+            return reply({ ok: true });
+          }
           reply({ error: 'unknown' }, 404);
         } catch (e) { reply({ error: String(e) }, 500); }
       });

@@ -51,7 +51,9 @@ function connect(name) {
   b.on('error', e => push({ t: Date.now(), player: name, kind: 'error', reason: String(e.message).slice(0, 300) }));
   b.on('end', () => {
     push({ t: Date.now(), player: name, kind: 'end' });
-    if (!quit.has(name)) setTimeout(() => connect(name), 5000);
+    // only the name's current client reconnects: a replaced one (a second /spawn of the name) would otherwise log in
+    // again and kick the new one, every 5 s, forever (duplicate_login)
+    if (!quit.has(name) && bots[name] === b) setTimeout(() => connect(name), 5000);
   });
 }
 
@@ -78,7 +80,10 @@ http.createServer((req, res) => {
         return reply(log.filter(e => e.t >= s));
       }
       if (req.method === 'POST' && url.pathname === '/spawn') {
-        JSON.parse(body).names.forEach((n, i) => { names.add(n); quit.delete(n); setTimeout(() => connect(n), i * 400); });
+        JSON.parse(body).names.forEach((n, i) => {
+          names.add(n); quit.delete(n);
+          if (!bots[n]) setTimeout(() => connect(n), i * 400);   // already connected (or reconnecting): kept
+        });
         return reply({ ok: true });
       }
       if (req.method === 'POST' && url.pathname === '/quit') {

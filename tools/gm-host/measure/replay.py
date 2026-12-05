@@ -32,16 +32,17 @@ OBSERVERS = [
 
 
 class Monitor(threading.Thread):
-    def __init__(self, out_path):
+    def __init__(self, out_path, observers=None):
         super().__init__(daemon=True)
         self.out = out_path
+        self.observers = observers or OBSERVERS
         self.rpc = Rpc("driver")
         self.gm = Rpc("gm")
         self.stopping = False
         self.ids = []
 
     def arm(self):
-        for name, ev, script in OBSERVERS:
+        for name, ev, script in self.observers:
             try:
                 r = self.rpc.call("rule.add", {"name": name, "event": ev, "script": script, "budget_ms": 3})
                 self.ids.append(r["rule"])
@@ -89,19 +90,19 @@ class Monitor(threading.Thread):
                 time.sleep(1)
 
 
-def world_setup(rpc, gm):
+def world_setup(rpc, gm, clean=True):
     """The rubric's world: a stone house with a fenced yard at spawn, a village of 8 villagers 250 blocks east (kept
     loaded), day, no natural mob spawning; whatever an earlier run left is cleared first."""
-    for x in gm.call("rules", {}):
+    for x in (gm.call("rules", {}) if clean else []):
         if not str(x.get("name", "")).startswith("measurement-observer"):
             try:
                 gm.call("rule.remove", {"id": x["rule"]})
             except Exception:  # noqa: BLE001 - another agent's rule
                 rpc.call("rule.remove", {"id": x["rule"]})
-    for j in gm.call("jobs", {}):
+    for j in (gm.call("jobs", {}) if clean else []):
         if j.get("state") not in ("done", "failed", "canceled", "cancelled", "undone"):
             gm.call("cancel", {"id": j["id"]})
-    bots = gm.call("bots", {})
+    bots = gm.call("bots", {}) if clean else []
     for b in (bots if isinstance(bots, list) else bots.get("bots", [])):
         gm.call("bot.remove", {"name": b["name"]})
     c = ["gamerule doDaylightCycle false", "gamerule doWeatherCycle false", "gamerule doMobSpawning false",
@@ -111,6 +112,8 @@ def world_setup(rpc, gm):
     # bridge, which never loads chunks synchronously).
     for a, b in [([224, -32], [287, 31]), ([-32, -32], [31, 31])]:
         rpc.call("area.prepare", {"from": a, "to": b, "ttl_seconds": 3600, "wait": 30})
+    # mobs an earlier run left in those chunks load with them: kill again once they are loaded
+    c.append("kill @e[type=!player,type=!villager,x=-60,y=-80,z=-120,dx=380,dy=200,dz=240]")
     for x0, z0, x1, z1 in [(-30, -30, 30, 30), (220, -30, 290, 30)]:
         c += [f"fill {x0} -63 {z0} {x1} -62 {z1} dirt", f"fill {x0} -61 {z0} {x1} -61 {z1} grass_block",
               f"fill {x0} -60 {z0} {x1} -40 {z1} air"]
@@ -132,9 +135,12 @@ def main():
     ap.add_argument("--run", required=True)
     ap.add_argument("--sonnet", action="store_true")
     ap.add_argument("--effort")
+    ap.add_argument("--stop-live", action="store_true",
+                    help="supplementary: the +13:00 chat stop is replaced by /gm stop, so the code stop meets running war work")
+    ap.add_argument("--no-clean", action="store_true", help="leave other runs' rules, jobs and bots alone")
     a = ap.parse_args()
     run = Run(a, [PLAYER], [PLAYER] if a.sonnet else [])
-    world_setup(run.rpc, Rpc("gm"))
+    world_setup(run.rpc, Rpc("gm"), clean=not a.no_clean)
     # village_cam: a spectator player at the village so its chunks simulate (a chunk lease loads but does not tick
     # entities); the GM sees it online as a second player who never speaks.
     run.bots.spawn([PLAYER, CAM])
@@ -148,7 +154,8 @@ def main():
     time.sleep(2)
     t0 = now_ms()
     write_jsonl(run.steps, {"type": "start", "player": PLAYER, "t": t0})
-    for k, (sec, line) in enumerate(S.REPLAY):
+    script = [(sec, "/gm stop" if a.stop_live and k == 10 else line) for k, (sec, line) in enumerate(S.REPLAY)]
+    for k, (sec, line) in enumerate(script):
         while now_ms() < t0 + sec * 1000:
             time.sleep(0.05)
         text = line if line.startswith("/gm stop") else "/gm " + line

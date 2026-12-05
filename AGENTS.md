@@ -27,8 +27,8 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
   interface (`en_us`/`ru_ru`). No mixing inside one file.
 - **Delete boldly.** The mod is unreleased: no legacy paths, migrations or backward compatibility. Replace, then delete
   what the new way makes dead (code, settings, docs, tests).
-- **Universality.** Widen a general mechanism (a row in the rights table, a kind in the effect tables, a lever an agent
-  already has) instead of adding a narrow special case for one scenario.
+- **Mechanism, not policy** (VISION principle 1). Widen a general mechanism (a row in the rights table, a kind in the
+  effect tables, a lever an agent already has) instead of adding a narrow special case for one scenario or mode.
 - **Quality over speed:** build, unit tests, GameTest and a diff review before delivery. Merge your own ready PR after
   green CI and one review round by a model that did not write the code (only serious errors block).
 - **Public steps need Artem's own word:** GitHub releases, Modrinth, CurseForge, anything public.

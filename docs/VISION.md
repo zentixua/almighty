@@ -1,6 +1,6 @@
 # Almighty product vision
 
-Agreed with Artem on 01.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
+Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
 [archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
 as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
 
@@ -27,13 +27,13 @@ should do.
 ## Principles
 
 1. **Mechanism, not policy.** Almighty gives the agent a minimal, complete (expressive), orthogonal set of
-   general-purpose primitives (mechanisms); every game mode and communication mode (a nightly omen, help for one
-   player, a war, a build battle, a team chat, an escort squadron) is policy the agent composes from them on people's
-   words, the way Claude Code composes any program from Read/Write/Edit/Bash/Grep/Agent and has no "write a website"
+   general-purpose primitives (mechanisms: the core levers of layer 1); every game mode and communication mode (a
+   nightly omen, help for one player, a war, a build battle, a team chat, an escort squadron) is policy the agent
+   composes from them on people's words, the way Claude Code composes any program from Read/Write/Edit/Bash/Grep/Agent and has no "write a website"
    tool. So no tool, setting or architecture part exists for one mode or scenario. Code exists only for what the model
    cannot guarantee (rights, undo, server stability) or cannot reach with the primitives. A new primitive only when no
-   composition of the existing ones can express a need, or it prevents errors; it must not overlap one that exists.
-   (Agreed with Artem on 05.12.2026.)
+   composition of the existing ones can express a need; a guarded form of an existing primitive (safety, budget,
+   undo) only when it names the error it prevents. No two primitives overlap in what they can express.
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
    in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
    does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.

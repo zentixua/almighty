@@ -105,7 +105,7 @@ Steps at point (a):
 
 | Principle | Maps to | Target state |
 |---|---|---|
-| P1 Universal, no scenario mechanisms | C7 + C2 data kinds | Every scenario-bound mechanism in §3 is absorbed into a lever, a kind or a row. New lever only with a written reason. |
+| P1 Mechanism, not policy | C7 + C2 data kinds | Every scenario- or mode-bound mechanism in §3 is absorbed into a lever, a kind or a row. A new lever only when no composition expresses the need, or as a guarded form naming the error it prevents. |
 | P2 No hard-wired bans; only two hard rules | C3 defaults + the closed hard list (§1) | ~30 product constants become named defaults in the profile/policy (`[defaults]` / `how_much` rows); stability caps stay in one named list. "Others' property" closed by default through owned zones and claims (ADR-14). |
 | P3 Rights come from who speaks | C1 | Kept; click teleport bypass closed; system wakes act with the creator's rights. |
 | P4 Within rights at once; above: one line who can allow | C3 outcomes | Refusals keep `missing`, `who_can_allow`, `plain`; ask_admin and ownerAsk merge into the `ask on_refuse → whom` column. |

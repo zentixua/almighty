@@ -64,10 +64,11 @@ public final class ChatActions {
 
     /**
      * A minted button. {@code call}: a deferred call's {@code {tool, args, method, params, label}} (null for the markup
-     * kinds); {@code ttl}: how long it works, in ms.
+     * kinds); {@code ttl}: how long it works, in ms; {@code scope}: the scope its line was said in ({@code scope/Scopes}):
+     * a click acts there, a pause of it refuses clicks, a stop of it expires the button.
      */
     public record Action(String id, Markup.Spec spec, Caller caller, Set<UUID> recipients, Set<UUID> used, long created, long journalUpTo,
-                         JsonObject call, long ttl) {}
+                         JsonObject call, long ttl, String scope) {}
 
     /** Teleport the clicking player: {@code x y z [dimension]}, absolute numbers only. */
     static final Kind TP = new Kind() {
@@ -274,7 +275,8 @@ public final class ChatActions {
             JsonArray newest = gm.journal().list(1);
             if (!newest.isEmpty()) upTo = newest.get(0).getAsJsonObject().get("id").getAsLong();
         }
-        Action a = new Action(id, spec, caller, Set.copyOf(recipients), ConcurrentHashMap.newKeySet(), now, upTo, call, ttl);
+        Action a = new Action(id, spec, caller, Set.copyOf(recipients), ConcurrentHashMap.newKeySet(), now, upTo, call, ttl,
+                gm != null ? gm.scopes().here() : null);
         ACTIONS.put(id, a);
         newest = a;
         return id;
@@ -307,6 +309,11 @@ public final class ChatActions {
             source.sendFailure(GmMessages.get("almighty.markup.not_yours", lang));
             return 0;
         }
+        // Its scope paused (scope pause): the click is refused, not used up; it works again after resume.
+        if (gm.scopes().paused(action.scope())) {
+            source.sendFailure(GmMessages.get("almighty.markup.paused", lang));
+            return 0;
+        }
         if (!action.used().add(player.getUUID())) {
             source.sendFailure(GmMessages.get("almighty.markup.used", lang));
             return 0;
@@ -327,7 +334,8 @@ public final class ChatActions {
         params.addProperty("for", t.id());
         MinecraftServer server = source.getServer();
         try {
-            gm.dispatch().invoke(caller, method, params).whenComplete((result, error) -> server.execute(() -> {
+            // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one.
+            ua.zentix.almighty.scope.Scopes.within(action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
                 Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
                 // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
                 // while the call waits for a confirmation, which runs it later with the same ticket.
@@ -379,6 +387,23 @@ public final class ChatActions {
             default -> Component.literal(dim);
         };
         return GmMessages.get("almighty.markup.place_in", lang, xyz, where);
+    }
+
+    /** Live buttons by id, with the scope each was minted in (a scope's list). */
+    public static Map<String, String> scoped() {
+        long now = clock.getAsLong();
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Action a : ACTIONS.values()) if (a.scope() != null && a.created() + TTL_MS >= now) out.put(a.id(), a.scope());
+        return out;
+    }
+
+    /** A scope's stop: its buttons expire now (a click says so); their ids. */
+    public static List<String> expireIn(java.util.function.Predicate<String> in) {
+        List<String> ids = new java.util.ArrayList<>();
+        for (Action a : List.copyOf(ACTIONS.values())) {
+            if (in.test(a.scope()) && ACTIONS.remove(a.id()) != null) ids.add(a.id());
+        }
+        return ids;
     }
 
     /** Forget every button (tests; otherwise buttons end by their time). */

@@ -221,7 +221,7 @@ public final class GmLimitsGameTests {
             // A player granted engine (the LuckPerms path) asks for a script: it runs below owner, so 50 ms at most.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
             Nodes.handler((player, node) -> player.equals(alex.getUUID()) && node == Node.ENGINE ? Boolean.TRUE : null);
-            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm count forever please");
             String t = null;
             for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
@@ -250,7 +250,7 @@ public final class GmLimitsGameTests {
 
     /** A ticket from the player's own /gm message (friends, identity proxy: a verified member). */
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();

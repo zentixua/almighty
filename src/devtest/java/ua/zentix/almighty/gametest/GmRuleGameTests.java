@@ -58,7 +58,7 @@ public final class GmRuleGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm keep my blocks");
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
@@ -131,7 +131,7 @@ public final class GmRuleGameTests {
         java.nio.file.Files.writeString(pack.resolve("data/e62/function/hello.mcfunction"), "say hello from a pack\n");
         ServerPlayer p = player(h, "reload-p", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
         call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
                 + "\"then\":[\"emit\"],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
@@ -534,7 +534,7 @@ public final class GmRuleGameTests {
                 if (!r.has("lease") || r.get("lease").isJsonNull()) break;
                 if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
             }
-            long feedBefore = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            long feedBefore = gm.streams().last();
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
                     Gt.BREAK_EVENT));
             for (int i = 0; i < 10; i++) {
@@ -577,7 +577,7 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         try {
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
                     + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
@@ -642,7 +642,7 @@ public final class GmRuleGameTests {
         java.util.Set<String> kept = gm.pause().agents();
         try {
             call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\"}");
-            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             gm.pause().pause("gm");
             breaks(h, at, p);
             check(emits(gm, after) == 0, "a paused agent's rule ran");
@@ -663,7 +663,7 @@ public final class GmRuleGameTests {
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
             call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
-            after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            after = gm.streams().last();
             var commands = h.getLevel().getServer().getCommands();
             commands.performPrefixedCommand(p.createCommandSourceStack(), "msg rule-watcher a secret");
             commands.performPrefixedCommand(p.createCommandSourceStack(), "list");

@@ -24,10 +24,11 @@ import java.util.concurrent.CompletableFuture;
  * a person was shown ({@code to/<p>}) by its sender and the agent serving that person's open request; both by
  * holders of {@code observe.lines} (a rights-table row, admin by default), and a line with no agent (a control such as
  * {@code gm_stop}) by every agent that person may reach. A mind's inbox ({@code mind/<m>}) by that mind and the
- * note's sender. Everything a player wrote only from players who may reach the reader (its trust floor), and where
- * other players are ({@code game/*}, {@code chat}) only with {@code observe.players}, as the feed was read. The rest
- * ({@code server}, {@code system}, {@code clock}, {@code out/*}, {@code file/*}) by every agent holding
- * {@code knowledge}. In-process callers read everything.
+ * note's sender. A file's change ({@code file/<path>}) by whoever may read the file ({@code FileAccess.mayRead} with
+ * its readers when it changed). Everything a player wrote only from players who may reach the reader (its trust
+ * floor), and where other players are ({@code game/*}, {@code chat}) only with {@code observe.players}. The rest
+ * ({@code server}, {@code system}, {@code out/*}) by every agent holding {@code knowledge}. In-process callers read
+ * everything.
  */
 final class ApiStreams {
     /** The streams {@code events} reads when none are named. */
@@ -45,17 +46,8 @@ final class ApiStreams {
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
         List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
         boolean done = a.bool("done", false);
-        // ADR-11: the harness's own privacy word for the request this line answers (raises the flag, never lowers).
-        String kind = Api.keepPrivate(a, a.caller().requester());
         Streams.Source source = Streams.Source.of(a.caller());
-        CompletableFuture<JsonElement> sent = gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source, done));
-        if (kind == null) return sent;
-        String request = Api.requestOf(gm, a, a.caller().requester());
-        // Raised once the lines went out: a refused say (an unknown player, a bad style) changes nothing.
-        return sent.thenApply(r -> {
-            Api.flagPrivate(gm, a.caller().requester(), request, kind);
-            return r;
-        });
+        return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source, done));
     }
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
@@ -116,6 +108,7 @@ final class ApiStreams {
         // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
+        ua.zentix.almighty.documents.FileAccess.Who files = gm.who(a);
         return e -> {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
@@ -137,6 +130,12 @@ final class ApiStreams {
                 }
                 case "mind" -> {
                     if (!sent && (mind == null || !stream.substring(5).equalsIgnoreCase(mind))) return null;
+                }
+                case "file" -> {
+                    // A file's change only to those who may read the file (its readers when it changed).
+                    ua.zentix.almighty.documents.FileAccess.Meta meta = e.get("meta") instanceof JsonObject m
+                            ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
+                    if (!ua.zentix.almighty.documents.FileAccess.mayRead(files, meta)) return null;
                 }
                 default -> {
                 }

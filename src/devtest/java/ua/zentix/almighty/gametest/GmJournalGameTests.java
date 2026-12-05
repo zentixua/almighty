@@ -46,7 +46,7 @@ public final class GmJournalGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, net.minecraft.server.level.ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (var e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();

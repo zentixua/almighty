@@ -1,0 +1,139 @@
+// Settings: defaults, then an optional host.toml (or .json), then environment variables. An unknown key is an error.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse as parseToml } from 'smol-toml';
+
+export interface Config {
+  /** The bridge, without a path (`/rpc` and `/mcp` are added). */
+  url: string;
+  /** The host agent's token file; `ALMIGHTY_TOKEN` in the environment wins. */
+  token_file: string;
+  /** Local state (cursor, task sets, spend window) and each mind's working directory. */
+  state_dir: string;
+  /** Live Claude Code processes at once (0: no cap); past it the least recently used idle mind is parked. */
+  max_live: number;
+  /** US dollars per sliding hour over every mind (0: none). Reached: no new turn starts, background tasks stop. */
+  budget_usd_per_hour: number;
+  /** A mind whose model the mod leaves empty gets this one. */
+  default_model: string;
+  /** A mind whose effort the mod leaves empty gets this one (measured: low for conversations). */
+  effort: string;
+  /** The mod names models by family; these are the ids Claude Code is started with. */
+  models: Record<string, string>;
+  /** The Almighty plugin (skills, the `worker` subagent), loaded by path. */
+  plugin_dir: string;
+  /** Time zone of the envelope clock (IANA name); empty: the host's own. */
+  time_zone: string;
+  /** The name the bridge counts this host by (`X-Almighty-Worker`). */
+  worker: string;
+  /** Seconds one `host.poll` may wait for news. */
+  poll_wait_s: number;
+  /** Seconds no new turn starts after the provider's rate limit or overload, when the provider names no reset time. */
+  model_limit_pause_s: number;
+}
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+export function defaults(): Config {
+  return {
+    url: 'http://127.0.0.1:25650',
+    token_file: '',
+    state_dir: path.join(os.homedir(), '.local', 'state', 'almighty-gm-host'),
+    max_live: 8,
+    budget_usd_per_hour: 0,
+    default_model: 'opus',
+    effort: 'low',
+    models: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' },
+    // dist/src/config.js → the repository's plugin/almighty
+    plugin_dir: path.resolve(HERE, '..', '..', '..', '..', '..', 'plugin', 'almighty'),
+    time_zone: '',
+    worker: 'host',
+    poll_wait_s: 25,
+    model_limit_pause_s: 30,
+  };
+}
+
+const ENV: Record<string, keyof Config> = {
+  ALMIGHTY_URL: 'url',
+  ALMIGHTY_TOKEN_FILE: 'token_file',
+  ALMIGHTY_HOST_STATE_DIR: 'state_dir',
+  ALMIGHTY_HOST_MAX_LIVE: 'max_live',
+  ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: 'budget_usd_per_hour',
+  ALMIGHTY_HOST_PLUGIN_DIR: 'plugin_dir',
+};
+
+export class ConfigError extends Error {}
+
+function apply(cfg: Config, src: Record<string, unknown>, where: string) {
+  const base = defaults();
+  for (const [k, v] of Object.entries(src)) {
+    if (!(k in base)) throw new ConfigError(`${where}: unknown setting "${k}"`);
+    const key = k as keyof Config;
+    const want = typeof base[key];
+    if (key === 'models') {
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: models must be a table`);
+      for (const [f, id] of Object.entries(v)) {
+        if (typeof id !== 'string' || !id) throw new ConfigError(`${where}: models.${f} must be a model id`);
+        cfg.models[f] = id;
+      }
+    } else if (want === 'number') {
+      const n = typeof v === 'string' ? Number(v) : v;
+      if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw new ConfigError(`${where}: ${k} must be a number ≥ 0`);
+      (cfg as any)[key] = n;
+    } else {
+      if (typeof v !== 'string') throw new ConfigError(`${where}: ${k} must be a string`);
+      (cfg as any)[key] = v;
+    }
+  }
+}
+
+/** Reads the settings: `file` (TOML, or JSON by its extension) when given, then the environment. */
+export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = process.env): Config {
+  const cfg = defaults();
+  if (file) {
+    const text = fs.readFileSync(file, 'utf8');
+    let data: Record<string, unknown>;
+    try {
+      data = file.endsWith('.json') ? JSON.parse(text) : (parseToml(text) as Record<string, unknown>);
+    } catch (e) {
+      throw new ConfigError(`${file}: ${(e as Error).message}`);
+    }
+    apply(cfg, data, file);
+  }
+  const fromEnv: Record<string, unknown> = {};
+  for (const [name, key] of Object.entries(ENV)) if (env[name]) fromEnv[key] = env[name];
+  apply(cfg, fromEnv, 'environment');
+  cfg.url = cfg.url.replace(/\/+$/, '');
+  if (cfg.time_zone) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: cfg.time_zone });
+    } catch {
+      throw new ConfigError(`time_zone: unknown zone "${cfg.time_zone}"`);
+    }
+  }
+  return cfg;
+}
+
+/** The host agent's token: `ALMIGHTY_TOKEN`, else the token file. */
+export function readToken(cfg: Config, env: NodeJS.ProcessEnv = process.env): string {
+  if (env.ALMIGHTY_TOKEN) return env.ALMIGHTY_TOKEN.trim();
+  if (!cfg.token_file) throw new ConfigError('no token: set token_file (or ALMIGHTY_TOKEN_FILE, ALMIGHTY_TOKEN)');
+  return fs.readFileSync(cfg.token_file, 'utf8').trim();
+}
+
+/** The model id a mind is started with: the mod's family name mapped by `models`, a full id as it is. */
+export function modelId(cfg: Config, model: string | undefined): string {
+  const m = (model || cfg.default_model).trim();
+  return cfg.models[m] ?? m;
+}
+
+/** Which credential Claude Code will use, as its own order decides (never the secret). */
+export function authMode(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return 'a cloud provider';
+  if (env.ANTHROPIC_AUTH_TOKEN) return 'a gateway token (ANTHROPIC_AUTH_TOKEN)';
+  if (env.ANTHROPIC_API_KEY) return 'API credits (ANTHROPIC_API_KEY)';
+  if (env.CLAUDE_CODE_OAUTH_TOKEN) return 'a subscription token (CLAUDE_CODE_OAUTH_TOKEN, claude setup-token)';
+  return 'the login of this user (claude login), if there is one';
+}

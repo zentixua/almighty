@@ -8,8 +8,9 @@ import java.util.Locale;
  * at its default role, which is data (E2.3, {@link #defaultRole}).
  */
 public enum Node {
-    KNOWLEDGE("knowledge", "read notes, the catalog and the event feed"),
-    NOTES_WRITE("notes.write", "write world notes"),
+    KNOWLEDGE("knowledge", "read files (the manual, the catalog, the world's files) and the event feed"),
+    // WP5: the world's file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
+    FILES_WRITE("files.write", "write, undo and purge the world's files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
     // C3: people's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
@@ -50,7 +51,6 @@ public enum Node {
     FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),
     FILE_WORLD("file.world", "choose the world's profile, world.toml (one that grants still waits for the owner's click)"),
     FILE_NORMS("file.norms", "write the house norms, norms.md"),
-    FILE_NOTES("file.notes", "write the owner's server notes, notes/<name>.md"),
     FILE_ROLES("file.roles", "write a game master's role, roles/<agent>.md"),
     FILE_SETTINGS("file.settings", "change the mod's settings file, settings.toml (the owner's defaults)"),
     FILE_SCRIPTS("file.scripts", "read and write scripts (they run only after the owner approves them)"),

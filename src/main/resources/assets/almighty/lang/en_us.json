@@ -217,6 +217,7 @@
   "almighty.markup.undo.hover": "Click: undo the last thing made for you",
   "almighty.markup.expired": "This button has expired.",
   "almighty.markup.not_yours": "This button was sent to someone else.",
+  "almighty.markup.paused": "This button waits: its game is paused.",
   "almighty.markup.used": "You have already used this button.",
   "almighty.markup.players_only": "Only the player who got this button can use it.",
   "almighty.markup.no_place": "That place does not exist on this server.",

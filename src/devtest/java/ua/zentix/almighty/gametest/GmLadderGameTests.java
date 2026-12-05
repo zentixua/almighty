@@ -46,7 +46,7 @@ public final class GmLadderGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm please build");
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();

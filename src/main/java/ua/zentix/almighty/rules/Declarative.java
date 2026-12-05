@@ -37,15 +37,28 @@ public final class Declarative {
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
     private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
 
-    /** Who a rule acts for: an agent unasked ({@code player} null), a player's request, or the owner ({@code agent} null). */
-    public record Creator(String agent, UUID player, String name) {
-        public static final Creator OWNER = new Creator(null, null, null);
+    /**
+     * Who a rule acts for: an agent unasked ({@code player} null), a player's request, or the owner ({@code agent} null);
+     * and the scope it joined ({@code scope/Scopes}; null: none, the console's), which a stop or pause of that scope
+     * reaches. The scope never changes who the rule acts for.
+     */
+    public record Creator(String agent, UUID player, String name, String scope) {
+        public static final Creator OWNER = new Creator(null, null, null, null);
+
+        public Creator(String agent, UUID player, String name) {
+            this(agent, player, name, null);
+        }
+
+        public Creator in(String scope) {
+            return new Creator(agent, player, name, scope);
+        }
 
         public JsonObject json() {
             JsonObject o = new JsonObject();
             if (agent != null) o.addProperty("agent", agent);
             if (player != null) o.addProperty("player", player.toString());
             if (name != null) o.addProperty("name", name);
+            if (scope != null) o.addProperty("scope", scope);
             return o;
         }
 
@@ -54,7 +67,8 @@ public final class Declarative {
             JsonObject o = e.getAsJsonObject();
             return new Creator(o.has("agent") ? o.get("agent").getAsString() : null,
                     o.has("player") ? UUID.fromString(o.get("player").getAsString()) : null,
-                    o.has("name") ? o.get("name").getAsString() : null);
+                    o.has("name") ? o.get("name").getAsString() : null,
+                    o.has("scope") ? o.get("scope").getAsString() : null);
         }
 
         public String describe() {

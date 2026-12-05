@@ -95,12 +95,7 @@ public final class GmScriptGameTests {
     }
 
     private static long feedEnd(GmServer gm) {
-        try {
-            return gm.streams().read(0, 4096, 0).get("next").getAsLong();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new GameTestAssertException("feed interrupted");
-        }
+        return gm.streams().last();
     }
 
     /** Feed event after {@code after} with this type and rule matching the predicate; null if absent. */

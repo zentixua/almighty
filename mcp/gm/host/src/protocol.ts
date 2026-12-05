@@ -1,0 +1,92 @@
+// The host protocol (contract C5): what the mod sends the host agent over `/rpc` and what the host answers. The mod
+// owns routing, scopes, files, the fence and the inbox; these types are the whole of what crosses to the host.
+
+/** One live mind as `host.minds` lists it and an `open` item carries it. */
+export interface MindInfo {
+  name: string;
+  /** The mind's own bearer token for `/mcp` (C1). Never logged. */
+  token: string;
+  brief: string;
+  /** `opus`, `sonnet`, `haiku` or a full model id. Empty: the host's default. */
+  model?: string;
+  effort?: string;
+  drop?: string[];
+  delivery?: 'live' | 'batch';
+  batch_s?: number;
+  session_id?: string | null;
+  scope?: string;
+}
+
+/** Who a delivery is from, stamped by the mod (C3 `source`). */
+export interface Source {
+  kind: string;
+  name?: string;
+}
+
+/** An effect already made for a delivery before a restart (C4 redelivery). */
+export interface Effect {
+  summary: string;
+}
+
+export type Item =
+  | ({ kind: 'open' } & MindInfo)
+  | ({ kind: 'set'; mind: string } & Partial<Omit<MindInfo, 'name'>>)
+  | { kind: 'close'; mind: string; reason?: string }
+  | Delivery
+  | Stop;
+
+/** A person's own line (`line`) or a note from a rule, another mind, a timer or the server (`note`). */
+export interface Delivery {
+  kind: 'line' | 'note';
+  mind: string;
+  /** `d<seq>`: acked with `host.ack` when the turn that read it ended. */
+  delivery: string;
+  source: Source;
+  /** How a person's line came in: chat, gm, voice, click. */
+  via?: string;
+  /** Server time of the event, epoch ms. */
+  time: number;
+  text: string;
+  /** Delivered before a host or server restart and not acked then. */
+  redelivered?: boolean;
+  effects?: Effect[];
+}
+
+/** A person's `/gm stop` (or a scope stop) reaching this mind. The mod has already fenced it and turned its work off. */
+export interface Stop {
+  kind: 'stop';
+  mind: string;
+  /** Stop id, echoed in `host.stopped`. */
+  stop: string;
+  by?: string;
+  time: number;
+  /** The mod's account of what it turned off. */
+  text: string;
+}
+
+export interface PollResult {
+  next: number;
+  items: Item[];
+}
+
+export interface Task {
+  id: string;
+  description: string;
+}
+
+/** `host.limit` reasons: `budget` (the host's hourly cap), `model_limit` (the provider's rate limit or overload),
+ * `limit` (no room under max_live), `failed` (the mind's process keeps failing to start or run). */
+export type LimitReason = 'budget' | 'model_limit' | 'limit' | 'failed';
+
+/** The host's side of C5, as the host calls it. `Bridge` implements it over HTTP; tests use a fake bridge server. */
+export interface HostApi {
+  poll(after: number | undefined, waitS: number): Promise<PollResult>;
+  minds(): Promise<MindInfo[]>;
+  session(mind: string, sessionId: string): Promise<void>;
+  ack(mind: string, delivery: string): Promise<void>;
+  report(mind: string, tasks: Task[], spendUsd: number): Promise<void>;
+  stopped(mind: string, stop: string): Promise<void>;
+  limit(reason: LimitReason, mind?: string, detail?: string): Promise<void>;
+  /** The base instruction every mind's system prompt appends. */
+  base(): Promise<string>;
+}

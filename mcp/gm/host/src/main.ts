@@ -1,0 +1,65 @@
+#!/usr/bin/env node
+// almighty-gm-host [--config host.toml] [--check]
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { query } from '@anthropic-ai/claude-agent-sdk';
+import { Bridge } from './bridge.js';
+import { authMode, loadConfig, readToken } from './config.js';
+import { Host } from './host.js';
+import { Store } from './state.js';
+
+async function main() {
+  const { values } = parseArgs({
+    options: { config: { type: 'string' }, check: { type: 'boolean', default: false }, help: { type: 'boolean' } },
+  });
+  if (values.help) {
+    console.log('almighty-gm-host [--config host.toml] [--check]   (README.md: settings and environment)');
+    return;
+  }
+  const cfg = loadConfig(values.config ?? process.env.ALMIGHTY_HOST_CONFIG);
+  const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
+  const auth = authMode();
+
+  if (values.check) {
+    let ok = true;
+    const say = (good: boolean, what: string) => { ok &&= good; console.log(`${good ? 'ok  ' : 'FAIL'} ${what}`); };
+    try {
+      const minds = await bridge.minds();
+      say(true, `bridge ${cfg.url}: host protocol answers, ${minds.length} live mind(s)`);
+    } catch (e) {
+      say(false, `bridge ${cfg.url}: ${(e as Error).message}`);
+    }
+    try {
+      say((await bridge.base()).length > 0, 'base instruction readable');
+    } catch (e) {
+      say(false, `base instruction: ${(e as Error).message}`);
+    }
+    say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
+    console.log(`     models are paid with ${auth}`);
+    process.exitCode = ok ? 0 : 1;
+    return;
+  }
+
+  const store = new Store(cfg.state_dir);
+  const host = new Host(cfg, bridge, query, store);
+  store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth });
+  console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, models paid with ${auth}`);
+  let bye = false;
+  const stop = async () => {
+    if (bye) return;
+    bye = true;
+    store.ev('host_stop', {});
+    await host.shutdown();
+    await store.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  await host.run();
+}
+
+main().catch(e => {
+  console.error(`almighty-gm-host: ${(e as Error).message ?? e}`);
+  process.exit(1);
+});

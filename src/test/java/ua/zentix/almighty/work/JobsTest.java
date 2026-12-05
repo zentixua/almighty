@@ -102,7 +102,7 @@ class JobsTest {
     void pausedAgentsJobsWait() {
         AtomicLong t = new AtomicLong();
         Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
-        jobs.paused(a -> a.equals("a"));
+        jobs.paused(j -> j.agent().equals("a"));
         Units frozen = new Units(t, 10) {
             @Override
             public boolean effects() {

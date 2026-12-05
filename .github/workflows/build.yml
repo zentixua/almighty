@@ -34,8 +34,6 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: GM runner (mcp/gm/runner)
-        run: python3 -m unittest discover -s mcp/gm/runner/tests
       - name: Load test analysis (tools/loadtest)
         run: python3 -m unittest discover -s tools/loadtest/tests
       - name: Replay labels (tools/replay)
@@ -55,15 +53,11 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Chat channel syntax
-        working-directory: mcp/gm/almighty-chat
-        run: node --check almighty-chat.mjs
-
-      - name: Chat routing tests
-        working-directory: mcp/gm/almighty-chat
-        run: node --test
+      - name: GM host (mcp/gm/host)
+        working-directory: mcp/gm/host
+        run: npm ci && npm test
 
       - name: Nodes (versions/*)
         id: nodes

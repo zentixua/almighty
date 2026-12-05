@@ -16,7 +16,7 @@ agents about their content: [For mod and datapack authors](guide/for-mod-authors
 | `src/main/resources/assets/almighty/mcp/tools.json` | The MCP tools agents see; `docs/guide/tools.md` is generated from it |
 | `src/main/resources/data/almighty/almighty/notes/` | The notes shipped in the jar; `plugin/almighty/skills/` is generated from them |
 | `mcp/almighty.py` | Optional command line and stdio MCP relay |
-| `mcp/gm/` | Optional Claude Code kit: a chat channel that wakes the session when a player writes |
+| `mcp/gm/host/` | The GM host: one Claude Code session per mind the mod opens (Agent SDK, TypeScript) |
 | `plugin/almighty/` | The Almighty plugin (game master skills) for Claude Code, Codex, Cursor and VS Code |
 
 [AGENTS.md](../AGENTS.md) holds the contributor rules; [architecture/](architecture/) is the full developer guide:

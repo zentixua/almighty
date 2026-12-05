@@ -10,11 +10,11 @@ each addressed message until the owner has answered. Answering is optional: with
 act within the server's rights as a sensible newcomer would, without asking anyone for leave.
 
 ## The one question
-- First look: `status` (players, game mode, `profile`, `connection` problems), `notes {}` (mods, minigame and claim
-  plugins). Then ask the owner once, in their language, in one short line: "Tell me in two sentences what this
+- First look: `status` (players, game mode, `profile`, `connection` problems), `file {action: "list", path: "notes/"}` (mods,
+  minigame and claim plugins). Then ask the owner once, in their language, in one short line: "Tell me in two sentences what this
   server is and how you play." Do not send a questionnaire.
 - From the answer:
-  - Write the house norms with the owner's ticket: `notes {id: "server:norms", text, for}`. Use a few of the owner's
+  - Write the house norms with the owner's ticket: `file {action: "write", path: "norms.md", text, for}`. Use a few of the owner's
     own sentences, lightly cleaned, and keep any end time they gave. This applies at once and can be undone.
   - Pick the profile that fits: `creative-friends`, `survival-friends`, `rp`, `minigames`, `public`, `skyblock`
     (`call file {action: "read", path: "world.toml"}` shows the current one). Propose it with the owner's ticket:

@@ -148,7 +148,7 @@ public final class AlmightyCommand {
                         .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
-        // Scaling X1: the open requests, queued and leased, and the GM's memory.
+        // Scaling X1: the open requests, queued and leased.
         root.then(owner("requests").executes(c -> requests(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
@@ -164,9 +164,9 @@ public final class AlmightyCommand {
         com.google.gson.JsonObject d = gm.requests().describe();
         List<String> lines = gm.requests().lines();
         StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT,
-                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease. Memory: %s",
+                "Almighty requests: %d queued, %d leased; this run %d taken, %d closed, %d back after a lost lease.",
                 d.get("queued").getAsInt(), d.get("leased").getAsInt(), d.get("taken").getAsLong(), d.get("closed").getAsLong(),
-                d.get("requeued").getAsLong(), gm.memory().describe()));
+                d.get("requeued").getAsLong()));
         for (String l : lines.subList(0, Math.min(20, lines.size()))) out.append("\n").append(l);
         if (lines.size() > 20) out.append("\n… and ").append(lines.size() - 20).append(" more");
         source.sendSuccess(() -> Component.literal(out.toString()), false);
@@ -424,9 +424,9 @@ public final class AlmightyCommand {
     }
 
     /**
-     * {@code /almighty stop [agent]}: pause (kept across restarts), cancel the jobs (their changes close, so
-     * {@code /almighty undo} reverts them), stop the bots, turn the agent rules off. {@code /almighty resume} lifts the
-     * pause only.
+     * {@code /almighty stop [agent]}: pause (kept across restarts), then stop each of its scope roots: rules, jobs (their
+     * changes close, so {@code /almighty undo} reverts them), bots and their programs, prepared areas and buttons go
+     * now. {@code /almighty resume} lifts the pause only.
      */
     private static int stop(CommandSourceStack source, String agent) {
         GmServer gm = GmServer.of(source.getServer());
@@ -434,10 +434,13 @@ public final class AlmightyCommand {
         com.google.gson.JsonObject r = gm.stop(agent);
         gm.audit().owner(source.getTextName(), "stop", agent == null ? "all" : agent);
         String who = agent == null ? "every agent" : "agent " + agent;
-        int rules = r.getAsJsonArray("rules_off").size();
+        com.google.gson.JsonObject removed = r.getAsJsonObject("removed");
+        java.util.function.ToIntFunction<String> n = k -> removed.has(k) ? removed.getAsJsonArray(k).size() : 0;
         source.sendSuccess(() -> Component.literal("Stopped " + who + ": " + (r.has("restart_cancelled") ? "the pending server stop called off, " : "")
-                + r.get("jobs_cancelled").getAsInt() + " job(s) cancelled, "
-                + r.get("bots_stopped").getAsInt() + " bot(s) stopped, " + rules + " rule(s) off; paused until /almighty resume"
+                + n.applyAsInt("job") + " job(s) cancelled, " + n.applyAsInt("bot") + " bot(s) removed, "
+                + (r.get("bots_stopped").getAsInt() > 0 ? r.get("bots_stopped").getAsInt() + " controlled bot(s) stopped, " : "")
+                + n.applyAsInt("program") + " bot program(s) ended, " + n.applyAsInt("rule") + " rule(s) removed, "
+                + n.applyAsInt("area") + " area(s) released; paused until /almighty resume"
                 + (agent == null ? "" : " " + agent) + " (also after a restart). /almighty log" + (agent == null ? "" : " " + agent) + " shows its changes; /almighty undo <change> reverts one"), true);
         return 1;
     }
@@ -551,7 +554,7 @@ public final class AlmightyCommand {
                         + (scripts.isEmpty() ? "" : "; scripts to approve before they run: " + scripts + " (/almighty script approve <name>)")
                         + (why == null ? "; policy.toml now lists " + gm.policies().current().owners().size() + " owner(s): check them"
                                 : "; policy.toml refused, the previous policy stays: " + why)
-                        + ". Restart the server to load rules and memory.");
+                        + ". Restart the server to load rules.");
             } catch (ua.zentix.almighty.documents.Portable.Refused e) {
                 ok[0] = false;
                 return Component.literal("Not imported: " + e.getMessage());

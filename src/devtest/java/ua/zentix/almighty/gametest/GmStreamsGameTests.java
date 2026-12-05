@@ -239,6 +239,20 @@ public final class GmStreamsGameTests {
             Caller other = new Caller(AGENTS.get("spy"), "test", null, null, "other");
             check(gm.dispatch().invoke(other, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events").isEmpty(),
                     "another mind does not");
+            // file/<path>: a change only to those who may read the file.
+            long beforeFiles = gm.streams().last();
+            gm.dispatch().invoke(GM.withMind("scout"), "file", params("{\"action\":\"write\",\"path\":\"games/wp1-secret.md\",\"text\":\"the traitor is Bob\",\"readers\":[\"scout\"]}")).join();
+            gm.dispatch().invoke(GM.withMind("scout"), "file", params("{\"action\":\"write\",\"path\":\"games/wp1-open.md\",\"text\":\"the map\"}")).join();
+            String files = String.format(java.util.Locale.ROOT, "{\"streams\": [\"file/*\"], \"after\": %d}", beforeFiles);
+            List<String> spyFiles = new ArrayList<>(), scoutFiles = new ArrayList<>();
+            for (JsonElement e : gm.dispatch().invoke(SPY, "events", params(files)).join().getAsJsonObject().getAsJsonArray("events")) {
+                spyFiles.add(e.getAsJsonObject().get("stream").getAsString());
+            }
+            for (JsonElement e : gm.dispatch().invoke(scout, "events", params(files)).join().getAsJsonObject().getAsJsonArray("events")) {
+                scoutFiles.add(e.getAsJsonObject().get("stream").getAsString());
+            }
+            check(spyFiles.equals(List.of("file/games/wp1-open.md")), "a private file's change is hidden from others: " + spyFiles);
+            check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
         } finally {

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The gate: floor without a ticket, requester's rights capped by the ceiling with one, deny by default. */
 class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
-    static final List<String> METHODS = List.of("status", "notes", "players", "player", "entities", "command", "function", "say",
+    static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
             "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file", "web.read");
@@ -119,7 +119,13 @@ class GateTest {
         assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
-        assertEquals(Node.NOTES_WRITE, MethodNodes.node("notes", json("{\"id\":\"world:a\",\"text\":\"t\"}"), n -> false));
+        // WP5: the world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
+        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
+        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{}"), n -> false));
+        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
+        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
         assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
         assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));

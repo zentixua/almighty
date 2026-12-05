@@ -24,7 +24,7 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Moving Almighty to another server (VISION principle 6, ADR-7, E4.4): one zip of the owner's documents
- * ({@code config/almighty}) and the world's ({@code <world>/almighty}: house norms, profile, rules, notes, memory), never
+ * ({@code config/almighty}) and the world's ({@code <world>/almighty}: house norms, profile, rules, the file tree), never
  * a secret (agent tokens, the voice key, sign-in state) nor the journal (block records mean nothing elsewhere) nor
  * documents' histories. The manifest names the agents (so rules keep their creators) and the kind of UUIDs the server
  * uses ({@code online} or {@code offline}: an offline UUID comes from the name, an online one from Mojang, so moving
@@ -47,12 +47,13 @@ public final class Portable {
     static final Map<String, List<Pattern>> INCLUDE = Map.of(
             "config", List.of(Pattern.compile("policy\\.toml"), Pattern.compile("roles\\.json"), Pattern.compile("kind-grants\\.json"),
                     // Scripts travel, their approvals never: the owner of the new server approves the code they run there.
-                    Pattern.compile("notes/.+\\.md"), Pattern.compile("scripts/[^/]+\\.groovy"),
+                    Pattern.compile("scripts/[^/]+\\.groovy"),
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md"),
                     // G15: the owner's method defaults travel with the rest of the rights.
                     Pattern.compile("rights/[^/]+\\.json")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
-                    Pattern.compile("notes/.+\\.md"), Pattern.compile("memory/.+\\.json"), Pattern.compile("mutes\\.json"),
+                    // WP5: the game masters' file tree and each file's readers and writers travel together.
+                    Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
                     DATAPACK, Pattern.compile("packs\\.json"), BINARY),
@@ -159,7 +160,7 @@ public final class Portable {
             if (Files.isRegularFile(dir.resolve(COMMON))) out.add(COMMON);
             return out;
         }
-        try (Stream<Path> walk = Files.walk(dir, 6)) {
+        try (Stream<Path> walk = Files.walk(dir, 10)) {
             for (Path p : walk.filter(Files::isRegularFile).sorted().toList()) {
                 String rel = dir.relativize(p).toString().replace('\\', '/');
                 if (NEVER.matcher(rel).find()) continue;

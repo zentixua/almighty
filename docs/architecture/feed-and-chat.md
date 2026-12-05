@@ -79,8 +79,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `handoffAcknowledgedAtOnce`, `queuedOnlyAtLimit`). A
   build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
   its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
-  (`GmCommand.CONTROLS`): `/gm stop` cancels that player's requests' jobs and bot programs only (`Jobs.cancelFor`,
-  `Bot.stopFor`; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
+  (`GmCommand.CONTROLS`): `/gm stop` stops every scope that serves that player (work for a player acts in one, [scopes](scopes.md): its rules, jobs,
+  bots, programs, areas and buttons in one tick; the fence holds until their next line; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
   menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
   GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each
@@ -95,7 +95,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
   `named`, as `/gm @<agent>`; its `say` lines carry its display name, the server's own voice the default agent's;
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
-  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgentAndMemoryIsShared`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgent`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent

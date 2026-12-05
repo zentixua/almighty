@@ -88,12 +88,12 @@ public final class GmDocumentsGameTests {
     public static void undoOfAChangeRestoresItsDocuments(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Path almighty = h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty");
-        Path note = almighty.resolve("notes").resolve("e43-doc.md");
+        Path note = almighty.resolve("files").resolve("world").resolve("e43-doc.md");
         Path rules = almighty.resolve("rules.json");
         try {
-            call(gm, "notes", "{\"id\":\"world:e43-doc\",\"text\":\"The farm is at 10 64 10.\"}");
-            call(gm, "notes", "{\"id\":\"world:e43-doc\",\"text\":\"The farm moved to 50 64 50.\"}");
-            long noteChange = newest(gm, "notes");
+            call(gm, "file", "{\"action\":\"write\",\"path\":\"world/e43-doc.md\",\"text\":\"The farm is at 10 64 10.\"}");
+            call(gm, "file", "{\"action\":\"write\",\"path\":\"world/e43-doc.md\",\"text\":\"The farm moved to 50 64 50.\"}");
+            long noteChange = newest(gm, "file");
             check(gm.journal().describe(noteChange) != null, "a change that wrote only a document is kept: " + noteChange);
 
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e43-persisted\",\"persist\":true}", Gt.BREAK_EVENT));
@@ -101,7 +101,7 @@ public final class GmDocumentsGameTests {
             check(Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the rule is saved");
 
             JsonObject u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", noteChange)).getAsJsonObject();
-            check(u.has("files") && u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains("notes/e43-doc.md"), "the note restored: " + u);
+            check(u.has("files") && u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains("files/world/e43-doc.md"), "the note restored: " + u);
             check(Files.readString(note, StandardCharsets.UTF_8).contains("10 64 10"), "the note's earlier text is back");
 
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", ruleChange)).getAsJsonObject();
@@ -111,8 +111,8 @@ public final class GmDocumentsGameTests {
             check(!Files.exists(rules) || !Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the file follows");
 
             // A hand edit since: a conflict, and the edit stays.
-            call(gm, "notes", "{\"id\":\"world:e43-doc\",\"text\":\"The farm is gone.\"}");
-            long third = newest(gm, "notes");
+            call(gm, "file", "{\"action\":\"write\",\"path\":\"world/e43-doc.md\",\"text\":\"The farm is gone.\"}");
+            long third = newest(gm, "file");
             Files.writeString(note, "Edited by hand.\n", StandardCharsets.UTF_8);
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", third)).getAsJsonObject();
             check(u.getAsJsonObject("files").getAsJsonArray("conflicts").size() == 1, "a hand edit since is a conflict: " + u);
@@ -120,7 +120,7 @@ public final class GmDocumentsGameTests {
 
             // The journal dropping a change's pointers leaves the document's own history.
             Files.deleteIfExists(almighty.resolve("changes").resolve(third + ".files.json"));
-            try (var s = Files.list(almighty.resolve("notes").resolve("e43-doc.history"))) {
+            try (var s = Files.list(note.resolveSibling("e43-doc.history"))) {
                 check(s.filter(p -> p.toString().endsWith(".md")).count() >= 3, "the note's history is the store's, not the journal's");
             }
         } catch (Throwable e) {
@@ -132,7 +132,7 @@ public final class GmDocumentsGameTests {
             }
             throw e;
         } finally {
-            Files.deleteIfExists(note);
+            purge(gm, "world/e43-doc.md");
         }
         // The live rules follow; the reload runs on the server thread, at once there or as its next task (26.x).
         h.succeedWhen(() -> {
@@ -306,6 +306,190 @@ public final class GmDocumentsGameTests {
             gm.policies().set(before);
             server.getPlayerList().remove(owner);
             server.getPlayerList().remove(builder);
+        }
+        h.succeed();
+    }
+
+    /** The game master's own call to a file, as {@code who} (an agent, or a mind under it). */
+    private static JsonObject file(GmServer gm, Caller who, String json) throws Exception {
+        return gm.dispatch().invoke(who, "file", params(json)).join().getAsJsonObject();
+    }
+
+    /** The status of a refused file call (0: it ran). */
+    private static int refused(GmServer gm, Caller who, String json) {
+        try {
+            gm.dispatch().invoke(who, "file", params(json)).join();
+            return 0;
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            return e.status();
+        } catch (java.util.concurrent.CompletionException e) {
+            return e.getCause() instanceof ua.zentix.almighty.bridge.RpcException r ? r.status() : -1;
+        }
+    }
+
+    /** Removes a test's file for good (the console is the owner). */
+    private static void purge(GmServer gm, String path) {
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"purge\",\"path\":\"" + path + "\"}")).join();
+        } catch (Exception ignored) {
+            // Not there.
+        }
+    }
+
+    private static final Caller HOST_MIND = GM.withMind("wp5-raid-host");
+    private static final Caller OTHER_MIND = GM.withMind("wp5-companion");
+
+    /**
+     * WP5 (file: "every write is journaled and undoable"): a mind's write is listed in its call's change, undo {change}
+     * puts the earlier version back, and file {action: undo} walks back one version too; the version a read gives is a
+     * write's base, and a stale base is a 409 with the current text.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo", timeoutTicks = 100)
+    public static void aFileWriteIsUndoneWithItsChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/wp5-undo/state.json";
+        try {
+            JsonObject one = file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"{\\\"round\\\":1}\",\"base\":\"new\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"{\\\"round\\\":2}\",\"base\":\"" + one.get("version").getAsString() + "\"}");
+            long change = newest(gm, "file");
+            check(refused(gm, OTHER_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"x\",\"base\":\"" + one.get("version").getAsString() + "\"}") == 409,
+                    "a stale base is a conflict");
+            JsonObject u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change)).getAsJsonObject();
+            check(u.has("files") && u.getAsJsonObject("files").getAsJsonArray("restored").toString().contains(path), "the file restored: " + u);
+            check(file(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("{\"round\":1}"),
+                    "the earlier version is back");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"{\\\"round\\\":3}\"}");
+            file(gm, HOST_MIND, "{\"action\":\"undo\",\"path\":\"" + path + "\"}");
+            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("{\"round\":1}"),
+                    "file undo walks back one version");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
+     * WP5 (file: "someone outside readers cannot read it, a mind included"): a private file is unreadable to another
+     * mind and to another agent, and list and search never show its name; its own reader reads it.
+     */
+    @GameTest(template = "floor", batch = "gm_files_private", timeoutTicks = 100)
+    public static void aPrivateFileIsUnreadableToAnotherMindOrAgent(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/wp5-raid/roles/bob.md";
+        try {
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"wp5zebra: Bob is the traitor.\",\"readers\":[\"wp5-raid-host\"]}");
+            check(refused(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "another mind cannot read it");
+            check(refused(gm, HELPER, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "another agent cannot read it");
+            check(refused(gm, GM, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "the agent the mind runs under cannot either");
+            check(!file(gm, OTHER_MIND, "{\"action\":\"list\",\"path\":\"games/wp5-raid/\"}").toString().contains("bob.md"), "list hides its name");
+            check(!file(gm, HELPER, "{\"action\":\"search\",\"query\":\"wp5zebra\"}").toString().contains("bob.md"), "search hides its name");
+            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().contains("traitor"), "its reader reads it");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** WP5 (file: "skills/<name>.md ... that any mind can find and run later"): a skill one mind saved, another finds by search. */
+    @GameTest(template = "floor", batch = "gm_files_skill", timeoutTicks = 100)
+    public static void aSkillFileIsFoundBySearch(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "skills/wp5-hide-and-seek.md";
+        try {
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"---\\nname: wp5-hide-and-seek\\n"
+                    + "description: wp5 hide and seek for a group, a seeker counts at spawn\\nparameters: players, area\\n---\\n1. Pick a seeker.\"}");
+            JsonObject found = file(gm, OTHER_MIND, "{\"action\":\"search\",\"query\":\"wp5 hide seek\",\"path\":\"skills/\"}");
+            check(found.toString().contains(path), "another mind finds it: " + found);
+            JsonObject listed = file(gm, HELPER, "{\"action\":\"list\",\"path\":\"skills/\"}");
+            check(listed.toString().contains("a seeker counts at spawn"), "listed with its description: " + listed);
+            check(refused(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"skills/wp5-bare.md\",\"text\":\"Just steps.\"}") == 400,
+                    "a skill without its front matter is refused");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
+     * WP5 (file: "the server's own tables (rights/, policy)"): the owner's tables are paths of the same tool and stay the
+     * owner's: a mind or agent unasked writes no rights, effect or profile table and not the settings, readers do not
+     * open one, and none is purged; the manual is read-only.
+     */
+    @GameTest(template = "floor", batch = "gm_files_tables", timeoutTicks = 100)
+    public static void ownerTablesStayOwnerOnly(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        for (String path : new String[]{"rights/wp5.json", "effects/wp5.json", "profiles/wp5.toml", "settings.toml", "scripts/wp5.groovy"}) {
+            check(refused(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"{}\"}") == 403, "a mind wrote " + path);
+        }
+        check(!java.nio.file.Files.exists(gm.files().dir().resolve("rights").resolve("wp5.json")), "nothing written");
+        check(refused(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"rights/wp5.json\",\"text\":\"{}\",\"readers\":[\"all\"]}") == 400,
+                "readers do not open a table");
+        check(refused(gm, HOST_MIND, "{\"action\":\"purge\",\"path\":\"policy.toml\"}") == 400, "a table is not purged");
+        check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"policy.toml\"}").has("version"), "a table reads with its version");
+        JsonObject manual = file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"notes/almighty/game_master.md\"}");
+        check(!manual.get("text").getAsString().isBlank(), "the manual: " + manual);
+        check(refused(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"notes/almighty/game_master.md\",\"text\":\"x\"}") == 403,
+                "the manual is read-only");
+        h.succeed();
+    }
+
+    /** An undo as {@code who}; its status when refused (0: it ran). */
+    private static int undoAs(GmServer gm, Caller who, long change) {
+        try {
+            gm.dispatch().invoke(who, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change))).join();
+            return 0;
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            return e.status();
+        } catch (java.util.concurrent.CompletionException e) {
+            return e.getCause() instanceof ua.zentix.almighty.bridge.RpcException r ? r.status() : -1;
+        }
+    }
+
+    /**
+     * Review of WP5 (file: "someone outside readers cannot read it, a mind included"): the journal's undo is no way
+     * around a file's readers. Another mind's undo of the change that made a file private (its earlier metadata public)
+     * is refused and the file stays unreadable to it; a writer of the file undoes it.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo_private", timeoutTicks = 100)
+    public static void anUndoNeverOpensAPrivateFile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/wp5-reveal/role.md";
+        try {
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"A draft.\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"Bob is the wolf.\",\"readers\":[\"wp5-raid-host\"]}");
+            long closed = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, closed) == 403, "another mind's undo is refused");
+            check(undoAs(gm, HELPER, closed) == 403, "another agent's too");
+            check(refused(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "still private");
+            check(undoAs(gm, HOST_MIND, closed) == 0, "its writer undoes it");
+            check(file(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("A draft."),
+                    "the earlier, open version is back");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Review of WP5 (purge: a file and its history go, nothing else): journal texts live once by hash, so purging one
+     * file keeps a text another file's change still points at, and that change's undo still restores it.
+     */
+    @GameTest(template = "floor", batch = "gm_files_purge_shared", timeoutTicks = 100)
+    public static void aPurgeKeepsTextsOtherFilesStillNeed(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        try {
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-a.md\",\"text\":\"The same words.\"}");
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-b.md\",\"text\":\"The same words.\"}");
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-b.md\",\"text\":\"Changed.\"}");
+            long change = newest(gm, "file");
+            purge(gm, "world/wp5-a.md");
+            check(refused(gm, GM, "{\"action\":\"read\",\"path\":\"world/wp5-a.md\"}") == 404, "a is gone");
+            check(undoAs(gm, GM, change) == 0, "b's change undoes");
+            check(file(gm, GM, "{\"action\":\"read\",\"path\":\"world/wp5-b.md\"}").get("text").getAsString().equals("The same words."),
+                    "b's earlier text survived a's purge");
+        } finally {
+            purge(gm, "world/wp5-a.md");
+            purge(gm, "world/wp5-b.md");
         }
         h.succeed();
     }

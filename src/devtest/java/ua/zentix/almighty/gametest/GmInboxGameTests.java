@@ -41,7 +41,7 @@ public final class GmInboxGameTests {
     }
 
     private static long end(GmServer gm) throws InterruptedException {
-        return gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        return gm.streams().last();
     }
 
     private static List<JsonObject> of(GmServer gm, long after, String player) throws InterruptedException {
@@ -465,12 +465,11 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * E7.3 (layer 4: several GMs, each with its own name; one shared memory): names come from policy.toml. "Chaos, …"
-     * goes to agent chaos and "Helper, …" to helper, each line marked named (no handover); the default agent's own words
-     * still reach it; both lines are in the player's one transcript, which every agent's context reads.
+     * E7.3 (layer 4: several GMs, each with its own name): names come from policy.toml. "Chaos, …" goes to agent chaos and
+     * "Helper, …" to helper, each line marked named (no handover); the default agent's own words still reach it.
      */
     @GameTest(template = "floor", batch = "gm_inbox_names", timeoutTicks = 100)
-    public static void namesRouteToTheirAgentAndMemoryIsShared(GameTestHelper h) throws Exception {
+    public static void namesRouteToTheirAgent(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer a = player(h, "names-a", UUID.randomUUID());
         Policy before = gm.policies().current();
@@ -489,12 +488,7 @@ public final class GmInboxGameTests {
             check(events.get(2).get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()),
                     "the default agent's own words still reach it: " + events.get(2));
             check(ua.zentix.almighty.GmConfig.displayName("chaos").equals("Chaos"), "chaos's own name in its lines");
-            String dim = Mc.id(h.getLevel().dimension()).toString();
-            net.minecraft.core.BlockPos at = a.blockPosition();
-            h.succeedWhen(() -> {
-                String context = gm.memory().context(a.getUUID(), "names-a", "barn ladder", dim, new int[]{at.getX(), at.getY(), at.getZ()});
-                check(context.contains("old barn") && context.contains("ladder"), "one shared memory holds both: " + context);
-            });
+            h.succeed();
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);

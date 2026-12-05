@@ -1,0 +1,69 @@
+// The mod's bridge: `POST /rpc {method, params}` with the host agent's bearer token. Every call goes through the
+// mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent (C5).
+import type { HostApi, LimitReason, MindInfo, PollResult, Task } from './protocol.js';
+
+export class BridgeError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(`${status} ${code}: ${message}`);
+  }
+}
+
+/** Path of the base instruction in the mod's file tree (WP5: the jar's notes served read-only under notes/almighty/). */
+export const BASE_PATH = 'notes/almighty/base';
+
+export class Bridge implements HostApi {
+  constructor(public url: string, private token: string, private worker = 'host') {}
+
+  async call(method: string, params: Record<string, unknown> = {}, timeoutMs = 70_000): Promise<any> {
+    const r = await fetch(this.url + '/rpc', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${this.token}`,
+        'content-type': 'application/json',
+        'x-almighty-worker': this.worker,
+      },
+      body: JSON.stringify({ method, params }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    let body: any;
+    try {
+      body = await r.json();
+    } catch {
+      throw new BridgeError(r.status, 'http', `${method}: the bridge answered without JSON`);
+    }
+    if (!body?.ok) throw new BridgeError(r.status, body?.error?.code ?? 'error', `${method}: ${body?.error?.message ?? ''}`);
+    return body.result;
+  }
+
+  async poll(after: number | undefined, waitS: number): Promise<PollResult> {
+    const params: Record<string, unknown> = { wait: waitS };
+    if (after !== undefined) params.after = after;
+    const r = await this.call('host.poll', params, (waitS + 15) * 1000);
+    return { next: Number(r?.next ?? after ?? 0), items: Array.isArray(r?.items) ? r.items : [] };
+  }
+
+  async minds(): Promise<MindInfo[]> {
+    const r = await this.call('host.minds');
+    return Array.isArray(r) ? r : Array.isArray(r?.minds) ? r.minds : [];
+  }
+
+  async session(mind: string, sessionId: string) { await this.call('host.session', { mind, session_id: sessionId }); }
+  async ack(mind: string, delivery: string) { await this.call('host.ack', { mind, delivery }); }
+  async report(mind: string, tasks: Task[], spendUsd: number) {
+    await this.call('host.report', { mind, tasks, spend_usd: spendUsd });
+  }
+  async stopped(mind: string, stop: string) { await this.call('host.stopped', { mind, stop }); }
+  async limit(reason: LimitReason, mind?: string, detail?: string) {
+    const params: Record<string, unknown> = { reason };
+    if (mind) params.mind = mind;
+    if (detail) params.detail = detail;
+    await this.call('host.limit', params);
+  }
+
+  async base(): Promise<string> {
+    const r = await this.call('file', { action: 'read', path: BASE_PATH });
+    const text = typeof r === 'string' ? r : r?.text;
+    if (typeof text !== 'string' || !text.trim()) throw new BridgeError(200, 'empty', `${BASE_PATH} is empty`);
+    return text;
+  }
+}

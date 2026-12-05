@@ -142,27 +142,39 @@ public final class GmCommand {
     }
 
     /**
-     * {@code /gm stop}: cancel the builds and undos waiting or running for this player's requests and the bot
-     * programs given for them; nothing of other players or of the agent's own. The agent learns it from the player's stream
-     * ({@code player/<p>}, type {@code gm_stop}). Returns 1 if anything stopped.
+     * {@code /gm stop}: stop every scope that serves this player (gm-sessions C2: the hard off of everything the GM does
+     * for them, its rules too), and nothing of other players or of the agents' own; the fence stays up until this
+     * player speaks again (or the mind's host confirms it read the stop). The agent learns it from the player's stream
+     * ({@code player/<p>}, type {@code gm_stop}); each scope it stopped is a {@code stop} event on {@code system}.
+     * Returns 1 if anything stopped.
      */
     static int stop(GmServer gm, ServerPlayer player) {
         java.util.UUID me = player.getUUID();
-        var jobs = gm.jobs().cancelFor(me);
-        int programs = 0;
-        for (var bot : gm.bots().all()) programs += bot.stopFor(me, "stopped by " + Mc.name(player.getGameProfile()));
+        String who = Mc.name(player.getGameProfile());
+        com.google.gson.JsonArray stopped = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject removed = new com.google.gson.JsonObject();
+        for (String path : gm.scopes().serving(me)) {
+            try {
+                com.google.gson.JsonObject r = gm.scopes().stop(path, me, who, true);
+                stopped.add(path);
+                for (var e : r.getAsJsonObject("removed").entrySet()) {
+                    com.google.gson.JsonArray all = removed.has(e.getKey()) ? removed.getAsJsonArray(e.getKey()) : new com.google.gson.JsonArray();
+                    all.addAll(e.getValue().getAsJsonArray());
+                    removed.add(e.getKey(), all);
+                }
+            } catch (ua.zentix.almighty.bridge.RpcException gone) {
+                // Stopped meanwhile by its own mind: nothing left to stop.
+            }
+        }
         gm.status().end(me, true);
         // Work that finished before the stop sends no "Done" after it.
         gm.receipts().forget(me);
-        boolean any = !jobs.isEmpty() || programs > 0;
+        boolean any = !stopped.isEmpty();
         com.google.gson.JsonObject d = FeedListeners.where(player);
-        com.google.gson.JsonArray ids = new com.google.gson.JsonArray();
-        jobs.forEach(j -> ids.add(j.id()));
-        d.add("jobs", ids);
-        d.addProperty("programs", programs);
+        d.add("scopes", stopped);
+        d.add("removed", removed);
         // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
-        String name = Mc.name(player.getGameProfile());
-        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("gm_stop", d));
+        gm.streams().append("player/" + who, ua.zentix.almighty.stream.Streams.Source.player(who), GmServer.typed("gm_stop", d));
         player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
                 .copy().withStyle(ChatFormatting.GRAY));
         return any ? 1 : 0;

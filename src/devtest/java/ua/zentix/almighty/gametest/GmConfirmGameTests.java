@@ -42,7 +42,7 @@ public final class GmConfirmGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
@@ -292,7 +292,7 @@ public final class GmConfirmGameTests {
         GmServer gm = gm(h);
         ServerPlayer owner = player(h, "confirm-owner", UUID.randomUUID());
         try {
-            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             var server = h.getLevel().getServer();
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "execute as confirm-owner run gm give me op");
             server.getCommands().performPrefixedCommand(owner.createCommandSourceStack().withSource(server), "gm hi");

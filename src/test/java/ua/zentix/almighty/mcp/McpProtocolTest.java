@@ -94,7 +94,7 @@ class McpProtocolTest {
 
         McpProtocol.Reply list = send(rec.get(1), FULL, backend);
         JsonArray tools = list.body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(14, tools.size());
+        assertEquals(15, tools.size());
         assertEquals("complete", list.body().getAsJsonObject("result").get("resultType").getAsString());
 
         McpProtocol.Reply call = send(rec.get(2), FULL, backend);
@@ -130,7 +130,7 @@ class McpProtocolTest {
                     assertEquals(202, reply.status());
                     assertNull(reply.body());
                 }
-                case "tools/list" -> assertEquals(14, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
+                case "tools/list" -> assertEquals(15, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
                 case "tools/call" -> assertFalse(reply.body().getAsJsonObject("result").get("isError").getAsBoolean());
                 default -> throw new AssertionError(method);
             }
@@ -146,7 +146,7 @@ class McpProtocolTest {
         assertEquals("2025-06-18", init.body().getAsJsonObject("result").get("protocolVersion").getAsString());
         assertEquals(202, send(rec.get(1), FULL, backend).status());
         JsonArray tools = send(rec.get(2), FULL, backend).body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(14, tools.size());
+        assertEquals(15, tools.size());
         for (JsonElement t : tools) {
             JsonObject tool = t.getAsJsonObject();
             assertTrue(tool.getAsJsonObject("inputSchema").get("type").getAsString().equals("object"), tool.get("name").toString());
@@ -327,15 +327,15 @@ class McpProtocolTest {
         JsonArray notes = new JsonArray();
         for (int i = 0; i < 300; i++) {
             JsonObject n = new JsonObject();
-            n.addProperty("id", "mod" + i + ":note");
-            n.addProperty("description", "d".repeat(200));
+            n.addProperty("path", "notes/mod" + i + "/note.md");
+            n.addProperty("first", "d".repeat(200));
             notes.add(n);
         }
         JsonObject index = new JsonObject();
-        index.add("notes", notes);
+        index.add("files", notes);
         String full = McpEndpoint.compose(index);
         assertTrue(full.length() <= McpEndpoint.MAX_INSTRUCTIONS, "instructions " + full.length());
-        assertTrue(full.contains("more: the notes tool"), "notes that do not fit are named by count");
+        assertTrue(full.contains("more: file {action: \"list\", path: \"notes/\"}"), "notes that do not fit are named by count");
         String none = McpEndpoint.compose(new JsonArray());
         assertTrue(none.length() < 2_000, "core rules alone " + none.length() + " chars, room left for notes");
     }

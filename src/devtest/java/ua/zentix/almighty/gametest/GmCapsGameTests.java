@@ -162,7 +162,7 @@ public final class GmCapsGameTests {
                     + "\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT,
                     mark.getX(), mark.getY(), mark.getZ(), t)).getAsJsonObject();
             GmDecideGameTests.run(gm, "rule.add", p);
-            long after = gm.streams().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             // Lagging for 10 s (the guard's hold): rules made below the owner pause, and the event names them.
             gm.ticks().lagUpdate(500, 50, now);
             gm.ticks().lagUpdate(500, 50, now + 10_001);

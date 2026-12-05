@@ -25,8 +25,8 @@ import java.util.Set;
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
-    /** The compact profile for small-context local models: the rest through notes (skills) and {@code call}. */
-    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "notes", "call");
+    /** The compact profile for small-context local models: the rest through files (the manual, skills) and {@code call}. */
+    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file", "call");
 
     private static final Map<String, JsonObject> FULL = load();
 
@@ -122,7 +122,7 @@ public final class Tools {
         JsonObject t = tool.deepCopy();
         String d = t.get("description").getAsString();
         int dot = d.indexOf(". ");
-        t.addProperty("description", (dot > 0 ? d.substring(0, dot + 1) : d) + " Details: the notes tool.");
+        t.addProperty("description", (dot > 0 ? d.substring(0, dot + 1) : d) + " Details: the manual, file {action: \"list\", path: \"notes/almighty/\"}.");
         return t;
     }
 
@@ -130,7 +130,7 @@ public final class Tools {
     private static JsonObject act() {
         return JsonParser.parseString("""
                 {"name": "act", "title": "Act in the world",
-                 "description": "Change the world. kind command: commands (list of strings). kind build: ops (fill/set/layers) or undo (job id). kind say: text, to (player names). Details: notes {id: \\"almighty:game_master\\"}.",
+                 "description": "Change the world. kind command: commands (list of strings). kind build: ops (fill/set/layers) or undo (job id). kind say: text, to (player names). Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
                  "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
                  "inputSchema": {"type": "object", "properties": {
                    "kind": {"type": "string", "enum": ["command", "build", "say"]},
@@ -193,9 +193,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("deliveries", "done", "ask", "keep_private");
+                a.allow("deliveries", "done", "ask");
                 a.need("deliveries");
-                yield call("say", "deliveries", a.get("deliveries"), "done", a.get("done"), "ask", a.get("ask"), "keep_private", a.get("keep_private"));
+                yield call("say", "deliveries", a.get("deliveries"), "done", a.get("done"), "ask", a.get("ask"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -204,9 +204,9 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("streams", "after", "wait", "limit", "request", "lane", "note", "worker", "keep_private");
+                a.allow("streams", "after", "wait", "limit", "request", "lane", "note", "worker");
                 if (a.has("request")) yield request(a);
-                a.only("events", "lane", "note", "worker", "keep_private");
+                a.only("events", "lane", "note", "worker");
                 yield call("events", "streams", a.get("streams"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
             }
             case "view" -> view(a);
@@ -240,37 +240,25 @@ public final class Tools {
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"));
             }
             case "bot" -> bot(a);
-            case "notes" -> {
-                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project", "share", "players", "everyone");
-                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0) + (a.has("share") ? 1 : 0);
-                if (memory > 1) throw new ToolError("notes: one of memory, keep_private, project or share at a time");
-                if (a.has("share")) {
-                    a.only("notes share", "id", "query", "kind", "text", "offset", "limit");
-                    yield call("memory.share", "text", a.get("share"), "players", a.get("players"), "everyone", a.get("everyone"));
-                }
-                a.only("notes", "players", "everyone");
-                if (a.has("memory")) {
-                    a.only("notes memory", "id", "query", "kind", "text", "offset");
-                    yield call("memory.search", "query", a.get("memory"), "limit", a.get("limit"));
-                }
-                if (a.has("keep_private")) {
-                    a.only("notes keep_private", "id", "query", "kind", "text", "offset", "limit");
-                    yield call("memory.keep_private", "kind", a.get("keep_private"));
-                }
-                if (a.has("project")) {
-                    a.only("notes project", "id", "query", "kind", "offset", "limit");
-                    a.need("text");
-                    yield call("memory.project", "name", a.get("project"), "text", a.get("text"));
-                }
-                if (a.has("text")) {
-                    a.need("id");
-                    a.only("notes write", "query", "kind", "offset", "limit");
-                }
-                // Paging only applies to searches (as in the adapter): with id alone, offset and limit are dropped.
-                boolean search = a.has("query") || a.has("kind");
-                JsonElement offset = search && a.has("offset") && a.get("offset").getAsDouble() != 0 ? a.get("offset") : null;
-                yield call("notes", "id", a.get("id"), "query", a.get("query"), "kind", a.get("kind"), "text", a.get("text"),
-                        "offset", offset, "limit", search ? a.get("limit") : null);
+            case "scope" -> scope(a);
+            case "file" -> {
+                // WP5: one tool over the file tree; each action takes only its own arguments.
+                a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query");
+                String action = a.string("action", "list");
+                Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
+                        "list", List.of("path"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
+                        "purge", List.of("path"));
+                if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");
+                List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));
+                not.removeAll(takes.get(action));
+                a.only("file " + action, not.toArray(String[]::new));
+                if (!action.equals("list") && !action.equals("search")) a.need("path");
+                if (action.equals("write")) a.need("text");
+                if (action.equals("search")) a.need("query");
+                JsonObject p = new JsonObject();
+                p.addProperty("action", action);
+                for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k));
+                yield new Call("file", p);
             }
             case "call" -> {
                 a.allow("method", "params");
@@ -322,21 +310,21 @@ public final class Tools {
         a.only("events request", "streams", "after", "limit");
         return switch (action) {
             case "take" -> {
-                a.only("events request take", "note", "keep_private");
+                a.only("events request take", "note");
                 yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
             }
             case "heartbeat" -> {
-                a.only("events request heartbeat", "lane", "note", "worker", "wait", "keep_private");
+                a.only("events request heartbeat", "lane", "note", "worker", "wait");
                 yield call("requests.heartbeat");
             }
             case "handoff" -> {
-                a.only("events request handoff", "worker", "wait", "keep_private");
+                a.only("events request handoff", "worker", "wait");
                 a.need("lane");
                 yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
             }
             case "done" -> {
                 a.only("events request done", "lane", "note", "worker", "wait");
-                yield call("requests.done", "keep_private", a.get("keep_private"));
+                yield call("requests.done");
             }
             default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
         };
@@ -478,6 +466,19 @@ public final class Tools {
                 yield call("bot.act", "name", a.get("name"), "actions", a.get("actions"), "replace", a.get("replace"), "wait", a.get("wait"));
             }
         };
+    }
+
+    /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
+    private static Call scope(A a) throws ToolError {
+        a.allow("action", "name", "select");
+        String action = a.string("action", "list");
+        if (!List.of("open", "use", "list", "pause", "resume", "stop", "undo").contains(action)) {
+            throw new ToolError("scope: action is open, use, list, pause, resume, stop or undo, not '" + action + "'");
+        }
+        if (!action.equals("undo")) a.only("scope " + action, "select");
+        if (action.equals("list")) return call("scopes", "name", a.get("name"));
+        a.need("name");
+        return call("scope." + action, "name", a.get("name"), "select", a.get("select"));
     }
 
     private static JsonObject strip(JsonObject args, String... keys) {

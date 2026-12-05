@@ -7,7 +7,6 @@ import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.memory.Privacy;
 import ua.zentix.almighty.policy.Tickets;
 
 import java.io.IOException;
@@ -41,7 +40,7 @@ import java.util.function.LongSupplier;
  *
  * <p>Prior art: a work queue with visibility timeouts (SQS, Kubernetes leases); no library fits a few hundred items
  * held beside the server's own tickets, so it is plain Java. Thread-safe: messages arrive on the server thread, takes
- * and heartbeats on bridge threads; a take may wait (a lock and condition, as {@link Feed}).
+ * and heartbeats on bridge threads; a take may wait (a lock and condition, as {@link ua.zentix.almighty.stream.Streams}).
  */
 public final class Requests {
     private static final Logger LOG = LogUtils.getLogger();
@@ -183,7 +182,6 @@ public final class Requests {
         boolean acted;
         /** When its last lease ended without a heartbeat (0: none since it was last taken). */
         long lostAt;
-        boolean secret, prank;
         boolean verified, named;
         /** A rule's wake (E5.3): no player asked; its subject is the rule, its rights the creator's. */
         boolean system;
@@ -428,7 +426,7 @@ public final class Requests {
         // Its tickets fall back to their own life: a confirmation asked during the request (2 minutes) still runs
         // when the player allows it after done; a message older than a ticket's own life ends at once.
         r.messages.forEach(this::release);
-        recentlyClosed.addLast(new Closed(r.id, r.player, r.secret, r.prank, clock.getAsLong()));
+        recentlyClosed.addLast(new Closed(r.id, r.player, clock.getAsLong()));
         while (recentlyClosed.size() > maxOpen) recentlyClosed.removeFirst();
         if (r.lease != null) byLease.remove(r.lease);
         changed();
@@ -497,16 +495,16 @@ public final class Requests {
         }
     }
 
-    /** A closed request's id and flags, kept a while: acts of a request often finish after it is done. */
-    private record Closed(String id, UUID player, boolean secret, boolean prank, long at) {}
+    /** A closed request's id, kept a while: acts of a request often finish after it is done. */
+    private record Closed(String id, UUID player, long at) {}
 
-    /** How long a closed request still owns its player's acts (the memory's flag window). */
+    /** How long a closed request still owns its player's acts (acts that finish after done). */
     static final long CLOSED_MS = 30 * 60_000L;
     private final java.util.ArrayDeque<Closed> recentlyClosed = new java.util.ArrayDeque<>();
 
     /**
      * The request this player's act belongs to: their newest open one, else the one closed last within
-     * {@value #CLOSED_MS} ms (a build that ends after {@code requests.done} is still that request's, flags and all).
+     * {@value #CLOSED_MS} ms (a build that ends after {@code requests.done} is still that request's).
      */
     public String currentFor(UUID player) {
         lock.lock();
@@ -519,41 +517,6 @@ public final class Requests {
                 if (c.player.equals(player) && now - c.at <= CLOSED_MS) return c.id;
             }
             return null;
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /** The flags a request carries: raised by the agent's keep_private (ADR-11), never lowered. */
-    public Privacy.Flags flags(String request) {
-        lock.lock();
-        try {
-            Request r = open.get(request);
-            if (r != null) return new Privacy.Flags(r.secret, r.prank);
-            for (Closed c : recentlyClosed) if (c.id.equals(request)) return new Privacy.Flags(c.secret, c.prank);
-            return Privacy.Flags.NONE;
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /** Raise a request's flags. */
-    public void flag(String request, Privacy.Flags f) {
-        lock.lock();
-        try {
-            Request r = open.get(request);
-            if (r == null) {
-                List<Closed> raised = new ArrayList<>();
-                for (Closed c : recentlyClosed) {
-                    raised.add(c.id.equals(request) ? new Closed(c.id, c.player, c.secret || f.secret(), c.prank || f.prank(), c.at) : c);
-                }
-                recentlyClosed.clear();
-                recentlyClosed.addAll(raised);
-                return;
-            }
-            r.secret |= f.secret();
-            r.prank |= f.prank();
-            changed();
         } finally {
             lock.unlock();
         }
@@ -763,6 +726,14 @@ public final class Requests {
      * {@code requests.done}. Returns the request's answered count, or -1 when no open request holds it.
      */
     public int answered(String ticket, List<String> to) {
+        return answered(ticket, to, null);
+    }
+
+    /**
+     * As {@link #answered(String, List)}, and the reply's {@code text} joins the request's notes as {@code you: <text>}
+     * (S4: a holder after a lost lease continues from what was already said; the transcript once kept by the memory).
+     */
+    public int answered(String ticket, List<String> to, String text) {
         if (ticket == null) return -1;
         lock.lock();
         try {
@@ -770,6 +741,11 @@ public final class Requests {
                 for (int i = 0; i < r.messages.size(); i++) {
                     if (!ticket.equals(r.messages.get(i).ticket())) continue;
                     if (!to.isEmpty() && to.stream().noneMatch(n -> n.equalsIgnoreCase(r.name))) return r.answered;
+                    if (text != null && !text.isBlank()) {
+                        r.notes.add(clip("you: " + text));
+                        while (r.notes.size() > 10) r.notes.removeFirst();
+                        changed();
+                    }
                     int k = r.lease != null ? Math.min(i + 1, r.given) : i + 1;
                     if (k > r.answered) {
                         r.answered = k;
@@ -1029,7 +1005,6 @@ public final class Requests {
             o.addProperty("wakes_this_hour", r.wakesUsed);
             o.addProperty("wakes_per_hour", r.wakesPerHour);
         }
-        if (r.secret || r.prank) o.addProperty("private", r.secret ? "secret" : "prank");
         o.add("messages", messages(r, followUp ? r.delivered : 0));
         if (!followUp && !r.notes.isEmpty()) {
             JsonArray n = new JsonArray();
@@ -1211,8 +1186,6 @@ public final class Requests {
                 o.addProperty("attempts", r.attempts + (r.lease != null ? 1 : 0));
                 if (r.answered > 0) o.addProperty("answered", r.answered);
                 if (r.acted) o.addProperty("acted", true);
-                if (r.secret) o.addProperty("secret", true);
-                if (r.prank) o.addProperty("prank", true);
                 if (r.verified) o.addProperty("verified", true);
                 if (r.named) o.addProperty("named", true);
                 JsonArray ms = new JsonArray();
@@ -1272,8 +1245,6 @@ public final class Requests {
                 r.attempts = o.get("attempts").getAsInt();
                 r.answered = o.has("answered") ? o.get("answered").getAsInt() : 0;
                 r.acted = o.has("acted");
-                r.secret = o.has("secret");
-                r.prank = o.has("prank");
                 r.verified = o.has("verified");
                 r.named = o.has("named");
                 r.loaded = clock.getAsLong();

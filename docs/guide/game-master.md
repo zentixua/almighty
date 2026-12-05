@@ -54,24 +54,25 @@ new role.
 The prompt to start with, in any app:
 
 ```
-You are the game master of my Minecraft server (Almighty). Read notes {id: "almighty:game_master"} first.
+You are the game master of my Minecraft server (Almighty). Read file {action: "read", path: "notes/almighty/game_master.md"} first.
 Then loop: wait for events with events {after, wait: 25}; answer players who write to you (their player/<name>
 lines) with say to to/<name>; keep next as the next after. Keep going until I stop you.
 ```
 
 | App | How to keep it running |
 |---|---|
-| Claude Code | Run that prompt in a session; `/loop` repeats a prompt on its own. For players to wake the session the moment they write, use the optional chat channel in [`mcp/gm`](../../mcp/gm/README.md) (a Claude Code plugin). |
+| Claude Code | Run that prompt in a session; `/loop` repeats a prompt on its own. |
 | Codex, ChatGPT desktop app (Codex mode) | Run the prompt in a session, or `codex exec "<prompt>"` from a script or service for an unattended game master. |
 | Others | Run the prompt; most apps keep a long-running task while it calls tools. |
 
-One session answers one message at a time. For many players talking at once, run the GM runner instead:
+One session answers one message at a time. For many players talking at once, run the GM host instead:
 [Many players at once](many-players.md).
 
 ## Memory
 
-Things the game master keeps between sessions belong in world notes (`notes {id: "world:<name>", text}`): they stay
-with the world, and any later session or another app reads them. The server records who wrote each note and for
-whom. Its own style and your preferences belong in the app's memory (Claude Code: `CLAUDE.md`; Codex: `AGENTS.md`).
-Your own notes for every agent go in `config/almighty/notes/<name>.md`; the game master writes them there when you, the
-owner, ask.
+Everything the game master keeps between sessions is a file in the world (`file {action: "write", path, text}`,
+under `<world>/almighty/files/`): memory about players in `memory/<player>/`, games in `games/<name>/`, saved games and
+procedures in `skills/<name>.md`, facts about places in `world/`. Any later session or another app reads them; every
+version is kept and can be undone, and the server records who wrote each file. A file with `readers` is private: only
+those names read it, another game master included. A player may read and erase what is kept about them. Its own style
+and your preferences belong in the app's memory (Claude Code: `CLAUDE.md`; Codex: `AGENTS.md`).

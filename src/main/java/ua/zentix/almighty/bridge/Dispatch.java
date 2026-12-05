@@ -235,6 +235,27 @@ public final class Dispatch {
 
     static final long KEY_TTL_MS = 10 * 60_000;
     public static final int MAX_PARAMS_TEXT = 4096;
+
+    /**
+     * Parameters whose value never reaches a listener (the audit, its files, receipts): a file's text may be a person's
+     * private memory or a secret role, and a purge must leave no copy behind (WP5). Listeners see its length instead.
+     */
+    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"));
+
+    /** {@code params} as listeners see them: {@link #UNHEARD} values replaced by their length. */
+    static JsonObject heard(String method, JsonObject params) {
+        java.util.Set<String> hidden = UNHEARD.get(method);
+        if (hidden == null || params == null || hidden.stream().noneMatch(params::has)) return params;
+        JsonObject out = params.deepCopy();
+        for (String k : hidden) {
+            if (out.get(k) instanceof com.google.gson.JsonPrimitive v && v.isString()) {
+                out.addProperty(k, "(" + v.getAsString().length() + " characters, not kept)");
+            } else if (out.has(k)) {
+                out.addProperty(k, "(not kept)");
+            }
+        }
+        return out;
+    }
     private static final com.google.gson.Gson GSON = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
 
     /** JSON text of {@code e}, stopping after {@code max} characters: a 16 MB build costs no more than 4 KB here. */
@@ -339,13 +360,14 @@ public final class Dispatch {
             p = bindLease(agentCaller, name, given);
         } catch (RpcException e) {
             // A refused lease is a refusal like any other: audited.
-            tell(agentCaller, name, given, listeners.isEmpty() ? "" : clipped(given, MAX_PARAMS_TEXT), null, e, start, 0);
+            tell(agentCaller, name, heard(name, given), listeners.isEmpty() ? "" : clipped(heard(name, given), MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
         }
         Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
-        String text = listeners.isEmpty() ? "" : clipped(p, MAX_PARAMS_TEXT);
+        JsonObject shown = heard(name, p);
+        String text = listeners.isEmpty() ? "" : clipped(shown, MAX_PARAMS_TEXT);
         Around a = around;
         Object token = a != null && !readOnly.test(name, p) ? a.begin(caller, name, p) : null;
         long change = token == null ? 0 : a.id(token);
@@ -355,7 +377,7 @@ public final class Dispatch {
         } catch (RpcException | RuntimeException e) {
             explained(caller, e);
             if (token != null) a.end(token);
-            tell(caller, name, p, text, null, e, start, change);
+            tell(caller, name, shown, text, null, e, start, change);
             throw e;
         }
         out = out.whenComplete((v, e) -> {
@@ -366,7 +388,7 @@ public final class Dispatch {
         out.whenComplete((v, e) -> {
             if (token != null) a.end(token);
             if (e == null && acting != null) leaseActed.accept(acting, name);
-            tell(caller, name, p, text, v, e, start, change);
+            tell(caller, name, shown, text, v, e, start, change);
         });
         if (token == null) return out;
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a

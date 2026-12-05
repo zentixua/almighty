@@ -27,9 +27,20 @@ public final class Knowledge {
         return c;
     }
 
-    /** Notes from server data: call on the server thread (the resource manager changes on {@code /reload}). */
+    /** The notes read from one resource manager: a {@code /reload} makes a new manager, so they are read again then. */
+    private record Read(Object resources, List<Notes.Note> notes) {}
+
+    private static volatile Read read;
+
+    /**
+     * Notes from server data: call on the server thread. Scanned once per resource manager (every {@code file list} and
+     * {@code search} reads the manual; the packs change only on {@code /reload}, which replaces the manager).
+     */
     public static List<Notes.Note> fromData(MinecraftServer server) {
-        return Notes.fromData(server.getResourceManager());
+        var resources = server.getResourceManager();
+        Read r = read;
+        if (r == null || r.resources() != resources) read = r = new Read(resources, List.copyOf(Notes.fromData(resources)));
+        return r.notes();
     }
 
     /** A note's path in the file tree: {@code <ns>:<name>} is {@code notes/<ns>/<name>.md}. */

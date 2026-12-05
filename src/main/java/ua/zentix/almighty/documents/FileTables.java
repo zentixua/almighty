@@ -1,0 +1,142 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * The paths of the file tree that are not world files (WP5): the owner's tables, handed to their own writer with the
+ * tree's versions and compare-and-set, and the live catalog under {@code catalog/}. Split from {@link FileTree}, which
+ * keeps the world's files and their access.
+ */
+final class FileTables {
+    private FileTables() {}
+
+    // ---- the owner's tables -----------------------------------------------------------------------------------
+
+
+    private static Args tableArgs(Args a, String action, String path) {
+        JsonObject p = a.raw().deepCopy();
+        p.addProperty("action", action);
+        p.addProperty("path", path);
+        for (String k : List.of("base", "readers", "writers", "subject", "query")) p.remove(k);
+        return new Args(p, a.caller());
+    }
+
+    /** {@code file} on one of the owner's tables: handed to their own writer ({@code ConfigFiles}), with versions. */
+    static JsonElement table(FileTree.Tables t, Args a, String action, String path) throws IOException, RpcException {
+        if (t == null) throw RpcException.notFound("No owner's tables on this server");
+        for (String k : List.of("readers", "writers", "subject")) {
+            if (a.has(k)) throw RpcException.badRequest(k + ": the owner's tables are decided by their own rights rows, not by readers and writers");
+        }
+        switch (action) {
+            case "read" -> {
+                JsonObject out = t.call(tableArgs(a, "read", path));
+                if (out.has("text")) out.addProperty("version", FileTree.version(out.get("text").getAsString()));
+                return out;
+            }
+            case "write" -> {
+                if (a.has("base")) {
+                    // Compare-and-set as for any file; the table's own writer then validates and applies it.
+                    String now;
+                    try {
+                        JsonObject cur = t.call(tableArgs(a, "read", path));
+                        now = cur.has("text") ? cur.get("text").getAsString() : "";
+                    } catch (RpcException e) {
+                        if (e.status() != 404) throw e;
+                        now = "";
+                    }
+                    String base = a.string("base").strip().toLowerCase(Locale.ROOT);
+                    boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
+                    if (!same) {
+                        throw RpcException.conflict(path + " changed since version " + base + ": not written; it is " + FileTree.version(now) + " now")
+                                .detail("version", FileTree.version(now)).detail("text", now);
+                    }
+                }
+                JsonObject out = t.call(tableArgs(a, "write", path));
+                out.addProperty("version", FileTree.version(a.string("text")));
+                return out;
+            }
+            case "undo" -> {
+                return t.call(tableArgs(a, "undo", path));
+            }
+            case "history" -> {
+                FileTree.StoredAt at = t.stored(path);
+                if (at == null) throw RpcException.badRequest(path + ": its history is not kept as a file's (" + (path.equals("world.toml")
+                        ? "choose the profile again" : "file {action: \"undo\", path} walks it back") + ")");
+                return FileTree.history(at.store(), at.path(), path);
+            }
+            case "list", "search" -> {
+                return folder(t, path);
+            }
+            case "purge" -> throw RpcException.badRequest(path + " is the owner's table: write an empty text to remove it (its history stays)");
+            default -> throw RpcException.badRequest("action: read, write, list, history or undo for the owner's tables");
+        }
+    }
+
+    static JsonElement folder(FileTree.Tables t, String folder) throws RpcException {
+        JsonObject res = new JsonObject();
+        res.addProperty("path", folder);
+        res.add("files", list(t, folder));
+        return res;
+    }
+
+    /** The owner's tables under {@code folder} (null tables: none), for a list. */
+    static JsonArray list(FileTree.Tables t, String folder) throws RpcException {
+        JsonArray out = new JsonArray();
+        if (t == null) return out;
+        JsonObject p = new JsonObject();
+        p.addProperty("action", "list");
+        JsonObject all = t.call(new Args(p, ua.zentix.almighty.bridge.Caller.INTERNAL));
+        for (JsonElement e : all.getAsJsonArray("files")) {
+            JsonObject f = e.getAsJsonObject();
+            String path = f.get("path").getAsString();
+            if (!path.startsWith(folder)) continue;
+            JsonObject o = new JsonObject();
+            o.addProperty("path", path);
+            o.addProperty("first", "the owner's table");
+            out.add(o);
+        }
+        return out;
+    }
+
+    // ---- the catalog ------------------------------------------------------------------------------------------
+
+    /** {@code file} under {@code catalog/}: the live catalog, listed by kind or searched, paged by {@code offset}. */
+    static CompletableFuture<JsonElement> catalog(FileTree.Catalog c, Args a, String action) throws RpcException {
+        if (c == null) throw RpcException.notFound("No catalog on this server");
+        String path = a.has("path") ? FileTree.clean(a.string("path"), true) : FileTree.CATALOG;
+        String kind = path.length() > FileTree.CATALOG.length() ? path.substring(FileTree.CATALOG.length()).replace("/", "") : null;
+        if (kind != null && kind.isEmpty()) kind = null;
+        if (kind != null && !c.kinds().contains(kind)) throw RpcException.badRequest("path: catalog/<kind>, one of " + String.join(", ", c.kinds()));
+        switch (action) {
+            case "list" -> {
+                if (kind != null) return c.search(kind, null, 0, FileTree.MAX_FOUND).thenApply(o -> o);
+                JsonArray kinds = new JsonArray();
+                for (String k : c.kinds()) {
+                    JsonObject f = new JsonObject();
+                    f.addProperty("path", FileTree.CATALOG + k);
+                    f.addProperty("first", "what this server has: " + k + " (search it with query)");
+                    kinds.add(f);
+                }
+                JsonObject out = new JsonObject();
+                out.addProperty("path", FileTree.CATALOG);
+                out.add("files", kinds);
+                return CompletableFuture.completedFuture(out);
+            }
+            case "search" -> {
+                String query = a.string("query", "").strip();
+                if (query.isEmpty() && kind == null) throw RpcException.badRequest("query: the words to find, or a namespace (\"create:\")");
+                return c.search(kind, query.isEmpty() ? null : query, a.integer("offset", 0, 0, Integer.MAX_VALUE), FileTree.MAX_FOUND).thenApply(o -> o);
+            }
+            default -> throw RpcException.badRequest("catalog/ is the live catalog: list or search it (it is read-only)");
+        }
+    }
+}

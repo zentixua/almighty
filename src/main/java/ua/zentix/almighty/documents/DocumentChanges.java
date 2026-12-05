@@ -81,6 +81,31 @@ public final class DocumentChanges implements DocumentStore.Listener {
         return out;
     }
 
+    /**
+     * The world files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
+     * wrote: an undo puts each back only for a caller who may change it now ({@link FileTree#mayRevert}).
+     */
+    public java.util.Set<String> treeFiles(long id) throws IOException {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        Path list = dir.resolve(id + ".files.json");
+        if (!Files.isRegularFile(list)) return out;
+        JsonArray all;
+        synchronized (lock) {
+            all = read(list);
+        }
+        Path world = dir.toAbsolutePath().normalize().getParent();
+        for (var e : all) {
+            JsonObject p = e.getAsJsonObject();
+            if (!Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world)) continue;
+            String path = p.get("path").getAsString();
+            if (path.startsWith(FileTree.DIR + "/")) out.add(path.substring(FileTree.DIR.length() + 1));
+            else if (path.startsWith(FileTree.META + "/") && path.endsWith(".json")) {
+                out.add(path.substring(FileTree.META.length() + 1, path.length() - ".json".length()));
+            }
+        }
+        return out;
+    }
+
     @Override
     public void changed(DocumentStore store, String path, String before, String after) {
         Journal.Change c = Journal.current();
@@ -121,7 +146,24 @@ public final class DocumentChanges implements DocumentStore.Listener {
     @Override
     public void purged(DocumentStore store, String path, java.util.Set<String> shas) {
         synchronized (lock) {
-            for (String sha : shas) {
+            // Texts live once by hash: one another document's change still points at stays (the same words written
+            // there are that document's, not the purged one's).
+            java.util.Set<String> gone = new java.util.HashSet<>(shas);
+            String root = store.root().toString();
+            try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
+                for (Path f : s) {
+                    for (var e : read(f)) {
+                        JsonObject p = e.getAsJsonObject();
+                        if (p.get("root").getAsString().equals(root) && p.get("path").getAsString().equals(path)) continue;
+                        gone.remove(p.get("before").getAsString());
+                        gone.remove(p.get("after").getAsString());
+                    }
+                }
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Almighty documents: {} kept in the journal (its changes cannot be read): {}", path, e.toString());
+                return;
+            }
+            for (String sha : gone) {
                 if (!sha.matches("[0-9a-f]{64}")) continue;
                 try {
                     Files.deleteIfExists(dir.resolve("files").resolve(sha + ".txt"));

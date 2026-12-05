@@ -93,17 +93,20 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **Where.** World files live under `<world>/almighty/files/<path>` in a `DocumentStore` (atomic write, history of 50
   in `<name>.history/`, undo), their metadata in `files.meta/<path>.json` (`readers`, `writers`, `subject`,
   `created_by`, `created`). Paths are lowercased; segments `[a-z0-9_-][a-z0-9_.-]{0,63}`, at most 8 deep and 200
-  characters, no `..`, no `.history`, no Windows device names (`FileTree.clean`). Conventional folders: `notes/`,
+  characters, no `..`, no `.history`, no Windows device names (`FileTree.clean`); a file's name needs an extension
+  (`FileTree.named`: the store keeps history per extension and reads a bare name as `.txt`, so `plan` and `plan.txt`
+  would share one; `FileTreeTest.aFileNeedsAnExtensionSoTwinsNeverShareAHistory`). Conventional folders: `notes/`,
   `skills/<name>.md` (front matter `name` and `description` required, `FileTree.check`), `memory/<person>/` (the
   person is the default `subject`), `games/<name>/`, `world/`.
 - **Owner tables are paths of the same tool.** `policy.toml`, `settings.toml`, `norms.md`, `world.toml`, `rights/`,
   `effects/`, `profiles/`, `scripts/`, `roles/`, `datapacks/` (`FileTree.table`) go to `ConfigFiles` (the
-  `FileTree.Tables` seam), with their own rights rows, validation and friction; `read` adds the version, `write` takes
+  `FileTree.Tables` seam, routed by `FileTables`), with their own rights rows, validation and friction; `read` adds the version, `write` takes
   `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
   none for `world.toml` and `datapacks/`). `readers`/`writers`/`subject` and `purge` are 400 on a table.
 - **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
-  write, undo, purge); a world file never shadows one. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  write, undo, purge); a world file never shadows one. Data notes are scanned once per resource manager
+  (`Knowledge.fromData`; `/reload` makes a new one), not per list or search. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
 - **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the current text and
@@ -118,7 +121,13 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   per-mind hiding (WP3: a drop `file:<path>`).
 - **Journal and announcements.** Every world write is declared to the store's listener, so `DocumentChanges` lists it
   in the call's change and `undo {change}` restores it (`GmDocumentsGameTests.aFileWriteIsUndoneWithItsChange`);
-  `file undo` walks back one version. `FileTree.listen` announces each change as `file/<path>` with action, version,
+  `file undo` walks back one version. A journal undo by an agent or mind puts world files back only when the caller
+  may change each now (`DocumentChanges.treeFiles`, `FileTree.mayRevert`, checked in `Undo.revert`): an earlier,
+  public metadata never comes back for someone outside the file's writers (403;
+  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). A purge deletes the journal's copy of a text only when no other
+  document's change points at it (texts live once by hash; `aPurgeKeepsTextsOtherFilesStillNeed`). A `file` call's
+  `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
+  `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
   who and metadata (for WP1's stream; not wired here). Rights: `file` reads are node `knowledge`; world writes,
   undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
   rules above); table paths are node `policy` and their `file.<area>` rows.

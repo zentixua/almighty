@@ -178,6 +178,26 @@ class FileTreeTest {
         assertThrows(RpcException.class, () -> FileTree.clean("games/", false), "a folder is not a file");
     }
 
+    /**
+     * Review of WP5: {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
+     * store), so one's undo or purge would reach the other's text. A file needs an extension; twins by extension
+     * ({@code plan.md}, {@code plan.json}) keep their own history and purge leaves the other whole.
+     */
+    @Test
+    void aFileNeedsAnExtensionSoTwinsNeverShareAHistory() throws Exception {
+        FileTree t = tree();
+        assertEquals(400, refused(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan\",\"text\":\"x\"}").status());
+        assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/plan.\"}").status());
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan.txt\",\"text\":\"secret one\",\"readers\":[\"raid-host\"]}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan.txt\",\"text\":\"secret two\"}");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/plan.md\",\"text\":\"open one\"}");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/plan.md\",\"text\":\"open two\"}");
+        assertFalse(call(t, OTHER, "{\"action\":\"history\",\"path\":\"games/plan.md\"}").toString().contains("secret"), "plan.md's history is its own");
+        call(t, OWNER, "{\"action\":\"purge\",\"path\":\"games/plan.txt\"}");
+        call(t, OTHER, "{\"action\":\"undo\",\"path\":\"games/plan.md\"}");
+        assertEquals("open one", call(t, OTHER, "{\"action\":\"read\",\"path\":\"games/plan.md\"}").get("text").getAsString(), "its twin's purge left it whole");
+    }
+
     @Test
     void pathsAreLowercaseAndTablesGoToTheirOwnWriter() throws RpcException {
         assertEquals("memory/steve/likes.md", FileTree.clean("/Memory/Steve/likes.md", false));

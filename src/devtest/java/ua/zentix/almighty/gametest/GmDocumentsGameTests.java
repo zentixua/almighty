@@ -432,4 +432,65 @@ public final class GmDocumentsGameTests {
                 "the manual is read-only");
         h.succeed();
     }
+
+    /** An undo as {@code who}; its status when refused (0: it ran). */
+    private static int undoAs(GmServer gm, Caller who, long change) {
+        try {
+            gm.dispatch().invoke(who, "undo", params(String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change))).join();
+            return 0;
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            return e.status();
+        } catch (java.util.concurrent.CompletionException e) {
+            return e.getCause() instanceof ua.zentix.almighty.bridge.RpcException r ? r.status() : -1;
+        }
+    }
+
+    /**
+     * Review of WP5 (file: "someone outside readers cannot read it, a mind included"): the journal's undo is no way
+     * around a file's readers. Another mind's undo of the change that made a file private (its earlier metadata public)
+     * is refused and the file stays unreadable to it; a writer of the file undoes it.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo_private", timeoutTicks = 100)
+    public static void anUndoNeverOpensAPrivateFile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/wp5-reveal/role.md";
+        try {
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"A draft.\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"Bob is the wolf.\",\"readers\":[\"wp5-raid-host\"]}");
+            long closed = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, closed) == 403, "another mind's undo is refused");
+            check(undoAs(gm, HELPER, closed) == 403, "another agent's too");
+            check(refused(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "still private");
+            check(undoAs(gm, HOST_MIND, closed) == 0, "its writer undoes it");
+            check(file(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("A draft."),
+                    "the earlier, open version is back");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Review of WP5 (purge: a file and its history go, nothing else): journal texts live once by hash, so purging one
+     * file keeps a text another file's change still points at, and that change's undo still restores it.
+     */
+    @GameTest(template = "floor", batch = "gm_files_purge_shared", timeoutTicks = 100)
+    public static void aPurgeKeepsTextsOtherFilesStillNeed(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        try {
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-a.md\",\"text\":\"The same words.\"}");
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-b.md\",\"text\":\"The same words.\"}");
+            file(gm, GM, "{\"action\":\"write\",\"path\":\"world/wp5-b.md\",\"text\":\"Changed.\"}");
+            long change = newest(gm, "file");
+            purge(gm, "world/wp5-a.md");
+            check(refused(gm, GM, "{\"action\":\"read\",\"path\":\"world/wp5-a.md\"}") == 404, "a is gone");
+            check(undoAs(gm, GM, change) == 0, "b's change undoes");
+            check(file(gm, GM, "{\"action\":\"read\",\"path\":\"world/wp5-b.md\"}").get("text").getAsString().equals("The same words."),
+                    "b's earlier text survived a's purge");
+        } finally {
+            purge(gm, "world/wp5-a.md");
+            purge(gm, "world/wp5-b.md");
+        }
+        h.succeed();
+    }
 }

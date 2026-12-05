@@ -283,6 +283,15 @@ public final class Undo {
                 }
                 throw e;
             }
+            // World files (WP5) come back only for a caller who may change each now: an undo never widens a file's
+            // readers, nor reverts a private file, for someone outside its writers (a mind included).
+            java.util.Set<String> tree;
+            try {
+                tree = documents.treeFiles(id);
+            } catch (java.io.IOException e) {
+                throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+            }
+            if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.who(new ua.zentix.almighty.bridge.Args(params == null ? new JsonObject() : params, caller)));
             // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a
             // row: what it would hand back is the owner's identity, which no right gives.
             String ownerRule;

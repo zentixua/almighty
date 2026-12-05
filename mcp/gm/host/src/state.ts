@@ -4,7 +4,7 @@
 // session's cost total so far (spend is reported as differences) and the hourly spend window.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Task } from './protocol.js';
+import type { Stop, Task } from './protocol.js';
 
 export interface MindState {
   session_id?: string;
@@ -23,6 +23,8 @@ export interface HostState {
   minds: Record<string, MindState>;
   /** [epoch ms, usd] of every reported spend in the last hour. */
   spend: [number, number][];
+  /** Stops not yet confirmed to the mod (`mind/stop`); `read`: the stop line was read, only host.stopped is owed. */
+  stops: Record<string, { stop: Stop; read?: boolean }>;
 }
 
 export class Store {
@@ -33,9 +35,10 @@ export class Store {
   constructor(public dir: string) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.file = path.join(dir, 'host-state.json');
-    this.s = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { minds: {}, spend: [] };
+    this.s = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { minds: {}, spend: [], stops: {} };
     this.s.minds ??= {};
     this.s.spend ??= [];
+    this.s.stops ??= {};
     this.log = fs.createWriteStream(path.join(dir, 'host.jsonl'), { flags: 'a' });
   }
 

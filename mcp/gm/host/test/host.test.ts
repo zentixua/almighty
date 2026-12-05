@@ -67,6 +67,11 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   assert.equal(q.seen[2].priority, 'later');
   assert.deepEqual(q.seen[2].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'rule' });
   q.finish();
+  // The people's lines were read by that turn; the note (a scheduled run) waits for a turn of its own.
+  await waitFor(() => bridge.of('host.ack').length === 2, 'acks of the lines');
+  await new Promise(r => setTimeout(r, 50));
+  assert.equal(bridge.of('host.ack').length, 2, 'the note is not acked before its own turn ended');
+  q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
   assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2', 'd3']);
   assert.deepEqual(bridge.of('host.session'), [{ mind: 'alex', session_id: q.sessionId }]);
@@ -303,6 +308,103 @@ test('spend is reported as differences of the session total, across a park and r
   await new Promise(r => setTimeout(r, 50));
   const spent = bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
   assert.ok(Math.abs(spent - 0.04) < 1e-9, `4 turns at 0.01, reported ${spent}`);
+  await stopAll();
+});
+
+test('a zeroed result (a failed start) acks nothing; the line goes again when the process is back', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  claude.last('alex').zeroed();
+  await waitFor(() => claude.of('alex').length === 2 && claude.last('alex').seen.length === 1, 'restarted', 4000);
+  assert.deepEqual(bridge.of('host.ack'), [], 'nothing acked by the zeroed result');
+  assert.equal(bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0), 0, 'no spend from it');
+  claude.last('alex').finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
+  await stopAll();
+});
+
+test('a turn that fails at the provider acks nothing; its line goes in again after a pause', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.apiError();
+  await waitFor(() => q.seen.length === 2, 'handed over again', 4000);
+  assert.deepEqual(bridge.of('host.ack'), []);
+  assert.equal(q.seen[1].text, q.seen[0].text);
+  assert.notEqual(q.seen[1].uuid, q.seen[0].uuid, 'a new uuid');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the answered turn');
+  await stopAll();
+});
+
+test('stop is confirmed only once everything handed over before it was read too', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  claude.lateInterrupt = true;   // the interrupted turn goes on; a note waits in Claude Code's queue (still_queued)
+  bridge.push(line('alex', 'd1', 'raid'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  bridge.push(note('alex', 'd2', 'Wave 2 is due.'));
+  await waitFor(() => q.seen.length === 2, 'note handed over');
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.seen.length === 3, 'stop line');
+  q.finish();   // reads d1 and the stop line; the note is still queued
+  await waitFor(() => bridge.of('host.ack').length === 1, 'd1 acked');
+  await new Promise(r => setTimeout(r, 80));
+  assert.deepEqual(bridge.of('host.stopped'), [], 'not confirmed while d2 is unread');
+  q.finish();   // the note's turn
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped after d2 was read');
+  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2']);
+  await stopAll();
+});
+
+test('a stop survives a host restart, and host.stopped is retried until the mod accepts it', async () => {
+  const first = await setup();
+  first.claude.manual = true;
+  first.bridge.push(line('alex', 'd1', 'raid'));
+  await waitFor(() => first.claude.last('alex')?.seen.length === 1, 'line');
+  first.bridge.push(stop('alex', 's1'));
+  await waitFor(() => first.claude.last('alex').seen.length === 2, 'stop line');
+  await first.halt();   // the stop line's turn never ended
+  const saved = JSON.parse(fs.readFileSync(path.join(first.dir, 'host-state.json'), 'utf8'));
+  assert.ok(saved.stops['alex/s1'], 'the stop is in the state file');
+
+  const bridge = first.bridge;
+  bridge.minds = [info('alex', { session_id: first.claude.last('alex').sessionId })];
+  bridge.refuse.add('host.stopped');
+  const second = await setup({ bridge, dir: first.dir });
+  second.claude.manual = true;
+  await waitFor(() => second.claude.last('alex')?.seen.some(s => /stop s1/.test(s.text)), 'stop line handed over again');
+  second.claude.last('alex').finish();
+  await waitFor(() => bridge.of('host.stopped').length >= 2, 'refused, retried', 4000);
+  bridge.refuse.delete('host.stopped');
+  await waitFor(() => !second.store.s.stops['alex/s1'], 'accepted and forgotten', 5000);
+  await second.stopAll();
+});
+
+test('a stop Claude Code does not answer ends the process; the resumed session reads the stop line', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'raid'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q1 = claude.last('alex');
+  q1.setTasks([{ task_id: 't1', description: 'waves' }]);
+  await waitFor(() => bridge.of('host.report').some(r => r.tasks.length === 1), 'task');
+  claude.hangControl = true;
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q1.closed, 'process ended', 8000);
+  claude.hangControl = false;
+  await waitFor(() => claude.of('alex').length === 2 && claude.last('alex').seen.length === 2, 'resumed', 4000);
+  const q2 = claude.last('alex');
+  assert.equal(q2.options.resume, q1.sessionId);
+  assert.match(q2.seen[0].text, /delivery d1/);
+  assert.match(q2.seen[1].text, /stop s1.*Background tasks stopped: waves/);
+  q2.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped');
   await stopAll();
 });
 

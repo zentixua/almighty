@@ -2,6 +2,7 @@
 // routing, scopes, files, the fence and every inbox; the host only keeps processes: it starts, parks and resumes
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
+import { randomUUID } from 'node:crypto';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { Budget } from './budget.js';
 import type { Config } from './config.js';
@@ -29,6 +30,10 @@ export class Host implements MindEvents {
   private gap = false;
   private timers = new Set<NodeJS.Timeout>();
   private reports = new Map<string, Promise<void>>();
+  /** Stops whose line was read, per mind, waiting for everything handed over before them to be read too. */
+  private readStops = new Map<string, Pending[]>();
+  /** Stops being confirmed (`host.stopped` until the mod accepts it). */
+  private confirming = new Set<string>();
   private at: Clock;
 
   constructor(private cfg: Config, private api: HostApi, private queryFn: QueryFn, private store: Store,
@@ -68,6 +73,12 @@ export class Host implements MindEvents {
       this.report(m);
       this.notice(m, 'restart', 'The host restarted and resumed this session.');
     }
+    // Stops not yet confirmed before the restart: confirm those already read, hand the others over again.
+    for (const rec of Object.values(this.store.s.stops)) {
+      if (rec.read || !this.minds.has(rec.stop.mind)) this.confirmStop(rec.stop.mind, rec.stop.stop);
+      else await this.stop(rec.stop, true);
+    }
+    if (this.hold() === 'budget') this.release(this.budget.freeAt(this.now()));
   }
 
   async shutdown() {
@@ -183,6 +194,9 @@ export class Host implements MindEvents {
     m?.close();
     this.minds.delete(name);
     this.store.forget(name);
+    this.readStops.delete(name);
+    // A closed mind has nothing left to fence.
+    for (const rec of Object.values(this.store.s.stops)) if (rec.stop.mind === name) this.confirmStop(name, rec.stop.stop);
     this.dropWaiting(name);
     this.store.ev('mind_close', { mind: name, reason: reason ?? null });
     this.drain();
@@ -220,27 +234,75 @@ export class Host implements MindEvents {
   /** `/gm stop` reaching this mind (C5 `stop`; round 3 §5): the mod has fenced it and turned its work off. Interrupt
    * the turn, stop every background task, hand over the stop line after everything delivered before it, and say
    * `host.stopped` when the turn that read the stop line ends (the fence lifts). */
-  private async stop(s: Stop) {
-    const m = await this.mindFor(s.mind);
-    if (!m) {
-      this.call('stopped', () => this.api.stopped(s.mind, s.stop));
-      return;
+  private async stop(s: Stop, again = false) {
+    const key = `${s.mind}/${s.stop}`;
+    if (this.store.s.stops[key]?.read || this.confirming.has(key) || this.recent.has(`stop:${key}`)) {
+      return this.confirmStop(s.mind, s.stop);
     }
+    const m = await this.mindFor(s.mind);
+    if (!m) return this.confirmStop(s.mind, s.stop);
+    const mine = (p: Pending) => p.kind === 'stop' && p.id === s.stop;
+    if (m.backlog.some(mine) || [...m.outstanding.values()].some(mine) || (this.readStops.get(m.name) ?? []).some(mine)) return;
+    if (this.store.s.stops[key] && !again) return;   // the mod re-sent a stop this host still holds
+    // Kept until the mod accepts host.stopped: a host restart hands the stop over again (recover).
+    this.store.s.stops[key] = { stop: s };
+    this.store.save();
     const t0 = this.now();
     let tasks: Task[];
     if (m.state === 'down') {
       tasks = this.store.mind(m.name).lost;
     } else {
-      await m.interrupt();
-      tasks = await m.stopTasks();
+      const interrupted = await m.interrupt();
+      const stopped = interrupted ? await m.stopTasks() : { tasks: [...m.tasks], ok: false };
+      tasks = stopped.tasks;
+      // Claude Code did not answer in time: end the process (its tasks end with it); the stop line resumes it.
+      if (!interrupted || !stopped.ok) m.kill();
     }
     this.store.ev('stop', { mind: m.name, stop: s.stop, by: s.by ?? null, tasks, ms: this.now() - t0 });
     if (m.state === 'down' && !m.sessionId && !m.backlog.length) {
       // Never ran and nothing to read: nothing to interrupt, nobody to tell.
-      this.call('stopped', () => this.api.stopped(m.name, s.stop));
-      return;
+      return this.confirmStop(m.name, s.stop);
     }
-    this.enqueue(m, { kind: 'stop', id: s.stop, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)) }, true);
+    // Everything handed over before the stop (the interrupt's still_queued included) is read before it is confirmed.
+    const before = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    this.enqueue(m, {
+      kind: 'stop', id: s.stop, before, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)),
+    }, true);
+  }
+
+  /** Stops whose line was read: confirmed once nothing handed over before them is still unread. */
+  private checkStops(m: Mind) {
+    const read = this.readStops.get(m.name);
+    if (!read?.length) return;
+    const pending = new Set<Pending>([...m.outstanding.values(), ...m.backlog]);
+    const left = read.filter(p => [...(p.before ?? [])].some(b => pending.has(b)));
+    for (const p of read) if (!left.includes(p)) this.confirmStop(m.name, p.id);
+    this.readStops.set(m.name, left);
+  }
+
+  /** `host.stopped`, retried until the mod accepts it (the fence holds until then). */
+  private confirmStop(mind: string, stop: string) {
+    const key = `${mind}/${stop}`;
+    const rec = this.store.s.stops[key];
+    if (rec && !rec.read) { rec.read = true; this.store.save(); }
+    if (this.confirming.has(key)) return;
+    this.confirming.add(key);
+    void (async () => {
+      for (let i = 0; !this.stopping; i++) {
+        try {
+          await this.api.stopped(mind, stop);
+          delete this.store.s.stops[key];
+          this.store.save();
+          this.remember(`stop:${key}`);
+          this.store.ev('stopped', { mind, stop });
+          break;
+        } catch (e) {
+          this.store.ev('stopped_error', { mind, stop, err: String(e).slice(0, 300) });
+          await sleep(Math.min(60_000, 500 * 2 ** i));
+        }
+      }
+      this.confirming.delete(key);
+    })();
   }
 
   private notice(m: Mind, reason: string, text: string) {
@@ -264,6 +326,7 @@ export class Host implements MindEvents {
    * max_live), unless the hourly budget or the provider's limit holds new turns. `force` (a stop) passes every hold. */
   private pump(m: Mind, force = false) {
     if (m.closed || this.stopping || !m.backlog.length) return;
+    if (m.retryAt > this.now()) return;   // after a failure: the retry timer hands it over
     // A stop line waiting (after a crash, say) passes every hold: until it is read the mind stays fenced.
     force ||= m.backlog.some(p => p.kind === 'stop');
     if (!force) {
@@ -390,9 +453,28 @@ export class Host implements MindEvents {
     this.told.delete(`failed:${m.name}`);
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, p.id);
-      else if (p.kind === 'stop') this.call('stopped', () => this.api.stopped(m.name, p.id));
+      else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else st.lost = [];
     }
+    this.checkStops(m);
+    this.spent(m, spendUsd, consumed, r);
+    this.afterIdle(m);
+  }
+
+  failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
+    // Nothing is acked or confirmed: what the turn read goes in again (with a new uuid: Claude Code has seen the old
+    // one) after a pause; the mod would redeliver it at a restart anyway.
+    for (const p of consumed) {
+      p.msg = { ...p.msg, uuid: randomUUID() };
+      p.sent = false;
+    }
+    m.backlog.unshift(...consumed);
+    this.spent(m, spendUsd, consumed, r);
+    this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
+  }
+
+  private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
+    const st = this.store.mind(m.name);
     const wasOver = this.budget.exceeded(this.now());
     if (spendUsd > 0) {
       st.unreported_usd += spendUsd;
@@ -400,12 +482,22 @@ export class Host implements MindEvents {
     }
     this.store.save();
     this.store.ev('result', {
-      mind: m.name, subtype: r.subtype, read: consumed.map(p => `${p.kind}:${p.id}`), spend_usd: spendUsd,
-      cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
+      mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
+      spend_usd: spendUsd, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
     this.report(m);
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
-    this.afterIdle(m);
+  }
+
+  /** After a failure: the mod hears at the third in a row; the backlog goes in again after 1 s, doubling to 5 min. */
+  private retryLater(m: Mind, error: string | undefined) {
+    if (m.failures >= FAILURES_TOLD) this.tell('failed', m, error);
+    const wait = Math.min(300_000, 1000 * 2 ** Math.min(Math.max(m.failures, 1) - 1, 9));
+    m.retryAt = this.now() + wait;
+    if (!this.stopping) {
+      const t = setTimeout(() => { this.timers.delete(t); m.retryAt = 0; this.pump(m); this.drain(); }, wait);
+      this.timers.add(t);
+    }
   }
 
   modelLimit(m: Mind, until: number | undefined) {
@@ -433,21 +525,20 @@ export class Host implements MindEvents {
           'they concern what stopped, and continue only what was asked and not cancelled.', this.now(), this.at), 'restart'),
       });
     }
-    if (m.failures >= FAILURES_TOLD) this.tell('failed', m, error);
-    if (m.backlog.length && !this.stopping) {
-      const t = setTimeout(() => { this.timers.delete(t); this.pump(m); }, Math.min(300_000, 1000 * 2 ** Math.min(m.failures - 1, 9)));
-      this.timers.add(t);
-    }
+    this.retryLater(m, error);
     this.drain();
   }
 
   // ---- calls to the mod ------------------------------------------------------------------------------------------
 
   private ack(mind: string, delivery: string) {
-    const key = `${mind}/${delivery}`;
+    this.remember(`${mind}/${delivery}`);
+    this.call('ack', () => this.api.ack(mind, delivery));
+  }
+
+  private remember(key: string) {
     this.recent.add(key);
     if (this.recent.size > RECENT) this.recent.delete(this.recent.values().next().value!);
-    this.call('ack', () => this.api.ack(mind, delivery));
   }
 
   /** Live tasks and spend not yet reported, one report at a time per mind (spend is reported as differences). */

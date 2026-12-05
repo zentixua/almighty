@@ -17,10 +17,14 @@ monitor denied; the plugin loaded by path without its own MCP server (`skipMcpDi
 `worker` subagent (Sonnet, background). A person's line is human input (`priority: next`, `origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
-10:02:15 · delivery d7] text`). `host.ack` when the result naming the message's uuid arrives (`user_message_uuids`);
+10:02:15 · delivery d7] text`). `host.ack` when the result naming the message's uuid arrives (`user_message_uuids`;
+a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result or a
+turn that failed at the provider acks nothing and the delivery goes in again after a backoff);
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
 each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
-every live task + the stop line (human) after earlier deliveries + `host.stopped` after the turn that read it.
+every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +
+`host.stopped` once that turn ended and everything handed over before it was read; pending stops live in the state
+file and `host.stopped` is retried until accepted.
 Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, a host
 note naming the background tasks the restart ended; a dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,

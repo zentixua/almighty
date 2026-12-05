@@ -35,14 +35,20 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
   never as a person's words. Each carries the envelope the base instruction describes:
   `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind judge · …]`, `[event server
   restart · …]`, `[host · 10:02:15] …`. The host acks a delivery (`host.ack`) when the result of the turn that read
-  it arrives (matched by the message's uuid); a delivery handed over twice (a redelivery while the mind still holds
-  it) is dropped, and one already acked is acked again.
+  it arrives (a person's line by the uuid the result echoes; a note, whose uuid Claude Code need not echo, by the
+  turn that began after it was handed over); a delivery handed over twice (a redelivery while the mind still holds
+  it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
+  and a zeroed result (a failed start) ack nothing: the delivery goes in again after a pause, or comes back from the
+  mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
   resume), hands over the stop line after everything delivered before it
   (`[player Alex · via /gm stop · 12:03:41 · stop s4] Turned off: … Background tasks stopped: …`) and says
-  `host.stopped` when the turn that read it ends: then the mod lifts the fence. A mind that never ran is confirmed at
-  once.
+  `host.stopped` when the turn that read it ended and everything handed over before it (the interrupt's
+  `still_queued` included) was read too: then the mod lifts the fence. The stop is kept in the state file and
+  `host.stopped` retried until the mod accepts it; after a host restart an unread stop is handed over again. When
+  Claude Code does not answer the interrupt or `stopTask` within 5 s, the host ends the process (its tasks end with
+  it) and the resumed session reads the stop line. A mind that never ran is confirmed at once.
 - **Reports.** `host.report {mind, tasks, spend_usd}` after every change of the live background task set and after
   every turn (`spend_usd`: what that turn added, from the session's running cost total; spend the mod has not
   accepted yet is sent again with the next report).

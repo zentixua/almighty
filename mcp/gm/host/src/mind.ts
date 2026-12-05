@@ -21,12 +21,30 @@ export interface Pending {
   msg: Msg;
   /** Handed to Claude Code (yielded on the input stream). */
   sent?: boolean;
+  /** Order in which it was yielded to this process. */
+  yieldIdx?: number;
+  /** A stop: what was handed over before it and must be read before the stop is confirmed. */
+  before?: Set<Pending>;
+}
+
+/** A note (scheduled run) rather than a person's words: Claude Code may not echo its uuid on the result. */
+const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
+/** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
+export const CONTROL_TIMEOUT_MS = 5000;
+
+function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
+  return new Promise(res => {
+    const t = setTimeout(() => res({ ok: false }), ms);
+    p.then(value => { clearTimeout(t); res({ ok: true, value }); }, () => { clearTimeout(t); res({ ok: true, value: undefined as T }); });
+  });
 }
 
 export interface MindEvents {
   session(mind: Mind, sessionId: string): void;
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
+  /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. */
+  failedTurn(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
@@ -68,11 +86,18 @@ export class Mind {
   /** Handed to Claude Code, no result yet (in order). */
   readonly outstanding = new Map<string, Pending>();
   failures = 0;
+  /** No new hand-over before this time (epoch ms) after a failure. */
+  retryAt = 0;
 
   private query?: Query;
   private input: Pending[] = [];
   private wake?: () => void;
   private gen = 0;
+  /** Messages yielded to the current process, and how many had been yielded when the running turn began. */
+  private yielded = 0;
+  private inTurn = false;
+  private turnMark = 0;
+  private interrupted = false;
 
   constructor(public info: MindInfo, private cfg: Config, private store: Store, private queryFn: QueryFn,
               private events: MindEvents) {}
@@ -95,6 +120,9 @@ export class Mind {
 
   start(base: string) {
     const gen = ++this.gen;
+    this.yielded = 0;
+    this.inTurn = false;
+    this.interrupted = false;
     const cwd = path.join(this.store.dir, 'minds', this.name);
     fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
     const resume = this.sessionId;
@@ -106,6 +134,7 @@ export class Mind {
         const p = self.input.shift();
         if (p) {
           p.sent = true;
+          p.yieldIdx = self.yielded++;
           yield p.msg;
           continue;
         }
@@ -224,7 +253,11 @@ export class Mind {
           this.events.modelLimit(this, r ? (r < 1e12 ? r * 1000 : r) : undefined);
         }
         break;
+      case 'stream_event':
+        this.turnBegins();
+        break;
       case 'assistant':
+        this.turnBegins();
         if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
         break;
       default:
@@ -232,45 +265,90 @@ export class Mind {
     }
   }
 
+  private turnBegins() {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    this.turnMark = this.yielded;
+  }
+
   private onResult(r: SDKResultMessage) {
-    this.failures = 0;
+    const mark = this.inTurn ? this.turnMark : this.yielded;
+    this.inTurn = false;
+    const interrupted = this.interrupted && r.subtype === 'error_during_execution';
+    this.interrupted = false;
     const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
-    const consumed: Pending[] = [];
-    if (uuids) {
-      for (const u of uuids) {
-        const p = this.outstanding.get(u);
-        if (p) { consumed.push(p); this.outstanding.delete(p.msg.uuid); }
-      }
-    } else if (!r.queued_turn_count) {
-      // An older Claude Code echoes no uuid: a result with nothing queued behind it read everything handed over.
-      for (const p of [...this.outstanding.values()]) if (p.sent) { consumed.push(p); this.outstanding.delete(p.msg.uuid); }
+    // A zeroed result (a failed start, a crashed worker) read nothing: what was handed over stays outstanding, and
+    // comes back first when the process does.
+    const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
+    const zeroed = !!failure || (r.is_error && r.num_turns === 0 && !interrupted)
+      || (!uuids && r.queued_turn_count === undefined);
+    if (zeroed) {
+      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
+      return;
     }
+    const consumed: Pending[] = [];
+    const take = (p: Pending) => { consumed.push(p); this.outstanding.delete(p.msg.uuid); };
+    for (const u of uuids ?? []) {
+      const p = this.outstanding.get(u);
+      if (p) take(p);
+    }
+    // A note is a scheduled run, which Claude Code need not echo: it belongs to the turn that began after it was
+    // handed over. A person's line is matched by its uuid only.
+    for (const p of [...this.outstanding.values()])
+      if (p.sent && (isNote(p) || !uuids) && (p.yieldIdx ?? Infinity) < mark) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).
     const spend = total >= st.cost_total ? total - st.cost_total : total;
     st.cost_total = total;
     this.store.save();
+    if (r.subtype === 'success' && r.is_error) {
+      // The provider refused or failed (rate limit, overload, server error): nobody was answered.
+      this.failures++;
+      this.events.failedTurn(this, consumed, spend, r);
+      return;
+    }
+    this.failures = 0;
     this.events.result(this, consumed, spend, r);
   }
 
-  async interrupt() {
-    if (this.state !== 'live' || !this.query) return undefined;
-    try {
-      return await this.query.interrupt();
-    } catch (e) {
+  /** Interrupt the running turn. False when Claude Code did not answer within CONTROL_TIMEOUT_MS. The receipt's
+   * `still_queued` messages are still outstanding here and will be read before anything handed over later. */
+  async interrupt(): Promise<boolean> {
+    if (this.state !== 'live' || !this.query) return true;
+    this.interrupted = true;
+    const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;
-    }
+    }), CONTROL_TIMEOUT_MS);
+    if (r.ok) this.store.ev('interrupt', { mind: this.name, still_queued: r.value?.still_queued ?? null });
+    return r.ok;
   }
 
-  /** `stopTask` for every live background task: a task stopped this way does not resume and refuses messages. */
-  async stopTasks(): Promise<Task[]> {
+  /** `stopTask` for every live background task: a task stopped this way does not resume and refuses messages.
+   * `ok` false when Claude Code did not answer within CONTROL_TIMEOUT_MS. */
+  async stopTasks(): Promise<{ tasks: Task[]; ok: boolean }> {
     const tasks = [...this.tasks];
-    if (this.state !== 'live' || !this.query) return tasks;
-    await Promise.all(tasks.map(t => this.query!.stopTask(t.id).catch(e =>
-      this.store.ev('stop_task_error', { mind: this.name, task: t.id, err: String(e).slice(0, 300) }))));
-    return tasks;
+    if (this.state !== 'live' || !this.query) return { tasks, ok: true };
+    const q = this.query;
+    const r = await within(Promise.all(tasks.map(t => q.stopTask(t.id).catch(e =>
+      this.store.ev('stop_task_error', { mind: this.name, task: t.id, err: String(e).slice(0, 300) })))), CONTROL_TIMEOUT_MS);
+    return { tasks, ok: r.ok };
+  }
+
+  /** End the process now (a stop Claude Code did not answer): its background tasks end with it; what it was handed
+   * and did not answer goes first when it is resumed. */
+  kill() {
+    if (this.state === 'down') return;
+    this.store.ev('mind_kill', { mind: this.name });
+    const unanswered = [...this.outstanding.values()];
+    this.outstanding.clear();
+    this.input = [];
+    for (const p of unanswered) p.sent = false;
+    this.backlog.unshift(...unanswered);
+    this.store.mind(this.name).tasks = [];
+    this.store.save();
+    this.stopProcess();
   }
 
   /** End the process; the next message resumes the same session. Only for a mind with no turn and no task. */

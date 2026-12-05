@@ -285,7 +285,7 @@ public final class GmScopeGameTests {
     }
 
     /** A /gm line's ticket, as the agent reads it from the feed. */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) {
+    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
         long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {

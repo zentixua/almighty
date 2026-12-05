@@ -1,0 +1,70 @@
+# Scopes: the ownership tree
+
+What belongs together (gm-sessions contract C2, the `scope` tool): every rule, job, bot, bot program, prepared area,
+chat button, mind and journal change a call makes joins the caller's current scope, so one game or one task is listed,
+paused, stopped or undone as a whole. Package `scope/`.
+
+- **The tree** (`scope/Scopes`, nodes `Scope`, paths `ScopePaths`): a root per principal (`Caller.principal()`:
+  `mind:<name>` for a mind's token, `agent:<name>` for an agent's own, `agent:internal` in-process), children by path
+  (`mind:companion-Alex/war/battle`; names `[A-Za-z0-9_-]{1,32}`, at most 6 levels, a plain-token regex). Each scope
+  keeps: when it opened, the agent whose call opened it, the person it serves (the `for` person at `open`, inherited by
+  its children; a root's is set by WP3, `Scopes.serve`: `mind:companion-<p>` serves `<p>`), its state (`live`,
+  `paused`, `stopped`), spend (USD, `Scopes.spend` from WP3's host reports) and the tick time its rules and jobs used
+  (`Scopes.ticks`, from `Jobs.run` and `Rules.fire`); totals roll up in the list. Each principal's current scope is
+  its root until `open` or `use` sets another (`Scopes.current`). At most 1000 scopes; beyond, the oldest stopped leaf
+  goes first.
+- **Persistence**: `<world>/almighty/scopes.json` (the tree, states, totals, joined minds and current scopes), written
+  whole through `AtomicFiles` on its own thread at most once a second (`ScopeFile`), never on the server thread;
+  GameTest keeps it in memory. A restart ends fences (their calls are gone), revives a stopped root and forgets joined
+  artifacts other than minds; rules come back stamped (below).
+- **Stamping, one source per artifact**: the scope a call acts in is fixed when its journal change begins
+  (`GmServer`'s `Dispatch.Around.begin`: `Journal.begin(..., scope)`, `Change.scope`, the index entry's and change
+  file header's `scope`); whatever runs within the change joins it (`Scopes.here()`: the current change's scope, else
+  the caller's). So: a rule's creator carries `scope` (`Declarative.Creator.scope`, saved with the rule), a job
+  (`Job.scope`, `Jobs.submit`), a bot (`Bot.scope`, at spawn) and a bot program (`Program.scope`), a prepared area
+  (`Areas.Lease.scope`), a chat button (`ChatActions.Action.scope`), and a rule's fires record into a change in the
+  rule's scope (`GmServer.ruleChange`), so what a rule makes joins the rule's scope. A button's click acts in the scope
+  the button was minted in (`Scopes.within`). List methods show `scope` (rules, jobs, bots, programs, areas, changes).
+  Each kind has a holder (`ScopeHolders`) that lists its live artifacts by their stamp and removes those of a subtree;
+  the tree never keeps a second copy that could go stale. Kinds without a holder join by `Scopes.join(path, kind, id)`
+  (minds, until WP3 registers their holder).
+- **Methods** (`ScopeMethods`; the `scope` tool routes `action` to them in `mcp/Tools`): `scope.open {name}` (missing
+  parents made; a stopped scope opens anew, empty; becomes the current scope when in one's own tree), `scope.use
+  {name}` (existing, not stopped, one's own tree), `scopes {name?}` (read-only: one's own tree, or every tree for an
+  in-process caller: per scope its items by kind from the holders, `running`, `current_of`, spend and tick time with
+  totals, and `changes` from the journal index: count, undone, open, newest), `scope.pause|resume|stop|undo {name}`.
+  Names resolve below the caller's root or are absolute; another principal's scope needs `undo.any`. Nodes:
+  `knowledge` for list, open, use, pause, resume and stop; `build` for undo. No receipt for the bookkeeping ones.
+- **Stop** (`Scopes.stop`, server thread, one tick): every scope of the subtree turns `stopped` and fenced, then each
+  holder removes its artifacts in that tick: rules end (`Rules.removeIn`: listener gone, bots they drove stopped,
+  `rule.off`; their open minute-change closes, `GmServer.closeRuleChanges(in)`), jobs cancel (`Jobs.cancelIn`; their
+  changes close), bots leave (`Bots.removeIn`), programs on other bots end (`Bots.cancelProgramsIn`, keys released),
+  prepared areas release (`Areas.releaseIn`), buttons expire (`ChatActions.expireIn`); a removed mind's own tree
+  (`mind:<name>`) stops too. What was changed stays until `scope undo`. The stop is told to `Scopes.Stopped`
+  (`scope_stop` feed event now; WP1's stream `stop` event at integration, from which WP3's host interrupts the minds).
+- **The fence**: (1) a new call with effects whose acting scope is at or below a fenced scope is refused 409
+  `stopped` by a `Dispatch` check (`Scopes.fenced`); (2) a call already in flight is refused when it next reaches the
+  server thread (`GmServer.onMain`: its change began at stop count `Change.scopeSeq` before a stop of its scope,
+  `Scopes.stoppedSince`), whatever the fence's state since; so a build parsed before the stop and queued after it
+  places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`). The fence lifts with
+  `Scopes.lift(path)` (WP3: `host.stopped`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
+  `GmServer.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
+  on lift, those acting in a stopped scope move to the nearest live scope above, and a stopped root is live again.
+- **Pause** (`scope pause|resume`): rules of the subtree skip their fires (`Rules.fire`), jobs with effects freeze
+  (`Jobs.paused` takes the job: its agent paused by the owner or its scope paused), bot programs hold in place with
+  keys released (`Bot.runPrograms`), buttons refuse clicks without using them up (`almighty.markup.paused`);
+  deliveries to its minds are WP3's (`Scopes.paused`). The owner's `/almighty pause` stays per agent.
+- **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts (`kind`:
+  the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
+  first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it
+  (another requester's change still needs `undo.any`: a scope never widens rights; refused ones are listed in
+  `failed`). The answer: `changes`, `reverted`, `conflicts` (kept: changed since), `failed`, `open`.
+- **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`), fenced until their next
+  line; feed `gm_stop {scopes, removed}`. **`/almighty stop [agent]`** (`GmServer.stop`): pauses the agent, then the
+  same stop for each of its roots (`Scopes.roots`: the roots whose principal acts through that agent; every agent's
+  but `agent:internal`).
+- Tests: `ScopesTest` (tree, current scope, serving, stop of a subtree only, fence and in-flight, lift, minds'
+  trees, pause, list totals, persistence, select), `ToolsTest.scopeActionsAreMethods`; GameTest `GmScopeGameTests`
+  (stop in one tick removes the rule, job, bot and area of the subtree and not a sibling's; a build in flight after the
+  stop places nothing; pause freezes a rule and a job and resume continues; a scope's undo reverts only its changes;
+  `/gm stop` of A stops A's companion and not B's, fence until A's next line), `GmAuditGameTests.stopEndsJobsRulesAndBots`.

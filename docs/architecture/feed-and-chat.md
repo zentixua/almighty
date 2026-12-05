@@ -42,8 +42,8 @@ Running commands and functions, chat markup and buttons, the feed, `/gm`, the pl
   `handoffAcknowledgedAtOnce`, `queuedOnlyAtLimit`). A
   build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
   its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
-  (`GmCommand.CONTROLS`): `/gm stop` cancels that player's requests' jobs and bot programs only (`Jobs.cancelFor`,
-  `Bot.stopFor`; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
+  (`GmCommand.CONTROLS`): `/gm stop` stops every scope that serves that player ([scopes](scopes.md): their rules, jobs,
+  bots, programs, areas and buttons in one tick; the fence holds until their next line; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
   menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
   GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each

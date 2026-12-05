@@ -1,0 +1,47 @@
+# Almighty GM host settings (README.md, "Settings"). Every key is optional; these are the defaults unless noted.
+# Environment variables override a few of them: ALMIGHTY_URL, ALMIGHTY_TOKEN_FILE (or the token itself in
+# ALMIGHTY_TOKEN), ALMIGHTY_HOST_STATE_DIR, ALMIGHTY_HOST_MAX_LIVE, ALMIGHTY_HOST_BUDGET_USD_PER_HOUR,
+# ALMIGHTY_HOST_PLUGIN_DIR.
+
+# The bridge (the mod's address; /rpc and /mcp are added).
+url = "http://127.0.0.1:25650"
+
+# The host agent's token (the mod's [minds] host_agent, `gm` by default): config/almighty/token on the server.
+# No default.
+token_file = "/srv/minecraft/config/almighty/token"
+
+# Cursor, task sets, the spend window, each mind's working directory. Keep it on a local disk.
+state_dir = "/var/lib/almighty-gm-host"
+
+# Live Claude Code processes at once (about 200-250 MB each; 0 = no cap). Past it the least recently used idle mind
+# is parked and resumes by its session id on its next line; with none idle, a new one waits and the person sees their
+# place in line.
+max_live = 8
+
+# US dollars per sliding hour over every mind (0 = none). Reached: no new turn starts, background tasks are stopped,
+# and people see that the game master has used its budget. A restart does not reset it.
+budget_usd_per_hour = 0
+
+# Models for minds whose model the mod leaves empty, and effort (measured: low keeps a conversation answering within
+# seconds; heavy work goes to background subagents).
+default_model = "opus"
+effort = "low"
+
+# Time zone of the clock in each message's envelope (IANA name); empty = this machine's.
+time_zone = ""
+
+# The Almighty plugin (skills and the `worker` subagent). Default: plugin/almighty of this repository.
+# plugin_dir = "/srv/almighty/plugin/almighty"
+
+# Seconds one host.poll waits for news, and the pause after the provider's rate limit when it names no reset time.
+poll_wait_s = 25
+model_limit_pause_s = 30
+
+# The name the bridge counts this host by (X-Almighty-Worker).
+worker = "host"
+
+# The mod names models by family; these are the ids Claude Code starts with.
+[models]
+opus = "claude-opus-5-5"
+sonnet = "claude-sonnet-5-5"
+haiku = "claude-haiku-5-5"

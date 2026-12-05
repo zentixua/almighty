@@ -7,11 +7,6 @@
       "name": "almighty",
       "source": "./plugin/almighty",
       "description": "Game master skills: running the server as its GM, building, bots, scripts and rules, learning unknown mods"
-    },
-    {
-      "name": "almighty-chat",
-      "source": "./mcp/gm/almighty-chat",
-      "description": "Claude Code channel: the Almighty server wakes the game master session when a player addresses it or a rule wakes it"
     }
   ]
 }

@@ -133,6 +133,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
 | `almighty.policy` | guest | Read and propose changes to Almighty's own files |
 | `almighty.files.write` | guest | Write, undo and purge the game masters' files (who may read or change each file is the file's own readers and writers) |
+| `almighty.minds` | member | Open, change and close minds: separate game master sessions with the opener's rights minus what each drops (how many at once: `[minds] open_guest`, `open_member`, `open_builder` in `config/almighty-common.toml`, 0, 1 and 3; admins and owners have no bound) |
 | `almighty.speak.all` | member | Speak to everyone, titles |
 | `almighty.build` | member | Build, and undo one's own builds |
 | `almighty.bots` | member | Bots in survival or adventure |

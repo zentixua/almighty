@@ -62,7 +62,7 @@ public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Si
          */
         WAIT(64, 64),
         /**
-         * Parked polls ({@code events {wait}} on the feed, {@code requests.take {wait}} for work), up to 25 s each.
+         * Parked polls ({@code events {wait}} on the feed, {@code host.poll {wait}} for the GM host), up to 55 s each.
          * 128 covers 100 workers that each keep a standing poll (the design has one dispatcher poll; this is the margin for harnesses that do not).
          * Platform threads, not virtual (the JDK's own answer to many parked waits): the feed's wait would unmount
          * (it uses a lock and condition), but each poll also passes the gate, which may call a permission plugin's

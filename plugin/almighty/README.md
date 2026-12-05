@@ -11,7 +11,6 @@ skills from files.
 | `bots` | bot steps, vehicles, mod packets, timed keys for autopilots, a bot's eyes |
 | `scripts-and-rules` | Groovy variables, what never to hand to the game, rule budgets |
 | `learning-mods` | the live catalog, trying safely, writing down what worked |
-| `requests` | working through players' requests with a lease: replies, agreements, memory, privacy |
 | `setup` | setting a server up by conversation: the owner's two sentences, a profile, house norms |
 
 Install by asking your agent, or yourself:

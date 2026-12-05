@@ -12,7 +12,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `buttons: [{label, call: {tool, args}, ttl_minutes}]` (C6) and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
   and `<action:undo>`; minted once per line, bound to its recipients (each once) and the sender, `ttl_minutes` (default
   10, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed
-  when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` and `lease` are
+  when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
   (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
@@ -66,22 +66,15 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   private channel to the GM: `/gm <text>` (any player) puts `gm` on `player/<p>`, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
   (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` to `to/<p>`. Status
-  (`feed/Status`, vanilla UI only): a message the agent took (/gm, its name, an open conversation) shows "Almighty
+  (`feed/Status`, vanilla UI only): a line the agent took (/gm, its name, an open conversation) shows "Almighty
   heard you · thinking…" on the sender's actionbar, sent again every 2 s, until the first real answer (brief X5, V2):
-  the request's first `say` reaching that player (without `to`: the requester's own; a public line for another
-  request is no answer), `requests.done` (closed), `/gm stop`, logout or stop. It turns to "Almighty is on it…" at once
-  on `requests.handoff` or when work for them starts (a job, a script, any call with effects), and to "Almighty is
-  busy · you are #2 in line" (or "has used its budget") only while the harness reports its owner's limits with
-  `requests.limit {reached, reason: workers|budget|model_limit|tps|capacity, lane?}` (`feed/Limits`, 60 s unless
-  repeated; the runner says `model_limit` for 30 s after the provider's rate limit or overload and takes nothing meanwhile,
-  and while the server's lag guard is on a waiting request with no limit said reads `tps`, G2; per worker, E8.4: shown only while every live worker of the agent reports a limit, with the most binding
-  reason and its own line; the place among that agent's waiting requests). A harness whose every attempt failed closes
-  with `requests.done {failed: true}` and the server tells the player in their language (`almighty.request.failed`). While a worker holds the lease the line stays; otherwise it lasts 60 s from its
-  last change. Where the agent works through requests (it took, renewed or reported limits within 2 minutes,
-  `Requests.View.served`) the end is never silent: a lease lost with no new holder within 5 s (`lost`) or a request
-  nobody took in time (`waiting`) is told in plain words (chat once per 5 minutes, else the actionbar); a request
-  taken again shows "thinking" again (`Status.step`, `StatusTest`, GameTest `thinkingLastsUntilReply`,
-  `handoffAcknowledgedAtOnce`, `queuedOnlyAtLimit`). A
+  the first `say` reaching that player for their line, `/gm stop`, logout or stop. It turns to "Almighty is on it…" at
+  once when work for them starts (a job, a script, any call with effects). With a line to a mind ([minds](minds.md),
+  `Host.waiting`) the line holds while the host has it (thinking), shows "Almighty is busy · you are #2 in line" or "has
+  used its budget" while a hold keeps it back (a spent budget, the host's `host.limit`; the place among all held
+  lines), and ends at the host's ack; a line no host took within the hold is told in plain words (chat once per 5
+  minutes, else the actionbar), never silence (`Status.step`, `StatusTest`, GameTests `thinkingLastsUntilReply`,
+  `queuedOnlyAtLimit`). Otherwise the line lasts 60 s from its last change. A
   build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
   its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
   (`GmCommand.CONTROLS`): `/gm stop` stops every scope that serves that player (work for a player acts in one, [scopes](scopes.md): its rules, jobs,
@@ -107,10 +100,10 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   gets the paused or away notice, as `/gm` and named lines do; a solo player's unaddressed chat stays quiet: it was not
   meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
   (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
-  ADR-6: alive while its message's request is open, `Tickets.hold`; otherwise, as a chat button's or once its request
-  closed or was dropped, 10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
+  a line delivered to a mind holds it for `[minds] ticket_minutes` (30, `Tickets.hold`); otherwise, as a chat button's,
+  10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
-  read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor taken its request (`requests.take`, `requests.heartbeat`; `feed/AwayTimer`; an agent serving requests within 2 minutes is never away: its queue is its limits, which `feed/Status` tells) after
+  read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor had the host take its line to a mind (`feed/AwayTimer`; while the GM host polls it is never away: its holds are told by `feed/Status`) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
   per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies; with no bridge on a real server (single-player without `bridge.integrated`,
   the bridge off, refused or its port taken) a `/gm` or named line is told no game master is connected (`almighty.gm.unconnected`, G58). A

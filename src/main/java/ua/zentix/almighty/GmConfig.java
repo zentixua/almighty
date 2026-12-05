@@ -79,7 +79,7 @@ public final class GmConfig {
         BRIDGE_WAIT_THREADS = b.integer("wait_threads", 64, 1, 4096, "Threads for calls that wait for a job, a player's answer or a web page (build, map, job wait...):",
                         "one per worker waiting at once.");
         BRIDGE_WAIT_QUEUE = b.integer("wait_queue", 64, 1, 65_536, "Waiting calls that may queue for a thread; past it, 503 busy.");
-        BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and requests.take with wait): one per standing poll.");
+        BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and the GM host's host.poll with wait): one per standing poll.");
         BRIDGE_POLL_QUEUE = b.integer("poll_queue", 128, 1, 65_536, "Parked polls that may queue for a thread; past it, 503 busy. Keep it at least poll_threads: an",
                         "event answers every standing poll at once and each sends the next at once.");
         b.section("work");

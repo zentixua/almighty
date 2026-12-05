@@ -94,7 +94,7 @@ class McpProtocolTest {
 
         McpProtocol.Reply list = send(rec.get(1), FULL, backend);
         JsonArray tools = list.body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(15, tools.size());
+        assertEquals(16, tools.size());
         assertEquals("complete", list.body().getAsJsonObject("result").get("resultType").getAsString());
 
         McpProtocol.Reply call = send(rec.get(2), FULL, backend);
@@ -130,7 +130,7 @@ class McpProtocolTest {
                     assertEquals(202, reply.status());
                     assertNull(reply.body());
                 }
-                case "tools/list" -> assertEquals(15, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
+                case "tools/list" -> assertEquals(16, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
                 case "tools/call" -> assertFalse(reply.body().getAsJsonObject("result").get("isError").getAsBoolean());
                 default -> throw new AssertionError(method);
             }
@@ -146,7 +146,7 @@ class McpProtocolTest {
         assertEquals("2025-06-18", init.body().getAsJsonObject("result").get("protocolVersion").getAsString());
         assertEquals(202, send(rec.get(1), FULL, backend).status());
         JsonArray tools = send(rec.get(2), FULL, backend).body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(15, tools.size());
+        assertEquals(16, tools.size());
         for (JsonElement t : tools) {
             JsonObject tool = t.getAsJsonObject();
             assertTrue(tool.getAsJsonObject("inputSchema").get("type").getAsString().equals("object"), tool.get("name").toString());

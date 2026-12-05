@@ -21,7 +21,6 @@ public final class Tickets {
     public static final long TTL_MS = 10 * 60_000;
     /** The table's bound: a flood of lines cannot grow it; held tickets are dropped last. */
     static final int MAX = 32_768;
-    private final int max = MAX;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /**
@@ -99,11 +98,11 @@ public final class Tickets {
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
-        if (byId.size() >= max) {
+        if (byId.size() >= MAX) {
             byId.values().removeIf(t -> !alive(t, now));
             held.values().removeIf(until -> until < now);
             // Still full: drop the oldest not held for a delivery, then the oldest, so a flood cannot grow the table.
-            while (byId.size() >= max) {
+            while (byId.size() >= MAX) {
                 var oldest = byId.values().stream().filter(t -> !held.containsKey(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
                         .or(() -> byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)));
                 oldest.ifPresent(t -> {

@@ -96,7 +96,7 @@ class RightsTableDiffTest {
     static List<String[]> calls(String ticketName) {
         List<String[]> out = new ArrayList<>();
         for (String m : GateTest.METHODS) out.add(new String[]{m, "{}"});
-        for (String m : List.of("requests.take", "requests.done", "role")) out.add(new String[]{m, "{}"});
+        for (String m : List.of("host.poll", "host.ack", "role")) out.add(new String[]{m, "{}"});
         out.add(new String[]{"entities", "{\"type\":\"minecraft:cow\"}"});
         out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
         out.add(new String[]{"see", "{\"name\":\"Someone\"}"});

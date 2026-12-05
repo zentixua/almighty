@@ -379,7 +379,8 @@ public final class Minds {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return false;
-            for (Mind.Line l : m.lines) if (l.person().equals(person)) return true;
+            long now = clock.getAsLong();
+            for (Mind.Line l : m.lines) if (l.person().equals(person) && now - l.time() < ticketMs()) return true;
             return false;
         }
     }
@@ -464,6 +465,8 @@ public final class Minds {
                 ticketDelivery.put(ticket, id);
                 while (ticketDelivery.size() > 65_536) ticketDelivery.remove(ticketDelivery.keySet().iterator().next());
             }
+            // A line past its ticket hold no longer lets the mind act for its person: it goes (bounds the list).
+            m.lines.removeIf(l -> now - l.time() >= ticketMs());
             m.lines.add(new Mind.Line(id, person, name, now, ticket));
             saveSoon();
             host.changed();

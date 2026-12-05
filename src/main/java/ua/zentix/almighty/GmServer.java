@@ -473,7 +473,6 @@ public final class GmServer {
                 player.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.ask.not_online",
                         ua.zentix.almighty.feed.GmMessages.language(player), names));
             });
-            return false;
         });
         wireMinds();
         this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)

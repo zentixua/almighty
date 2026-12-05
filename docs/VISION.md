@@ -26,10 +26,14 @@ should do.
 
 ## Principles
 
-1. **Universal.** No mechanism built for a scenario. A strong modern model assembles any behaviour (a nightly omen,
-   help for one player, a war, a minigame, an escort squadron) from the general levers, on people's words. Code exists
-   only for what the model cannot guarantee (rights, undo, server stability) or cannot reach with existing levers. A new
-   lever only when nothing else works or it prevents errors.
+1. **Mechanism, not policy.** Almighty gives the agent a minimal, complete (expressive), orthogonal set of
+   general-purpose primitives (mechanisms); every game mode and communication mode (a nightly omen, help for one
+   player, a war, a build battle, a team chat, an escort squadron) is policy the agent composes from them on people's
+   words, the way Claude Code composes any program from Read/Write/Edit/Bash/Grep/Agent and has no "write a website"
+   tool. So no tool, setting or architecture part exists for one mode or scenario. Code exists only for what the model
+   cannot guarantee (rights, undo, server stability) or cannot reach with the primitives. A new primitive only when no
+   composition of the existing ones can express a need, or it prevents errors; it must not overlap one that exists.
+   (Agreed with Artem on 05.12.2026.)
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
    in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
    does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.

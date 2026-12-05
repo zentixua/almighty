@@ -14,7 +14,6 @@ import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.feed.Feed;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
@@ -57,7 +56,7 @@ public final class Rules {
 
     private final MinecraftServer server;
     private final GameEvents bus;
-    private final Feed feed;
+    private final ua.zentix.almighty.stream.Streams streams;
     private final Map<String, Object> state;
     private final Path store;
     private final Map<Long, Rule> rules = new LinkedHashMap<>();
@@ -155,10 +154,10 @@ public final class Rules {
         this.spent = spent;
     }
 
-    public Rules(MinecraftServer server, GameEvents bus, Feed feed, Map<String, Object> state, Path store) {
+    public Rules(MinecraftServer server, GameEvents bus, ua.zentix.almighty.stream.Streams streams, Map<String, Object> state, Path store) {
         this.server = server;
         this.bus = bus;
-        this.feed = feed;
+        this.streams = streams;
         this.state = state;
         this.store = store;
     }
@@ -506,7 +505,7 @@ public final class Rules {
                     JsonObject d = new JsonObject();
                     d.add("spec", e);
                     d.addProperty("error", ex.getMessage());
-                    feed.add("rule.error", d);
+                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("rule.error", d));
                     if (e.isJsonObject()) unloaded.add(d.deepCopy());
                 }
             }
@@ -722,7 +721,7 @@ public final class Rules {
             drop(this);
             JsonObject d = who();
             d.addProperty("reason", reason);
-            feed.add("rule.off", d);
+            post("system", "rule.off", d);
             // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer and no rule
             // action recorded (E4.3, E5.2), so undoing that call never brings an ended rule back.
             if (spec.persist()) save();
@@ -744,7 +743,8 @@ public final class Rules {
                             guard.canceled(c, event, spec.name() != null ? spec.name() : "#" + id);
                         }
                         case "emit" -> emit(fields);
-                        case "say" -> guard.say(c, Declarative.fill(a.text(), fields, false), a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
+                        case "say" -> guard.say(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
+                                a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
                         case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
                         case "wake" -> {
                             // A wake is a model turn the owner pays for: past the hour's budget the rule turns off (E5.4).
@@ -837,7 +837,7 @@ public final class Rules {
             d.addProperty("error", message);
             if (line > 0) d.addProperty("line", line);
             d.addProperty("errors", errors);
-            feed.add("rule.error", d);
+            post("system", "rule.error", d);
         }
 
         void emit(JsonElement data) {
@@ -853,7 +853,7 @@ public final class Rules {
             emitted++;
             JsonObject d = who();
             d.add("data", data);
-            feed.add("emit", d);
+            post("game/emit", "emit", d);
         }
 
         /** Disable: unsubscribe from the bus, keep in the list with a reason (visible in rules); a persisted rule loads on restart. */
@@ -867,7 +867,7 @@ public final class Rules {
             d.addProperty("reason", reason);
             JsonArray stopped = stopDriven(reason);
             if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
-            feed.add("rule.off", d);
+            post("system", "rule.off", d);
         }
 
         /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */
@@ -880,6 +880,11 @@ public final class Rules {
             }
             driven.clear();
             return stopped;
+        }
+
+        /** An event of this rule on {@code stream}, its source the rule (C3). */
+        void post(String stream, String type, JsonObject d) {
+            streams.append(stream, ua.zentix.almighty.stream.Streams.Source.rule(spec.name() != null ? spec.name() : "#" + id), ua.zentix.almighty.GmServer.typed(type, d));
         }
 
         JsonObject who() {

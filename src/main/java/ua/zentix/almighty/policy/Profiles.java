@@ -32,7 +32,8 @@ import java.util.stream.Collectors;
  * {@code <world>/almighty/world.toml} ({@code profile = "<name>"}); a world without one is {@link #DEFAULT} (the server
  * writes setup's suggestion at start, {@code GmServer.setupFresh}).
  * <p>
- * What a profile decides today: the reply place the server renders ({@code [style]}) and what {@code status} names.
+ * What a profile decides today: where replies belong ({@code [style]}, told to the agent in {@code status}: {@code say}
+ * names every audience itself) and what {@code status} names.
  * The effect kinds per role are the vocabulary the rights-by-effect decision (F5) reads; until it lands they are
  * parsed and validated, not enforced. Each role adds its kinds to those of the roles below it.
  * <p>
@@ -70,7 +71,7 @@ public final class Profiles {
         }
     }
 
-    /** Where the server puts the GM's reply to a request when the agent names no recipients. */
+    /** Where the owner wants the GM's replies to a request ({@code status.style}; the agent addresses its say by it). */
     public enum Replies {
         /** In public chat (as before profiles). */
         PUBLIC,
@@ -84,9 +85,9 @@ public final class Profiles {
         }
     }
 
-    /** What the server renders itself (design 9.3): the reply place. Tone is the house norms' business, not a setting. */
+    /** The reply place (design 9.3). Tone is the house norms' business, not a setting. */
     public record Style(Replies replies, int publicFallbackAt) {
-        /** Whether a reply to a request without recipients goes to the requester alone, with {@code online} players on. */
+        /** Whether a reply to a request belongs to the requester alone, with {@code online} players on. */
         public boolean replyPrivately(int online) {
             return switch (replies) {
                 case PUBLIC -> false;

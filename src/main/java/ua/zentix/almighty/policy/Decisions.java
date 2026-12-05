@@ -6,7 +6,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.feed.Feed;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.HashSet;
@@ -26,16 +25,16 @@ public final class Decisions {
     private final MinecraftServer server;
     private final Confirmations confirmations;
     private final Tickets tickets;
-    private final Feed feed;
+    private final ua.zentix.almighty.stream.Streams streams;
     private Dispatch dispatch;
     private int lastDigest = Integer.MIN_VALUE / 2;
     private boolean news;
 
-    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, Feed feed) {
+    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, ua.zentix.almighty.stream.Streams streams) {
         this.server = server;
         this.confirmations = confirmations;
         this.tickets = tickets;
-        this.feed = feed;
+        this.streams = streams;
     }
 
     public void dispatch(Dispatch d) {
@@ -318,7 +317,7 @@ public final class Decisions {
     }
 
     private void event(Confirmations.Pending p) {
-        feed.add("confirmation", p.describe());
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("confirmation", p.describe()));
     }
 
     /** Once a second: expiries; the digest when new admin requests wait and the last digest is old enough. */

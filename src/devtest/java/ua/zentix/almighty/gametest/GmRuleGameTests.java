@@ -58,9 +58,9 @@ public final class GmRuleGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm keep my blocks");
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
         }
         throw new GameTestAssertException("no /gm event");
@@ -97,7 +97,7 @@ public final class GmRuleGameTests {
 
     private static int emits(GmServer gm, long after) throws InterruptedException {
         int n = 0;
-        for (JsonElement e : gm.feed().read(after, 1000, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 1000, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("emit")) n++;
         }
         return n;
@@ -131,7 +131,7 @@ public final class GmRuleGameTests {
         java.nio.file.Files.writeString(pack.resolve("data/e62/function/hello.mcfunction"), "say hello from a pack\n");
         ServerPlayer p = player(h, "reload-p", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
         call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
                 + "\"then\":[\"emit\"],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
@@ -153,7 +153,7 @@ public final class GmRuleGameTests {
                 }
                 check(!hasFunction(server, "e62:hello"), "disabled: the function is gone");
                 boolean told = false;
-                for (JsonElement e : gm.feed().read(after, 1000, 0).getAsJsonArray("events")) {
+                for (JsonElement e : gm.streams().read(after, 1000, 0).getAsJsonArray("events")) {
                     JsonObject o = e.getAsJsonObject();
                     if (o.get("type").getAsString().equals("reload") && o.get("ok").getAsBoolean() && o.has("applied_ms")) told = true;
                 }
@@ -534,7 +534,7 @@ public final class GmRuleGameTests {
                 if (!r.has("lease") || r.get("lease").isJsonNull()) break;
                 if (!r.has("follow_up")) call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", r.get("lease").getAsString()));
             }
-            long feedBefore = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long feedBefore = gm.streams().last();
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-burst\",\"then\":[{\"wake\":\"A block was broken\"}]}",
                     Gt.BREAK_EVENT));
             for (int i = 0; i < 10; i++) {
@@ -544,7 +544,7 @@ public final class GmRuleGameTests {
             }
             // E5.6: a harness that follows the feed (the chat channel) sees each wake.
             boolean woke = false;
-            for (com.google.gson.JsonElement e : gm.feed().read(feedBefore, 4096, 0).getAsJsonArray("events")) {
+            for (com.google.gson.JsonElement e : gm.streams().read(feedBefore, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("wake") && o.get("rule").getAsString().equals("wake-burst")) woke = true;
             }
@@ -557,7 +557,7 @@ public final class GmRuleGameTests {
             JsonObject again = call(gm, "requests.take", "{\"wait\":0}").getAsJsonObject();
             check(!again.has("lease") || again.get("lease").isJsonNull(), "one request for the burst, not ten: " + again);
             String lease = taken.get("lease").getAsString();
-            call(gm, "say", String.format(Locale.ROOT, "{\"text\":\"Welcome!\",\"to\":\"wkburst0\",\"lease\":\"%s\"}", lease));
+            call(gm, "say", String.format(Locale.ROOT, "{\"deliveries\":[{\"to\":\"to/wkburst0\",\"text\":\"Welcome!\"}],\"lease\":\"%s\"}", lease));
             JsonObject done = call(gm, "requests.done", String.format(Locale.ROOT, "{\"lease\":\"%s\"}", lease)).getAsJsonObject();
             check(done.toString().contains("true"), "closed: " + done);
         } finally {
@@ -577,7 +577,7 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         try {
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
                     + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
@@ -587,7 +587,7 @@ public final class GmRuleGameTests {
                 breaks(h, at, p);
             }
             check("off".equals(state(gm, "wake-budget")), "the 4th wake with a budget of 3 turns the rule off: " + state(gm, "wake-budget"));
-            String feed = gm.feed().read(after, 500, 0).toString();
+            String feed = gm.streams().read(after, 500, 0).toString();
             check(feed.contains("rule.off") && feed.contains("wake_budget"), "rule.off says why: " + feed);
             // Added again under its name, the rule keeps its count: the next wake turns it off at once.
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
@@ -642,7 +642,7 @@ public final class GmRuleGameTests {
         java.util.Set<String> kept = gm.pause().agents();
         try {
             call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\"}");
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             gm.pause().pause("gm");
             breaks(h, at, p);
             check(emits(gm, after) == 0, "a paused agent's rule ran");
@@ -663,11 +663,11 @@ public final class GmRuleGameTests {
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
             call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
-            after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            after = gm.streams().last();
             var commands = h.getLevel().getServer().getCommands();
             commands.performPrefixedCommand(p.createCommandSourceStack(), "msg rule-watcher a secret");
             commands.performPrefixedCommand(p.createCommandSourceStack(), "list");
-            String feed = gm.feed().read(after, 1000, 0).toString();
+            String feed = gm.streams().read(after, 1000, 0).toString();
             check(emits(gm, after) == 1 && !feed.contains("a secret"), "private message in a rule's output: " + feed);
             //?}
         } finally {
@@ -871,11 +871,11 @@ public final class GmRuleGameTests {
                         "{\"event\":\"%s\",\"name\":\"say-forgery\",\"then\":[{\"say\":\"%s\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, text, t));
                 check(why != null && e.status() == 403 && e.code().equals("policy") && e.getMessage().contains(why),
                         "refused by the shown-text check: " + text + ": " + e.getMessage());
-                RpcException own = refused(gm, "say", "{\"text\":\"" + text + "\",\"to\":\"say-builder\",\"for\":\"" + t + "\"}");
+                RpcException own = refused(gm, "say", "{\"deliveries\":[{\"to\":\"to/say-builder\",\"text\":\"" + text + "\"}],\"for\":\"" + t + "\"}");
                 check(own.status() == 403 && own.getMessage().contains(why), "the GM's own say refuses it the same way: " + own.getMessage());
                 // At a fire the filled text is checked again (a field may fill in the name): the builder's rule says it.
                 try {
-                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), text, null, null);
+                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), "say-forgery", text, null, null);
                     throw new GameTestAssertException("a fire's say was shown: " + text);
                 } catch (RpcException fired) {
                     check(fired.status() == 403 && fired.getMessage().contains(why), "refused at the fire: " + fired.getMessage());

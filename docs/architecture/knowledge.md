@@ -27,8 +27,9 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
   and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
   path `world.toml`); none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
-  `style`; a `say` with a ticket and no `to` goes to the requester alone where the style says (`private`, or `auto`
-  above `public_fallback_at` online).
+  `style`; `style.reply_privately` tells the agent whether a reply belongs to the requester alone now (`private`, or
+  `auto` above `public_fallback_at` online): `say` names every audience itself (C6), so the style is a hint, not a
+  default address.
 
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
   template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,

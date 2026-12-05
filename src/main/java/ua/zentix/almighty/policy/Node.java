@@ -13,6 +13,8 @@ public enum Node {
     FILES_WRITE("files.write", "write, undo and purge the world's files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
+    // C3: people's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
+    OBSERVE_LINES("observe.lines", "read people's lines to the game master and what they were shown, beyond the lines delivered to you"),
     // F3: the requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // F20: the server reads public HTTPS pages for the GM (web.read): friends' members yes, a public server's guests no.

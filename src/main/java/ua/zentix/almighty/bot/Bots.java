@@ -734,7 +734,7 @@ public final class Bots {
     }
 
     void feed(String type, JsonObject data) {
-        gm.feed().add(type, data);
+        gm.streams().append("game/" + type, ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed(type, data));
     }
 
     long tickNow() {

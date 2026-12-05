@@ -24,7 +24,8 @@ public final class GmConfig {
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
-    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES, KEPT_LINES;
+    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES;
+    public static final Setting<Integer> STREAMS_MAX_EVENTS, STREAMS_DAYS, KEPT_LINES;
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
@@ -99,8 +100,6 @@ public final class GmConfig {
                         "in <world>/almighty/requests.json.");
         REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.",
                         "One whose every message was answered closes quietly instead.");
-        KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines kept for a player who is offline (the game master's replies, receipts, dropped requests), told at",
-                        "their next join; past it the oldest go and they are told how many.");
         b.section("consistency");
         HOLD_SECONDS = b.integer("hold_seconds", 60, 0, 3600, "Block work for one request (a build, or a command's fill, setblock or clone) holds its box while it runs and",
                         "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two players'",
@@ -109,6 +108,14 @@ public final class GmConfig {
                         "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
         GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
                         "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
+        // C3: the streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
+        b.section("streams");
+        STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,
+                        "Events kept in the world's streams (<world>/almighty/streams/: what players said to the game master, chat, game",
+                        "events, what each player was shown...). Past it the oldest go; readers are told how many they missed.");
+        STREAMS_DAYS = b.integer("days", ua.zentix.almighty.stream.Streams.DAYS, 1, 365, "Days an event stays in the streams; older ones go.");
+        KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines shown at a player's next join that reached them while they were offline (the game master's",
+                        "lines to them, receipts, dropped requests); past it the oldest are left out and they are told how many.");
         b.section("audit");
         AUDIT_DAYS = b.integer("days", 30, 1, 3650, "Days of audit log kept in logs/almighty/audit-<date>.jsonl (every GM call with effects and every refusal).");
         b.section("journal");

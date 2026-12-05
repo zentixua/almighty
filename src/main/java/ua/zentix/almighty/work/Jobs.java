@@ -2,7 +2,6 @@ package ua.zentix.almighty.work;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import ua.zentix.almighty.feed.Feed;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -30,14 +29,14 @@ public final class Jobs {
         return c == null ? 0 : c;
     }
 
-    private final Feed feed;
+    private final ua.zentix.almighty.stream.Streams streams;
     private final LongSupplier clock;
     private final List<Job> active = new ArrayList<>();
     private final Deque<Job> history = new ArrayDeque<>();
     private long nextId = 1;
 
-    public Jobs(Feed feed, LongSupplier clock) {
-        this.feed = feed;
+    public Jobs(ua.zentix.almighty.stream.Streams streams, LongSupplier clock) {
+        this.streams = streams;
         this.clock = clock;
     }
 
@@ -275,6 +274,6 @@ public final class Jobs {
         if (!job.announce()) return;
         JsonObject event = job.describe();
         event.addProperty("job", event.remove("id").getAsLong());
-        feed.add("job", event);
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("job", event));
     }
 }

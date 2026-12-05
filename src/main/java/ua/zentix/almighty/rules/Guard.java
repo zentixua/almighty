@@ -20,8 +20,8 @@ public interface Guard {
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
 
-    /** Say as the rule (text already filled in). */
-    void say(Declarative.Creator c, String text, String to, String style) throws RpcException;
+    /** Say as the rule {@code rule} (text already filled in): to the player {@code to}, or everyone (null). */
+    void say(Declarative.Creator c, String rule, String text, String to, String style) throws RpcException;
 
     /**
      * Run a command as the creator (deny list, zones, the creator's own permission level). {@code rule} names the
@@ -66,7 +66,7 @@ public interface Guard {
             return null;
         }
 
-        public void say(Declarative.Creator c, String text, String to, String style) {}
+        public void say(Declarative.Creator c, String rule, String text, String to, String style) {}
 
         public void command(Declarative.Creator c, Object event, String command, String rule) {}
 

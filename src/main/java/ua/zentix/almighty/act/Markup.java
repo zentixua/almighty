@@ -110,34 +110,61 @@ public final class Markup {
 
     // The say path: mint once, render for each recipient.
 
-    /** The line being sent on this thread (Chat.say renders and sends on the server thread without leaving it). */
-    private static final ThreadLocal<Prepared> LAST = new ThreadLocal<>();
+    /**
+     * One {@code say} line: rendered once ({@link #shown}), its actions minted once; each recipient reads it in their
+     * language ({@link #forPlayer}, rendered once per language: a parse per recipient would cost the tick).
+     * {@code text} null: plain text or a component, shown as it is.
+     */
+    public static final class Line {
+        private final String text;
+        private final boolean owner, clicks;
+        private final List<String> ids;
+        private final Component shown;
+        private final java.util.Map<String, Component> byLang = new java.util.HashMap<>();
 
-    /** {@code byLang}: the line rendered once per reader's language (a parse per recipient would cost the tick). */
-    private record Prepared(String text, boolean owner, boolean clicks, List<String> ids, Component shown, java.util.Map<String, Component> byLang) {}
+        private Line(String text, boolean owner, boolean clicks, List<String> ids, Component shown) {
+            this.text = text;
+            this.owner = owner;
+            this.clicks = clicks;
+            this.ids = ids;
+            this.shown = shown;
+        }
+
+        /** A line shown exactly as given (plain text, a component, the server's own words). */
+        public static Line plain(Component shown) {
+            return new Line(null, false, false, List.of(), shown);
+        }
+
+        public Component shown() {
+            return shown;
+        }
+
+        /**
+         * {@code wrapper} (the line in its shape: "Almighty: …", a whisper) as {@code player} should read it: where it
+         * holds {@link #shown}, that text rendered again in the player's language (same actions); else unchanged.
+         */
+        public Component forPlayer(Component wrapper, ServerPlayer player) {
+            if (text == null || !contains(wrapper, shown)) return wrapper;
+            Component again = byLang.computeIfAbsent(GmMessages.language(player), lang -> {
+                java.util.Iterator<String> it = ids.iterator();
+                return render(text, owner, clicks, lang, spec -> it.hasNext() ? it.next() : null);
+            });
+            return replace(wrapper, shown, again);
+        }
+    }
 
     /**
-     * {@code say}'s text as a component: plain text unchanged; marked-up text parsed with the caller's rights, its
-     * actions minted for the line's recipients ({@code to}, else everyone online) and the agent that spoke.
+     * {@code say}'s text as a line: plain text unchanged; marked-up text parsed with the speaker's rights, its actions
+     * minted for the line's {@code recipients} and the caller that spoke. Only an agent's own say is parsed: a rule's
+     * line is filled from event fields (a player's chat), and an in-process caller speaks as the owner, so markup there
+     * would turn a player's text into the owner's buttons.
      */
-    public static Component text(MinecraftServer server, Args args, boolean owner, boolean clicks) throws RpcException {
-        String text = args.string("text");
-        LAST.remove();
-        // Only an agent's own say: a rule's say line is filled from event fields (a player's chat), and an in-process
-        // caller speaks as the owner, so markup there would turn a player's text into the owner's buttons.
-        if (!hasTags(text) || args.caller().agent() == null) return Component.literal(text);
-        List<UUID> recipients = new ArrayList<>();
-        if (args.has("to")) {
-            for (String name : args.strings("to")) {
-                ServerPlayer p = Mc.playerByName(server, name);
-                if (p != null) recipients.add(p.getUUID());
-            }
-        } else {
-            for (ServerPlayer p : server.getPlayerList().getPlayers()) recipients.add(p.getUUID());
-        }
+    public static Line line(MinecraftServer server, ua.zentix.almighty.bridge.Caller caller, String text, List<UUID> recipients,
+                            boolean owner, boolean clicks) {
+        if (!hasTags(text) || caller.agent() == null) return Line.plain(Component.literal(text));
         List<String> ids = new ArrayList<>();
         Function<Spec, String> mint = spec -> {
-            String id = ChatActions.mint(server, args.caller(), spec, recipients);
+            String id = ChatActions.mint(server, caller, spec, recipients);
             if (id != null) ids.add(id);
             return id;
         };
@@ -146,22 +173,7 @@ public final class Markup {
             lang = GmMessages.language(only);
         }
         Component shown = new Parser(text, owner, clicks, lang == null ? "en_us" : lang, mint).parse();
-        LAST.set(new Prepared(text, owner, clicks, List.copyOf(ids), shown, new java.util.HashMap<>()));
-        return shown;
-    }
-
-    /**
-     * The line {@code line} as {@code player} should read it: where it holds the text {@link #text} just made, that text
-     * rendered again in the player's language (same actions); otherwise the line itself.
-     */
-    public static Component forPlayer(Component line, ServerPlayer player) {
-        Prepared p = LAST.get();
-        if (p == null || !contains(line, p.shown)) return line;
-        Component again = p.byLang.computeIfAbsent(GmMessages.language(player), lang -> {
-            java.util.Iterator<String> ids = p.ids.iterator();
-            return render(p.text, p.owner, p.clicks, lang, spec -> ids.hasNext() ? ids.next() : null);
-        });
-        return replace(line, p.shown, again);
+        return new Line(text, owner, clicks, List.copyOf(ids), shown);
     }
 
     private static boolean contains(Component c, Component target) {

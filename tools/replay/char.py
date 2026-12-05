@@ -72,7 +72,7 @@ def turn(cell, wd, cfg, player, text, digest, stream_path):
     rpc.chat(player, "/gm " + text)
     ev, norms = None, None
     for _ in range(40):
-        res = rpc.call("events", {"after": cursor, "mine": True, "wait": 1}, "gm")["result"]
+        res = rpc.call("events", {"streams": ["player/*"], "after": cursor, "wait": 1}, "gm")["result"]
         cursor = res["next"]
         ev = next((e for e in res["events"] if e.get("type") == "gm" and e.get("player") == player), None)
         if ev:

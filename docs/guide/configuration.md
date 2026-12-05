@@ -32,8 +32,10 @@ mistake keeps the current settings, and the log names the key.
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
-| `feed.kept_lines` | `8` | Lines kept for a player who is offline (the game master's replies, receipts, dropped requests) and told at their next join. Past it the oldest go, and the player is told how many. |
 | `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
+| `streams.max_events` | `50000` | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
+| `streams.days` | `7` | Days an event stays in the streams. |
+| `streams.kept_lines` | `8` | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
@@ -97,6 +99,7 @@ coordinates) holds for every agent; `stop` only goes through the countdown and s
 | `<world>/almighty/rules.json` | Rules saved with the world. |
 | `<world>/almighty/notes/` | World notes the agents write (`world:<name>`). |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb`. |
+| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events`. |
 | `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal. |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server.

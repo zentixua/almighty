@@ -101,7 +101,7 @@ class RightsTableDiffTest {
         out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
         out.add(new String[]{"see", "{\"name\":\"Someone\"}"});
         out.add(new String[]{"player", "{\"name\":\"" + ticketName + "\"}"});
-        out.add(new String[]{"say", "{\"text\":\"hi\",\"to\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"say", "{\"deliveries\":[{\"to\":\"to/" + ticketName + "\",\"text\":\"hi\"}]}"});
         out.add(new String[]{"script", "{\"code\":\"1\"}"});
         out.add(new String[]{"script", "{\"name\":\"approved\"}"});
         out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});

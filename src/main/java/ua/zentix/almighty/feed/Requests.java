@@ -40,7 +40,7 @@ import java.util.function.LongSupplier;
  *
  * <p>Prior art: a work queue with visibility timeouts (SQS, Kubernetes leases); no library fits a few hundred items
  * held beside the server's own tickets, so it is plain Java. Thread-safe: messages arrive on the server thread, takes
- * and heartbeats on bridge threads; a take may wait (a lock and condition, as {@link Feed}).
+ * and heartbeats on bridge threads; a take may wait (a lock and condition, as {@link ua.zentix.almighty.stream.Streams}).
  */
 public final class Requests {
     private static final Logger LOG = LogUtils.getLogger();
@@ -262,11 +262,10 @@ public final class Requests {
      * The owner's ceilings (E8.5, {@code feed.max_open_requests}, {@code feed.request_idle_minutes}): how many requests
      * may be open at once (bounded: every one is memory and a line in requests.json) and how long a queued one waits.
      */
-    public void ceilings(int maxOpen, long idleMs, int kept) {
-        if (maxOpen < 1 || idleMs < 60_000 || kept < 2) throw new IllegalArgumentException("at least one request, one minute and two lines");
+    public void ceilings(int maxOpen, long idleMs) {
+        if (maxOpen < 1 || idleMs < 60_000) throw new IllegalArgumentException("at least one request and one minute");
         this.maxOpen = maxOpen;
         this.idleMs = idleMs;
-        this.keptPerPlayer = kept;
     }
 
     public int maxOpen() {
@@ -411,69 +410,6 @@ public final class Requests {
     }
 
     /** The drops since the last call, each once, to tell their players (ADR-6: no request vanishes silently). */
-    /**
-     * G69, G75, G87: what a player was told while offline, kept for their next join: a drop ({@code key} of its
-     * notice), a receipt ({@code key} and {@code args}), the GM's reply ({@code text}). The newest
-     * {@code feed.kept_lines} per player (G132: older ones go, counted in one {@link #CUT} line first, so nothing goes
-     * silently); saved with the open requests (a restart in between loses none) and bounded by the owner's
-     * {@code feed.max_open_requests} players.
-     */
-    private final java.util.LinkedHashMap<UUID, java.util.ArrayDeque<JsonObject>> untold = new java.util.LinkedHashMap<>();
-    private int keptPerPlayer = 8;
-    /** The key of the line counting what was cut ({@code args}: how many). */
-    public static final String CUT = "almighty.request.kept_cut";
-
-    /** Keep a line for a player who is offline now. */
-    public void untold(UUID player, JsonObject line) {
-        lock.lock();
-        try {
-            var lines = untold.remove(player);
-            if (lines == null) lines = new java.util.ArrayDeque<>();
-            lines.addLast(line);
-            if (lines.size() > keptPerPlayer) {
-                // The oldest go; the first line counts them (one of the kept, so the bound holds).
-                JsonObject first = lines.peekFirst();
-                int cut = first.has("key") && CUT.equals(first.get("key").getAsString())
-                        ? lines.removeFirst().getAsJsonArray("args").get(0).getAsInt() : 0;
-                while (lines.size() > keptPerPlayer - 1) {
-                    lines.removeFirst();
-                    cut++;
-                }
-                JsonObject counted = new JsonObject();
-                counted.addProperty("key", CUT);
-                JsonArray args = new JsonArray();
-                args.add(cut);
-                counted.add("args", args);
-                lines.addFirst(counted);
-            }
-            untold.put(player, lines);
-            while (untold.size() > maxOpen) untold.remove(untold.keySet().iterator().next());
-            changed();
-        } finally {
-            lock.unlock();
-        }
-    }
-
-    /** Keep a drop's notice for a player who is offline now. */
-    public void untold(UUID player, String reason) {
-        JsonObject o = new JsonObject();
-        o.addProperty("key", "almighty.request.dropped." + reason);
-        untold(player, o);
-    }
-
-    /** What this player missed while offline, oldest first, once (empty when nothing). */
-    public List<JsonObject> missed(UUID player) {
-        lock.lock();
-        try {
-            var r = untold.remove(player);
-            if (r == null) return List.of();
-            changed();
-            return List.copyOf(r);
-        } finally {
-            lock.unlock();
-        }
-    }
-
     public List<Drop> drops() {
         lock.lock();
         try {
@@ -1275,13 +1211,6 @@ public final class Requests {
             }
             JsonObject root = new JsonObject();
             root.add("requests", a);
-            JsonObject u = new JsonObject();
-            untold.forEach((k, v) -> {
-                JsonArray lines = new JsonArray();
-                v.forEach(lines::add);
-                u.add(k.toString(), lines);
-            });
-            if (!untold.isEmpty()) root.add("untold", u);
             text = root.toString();
         } finally {
             lock.unlock();
@@ -1333,14 +1262,6 @@ public final class Requests {
                 o.getAsJsonArray("notes").forEach(n -> r.notes.add(n.getAsString()));
                 open.put(r.id, r);
                 nextOrder = Math.max(nextOrder, r.order + 1);
-            }
-            if (root.get("untold") instanceof JsonObject u) {
-                for (var e : u.entrySet()) {
-                    if (!e.getValue().isJsonArray()) continue;   // not this store's shape: nothing to tell
-                    var lines = new java.util.ArrayDeque<JsonObject>();
-                    for (JsonElement l : e.getValue().getAsJsonArray()) lines.add(l.getAsJsonObject());
-                    untold.put(UUID.fromString(e.getKey()), lines);
-                }
             }
             return open.size();
         } catch (IOException | RuntimeException e) {

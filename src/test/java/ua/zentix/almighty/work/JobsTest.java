@@ -2,7 +2,6 @@ package ua.zentix.almighty.work;
 
 import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
-import ua.zentix.almighty.feed.Feed;
 
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -50,7 +49,7 @@ class JobsTest {
     @Test
     void jobBoundCountsPerWorkerUnderTheAgentBound() throws Exception {
         AtomicLong t = new AtomicLong();
-        Jobs jobs = new Jobs(new Feed(), t::get);
+        Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
         for (int i = 0; i < Jobs.MAX_PER_WORKER; i++) jobs.submit(new Units(t, 1), "gm", null, "w1");
         ua.zentix.almighty.bridge.RpcException full = org.junit.jupiter.api.Assertions.assertThrows(
                 ua.zentix.almighty.bridge.RpcException.class, () -> jobs.admit("gm", "w1"));
@@ -74,7 +73,7 @@ class JobsTest {
     @Test
     void oneAgentKeepsSubmissionOrder() {
         AtomicLong t = new AtomicLong();
-        Jobs jobs = new Jobs(new Feed(), t::get);
+        Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
         Units big = jobs.submit(new Units(t, 1000), "a", null);
         Units small = jobs.submit(new Units(t, 2), "a", null);
         jobs.tick(3_000_000L);
@@ -85,7 +84,7 @@ class JobsTest {
     @Test
     void severalAgentsShareEachTick() {
         AtomicLong t = new AtomicLong();
-        Jobs jobs = new Jobs(new Feed(), t::get);
+        Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
         Units big = jobs.submit(new Units(t, 1000), "a", null);
         Units small = jobs.submit(new Units(t, 4), "b", null);
         for (int tick = 0; tick < 4 && !small.state().finished(); tick++) jobs.tick(4_000_000L);
@@ -102,7 +101,7 @@ class JobsTest {
     @Test
     void pausedAgentsJobsWait() {
         AtomicLong t = new AtomicLong();
-        Jobs jobs = new Jobs(new Feed(), t::get);
+        Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
         jobs.paused(j -> j.agent().equals("a"));
         Units frozen = new Units(t, 10) {
             @Override

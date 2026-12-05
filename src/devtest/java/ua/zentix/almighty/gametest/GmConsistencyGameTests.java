@@ -48,9 +48,9 @@ public final class GmConsistencyGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -206,7 +206,7 @@ public final class GmConsistencyGameTests {
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ta = ticket(h, gm, alex, "a smaller world"), tb = ticket(h, gm, bob, "a bigger world");
-        long feedAt = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long feedAt = gm.streams().last();
         int sent = gm.receiptSender().receiptsSent();
         // As two workers over the bridge: from another thread (the settle applies), both queued at once, in either order.
         var day = new CompletableFuture<JsonElement>();
@@ -253,7 +253,7 @@ public final class GmConsistencyGameTests {
                     boolean overrides = false;
                     JsonArray events;
                     try {
-                        events = gm.feed().read(feedAt, 100, 0).getAsJsonArray("events");
+                        events = gm.streams().read(feedAt, 100, 0).getAsJsonArray("events");
                     } catch (InterruptedException ex) {
                         throw new GameTestAssertException("feed: " + ex);
                     }
@@ -270,8 +270,8 @@ public final class GmConsistencyGameTests {
                     }
                     check(overrides, "the feed shows the later size overriding the first");
                     // The agents reply: the receipts go, Alex's with what holds now.
-                    call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-day\"],\"for\":\"%s\"}", ta));
-                    call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-night\"],\"for\":\"%s\"}", tb));
+                    call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-day\",\"text\":\"done\"}],\"for\":\"%s\"}", ta));
+                    call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-night\",\"text\":\"done\"}],\"for\":\"%s\"}", tb));
                 })
                 .thenWaitUntil(() -> check(apart[0] || gm.receiptSender().receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptSender().receiptsSent() - sent)
                         + ", waiting " + gm.receipts().waiting(ta) + "/" + gm.receipts().waiting(tb)))
@@ -340,8 +340,8 @@ public final class GmConsistencyGameTests {
                     }
                     check(order[0].lines().stream().noneMatch(c -> c.getString().contains("After your request")), "not told before the request is answered");
                     // The agent closes each request with its reply: no "Done for you" of the server's own.
-                    var toAlex = call(gm, "say", params("{\"text\":\"It is morning now.\",\"to\":[\"cons-morning\"],\"for\":\"%s\",\"done\":true}", ta));
-                    var toBob = call(gm, "say", params("{\"text\":\"It is noon now.\",\"to\":[\"cons-noon\"],\"for\":\"%s\",\"done\":true}", tb));
+                    var toAlex = call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-morning\",\"text\":\"It is morning now.\"}],\"for\":\"%s\",\"done\":true}", ta));
+                    var toBob = call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-noon\",\"text\":\"It is noon now.\"}],\"for\":\"%s\",\"done\":true}", tb));
                     closed.set(alexFirst ? toAlex : toBob);
                 })
                 .thenWaitUntil(() -> check(apart[0] || order[0].lines().stream().anyMatch(c -> c.getString().contains("After your request")),
@@ -497,14 +497,14 @@ public final class GmConsistencyGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             loadNow(h, 0, 0, 12, 12);
             String ta = ticket(h, gm, alex, "make it winter"), tb = ticket(h, gm, bob, "make it summer");
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().last();
             JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
             check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("gmtestseason"),
                     "a datapack's global setting enters the lane: " + winter);
             JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "gmtestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
             check(summer.has("global"), "Bob's too: " + summer);
             boolean overrides = false;
-            for (JsonElement e : gm.feed().read(seen, 200, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(seen, 200, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("gmtestseason")
                         && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("gmtestseason winter")) overrides = true;

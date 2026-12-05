@@ -143,9 +143,10 @@ public final class GmCommand {
 
     /**
      * {@code /gm stop}: stop every scope that serves this player (gm-sessions C2: the hard off of everything the GM does
-     * for them, its rules too), and nothing of other players or of the agents' own; each stop is a {@code scope_stop}
-     * event, and the fence stays up until this player speaks again (or the mind's host confirms it read the stop).
-     * The agent learns it from the feed ({@code gm_stop}). Returns 1 if anything stopped.
+     * for them, its rules too), and nothing of other players or of the agents' own; the fence stays up until this
+     * player speaks again (or the mind's host confirms it read the stop). The agent learns it from the player's stream
+     * ({@code player/<p>}, type {@code gm_stop}); each scope it stopped is a {@code stop} event on {@code system}.
+     * Returns 1 if anything stopped.
      */
     static int stop(GmServer gm, ServerPlayer player) {
         java.util.UUID me = player.getUUID();
@@ -172,7 +173,8 @@ public final class GmCommand {
         com.google.gson.JsonObject d = FeedListeners.where(player);
         d.add("scopes", stopped);
         d.add("removed", removed);
-        gm.feed().add("gm_stop", d);
+        // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
+        gm.streams().append("player/" + who, ua.zentix.almighty.stream.Streams.Source.player(who), GmServer.typed("gm_stop", d));
         player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
                 .copy().withStyle(ChatFormatting.GRAY));
         return any ? 1 : 0;

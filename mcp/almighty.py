@@ -160,24 +160,25 @@ def serve_mcp():
 
 
 def follow(from_start):
-    """Feed as lines; if the bridge is unavailable or the server restarts, report it in a line and keep waiting."""
-    after, boot, down = 0, None, False
+    """Every stream as lines; if the bridge is unavailable, report it in a line and keep waiting. The seq survives a
+    restart, so the cursor stays valid; the restart itself is a server event (type start, with down_since)."""
+    after, down = 0, False
     if not from_start:
         while True:
             try:
-                page = rpc("events", {"after": after, "limit": 1000})
+                page = rpc("events", {"streams": ["*"], "after": after, "limit": 1000})
             except GmError as e:
                 print(json.dumps({"type": "bridge_down", "error": str(e)}, ensure_ascii=False), flush=True)
                 down = True
                 time.sleep(10)
                 continue
-            boot, after = page["boot"], page["next"]
+            after = page["next"]
             if len(page["events"]) < 1000:
                 break
     pause = 2
     while True:
         try:
-            page = rpc("events", {"after": after, "wait": 25, "limit": 500})
+            page = rpc("events", {"streams": ["*"], "after": after, "wait": 25, "limit": 500})
         except GmError as e:
             if not down:
                 print(json.dumps({"type": "bridge_down", "error": str(e)}, ensure_ascii=False), flush=True)
@@ -188,9 +189,6 @@ def follow(from_start):
         if down:
             print(json.dumps({"type": "bridge_up"}), flush=True)
             down, pause = False, 2
-        if boot is not None and page["boot"] != boot:
-            print(json.dumps({"type": "server_restarted", "boot": page["boot"]}), flush=True)
-        boot = page["boot"]
         if page.get("dropped"):
             print(json.dumps({"type": "dropped", "count": page["dropped"]}), flush=True)
         for event in page["events"]:

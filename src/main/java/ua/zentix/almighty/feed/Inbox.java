@@ -31,7 +31,7 @@ public final class Inbox {
     static final long PRESENT_MS = 60_000;
 
     private final MinecraftServer server;
-    private final Feed feed;
+    private final ua.zentix.almighty.stream.Streams streams;
     private final Tickets tickets;
     /** The agents; null when the bridge is not running (any agent name routes, presence unknown: no away replies). */
     private final Supplier<Agents> agents;
@@ -45,9 +45,9 @@ public final class Inbox {
     private final Notices told = new Notices(AWAY_EVERY_MS);
     private final Friction friction = new Friction(System::currentTimeMillis);
 
-    public Inbox(MinecraftServer server, Feed feed, Tickets tickets, Supplier<Agents> agents) {
+    public Inbox(MinecraftServer server, ua.zentix.almighty.stream.Streams streams, Tickets tickets, Supplier<Agents> agents) {
         this.server = server;
-        this.feed = feed;
+        this.streams = streams;
         this.tickets = tickets;
         this.agents = agents;
         this.addressing = new Addressing(List.of(), List.of(), System::currentTimeMillis);
@@ -140,9 +140,9 @@ public final class Inbox {
     }
 
     /**
-     * A public chat line: addressed to the GM or not, always in the feed. An agent reads it only if its author may
-     * reach that agent (the feed read filters by trust floor, {@code ApiRequests.heardBy}); below the default agent's floor
-     * the line is never addressed (no ticket).
+     * A public chat line: addressed to the GM or not, always on {@code chat}; addressed, also on {@code player/<p>}
+     * with its ticket. An agent reads it only if its author may reach that agent (the read filters by trust floor,
+     * {@code ApiRequests.heardBy}); below the default agent's floor the line is never addressed (no ticket).
      */
     public void chat(ServerPlayer player, JsonObject d, String text) {
         refreshBook();
@@ -180,11 +180,11 @@ public final class Inbox {
             if (via == Addressing.Via.NAME) drop(player, NOT_HEARD, "chat");
             via = null;
         }
-        if (via == null) {
-            d.addProperty("addressed", false);
-            feed.add("chat", d);
-            return;
-        }
+        JsonObject line = d.deepCopy();
+        line.addProperty("addressed", via != null);
+        // All public chat (C3), also lines not meant for the GM; an addressed one is a person's line on player/<p> too.
+        streams.append("chat", source(player), ua.zentix.almighty.GmServer.typed("chat", line));
+        if (via == null) return;
         if (byName) d.addProperty("named", true);
         deliver(player, "chat", d, via, to, byName);
     }
@@ -208,6 +208,14 @@ public final class Inbox {
         return ua.zentix.almighty.policy.Nodes.covers(player, ua.zentix.almighty.policy.Nodes.policy().floor(to), true);
     }
 
+    private static ua.zentix.almighty.stream.Streams.Source source(ServerPlayer player) {
+        return ua.zentix.almighty.stream.Streams.Source.player(Mc.name(player.getGameProfile()));
+    }
+
+    /**
+     * A person's line to the game master ({@code /gm}, chat addressed to it, voice): appended to {@code player/<p>} with
+     * the agent it is routed to and its ticket; the ticket is bound to the line's seq.
+     */
     private void deliver(ServerPlayer player, String type, JsonObject d, Addressing.Via via, String agentName, boolean named) {
         if (via != Addressing.Via.CONVERSATION) addressing.opened(player.getUUID());
         waiting.add(player.getUUID());
@@ -220,7 +228,7 @@ public final class Inbox {
         // requesters (and per-player ask_admin budgets) by spawning bots.
         boolean bot = bot(player);
         if (!bot) d.addProperty("ticket", id);
-        long seq = feed.add(type, d);
+        long seq = streams.append("player/" + Mc.name(player.getGameProfile()), source(player), ua.zentix.almighty.GmServer.typed(type, d));
         if (!bot) tickets.mint(id, player.getUUID(), Mc.name(player.getGameProfile()), agentName, seq, verified, named);
         if (!bot) friction.asked(player.getUUID(), Mc.name(player.getGameProfile()), id);
         // Scaling X1: the message joins its player's request (a follow-up joins the open one) and their transcript.
@@ -303,9 +311,9 @@ public final class Inbox {
     private final java.util.Map<UUID, String> lastDrop = new java.util.HashMap<>();
 
     /**
-     * Never silent (F12): a message the server does not pass on is a {@code gm_dropped} feed event (no text: it was
-     * not for the agent), an audit line, a friction count, and a server line to the player saying why and, where
-     * known, when to try again (chat once per 5 minutes per reason, the actionbar otherwise). Server thread.
+     * Never silent (F12): a message the server does not pass on is a {@code gm_dropped} event on {@code system} (no
+     * text: it was not for the agent), an audit line, a friction count, and a server line to the player saying why and,
+     * where known, when to try again (chat once per 5 minutes per reason, the actionbar otherwise). Server thread.
      */
     void drop(ServerPlayer player, String reason, String input) {
         long retry = switch (reason) {
@@ -322,7 +330,7 @@ public final class Inbox {
         d.addProperty("reason", reason);
         if (input != null) d.addProperty("input", input);
         if (minutes > 0) d.addProperty("retry_minutes", minutes);
-        feed.add("gm_dropped", d);
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("gm_dropped", d));
         synchronized (this) {
             lastDrop.put(player.getUUID(), reason);
         }

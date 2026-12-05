@@ -7,7 +7,6 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
-import ua.zentix.almighty.act.Chat;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.bridge.Args;
@@ -72,11 +71,11 @@ public final class Api {
      * counted, so a loop that never advances its cursor still meets the limit; so are {@code job} and {@code pending}
      * waits, which a loop on a finished job would otherwise repeat without bound.
      */
-    public static boolean standingPoll(ua.zentix.almighty.feed.Feed feed, String method, JsonObject params) {
+    public static boolean standingPoll(ua.zentix.almighty.stream.Streams streams, String method, JsonObject params) {
         if (!method.equals("events") || params == null) return false;
         JsonElement wait = params.get("wait"), after = params.get("after");
         return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0
-                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
+                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && streams.caughtUp(after.getAsLong());
     }
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */
@@ -123,7 +122,10 @@ public final class Api {
                     p.add("errors", errors);
                 }
                 s.add("profile", p);
-                s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
+                JsonObject style = ua.zentix.almighty.policy.Profiles.styleJson(profile.style());
+                // Where a reply to a request belongs now (say names every audience: to/<requester> or to/@all).
+                style.addProperty("reply_privately", profile.style().replyPrivately(server.getPlayerCount()));
+                s.add("style", style);
                 if (setup != null) s.add("setup", setup);
                 s.add("requests", gm.requests().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
@@ -145,7 +147,6 @@ public final class Api {
         m.put("pack", a -> pack(gm, a));
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("say", a -> gm.onMain(() -> Chat.say(server, a)));
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
@@ -405,79 +406,7 @@ public final class Api {
                     (agent == null || e.get("agent").getAsString().equals(agent))
                             && (method == null || e.get("method").getAsString().equals(method))));
         });
-        m.put("events", a -> {
-            long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
-            int wait = a.integer("wait", 0, 0, 25);
-            int limit = a.integer("limit", 200, 1, 1000);
-            // mine: messages routed to other agents are left out (each message reaches one agent).
-            boolean mine = a.bool("mine", false);
-            String me = a.caller().agent() == null ? null : a.caller().agent().name();
-            try {
-                // Player-authored text only from players who may reach this agent (its trust floor, plan 4.2).
-                java.util.function.Predicate<java.util.UUID> heard = ApiRequests.heardBy(gm, a.caller());
-                // Who each kept message belongs to now, decided once per read under the feed lock (review of #105).
-                java.util.Map<JsonObject, String> moved = new java.util.IdentityHashMap<>();
-                java.util.function.Predicate<JsonObject> mineNow = ApiRequests.holders(gm, me, moved);
-                JsonObject page = gm.feed().read(after, limit, wait * 1000L, e -> (me == null || mineNow.test(e) || !mine)
-                        && (!e.has("untrusted") || !e.has("uuid") || heard.test(java.util.UUID.fromString(e.get("uuid").getAsString()))));
-                // A kept message shows the agent it belongs to now: the reader's own once its agent is away (its
-                // ticket moves on use), or the agent it moved to (lead's N6); kept_for names the agent it first went to.
-                com.google.gson.JsonArray events = page.getAsJsonArray("events");
-                // G71: where another player is (their join, leave, death, chat or /gm place) only for a caller who may
-                // observe players; the requester's own events keep their place.
-                // A message addressed to this caller keeps its place: its player chose to ask this agent (observe.self).
-                // Rules' and scripts' emits carry what their creator could observe: the data is hidden too (a caller
-                // that cannot observe players could not have made a rule that reports them).
-                java.util.UUID self = a.caller().requester();
-                boolean placed = false;
-                for (int i = 0; i < events.size() && !placed; i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    placed = e.has("uuid") && e.has("x") || e.get("type") != null && "emit".equals(e.get("type").getAsString());
-                }
-                boolean sees = !placed || seesPlayers(gm, a, "where other players are in the feed");
-                for (int i = 0; !sees && i < events.size(); i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    boolean emit = e.get("type") != null && "emit".equals(e.get("type").getAsString());
-                    if (emit) {
-                        if (!e.has("data")) continue;
-                        JsonObject copy = e.deepCopy();
-                        copy.remove("data");
-                        copy.addProperty("data_hidden", true);
-                        events.set(i, copy);
-                        continue;
-                    }
-                    if (!e.has("uuid") || !e.has("x") || self != null && self.toString().equals(e.get("uuid").getAsString())) continue;
-                    String to = moved.containsKey(e) ? moved.get(e) : e.get("agent") == null ? null : e.get("agent").getAsString();
-                    if (me != null && e.has("ticket") && me.equals(to)) continue;
-                    JsonObject copy = e.deepCopy();
-                    for (String k : new String[]{"dimension", "x", "y", "z"}) copy.remove(k);
-                    copy.addProperty("place_hidden", true);
-                    if (moved.containsKey(e)) moved.put(copy, moved.get(e));
-                    events.set(i, copy);
-                }
-                for (int i = 0; i < events.size(); i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    String holder = moved.get(e);
-                    if (holder == null) continue;
-                    JsonObject copy = e.deepCopy();
-                    copy.addProperty("kept_for", e.get("agent").getAsString());
-                    copy.addProperty("agent", holder);
-                    events.set(i, copy);
-                }
-                if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
-                // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
-                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
-                    page.add("norms", gm.norms().digest());
-                    // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
-                    JsonObject setup = gm.setup();
-                    if (setup != null) page.add("setup", setup);
-                }
-                return CompletableFuture.completedFuture(page);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw RpcException.unavailable("The bridge is stopping");
-            }
-        });
+        ApiStreams.register(gm, m);
         ApiRequests.register(gm, m);
         return m;
     }
@@ -543,7 +472,7 @@ public final class Api {
                 JsonObject d = new JsonObject();
                 d.addProperty("script", true);
                 d.add("data", data);
-                gm.feed().add("emit", d);
+                gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(a.caller()), GmServer.typed("emit", d));
             });
             try {
                 Map<String, Object> vars = new java.util.HashMap<>(Map.of("server", gm.server(), "gm", api, "state", gm.state(), "args", args));

@@ -29,13 +29,15 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 
 /**
- * Chat buttons the game master puts in a line ({@link Markup}: {@code <action:tp 1 64 2>}, {@code <coords:…>},
- * {@code <action:undo>}). The server mints each one: bound to the players who received that line (each may use it
- * once), the agent that spoke and the minute it was sent; valid {@value #TTL_MS} ms. A click runs
- * {@code /almighty act <id>}, accepted only from the player's own typing or click ({@link Mc#typedBy}), and the
- * action then runs as that player's request: a {@code command} call through {@code Dispatch} with a ticket minted
+ * Chat buttons: a call deferred to a click. A {@code say} delivery's {@code buttons} ({@code {label, call: {tool,
+ * args}, ttl_minutes}}, {@link #CALL}) and the markup's sugar ({@link Markup}: {@code <action:tp 1 64 2>},
+ * {@code <coords:…>}, {@code <action:undo>}). The server mints each one: bound to the players who received that line
+ * (each may use it once), the caller that spoke and the minute it was sent; valid {@code ttl_minutes} (default
+ * {@value #TTL_MS} ms). A click runs {@code /almighty act <id>}, accepted only from the player's own typing or click
+ * ({@link Mc#typedBy}), and the call then runs as that player's request through {@code Dispatch} with a ticket minted
  * for the click, so the gate, the deny list (far coordinates), confirmations, receipts and the journal apply as to
- * any request. A new kind is one {@link Kind} entry in {@link #KINDS}.
+ * any request; never more than its sender may do ({@link #beyondSender}). The click is a line of that player's
+ * ({@code player/<p>}, type {@code click}). A new kind is one {@link Kind} entry in {@link #KINDS}.
  */
 public final class ChatActions {
     public static final long TTL_MS = 10 * 60_000;
@@ -61,11 +63,12 @@ public final class ChatActions {
     }
 
     /**
-     * A minted button; {@code scope}: the scope its line was said in ({@code scope/Scopes}): a click acts there, a pause
-     * of it refuses clicks, a stop of it expires the button.
+     * A minted button. {@code call}: a deferred call's {@code {tool, args, method, params, label}} (null for the markup
+     * kinds); {@code ttl}: how long it works, in ms; {@code scope}: the scope its line was said in ({@code scope/Scopes}):
+     * a click acts there, a pause of it refuses clicks, a stop of it expires the button.
      */
     public record Action(String id, Markup.Spec spec, Caller caller, Set<UUID> recipients, Set<UUID> used, long created, long journalUpTo,
-                         String scope) {}
+                         JsonObject call, long ttl, String scope) {}
 
     /** Teleport the clicking player: {@code x y z [dimension]}, absolute numbers only. */
     static final Kind TP = new Kind() {
@@ -101,71 +104,93 @@ public final class ChatActions {
             }
             // Sugar for a run button (E2.15): @s of a request is the requester, the command runs as the player's own source.
             String tp = "tp @s " + xyz;
-            runCommand(gm, action, player, source, dim == null ? tp : "execute in " + dim + " run " + tp, true);
+            runCommand(gm, action, player, source, dim == null ? tp : "execute in " + dim + " run " + tp);
         }
     };
 
-    /** The longest command a run button carries. */
-    static final int MAX_RUN = 256;
+    /**
+     * A tp button's own command, the clicker's request: it moves only the clicker, so the sender bound of a deferred
+     * call does not apply (sugar for {@code {tool: "command", args: {commands: ["tp @s x y z"]}}} without it).
+     */
+    static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command) {
+        JsonObject params = new JsonObject();
+        params.addProperty("commands", command);
+        request(gm, action, player, source, "command", params);
+    }
 
     /**
-     * {@code <action:run '<command>'>label</action>} (E2.15, principle 1: one lever, not a button per scenario): one
-     * command, run as the clicking player's own request through {@code Dispatch} with a ticket minted for the click, so
-     * the table decides it as theirs (kinds, level, zones, content limits, confirmations, receipt, journal). The hover
-     * shows the exact command. Never more than the button's sender could do: what its own call would be refused
-     * ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds, level, mod commands at its own level) refuses the
-     * click, so a button cannot lend an admin's click to an agent's own wish.
+     * A deferred call ({@code say} buttons; E2.15's one lever, generalized from one command to any tool call): the call
+     * routed when the line was sent, run as the clicking player's own request (their rights, their consent), bounded by
+     * what its sender may do.
      */
-    static final Kind RUN = new Kind() {
+    static final Kind CALL = new Kind() {
         @Override
-        public boolean valid(List<String> a) {
-            if (a.size() != 1) return false;
-            String c = a.get(0);
-            if (c.isBlank() || c.length() > MAX_RUN) return false;
-            // Shown exactly on hover: no formatting codes, control or format characters (bidi overrides, zero-width)
-            // that could hide part of what runs.
-            for (int i = 0; i < c.length(); i++) {
-                char ch = c.charAt(i);
-                if (ch == '\u00a7' || Character.isISOControl(ch) || Character.getType(ch) == Character.FORMAT) return false;
-            }
-            return true;
+        public boolean valid(List<String> args) {
+            return false;
         }
 
         @Override
-        public Component label(List<String> a, String lang) {
-            return GmMessages.get("almighty.markup.run.label", lang);
+        public Component label(List<String> args, String lang) {
+            return Component.empty();
         }
 
         @Override
-        public Component hover(List<String> a, String lang) {
-            return GmMessages.get("almighty.markup.run.hover", lang, "/" + command(a));
+        public Component hover(List<String> args, String lang) {
+            return Component.empty();
         }
 
         @Override
         public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
-            runCommand(gm, action, player, source, command(action.spec().args()), false);
+            String lang = GmMessages.language(player);
+            String method = action.call().get("method").getAsString();
+            JsonObject params = action.call().getAsJsonObject("params").deepCopy();
+            if (beyondSender(gm, action.caller(), source, method, params)) {
+                source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
+                return;
+            }
+            clicked(gm, action, player);
+            request(gm, action, player, source, method, params);
         }
     };
 
-    /** A run button's command without its leading slash. */
-    static String command(List<String> a) {
-        String c = a.get(0).strip();
-        return ua.zentix.almighty.policy.CommandWalk.unslash(c);
+    /**
+     * Whether the sender could not make this call itself now (a button is never more than its sender may do): a
+     * command or function by its own decision ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds,
+     * level, mod commands at its own level), any other method by the node it needs, for the player the sender spoke
+     * for or unasked at its floor. An in-process sender (the server, a rule) is the owner.
+     */
+    public static boolean beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
+        if (sender.agent() == null) return false;
+        if (method.equals("command") || method.equals("function")) {
+            List<String> commands = new java.util.ArrayList<>();
+            JsonElement c = method.equals("command") ? params.get("commands") : params.get("lines");
+            if (c instanceof JsonArray list) for (JsonElement e : list) commands.add(e.getAsString());
+            else if (c != null && c.isJsonPrimitive()) commands.add(c.getAsString());
+            for (String command : commands) {
+                if (gm.effectDecisions().senderRefusal(sender, source, ua.zentix.almighty.policy.CommandWalk.unslash(command.strip())) != null) return true;
+            }
+            return commands.isEmpty();
+        }
+        try {
+            ua.zentix.almighty.policy.Node node = gm.gate().nodeOf(method, params);
+            return node == null || !gm.gate().holds(sender.name(), sender.requester(), node);
+        } catch (RpcException e) {
+            return true;
+        }
     }
 
-    /**
-     * The one path of every command button: the sender's own decision bounds it, then it is the clicker's request.
-     * {@code teleport}: a tp button's own command, which moves only the clicker, as before E2.15 without the sender bound.
-     */
-    static void runCommand(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String command, boolean teleport) {
-        String lang = GmMessages.language(player);
-        if (!teleport && gm.effectDecisions().senderRefusal(action.caller(), source, command) != null) {
-            source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
-            return;
-        }
-        JsonObject params = new JsonObject();
-        params.addProperty("commands", command);
-        request(gm, action, player, source, "command", params);
+    /** The click is the player's own line (C3): {@code player/<p>}, type {@code click}, for the caller that sent it. */
+    static void clicked(GmServer gm, Action action, ServerPlayer player) {
+        JsonObject d = ua.zentix.almighty.feed.FeedListeners.who(player);
+        d.addProperty("label", action.call().get("label").getAsString());
+        JsonObject call = new JsonObject();
+        call.add("tool", action.call().get("tool"));
+        call.add("args", action.call().get("args"));
+        d.add("call", call);
+        if (action.caller().agent() != null) d.addProperty("agent", action.caller().name());
+        if (action.caller().mind() != null) d.addProperty("mind", action.caller().mind());
+        String name = Mc.name(player.getGameProfile());
+        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", d));
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
@@ -205,7 +230,8 @@ public final class ChatActions {
         }
     };
 
-    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO, "run", RUN);
+    /** The markup's tags ({@code <action:tp>}, {@code <action:undo>}) and the deferred call of a delivery's buttons. */
+    public static final Map<String, Kind> KINDS = Map.of("tp", TP, "undo", UNDO, "call", CALL);
 
     private static final Map<String, Action> ACTIONS = new ConcurrentHashMap<>();
     private static volatile LongSupplier clock = System::currentTimeMillis;
@@ -221,12 +247,21 @@ public final class ChatActions {
         return newest;
     }
 
-    /** Mint a button for {@code recipients} (no one: none minted, the tag stays literal); its id. */
+    /** Mint a markup button for {@code recipients} (no one: none minted, the tag stays literal); its id. */
     static String mint(MinecraftServer server, Caller caller, Markup.Spec spec, List<UUID> recipients) {
+        return mint(server, caller, spec, recipients, null, TTL_MS);
+    }
+
+    /** Mint a deferred call ({@code call}: tool, args, method, params, label) for {@code recipients}, valid {@code ttl} ms. */
+    public static String mintCall(MinecraftServer server, Caller caller, JsonObject call, List<UUID> recipients, long ttl) {
+        return mint(server, caller, new Markup.Spec("call", List.of()), recipients, call, ttl);
+    }
+
+    private static String mint(MinecraftServer server, Caller caller, Markup.Spec spec, List<UUID> recipients, JsonObject call, long ttl) {
         if (recipients.isEmpty()) return null;
         long now = clock.getAsLong();
         if (ACTIONS.size() >= MAX) {
-            ACTIONS.values().removeIf(a -> a.created() + TTL_MS < now);
+            ACTIONS.values().removeIf(a -> a.created() + a.ttl() < now);
             while (ACTIONS.size() >= MAX) {
                 ACTIONS.values().stream().min(java.util.Comparator.comparingLong(Action::created)).ifPresent(a -> ACTIONS.remove(a.id()));
             }
@@ -240,7 +275,7 @@ public final class ChatActions {
             JsonArray newest = gm.journal().list(1);
             if (!newest.isEmpty()) upTo = newest.get(0).getAsJsonObject().get("id").getAsLong();
         }
-        Action a = new Action(id, spec, caller, Set.copyOf(recipients), ConcurrentHashMap.newKeySet(), now, upTo,
+        Action a = new Action(id, spec, caller, Set.copyOf(recipients), ConcurrentHashMap.newKeySet(), now, upTo, call, ttl,
                 gm != null ? gm.scopes().here() : null);
         ACTIONS.put(id, a);
         newest = a;
@@ -265,7 +300,7 @@ public final class ChatActions {
         String lang = GmMessages.language(player);
         GmServer gm = GmServer.of(source.getServer());
         Action action = ACTIONS.get(id.toLowerCase(java.util.Locale.ROOT));
-        if (gm == null || action == null || action.created() + TTL_MS < clock.getAsLong()) {
+        if (gm == null || action == null || action.created() + action.ttl() < clock.getAsLong()) {
             if (action != null) ACTIONS.remove(action.id());
             source.sendFailure(GmMessages.get("almighty.markup.expired", lang));
             return 0;
@@ -291,11 +326,11 @@ public final class ChatActions {
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
     static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
         String lang = GmMessages.language(player);
-        // Buttons come only from an agent's say (Markup.text): the click is that agent's call for this player. Not the
-        // say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
-        Caller caller = new Caller(action.caller().agent(), action.caller().address());
+        // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
+        // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
+        Caller caller = new Caller(action.caller().agent(), action.caller().address(), null, null, action.caller().mind());
         Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
-                caller.agent().name(), 0, Identity.verified(player.getUUID()));
+                caller.name(), 0, Identity.verified(player.getUUID()));
         params.addProperty("for", t.id());
         MinecraftServer server = source.getServer();
         try {

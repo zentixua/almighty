@@ -143,7 +143,7 @@ public final class GmBotGameTests {
     private static JsonObject events(GameTestHelper h, long after) {
         try {
             com.google.gson.JsonArray all = new com.google.gson.JsonArray();
-            JsonObject page = gm(h).feed().read(after, 1000, 0);
+            JsonObject page = gm(h).streams().read(after, 1000, 0);
             while (true) {
                 com.google.gson.JsonArray got = page.getAsJsonArray("events");
                 all.addAll(got);
@@ -151,7 +151,7 @@ public final class GmBotGameTests {
                 // A short page is the last (read at the end, the feed starts over from its oldest event).
                 if (got.size() < 1000 || next <= after) break;
                 after = next;
-                page = gm(h).feed().read(after, 1000, 0);
+                page = gm(h).streams().read(after, 1000, 0);
             }
             page.add("events", all);
             return page;

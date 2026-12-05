@@ -109,7 +109,7 @@ public final class ReceiptSender {
             JsonArray args = new JsonArray();
             args.add(summary);
             o.add("args", args);
-            gm.requests().untold(done.player(), o);
+            gm.keep(done.player(), o);
             return;
         }
         Receipts.Call lead = null;

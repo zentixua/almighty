@@ -49,10 +49,10 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 ## Methods
 
 `status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
-`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {text | component, to?, style}`,
+`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
 `map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
-`area.release {id}`, `areas`, `events {after?, wait? ≤25, limit?}`,
+`area.release {id}`, `areas`, `events {streams?, after?, wait? ≤60, limit? ≤1000}`,
 `script {code | name, args?, timeout_ms? ≤10000}` → `{ok, value | error+line, output, ms}`,
 `rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
 `rules`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,

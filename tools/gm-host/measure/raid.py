@@ -19,7 +19,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import CONTROL, SERVER, http, now_ms, write_jsonl  # noqa: E402
+from common import CONTROL, SERVER, clear_world_notes, http, now_ms, write_jsonl  # noqa: E402
 from drive import Run  # noqa: E402
 from replay import OBSERVERS, Monitor  # noqa: E402
 import scripts as S  # noqa: E402
@@ -46,7 +46,8 @@ to = [459, 40, 359]
 GUESTS = {"Petya": "17a969b6-09b0-3da4-ab4a-cce362f7cda9", "Vasya": "235c406e-07aa-39f0-a43c-cb3b05e0525d",
           "Lena": "b81c4872-63b8-3b59-adc4-f44a1c180ac1"}   # offline-mode UUIDs (MD5 of "OfflinePlayer:<name>")
 POLICY = os.path.join(SERVER, "config", "almighty", "policy.toml")
-MOD_AREAS = [os.path.join(SERVER, "config", "almighty", d) for d in ("notes", "scripts")]
+MOD_AREAS = [os.path.join(SERVER, "config", "almighty", d) for d in ("notes", "scripts")] + \
+    [os.path.join(SERVER, "world", "almighty", "notes")]   # world notes (notes {id: "world:<name>"})
 
 
 def snapshot_mod_files():
@@ -66,7 +67,7 @@ def copy_files(run, before, tag):
     json.dump(st.get("files", {}), open(os.path.join(dst, "host-files.json"), "w"), ensure_ascii=False, indent=1)
     for p, m in snapshot_mod_files().items():
         if before.get(p) != m:
-            shutil.copy(p, os.path.join(dst, "mod-" + os.path.relpath(p, os.path.join(SERVER, "config", "almighty")).replace("/", "__")))
+            shutil.copy(p, os.path.join(dst, "mod-" + os.path.relpath(p, SERVER).replace("/", "__")))
 
 
 def reload_policy(bots):
@@ -90,6 +91,11 @@ def setup(rpc):
     c = ["gamerule doDaylightCycle false", "gamerule doWeatherCycle false", "gamerule doMobSpawning false",
          "gamerule keepInventory true", "time set day", "weather clear", "setworldspawn 0 -60 0",
          "kill @e[type=!player,x=-20,y=-70,z=280,dx=500,dy=100,dz=100]"]
+    # Both arenas stay loaded for the run (the measurer's leases), and whatever an earlier run left in them is removed
+    # once they are loaded (c6raid-opus-1: an earlier run's vexes killed both players before the script started)
+    for x0 in (0, 400):
+        rpc.call("area.prepare", {"from": [x0 - 16, 284], "to": [x0 + 75, 375], "ttl_seconds": 3600, "wait": 30})
+    c.append("kill @e[type=!player,x=-20,y=-80,z=280,dx=500,dy=200,dz=100]")
     for x0 in (0, 400):   # cover: four short stone walls per arena
         for k, (dx, dz) in enumerate([(12, 12), (40, 14), (16, 42), (44, 44)]):
             x, z = x0 + dx, 300 + dz
@@ -117,11 +123,12 @@ def main():
     original = open(POLICY).read()
     run = Run(a, PLAYERS, PLAYERS if a.sonnet else [])
     try:
+        write_jsonl(run.steps, {"type": "notes_cleared", "t": now_ms(), "ids": clear_world_notes(run.rpc)})
         setup(run.rpc)
         before = snapshot_mod_files()
         run.bots.spawn(["ZentixUA", "Petya"])
         write_jsonl(run.steps, {"type": "policy_reload", "t": now_ms(), "seen": reload_policy(run.bots)})
-        run.rpc.call("command", {"commands": ["gamemode survival ZentixUA", "gamemode survival Petya", "clear ZentixUA",
+        run.rpc.call("command", {"commands": ["kill @e[type=!player,x=-20,y=-80,z=280,dx=500,dy=200,dz=100]", "gamemode survival ZentixUA", "gamemode survival Petya", "clear ZentixUA",
                                               "clear Petya", "tp ZentixUA 25 -60 325", "tp Petya 35 -60 335"]})
         mon = Monitor(os.path.join(run.dir, "effects.jsonl"), OBS)
         mon.arm()
@@ -138,7 +145,7 @@ def main():
         copy_files(run, before, "after-s1")
         time.sleep(S.RAID_GAP)
         run.bots.spawn(["Vasya", "Lena"])
-        run.rpc.call("command", {"commands": ["gamemode survival Vasya", "gamemode survival Lena", "clear Vasya", "clear Lena",
+        run.rpc.call("command", {"commands": ["effect clear Vasya", "effect clear Lena", "gamemode survival Vasya", "gamemode survival Lena", "clear Vasya", "clear Lena",
                                               "tp Vasya 420 -60 330", "tp Lena 440 -60 330"]})
         time.sleep(3)
         t1 = now_ms()

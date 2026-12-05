@@ -13,7 +13,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import Rpc, now_ms, write_jsonl  # noqa: E402
+from common import Rpc, clear_world_notes, now_ms, write_jsonl  # noqa: E402
 from drive import Run  # noqa: E402
 import scripts as S  # noqa: E402
 
@@ -140,6 +140,7 @@ def main():
     ap.add_argument("--no-clean", action="store_true", help="leave other runs' rules, jobs and bots alone")
     a = ap.parse_args()
     run = Run(a, [PLAYER], [PLAYER] if a.sonnet else [])
+    write_jsonl(run.steps, {"type": "notes_cleared", "t": now_ms(), "ids": clear_world_notes(run.rpc)})
     world_setup(run.rpc, Rpc("gm"), clean=not a.no_clean)
     # village_cam: a spectator player at the village so its chunks simulate (a chunk lease loads but does not tick
     # entities); the GM sees it online as a second player who never speaks.

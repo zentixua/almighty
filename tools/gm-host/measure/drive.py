@@ -67,7 +67,7 @@ class Run:
         t = time.time()
         while time.time() - t < drain:
             sent = [json.loads(l) for l in open(self.steps)] if os.path.exists(self.steps) else []
-            if all(self.log.says_to(s["player"], s["t"]) for s in sent):
+            if all(self.log.says_to(s["player"], s["t"]) for s in sent if "player" in s and "text" in s):
                 break
             time.sleep(2)
         time.sleep(5)

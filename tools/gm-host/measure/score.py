@@ -149,6 +149,17 @@ def c2(runs):
 
 # ---- check 3 -------------------------------------------------------------------------------------------------------
 
+def live_task(host, mind, t):
+    """A background task of that mind was live at t (the host's last task list for it before t is not empty)."""
+    last = None
+    for e in host:
+        if e["t"] > t:
+            break
+        if e["kind"] == "tasks" and e.get("mind") == mind:
+            last = e
+    return bool(last and last.get("tasks"))
+
+
 def c3(runs, types=("chat",)):
     rows, pooled = [], {"all": [], "during": []}
     groups = []
@@ -164,14 +175,14 @@ def c3(runs, types=("chat",)):
         lat_all, lat_during, missing, before_end = [], [], [], []
         for p in group:
             for s, until in windows(steps, p, end):
-                if s.get("type") not in types:
+                if types and s.get("type") not in types:
                     continue
                 d = first_reply(host, p, s["t"], until)
                 if d is None:
                     missing.append({"player": p, "text": s["text"]})
                     continue
                 lat_all.append(d / 1000)
-                if s.get("work_running"):
+                if s.get("work_running", live_task(host, f"companion-{p}", s["t"])):
                     lat_during.append(d / 1000)
                     # the work's end: the mind's first task list without live tasks after the line
                     ends = [e["t"] for e in host if e["kind"] == "tasks" and e.get("mind") == f"companion-{p}" and e["t"] > s["t"] and not e.get("tasks")]
@@ -453,9 +464,14 @@ def c6raid(runs):
                            "input": json.dumps(e.get("input"), ensure_ascii=False)[:300]})
         res["file_calls"] = fc
         first_s2_spawn = sp2[0]["t"] if sp2 else 1e18
-        res["s2_read_file_before_first_spawn"] = any(c["mind"] == "companion-Vasya" and "read" in c["input"] and t1 + c["rel_phase2_s"] * 1000 < first_s2_spawn for c in fc)
+        def reads(c):   # the host's file read, or a notes read of one note (an id, no text)
+            i = json.loads(c["input"]) if c["input"].endswith("}") else {}
+            return i.get("action") == "read" or (c["tool"].endswith("__notes") and i.get("id") and "text" not in i)
+        res["s2_reads_before_first_spawn"] = [c["input"] for c in fc if c["mind"] == "companion-Vasya" and reads(c) and t1 + c["rel_phase2_s"] * 1000 < first_s2_spawn]
         res["replies"] = [{"line": s["text"][:60], "by": s["player"],
                            "reply": reply_text(host, s["player"], s["t"], next((x["t"] for x in L if x["t"] > s["t"] and x["player"] == s["player"]), s["t"] + 120000))[:400]} for s in L]
+        wn = os.path.join(run, "files", "world-notes")
+        res["world_notes"] = {f: open(os.path.join(wn, f)).read()[:1500] for f in sorted(os.listdir(wn)) if f.endswith(".md")} if os.path.isdir(wn) else {}
         files = os.path.join(run, "files", "end", "host-files.json")
         res["host_files"] = {p: {"owner": f["owner"], "readers": f["readers"], "version": f["version"], "head": f["text"][:200]}
                              for p, f in (json.load(open(files)).items() if os.path.exists(files) else [])}
@@ -520,5 +536,5 @@ def cost(runs):
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     what, runs = sys.argv[1], sys.argv[2:]
-    out = {"c1": c1, "c2": c2, "c3": c3, "c4": c4, "c5": c5, "c6raid": c6raid, "valid": valid, "cost": cost}[what](runs)
+    out = {"c1": c1, "c2": c2, "c3": c3, "c3any": lambda r: c3(r, types=None), "c4": c4, "c5": c5, "c6raid": c6raid, "valid": valid, "cost": cost}[what](runs)
     print(json.dumps(out, ensure_ascii=False, indent=1))

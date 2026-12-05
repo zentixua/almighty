@@ -14,7 +14,7 @@ HOST_DIR = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(HOST_DIR))
 SERVER = os.path.expanduser(os.environ.get("LT_SERVER", "~/lt-server"))
 BRIDGE = "http://127.0.0.1:25690"
-BOTS = "http://127.0.0.1:25700"
+BOTS = "http://127.0.0.1:" + os.environ.get("BOTS_PORT", "25700")
 CONTROL = "http://127.0.0.1:" + os.environ.get("GM_CONTROL_PORT", "25710")
 
 
@@ -187,3 +187,16 @@ def setup_players(rpc, names, x0=int(os.environ.get("MEASURE_X0", "1000")), spac
         cmds += [f"gamemode survival {n}", f"tp {n} {x0 + i * spacing} -60 0", f"clear {n}", f"effect clear {n}"]
     for k in range(0, len(cmds), 40):
         rpc.call("command", {"commands": cmds[k:k + 40]})
+
+
+def clear_world_notes(rpc):
+    """World notes the GM wrote in earlier runs reach every new session (the mod's MCP instructions list each note's
+    first line): removed before a run so no run starts with another run's facts (empty text removes a note)."""
+    r = rpc.call("notes", {})
+    notes = r.get("notes", r) if isinstance(r, dict) else r
+    gone = []
+    for n in notes or []:
+        if str(n.get("id", "")).startswith("world:"):
+            rpc.call("notes", {"id": n["id"], "text": ""})
+            gone.append(n["id"])
+    return gone

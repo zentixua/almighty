@@ -132,7 +132,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.speak.reply` | guest | Answer players privately |
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
 | `almighty.policy` | guest | Read and propose changes to Almighty's own files |
-| `almighty.notes.write` | member | Write world notes |
+| `almighty.files.write` | guest | Write, undo and purge the game masters' files (who may read or change each file is the file's own readers and writers) |
 | `almighty.speak.all` | member | Speak to everyone, titles |
 | `almighty.build` | member | Build, and undo one's own builds |
 | `almighty.bots` | member | Bots in survival or adventure |
@@ -153,13 +153,12 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.file.policy` | owner | Ask for `policy.toml` changes (one that grants still waits for the owner) |
 | `almighty.file.world` | owner | Choose the world's profile (one that grants still needs the owner's click) |
 | `almighty.file.norms` | owner | Write the house norms |
-| `almighty.file.notes` | owner | Write the owner's server notes (`notes/<name>.md`) |
 | `almighty.file.roles` | owner | Write a game master's role (`roles/<agent>.md`) |
 | `almighty.file.scripts` | owner | Read and write scripts (they run only once the owner approves them) |
 
 The `almighty.file.*` rows decide who may change which of Almighty's files through the game master. Lower one in
-`config/almighty/rights/<name>.json`, for example `{"defaults": {"file.notes": "builder"}}` lets builders write the
-server notes and nothing else; a datapack cannot lower them. Walking back script approvals, granted roles and grants
+`config/almighty/rights/<name>.json`, for example `{"defaults": {"file.roles": "builder"}}` lets builders write the
+game masters' roles and nothing else; a datapack cannot lower them. Walking back script approvals, granted roles and grants
 to roles stays the owner's whatever these rows say.
 
 ### LuckPerms

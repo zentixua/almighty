@@ -12,4 +12,4 @@ Served only while Immersive Aircraft is installed. A bot flies its aircraft with
 - boost with `key.immersive_aircraft.boost`.
 
 Get in with `click use` on the aircraft, as with any vehicle. Rule autopilots hold keys with `ticks`, so a stopped rule
-leaves the controls neutral (`notes {id: "almighty:bots"}`).
+leaves the controls neutral (`file {action: "read", path: "notes/almighty/bots.md"}`).

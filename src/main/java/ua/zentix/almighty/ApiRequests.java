@@ -7,20 +7,18 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The {@code requests.*} and {@code memory.*} methods of {@link Api} (scaling X1).
+ * The {@code requests.*} methods of {@link Api} (scaling X1).
  */
 final class ApiRequests {
     private ApiRequests() {}
 
     /**
-     * Scaling X1: requests as leased work ({@code requests.*}) and the GM's memory ({@code memory.*}). A taken request
-     * carries its player, ticket, rights and the assembled context ({@link ua.zentix.almighty.memory.Memory#context}).
+     * Scaling X1: requests as leased work ({@code requests.*}). A taken request carries its player, ticket, rights and a
+     * short context (who, where; what the game masters keep about them is in files, {@code memory/<person>/}).
      */
     static void register(GmServer gm, Map<String, Method> m) {
         m.put("requests.take", a -> {
@@ -56,20 +54,19 @@ final class ApiRequests {
             // A request back from the queue (a lost lease) shows its player "thinking" again (brief X5).
             gm.server().execute(() -> gm.status().taken(player));
             String name = taken.get("player").getAsString();
-            StringBuilder words = new StringBuilder();
             String dim = null;
             int[] pos = null;
             for (JsonElement e : taken.getAsJsonArray("messages")) {
                 JsonObject msg = e.getAsJsonObject();
-                words.append(msg.get("text").getAsString()).append(' ');
                 if (msg.get("pos") instanceof JsonArray p) {
                     pos = new int[]{p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt()};
                     dim = msg.get("dimension").getAsString();
                 }
             }
-            taken.addProperty("context", gm.memory().context(player, name, words.toString(), dim, pos));
+            // WP5: the memory that used to be assembled here is files now (memory/<person>/, read with file).
+            taken.addProperty("context", context(name, dim, pos));
             // The taking agent's role (E7.2, ADR-9), the owner's words or a template: first in what the GM reads for
-            // the request, beside the memory but never inside it (context is the players' data, role the owner's).
+            // the request, beside the context but never inside it (context is the players' data, role the owner's).
             taken.addProperty("role", ua.zentix.almighty.knowledge.GmRoles.contextBlock(
                     ua.zentix.almighty.knowledge.GmRoles.text(gm.files() == null ? null : gm.files().dir(), me)));
             JsonArray untrusted = taken.getAsJsonArray("untrusted");
@@ -123,9 +120,6 @@ final class ApiRequests {
         m.put("requests.done", a -> {
             var bound = gm.requests().bound(a.string("lease"), a.caller().name());
             java.util.UUID player = bound.player();
-            // ADR-11: the privacy word for this lease's own request, raised before it closes (acts and agreements look back).
-            String kind = Api.keepPrivate(a, player);
-            if (kind != null) Api.flagPrivate(gm, player, bound.request(), kind);
             boolean failed = a.bool("failed", false);
             JsonObject out = gm.requests().done(a.string("lease"), a.caller().name(), a.integer("seen", -1, -1, Integer.MAX_VALUE));
             // Closed: the player's line ends (a follow-up the holder never got keeps it open, and the line with it).
@@ -163,194 +157,22 @@ final class ApiRequests {
             return CompletableFuture.completedFuture(gm.requests().limit(a.caller().name(), a.caller().worker(),
                     Api.lane(a, null), a.string("reason", null), a.bool("reached", true)));
         });
-        m.put("memory.search", a -> {
-            java.util.UUID player = a.caller().requester();
-            if (player == null) throw RpcException.badRequest("memory.search: the player's memory, with lease (or for)");
-            String query = a.string("query");
-            int limit = a.integer("limit", 8, 1, 30);
-            JsonObject out = new JsonObject();
-            JsonArray hits = new JsonArray();
-            gm.memory().search(player, requesterName(gm, a), query, limit).forEach(hits::add);
-            out.add("results", hits);
-            out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("results"));
-            return CompletableFuture.completedFuture(out);
-        });
-        m.put("memory.keep_private", a -> {
-            java.util.UUID player = a.caller().requester();
-            if (player == null) throw RpcException.badRequest("memory.keep_private: for the request's player, with lease (or for)");
-            String kind = a.string("kind");
-            if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("kind: secret or prank");
-            String request = Api.flagPrivate(gm, player, Api.requestOf(gm, a, player), kind);
-            JsonObject out = new JsonObject();
-            out.addProperty("private", kind);
-            if (request != null) out.addProperty("request", request);
-            return CompletableFuture.completedFuture(out);
-        });
-        m.put("memory.project", a -> {
-            String name = a.string("name");
-            if (!name.matches("[\\p{L}\\p{N} _'.-]{1,60}")) throw RpcException.badRequest("name: up to 60 letters, digits, spaces, - and _");
-            String text = a.string("text");
-            if (text.length() > ua.zentix.almighty.memory.Memory.PROJECT_TEXT) {
-                throw RpcException.badRequest("text: at most " + ua.zentix.almighty.memory.Memory.PROJECT_TEXT + " characters");
-            }
-            java.util.UUID player = a.caller().requester();
-            String request = player == null ? null : gm.requests().currentFor(player);
-            boolean secret = request != null && gm.requests().flags(request).secret();
-            if (!gm.memory().project(name, text, player, player == null ? null : requesterName(gm, a), request, secret, System.currentTimeMillis())) {
-                throw RpcException.conflict("A project of that name is another player's private note: choose another name");
-            }
-            JsonObject out = new JsonObject();
-            out.addProperty("project", name);
-            if (secret) out.addProperty("private", "secret");
-            return CompletableFuture.completedFuture(out);
-        });
-        m.put("memory.share", a -> {
-            java.util.UUID player = a.caller().requester();
-            if (player == null) throw RpcException.badRequest("memory.share: for the request's player, with lease (or for)");
-            String text = a.string("text");
-            if (text.isBlank() || text.length() > ua.zentix.almighty.memory.Memory.TEXT) {
-                throw RpcException.badRequest("text: 1 to " + ua.zentix.almighty.memory.Memory.TEXT + " characters");
-            }
-            List<String> names = new ArrayList<>();
-            if (a.has("players")) {
-                JsonArray ps = a.array("players");
-                if (ps.size() > 16) throw RpcException.badRequest("players: at most 16");
-                for (JsonElement n : ps) {
-                    if (!n.isJsonPrimitive() || !NAME.matcher(n.getAsString()).matches()) throw RpcException.badRequest("players: player names as written");
-                    names.add(n.getAsString());
-                }
-            }
-            boolean everyone = a.bool("everyone", false);
-            if (names.isEmpty() && !everyone) throw RpcException.badRequest("memory.share: name the players it is for, or everyone: true");
-            String request = gm.requests().currentFor(player);
-            boolean secret = request != null && gm.requests().flags(request).secret();
-            var shared = gm.memory().share(player, requesterName(gm, a), text, names, everyone, secret, request, System.currentTimeMillis());
-            if (shared == null) throw RpcException.badRequest("memory.share: name the other players it is for, or everyone: true");
-            var made = shared.agreement();
-            JsonObject out = new JsonObject();
-            // The server's check kept it as the requester's own (SharedCheck): the agent is told plainly, nobody else sees it.
-            if (shared.kept() != null) out.addProperty("result", "kept as this player's own agreement (" + shared.kept() + "); not shared");
-            out.addProperty("agreement", made.id());
-            if (!shared.evicted().isEmpty()) {
-                // G50: the bound pushed the oldest out; the agent hears which, never a silent loss.
-                JsonArray ev = new JsonArray();
-                shared.evicted().forEach(ev::add);
-                out.add("evicted", ev);
-            }
-            out.addProperty("scope", made.scope().id());
-            if (!made.players().isEmpty()) {
-                JsonArray ps = new JsonArray();
-                made.players().forEach(ps::add);
-                out.add("players", ps);
-            }
-            if (made.secret()) out.addProperty("private", "secret");
-            return CompletableFuture.completedFuture(out);
-        });
-        m.put("memory.consolidate", a -> consolidate(gm, a));
-        m.put("memory.backlog", a -> {
-            if (a.caller().requester() != null || a.has("for") || a.has("lease")) {
-                throw RpcException.badRequest("memory.backlog is the consolidator's read: unasked (no for, no lease)");
-            }
-            java.util.function.Predicate<java.util.UUID> heard = heardBy(gm, a.caller());
-            if (!a.has("player")) {
-                JsonArray all = gm.memory().backlog();
-                JsonArray mayRead = new JsonArray();
-                for (JsonElement e : all) {
-                    java.util.UUID id = gm.memory().uuidOf(e.getAsJsonObject().get("player").getAsString());
-                    if (id != null && heard.test(id)) mayRead.add(e);
-                }
-                JsonObject out = new JsonObject();
-                out.add("players", mayRead);
-                return CompletableFuture.completedFuture(out);
-            }
-            String who = a.string("player");
-            java.util.UUID player = gm.memory().uuidOf(who);
-            JsonObject out = player == null || !heard.test(player) ? null : gm.memory().backlog(player);
-            if (out == null) throw RpcException.notFound("No player " + who + " in the memory this agent may read");
-            out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("lines", "observations", "agreements", "acts"));
-            return CompletableFuture.completedFuture(out);
-        });
     }
 
-    /** The reply language from the player's own words (the study's M3a), beside a request's messages. */
+    /** The language of the player's game (their client's locale, while online), beside a request's messages. */
     private static void language(GmServer gm, JsonObject out, java.util.UUID player) {
-        String lang = gm.memory().language(player);
+        var online = gm.server().getPlayerList().getPlayer(player);
+        String lang = online == null ? null : ua.zentix.almighty.feed.GmMessages.languageName(ua.zentix.almighty.feed.GmMessages.language(online));
         if (lang != null) out.addProperty("language", lang);
     }
 
-    /** The requester's name from the call's ticket ({@code for}); null if none. */
-    private static String requesterName(GmServer gm, Args a) {
-        ua.zentix.almighty.policy.Tickets.Ticket t = a.raw().get("for") instanceof com.google.gson.JsonPrimitive f
-                ? gm.tickets().peek(f.getAsString()) : null;
-        return t == null ? null : t.name();
-    }
-
-    /** Names in an agreement: as written (also players not seen yet), like player names. */
-    private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[.*]?[A-Za-z0-9_]{1,16}");
-
-    /**
-     * The consolidator's write (the study's single writer): off the reply path, unasked (a call answering a player
-     * cannot write that player's memory), one writer per player at a time. Observations are dated by the server;
-     * agreements carry a scope (self, players with names as written, server).
-     */
-    private static CompletableFuture<JsonElement> consolidate(GmServer gm, Args a) throws RpcException {
-        if (a.caller().requester() != null || a.has("for") || a.has("lease")) {
-            throw RpcException.badRequest("memory.consolidate runs unasked, off the reply path (no for, no lease)");
-        }
-        String who = a.string("player");
-        java.util.UUID player = gm.memory().uuidOf(who);
-        if (player == null) player = ua.zentix.almighty.platform.Uuids.parse(who);
-        if (player == null) throw RpcException.notFound("No player " + who + " in the memory (they have not written to the GM yet)");
-        List<String> observations = new ArrayList<>();
-        if (a.has("observations")) {
-            JsonArray obs = a.array("observations");
-            if (obs.size() > 20) throw RpcException.badRequest("observations: at most 20 at a time");
-            for (JsonElement e : obs) {
-                if (!e.isJsonPrimitive() || e.getAsString().isBlank()) throw RpcException.badRequest("observations: short dated facts as strings");
-                if (e.getAsString().length() > ua.zentix.almighty.memory.Memory.TEXT) {
-                    throw RpcException.badRequest("observations: at most " + ua.zentix.almighty.memory.Memory.TEXT + " characters each");
-                }
-                observations.add(e.getAsString());
-            }
-        }
-        List<ua.zentix.almighty.memory.Memory.AgreementIn> agreements = new ArrayList<>();
-        if (a.has("agreements")) {
-            JsonArray ags = a.array("agreements");
-            if (ags.size() > 10) throw RpcException.badRequest("agreements: at most 10 at a time");
-            for (JsonElement e : ags) {
-                if (!(e instanceof JsonObject o)) throw RpcException.badRequest("agreements: objects {text, scope, players?, secret?}");
-                Args g = new Args(o);
-                String text = g.string("text");
-                if (text.isBlank() || text.length() > ua.zentix.almighty.memory.Memory.TEXT) {
-                    throw RpcException.badRequest("agreement text: 1 to " + ua.zentix.almighty.memory.Memory.TEXT + " characters");
-                }
-                var scope = ua.zentix.almighty.memory.Memory.Scope.of(g.string("scope", "self"));
-                if (scope == null) throw RpcException.badRequest("agreement scope: self, players or server");
-                List<String> names = new ArrayList<>();
-                if (o.get("players") instanceof JsonArray ps) {
-                    if (ps.size() > 16) throw RpcException.badRequest("agreement players: at most 16");
-                    for (JsonElement n : ps) {
-                        if (!n.isJsonPrimitive() || !NAME.matcher(n.getAsString()).matches()) {
-                            throw RpcException.badRequest("agreement players: player names as written");
-                        }
-                        names.add(n.getAsString());
-                    }
-                }
-                if (scope == ua.zentix.almighty.memory.Memory.Scope.PLAYERS && names.isEmpty()) {
-                    throw RpcException.badRequest("agreement scope players: name them in players");
-                }
-                agreements.add(new ua.zentix.almighty.memory.Memory.AgreementIn(text, scope, names, g.bool("secret", false)));
-            }
-        }
-        List<String> drop = new ArrayList<>();
-        if (a.has("drop")) for (JsonElement e : a.array("drop")) if (e.isJsonPrimitive()) drop.add(e.getAsString());
-        try {
-            // The memory keeps the player's name as they last wrote to the GM.
-            long upto = a.longValue("upto", 0, 0, Long.MAX_VALUE);
-            return CompletableFuture.completedFuture(gm.memory().consolidate(player, null, observations, agreements, drop, upto, System.currentTimeMillis()));
-        } catch (ua.zentix.almighty.memory.Memory.Busy e) {
-            throw new RpcException(409, "busy", e.getMessage());
-        }
+    /** Who asked and where: the start of what a worker reads; what is kept about them is in files ({@code memory/<name>/}). */
+    static String context(String name, String dim, int[] pos) {
+        StringBuilder out = new StringBuilder("Player: ").append(name);
+        if (pos != null) out.append(String.format(java.util.Locale.ROOT, "\nWhere: %d %d %d in %s", pos[0], pos[1], pos[2], dim));
+        out.append("\nWhat the game masters keep about them: file {action: \"list\", path: \"memory/")
+                .append(name.toLowerCase(java.util.Locale.ROOT)).append("/\"}");
+        return out.toString();
     }
 
     /**

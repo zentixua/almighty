@@ -4,7 +4,6 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.memory.Privacy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -228,6 +227,21 @@ class RequestsTest {
         assertNull(rq.openFor(id("p0"), "gm"));
     }
 
+    /**
+     * VISION S4 (a worker that fails is continued "from what was already said"): a reply to the request's player joins its
+     * notes, so the next holder's take carries it; a reply to someone else does not.
+     */
+    @Test
+    void whatWasSaidComesWithTheNextTake() throws Exception {
+        say(rq, "Ann", "build me a castle");
+        String lease = take(null).get("lease").getAsString();
+        rq.answered("t-build me a castle", List.of("Bob"), "not for Ann");
+        rq.answered("t-build me a castle", List.of(), "On it, by the river");
+        rq.handoff(lease, "gm", Requests.DEFAULT_LANE, null);
+        JsonObject again = take(null);
+        assertEquals("[\"you: On it, by the river\"]", again.get("notes").toString());
+    }
+
     /** Review of G49: a request handed to the master was answered by the front ("on it"), yet its work is the note. */
     @Test
     void aHandedOffRequestIsNeverClosedAsAnswered() throws Exception {
@@ -267,14 +281,6 @@ class RequestsTest {
         assertNull(say(rq, "later", "x"), "all leased: the new message is not kept");
         assertEquals(List.of(new Requests.Drop(id("later"), "later", null, "capacity")), rq.drops());
         assertEquals(2, rq.describe().getAsJsonObject("dropped").get("capacity").getAsLong());
-    }
-
-    @Test
-    void flagsOnlyRise() {
-        String r = say(rq, "Ann", "one");
-        rq.flag(r, new Privacy.Flags(true, false));
-        rq.flag(r, Privacy.Flags.NONE);
-        assertTrue(rq.flags(r).secret());
     }
 
     @Test
@@ -399,17 +405,13 @@ class RequestsTest {
         rq.close();
     }
 
-    /** An act finishing after done (a build) still belongs to its request, with its flags, for 30 minutes. */
+    /** An act finishing after done (a build) still belongs to its request for 30 minutes. */
     @Test
     void aClosedRequestStillOwnsItsLateActs() throws Exception {
-        String r = say(rq, "Ann", "по секрету: тайник");
-        rq.flag(r, new Privacy.Flags(true, false));
+        String r = say(rq, "Ann", "a hidden chest");
         rq.done(take(null).get("lease").getAsString(), "gm");
         assertNull(rq.openFor(id("Ann")));
         assertEquals(r, rq.currentFor(id("Ann")));
-        assertTrue(rq.flags(r).secret());
-        rq.flag(r, new Privacy.Flags(false, true));
-        assertTrue(rq.flags(r).prank() && rq.flags(r).secret(), "raised after done too");
         clock.addAndGet(Requests.CLOSED_MS + 1);
         assertNull(rq.currentFor(id("Ann")));
     }

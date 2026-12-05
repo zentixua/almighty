@@ -58,7 +58,7 @@ Running commands and functions, chat markup and buttons, the feed, `/gm`, the pl
   "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
   `named`, as `/gm @<agent>`; its `say` lines carry its display name, the server's own voice the default agent's;
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
-  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgentAndMemoryIsShared`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgent`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent

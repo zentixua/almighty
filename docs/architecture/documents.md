@@ -3,13 +3,13 @@
 Which files agents may change, friction by origin, the document store with history and undo, export and import.
 
 - Policy edits by asking (`policy/ConfigFiles`, `PolicyEdits`): who may change which file is a rights-table row (E4.5,
-  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `notes`, `roles`, `scripts`;
+  principle 6): `almighty.file.<area>` (`policy`, `world`, `norms`, `roles`, `scripts`;
   `ConfigFiles.area`, `may`), owner by default in `rights/methods.json`, lowered only by the owner's
   `config/almighty/rights/`; a request holding one writes that area, a holder below the owner gets the agent's friction
   for grants (a granting profile only the owner chooses; walking back approvals, roles.json and kind-grants.json stays
   the owner's); the agent unasked never holds one
   (`GmGateGameTests.fileAreasAreRows`). `file` reads and writes only `policy.toml`,
-  `scripts/<name>.groovy`, the owner's notes `notes/<name>.md` (written only by the owner origin; read by any agent) and
+  `scripts/<name>.groovy` and
   the owner's tables `rights/<name>.json`, `effects/<name>.json`, `profiles/<name>.toml` (G15: the owner origin only,
   validated by their own readers, history and undo through the store, read again within seconds, exported;
   `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`), and the mod's settings as `settings.toml` (G63, `config/almighty-common.toml`
@@ -82,3 +82,57 @@ Which files agents may change, friction by origin, the document store with histo
   and creators would point at others), writes each file through the store (the replaced text keeps history), marks
   rules of an agent without a token here `unloaded` (`Rules.load` keeps them, removable by name), reloads the policy
   and asks for a restart for rules and memory (`PortableTest`).
+
+## The file tree
+
+One method and tool, `file {action: read|write|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
+subject?, query?, offset?}` (gm-sessions WP5, S6), is everything that outlives a conversation: memory about people,
+agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
+`documents/FileAccess` holds who may read, change and purge.
+
+- **Where.** World files live under `<world>/almighty/files/<path>` in a `DocumentStore` (atomic write, history of 50
+  in `<name>.history/`, undo), their metadata in `files.meta/<path>.json` (`readers`, `writers`, `subject`,
+  `created_by`, `created`). Paths are lowercased; segments `[a-z0-9_-][a-z0-9_.-]{0,63}`, at most 8 deep and 200
+  characters, no `..`, no `.history`, no Windows device names (`FileTree.clean`); a file's name needs an extension
+  (`FileTree.named`: the store keeps history per extension and reads a bare name as `.txt`, so `plan` and `plan.txt`
+  would share one; `FileTreeTest.aFileNeedsAnExtensionSoTwinsNeverShareAHistory`). Conventional folders: `notes/`,
+  `skills/<name>.md` (front matter `name` and `description` required, `FileTree.check`), `memory/<person>/` (the
+  person is the default `subject`), `games/<name>/`, `world/`.
+- **Owner tables are paths of the same tool.** `policy.toml`, `settings.toml`, `norms.md`, `world.toml`, `rights/`,
+  `effects/`, `profiles/`, `scripts/`, `roles/`, `datapacks/` (`FileTree.table`) go to `ConfigFiles` (the
+  `FileTree.Tables` seam, routed by `FileTables`), with their own rights rows, validation and friction; `read` adds the version, `write` takes
+  `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
+  none for `world.toml` and `datapacks/`). `readers`/`writers`/`subject` and `purge` are 400 on a table.
+- **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
+  the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
+  write, undo, purge); a world file never shadows one. Data notes are scanned once per resource manager
+  (`Knowledge.fromData`; `/reload` makes a new one), not per list or search. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  `list` and `search` only, paged by `offset`.
+- **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
+  characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the current text and
+  version. Empty `text` removes the file (history kept). At most `max_files` world files (policy, 2000; 429 `limit`).
+- **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
+  person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
+  every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
+  the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;
+  the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
+  file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history, metadata and the
+  journal's text copies; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
+  per-mind hiding (WP3: a drop `file:<path>`).
+- **Journal and announcements.** Every world write is declared to the store's listener, so `DocumentChanges` lists it
+  in the call's change and `undo {change}` restores it (`GmDocumentsGameTests.aFileWriteIsUndoneWithItsChange`);
+  `file undo` walks back one version. A journal undo by an agent or mind puts world files back only when the caller
+  may change each now (`DocumentChanges.treeFiles`, `FileTree.mayRevert`, checked in `Undo.revert`): an earlier,
+  public metadata never comes back for someone outside the file's writers (403;
+  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). A purge deletes the journal's copy of a text only when no other
+  document's change points at it (texts live once by hash; `aPurgeKeepsTextsOtherFilesStillNeed`). A `file` call's
+  `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
+  `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
+  who and metadata (for WP1's stream; not wired here). Rights: `file` reads are node `knowledge`; world writes,
+  undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
+  rules above); table paths are node `policy` and their `file.<area>` rows.
+- Tests: `FileTreeTest` (CAS, hiding in list and search, owner keyword, purge by subject and owner, history and undo,
+  skills, the manual, path cleaning, table classification, announcements, the cap), `PolicyFilesTest
+  .theOwnersTablesAreFilesOfTheTree`, `PortableTest` (files travel); GameTests in `GmDocumentsGameTests`
+  (`aFileWriteIsUndoneWithItsChange`, `aPrivateFileIsUnreadableToAnotherMindOrAgent`, `aSkillFileIsFoundBySearch`,
+  `ownerTablesStayOwnerOnly`).

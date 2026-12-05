@@ -67,11 +67,11 @@ class MethodDefaultsTest {
         java.util.Map<Node, MethodDefaults.Default> mod = new java.util.EnumMap<>(Node.class);
         for (Node n : Node.values()) mod.put(n, MethodDefaults.get(n));
         java.util.List<String> errs = new java.util.ArrayList<>();
-        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"file.notes\": \"builder\"}}", false, errs);
-        assertTrue(into.isEmpty() && errs.size() == 1, "a datapack cannot lower file.notes: " + errs);
-        MethodDefaults.apply(into, mod, "config:x", "{\"defaults\": {\"file.notes\": \"builder\"}}", true, errs);
-        assertEquals(Role.BUILDER, into.get(Node.FILE_NOTES).role(), "the owner's file can");
-        assertEquals(Node.FILE_NOTES, ConfigFiles.area("notes/farm.md"));
+        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"file.roles\": \"builder\"}}", false, errs);
+        assertTrue(into.isEmpty() && errs.size() == 1, "a datapack cannot lower file.roles: " + errs);
+        MethodDefaults.apply(into, mod, "config:x", "{\"defaults\": {\"file.roles\": \"builder\"}}", true, errs);
+        assertEquals(Role.BUILDER, into.get(Node.FILE_ROLES).role(), "the owner's file can");
+        assertEquals(Node.FILE_ROLES, ConfigFiles.area("roles/farm.md"));
         assertEquals(Node.FILE_SCRIPTS, ConfigFiles.area("scripts/farm.groovy"));
         assertEquals(Node.FILE_POLICY, ConfigFiles.area("policy.toml"));
     }

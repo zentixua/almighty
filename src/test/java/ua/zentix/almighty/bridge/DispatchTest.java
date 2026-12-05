@@ -43,6 +43,22 @@ class DispatchTest {
         assertEquals(0, runs.get(), "a refused call never runs");
     }
 
+    /**
+     * WP5 (file: purge leaves no copy; a private file's text is not the audit's): listeners (the audit, receipts) never
+     * see a file write's text, only its length; the method itself gets it whole.
+     */
+    @Test
+    void aFilesTextNeverReachesTheListeners() throws Exception {
+        Dispatch d = new Dispatch(Map.of("file", a -> CompletableFuture.completedFuture(a.raw())));
+        List<String> heard = new java.util.ArrayList<>();
+        d.listen((caller, method, params, text, result, error, nanos, change) -> heard.add(params + " " + text));
+        var got = d.invoke(gm, "file", json("{\"action\":\"write\",\"path\":\"games/x/roles.md\",\"text\":\"Bob is the traitor\"}")).get();
+        assertTrue(got.toString().contains("Bob is the traitor"), "the method gets the text");
+        assertEquals(1, heard.size());
+        assertFalse(heard.getFirst().contains("traitor"), "listeners do not: " + heard);
+        assertTrue(heard.getFirst().contains("18 characters"), heard.getFirst());
+    }
+
     @Test
     void retryWithKeyRunsOnce() throws Exception {
         assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());

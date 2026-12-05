@@ -74,7 +74,7 @@ class ReceiptsTest {
 
     @Test
     void bookkeepingNeverMakesAReceipt() {
-        for (String m : List.of("say", "area.prepare", "area.release", "notes", "pending", "events", "cancel")) {
+        for (String m : List.of("say", "area.prepare", "area.release", "file", "pending", "events", "cancel")) {
             assertTrue(Receipts.bookkeeping(m), m);
         }
         assertFalse(Receipts.bookkeeping("build"));

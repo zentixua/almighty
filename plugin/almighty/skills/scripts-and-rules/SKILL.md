@@ -37,7 +37,7 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
 - `event`: on NeoForge an event class by short name (`BlockEvent.BreakEvent`, `LivingDamageEvent.Pre`,
   `CommandEvent`); on Fabric a callback field (`PlayerBlockBreakEvents.BEFORE`, `ServerLivingEntityEvents.ALLOW_DAMAGE`;
   only callbacks whose neutral answer leaves the game as it is); or `tick`. Find events with
-  `rule {action: "types", query}` or `notes {kind: "events", query}`.
+  `rule {action: "types", query}` or `file {action: "search", path: "catalog/events", query}`.
 - Declarative rules (no Groovy, builder and up): `when` - conditions on the event's fields as a rule without a script
   reports them, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`, dotted paths
   (`entity.name`, `pos.1`); `then` - a list of `"cancel"`, `"emit"`, `{"say": "text {path}", "to"?, "style"?}`,

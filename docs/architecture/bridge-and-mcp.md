@@ -60,18 +60,15 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
-`notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
-one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`audit {limit?, agent?, method?}`, `pending {id, wait?}`,
+`changes {limit?}`, `undo {change}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease, seen?}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
 `requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?, spend? {last_hour_usd, budget_per_hour_usd?}}`
 (G19: the runner says the model's last-hour cost each minute; `status.requests.spend` per agent, summed over live workers,
 so the GM quotes it, never guesses), `requests.done {…, failed?}`,
-`memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
-`memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
-`memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
+`pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
 player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
@@ -79,5 +76,5 @@ has not finished, return its description and continue with `job`. A snapshot ima
 the job then releases it. The 14 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`) follow Artem's principle, "few levers, each reaching
 all the way down": `status` (+ player), `entities`, `command` (commands or function lines), `say`, `script`, `rule`
 (add/remove/list/types), `events`, `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
-(spawn/remove/list/state/act), `notes`, `call` (any method). Before adding something, consider a script or rule;
+(spawn/remove/list/state/act), `file` (read/write/list/search/history/undo/purge), `call` (any method). Before adding something, consider a script or rule;
 add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.

@@ -61,11 +61,11 @@ that names you) with say {to}; keep next as the next after. Keep going until I s
 
 | App | How to keep it running |
 |---|---|
-| Claude Code | Run that prompt in a session; `/loop` repeats a prompt on its own. For players to wake the session the moment they write, use the optional chat channel in [`mcp/gm`](../../mcp/gm/README.md) (a Claude Code plugin). |
+| Claude Code | Run that prompt in a session; `/loop` repeats a prompt on its own. |
 | Codex, ChatGPT desktop app (Codex mode) | Run the prompt in a session, or `codex exec "<prompt>"` from a script or service for an unattended game master. |
 | Others | Run the prompt; most apps keep a long-running task while it calls tools. |
 
-One session answers one message at a time. For many players talking at once, run the GM runner instead:
+One session answers one message at a time. For many players talking at once, run the GM host instead:
 [Many players at once](many-players.md).
 
 ## Memory

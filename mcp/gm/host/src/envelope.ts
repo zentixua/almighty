@@ -1,0 +1,78 @@
+// How a delivery enters a mind's conversation: the envelope the base instruction describes
+// (`[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule …]`, `[mind …]`, `[host …]`, `[event …]`) and the
+// SDK message around it. A person's own line is human input read at the next tool boundary (`priority: "next"`,
+// `origin: {kind: "human"}`); everything else is a declared scheduled run (`origin: task-notification /
+// scheduled-trigger`, `priority: "later"`), which Claude Code frames as a task, never as the user's words.
+import { randomUUID } from 'node:crypto';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { Delivery, Stop } from './protocol.js';
+
+/** An SDK user message with the uuid the host matches results by. */
+export type Msg = SDKUserMessage & { uuid: string };
+
+export type Clock = (t: number) => string;
+
+/** HH:MM:SS of a server time, in the given zone (empty: the host's own). */
+export function clock(timeZone = ''): Clock {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', ...(timeZone ? { timeZone } : {}),
+  });
+  return (t: number) => fmt.format(new Date(t));
+}
+
+/** The envelope head's kinds the base names; any other source is an `event` of its stream kind. */
+const KINDS = new Set(['player', 'rule', 'mind', 'host']);
+
+function head(d: Delivery): string {
+  const kind = d.source?.kind ?? 'event';
+  const name = d.source?.name ? ` ${d.source.name}` : '';
+  if (d.kind === 'line') return `player${name}${d.via ? ` · via ${d.via}` : ''}`;
+  return KINDS.has(kind) && kind !== 'player' ? `${kind}${name}` : `event ${kind}${name}`;
+}
+
+export function deliveryText(d: Delivery, at: Clock): string {
+  let tail = '';
+  if (d.redelivered) {
+    const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
+    tail = ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
+  }
+  return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text}`;
+}
+
+export function stopText(s: Stop, tasks: string[], at: Clock): string {
+  const who = s.by ? `player ${s.by} · via /gm stop` : 'host · stop';
+  const bg = tasks.length ? ` Background tasks stopped: ${tasks.join('; ')}.` : ' No background task was running.';
+  return `[${who} · ${at(s.time)} · stop ${s.stop}] ${s.text}${bg}`;
+}
+
+export function hostText(text: string, t: number, at: Clock): string {
+  return `[host · ${at(t)}] ${text}`;
+}
+
+/** `fireReason` must be 1–32 lowercase letters or underscores, or Claude Code drops it. */
+function fireReason(kind: string): string {
+  const r = kind.toLowerCase().replace(/[^a-z_]/g, '_').slice(0, 32);
+  return r || 'note';
+}
+
+/** A person's words (their line, their stop): human input, read after the running tool calls. */
+export function humanMessage(text: string): Msg {
+  return {
+    type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
+    priority: 'next', origin: { kind: 'human' }, uuid: randomUUID(), session_id: '',
+  };
+}
+
+/** A note (rules, other minds, timers, the server, the host): a declared scheduled run, held to a new turn. */
+export function noteMessage(text: string, reason: string): Msg {
+  return {
+    type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
+    priority: 'later', origin: { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: fireReason(reason) },
+    uuid: randomUUID(), session_id: '',
+  };
+}
+
+export function deliveryMessage(d: Delivery, at: Clock): Msg {
+  const text = deliveryText(d, at);
+  return d.kind === 'line' ? humanMessage(text) : noteMessage(text, d.source?.kind ?? 'note');
+}

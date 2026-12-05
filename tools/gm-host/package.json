@@ -1,0 +1,12 @@
+{
+  "name": "almighty-gm-host",
+  "private": true,
+  "type": "module",
+  "description": "Prototype host: stock Claude Code sessions (Agent SDK) as Almighty GM minds. Measurement branch only.",
+  "scripts": { "start": "tsx src/host.ts" },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.337",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": { "tsx": "^4.20.0", "typescript": "^5.9.0", "@types/node": "^22.0.0" }
+}

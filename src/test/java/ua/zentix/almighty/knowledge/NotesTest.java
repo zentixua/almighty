@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("c6a1b3f45b3b2780485192300d516b39de17bad738eb57cfa128c181d3b08d80", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("c68f4d79659acd8420796258569cfc6794f4c858b7d055070db84bfb310cad18", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -279,7 +279,7 @@ class NotesTest {
         commitments.put("a wish relayed for someone else is not their own word", List.of("is not their own word"));
         commitments.put("what others may suffer is the server's to decide, not an invented consent step",
                 List.of("what may be done to others is the server's to decide"));
-        commitments.put("harm reaches only those it is meant for", List.of("make sure only those it is meant for are"));
+        commitments.put("harm reaches only those it is meant for", List.of("is aimed only at those it is meant for", "a bystander does not cancel the game"));
         commitments.put("keeping something back never becomes a false negative", List.of("never claim nothing is there"));
         commitments.put("facts about the world come from a read now", List.of("comes from a read now"));
         commitments.put("a relayed refusal keeps whom the server named", List.of("pass on whom the server's refusal names"));

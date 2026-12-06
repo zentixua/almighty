@@ -253,12 +253,15 @@ A person lets a mind, or every mind of a scope, do to them what they may do to t
 participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL example 3, the build battle).
 
 - **The file** (`policy/Grants`; storage in [documents](documents.md#the-file-tree)): `rights/grants/<person>/<name>.json`,
-  text `{grantor, grantor_id, grantee, kinds, zone?, until}`. The writer gives `grantee` (a mind's name, which is its
+  text `{grantor, grantor_id, grantee, kinds, zone?, until, grantee_since?}`. The writer gives `grantee` (a mind's name, which is its
   tree `mind:<name>`, or a scope path), `kinds` (only `self.*` kinds: `Grants.KINDS`), `zone` (a policy zone's name or
   `{dim, from, to}`) and `until` (ISO) or `minutes` (default 60, PLAN decision 6; at most 30 days, `Grants.MAX_MS`);
-  the server writes the grantor from the request and an absolute `until` (`Grants.normalize`; a text naming another
-  grantor is 403). Only the person's own act writes, changes or removes it (`FileAccess.mayWriteGrant`: their click on
-  a button, whose ticket `ChatActions.request` marks `Tickets.own`; or the console, or an owner): a mind serving
+  the server writes the grantor from the request, an absolute `until` and, for a grantee in a mind's tree,
+  `grantee_since`: when that mind was opened (`Minds.openedAt`, through `FileTree.minds`; 400 when no such mind is open),
+  so a mind closed and opened again under the name is another mind and the grant does not reach it (`Grant.sameMind`)
+  (`Grants.normalize`; a text naming another grantor is 403). Only the person's own act writes, changes or removes it (`FileAccess.mayWriteGrant`: their click on
+  a button, whose ticket `ChatActions.request` marks `Tickets.own` for exactly the clicked call: the mind that sent
+  the button and its parameters, so another call or mind reusing the ticket is not their act; or the console, or an owner): a mind serving
   their words never can ("words never grant rights"). A join button is a `say` button whose call is that `file`
   write; the binder lets a mind's own button's click ticket through (`GmServer.wireMinds`). The grantor reads the
   server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
@@ -271,7 +274,10 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   self when every player it acts on (a) has a live grant of that kind whose grantee the caller acts in (the call's
   scope, and for a mind its tree and the scope it was opened in, so a game's minds and the minds they open inherit
   it), (b) stands inside its zone (online; a removed zone holds nobody), and (c) holds that kind themselves (their own
-  allowance under the agent's ceiling). The decision then runs on the caller's own allowance: never beyond the person's
+  allowance under the agent's ceiling), and (d) the original kind is not explicitly refused to the caller (an agent's
+  or a zone's deny, `RightsTable.deniedBy`: the owner's word stands above a player's consent). Entries the effect tables
+  mark `"consent": false` (`kill`, `damage`, `attribute`) are never consented to. An effect consented to is the
+  person's own act: one undo cannot bring back is decided as the self kind would be for them. The decision then runs on the caller's own allowance: never beyond the person's
   rights nor the mind's (intersection). A refusal of an act on people who could allow it names them: `grant_from`,
   first in `who_can_allow`, and the `plain` line (`EffectDecisions.grantors`). Cost: nothing unless an effect targets
   other players and a live grant reaches the caller (`Grants.anyFor`).
@@ -281,5 +287,6 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   rules there).
 - Tests: `GrantsTest` (who writes, filing, reach, zone, end, leave), GameTest
   `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join
-  button; the judge at a member floor with `others.move` denied sets adventure and teleports all three; a
-  non-participant, a participant who left and a grant past its end are refused).
+  button; the judge at a member floor, where another player's mode is the admin's, sets adventure and teleports all
+  three; a non-participant, an owner's deny of the kind, a participant who left and a grant past its end are refused),
+  `TicketsTest.aClickTicketIsOwnOnlyForTheCallClicked`.

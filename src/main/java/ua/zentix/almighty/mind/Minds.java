@@ -571,6 +571,18 @@ public final class Minds {
 
     // ---- scopes (C2) ----
 
+    /**
+     * When the live mind {@code name} was opened (epoch ms), or null when none is live: which mind of that name a grant
+     * was written for (WP8; a mind opened again under the name later is another mind, and its people's grants do not
+     * pass to it).
+     */
+    public Long openedAt(String name) {
+        synchronized (lock) {
+            Mind m = live.get(name);
+            return m == null ? null : m.opened;
+        }
+    }
+
     /** The live minds by the scope they were opened in ({@code Scopes.Holder.live}); a default-route mind by its root. */
     public Map<String, String> scoped() {
         Map<String, String> out = new LinkedHashMap<>();

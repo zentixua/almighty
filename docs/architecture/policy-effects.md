@@ -54,7 +54,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
 - Effects (feedback F4, `policy/effect/`; deciding since F5 on a world with a profile): every command call is read into `Effect`s from
   vanilla's parse (`EffectReader` over `CommandWalk`, with the source it runs with): the literal path of the command
   that runs (aliases resolved: tp → teleport), its kind from the data tables `data/<ns>/almighty/effects/*.json`
-  (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override;
+  (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override; `"consent": false` marks an entry no person's grant reaches, [policy-gate](policy-gate.md#consent-grants);
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
   as someone's, else entities; bots are entities), its arguments in plain words for questions, receipts

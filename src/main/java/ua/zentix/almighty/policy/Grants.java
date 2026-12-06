@@ -79,9 +79,20 @@ public final class Grants {
     public record At(String dim, int x, int y, int z) {}
 
     /** One grant as stored. {@code zone}: a zone's name, or null; {@code box}: its own box, or null; neither: anywhere. */
-    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Box box, long until) {
+    public record Grant(String path, UUID grantorId, String grantor, String grantee, Set<String> kinds, String zone, Box box, long until, long since) {
         public boolean live(long now) {
             return until > now;
+        }
+
+        /**
+         * Whether the mind at the root of its grantee is still the one it was written for ({@code since}: when that mind
+         * was opened; {@code opened}: the live mind's, null when none): a mind closed and opened again under the name is
+         * another mind. A grantee rooted in an agent, or a grant written with no mind to tie it to, has no generation.
+         */
+        public boolean sameMind(Function<String, Long> opened) {
+            if (since == 0) return true;
+            String root = ScopePaths.root(grantee);
+            return root.startsWith("mind:") && java.util.Objects.equals(opened.apply(root.substring(5)), since);
         }
 
         /** Whether it lets someone acting in {@code acting} (scope paths) do {@code kind} to its grantor. */
@@ -117,7 +128,11 @@ public final class Grants {
     /** A written grant: its text as stored and the names its file's readers and writers are made of. */
     public record Written(String text, String grantor, String grantee) {}
 
-    /** Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): WP4 drops their claims. */
+    /**
+     * Told when a person leaves a game or a mind ({@code /gm leave}, or their grant's file removed): WP4 drops their claims.
+     * One leave may tell it more than once (the command for each target, then each removed file for its grantee), so a
+     * listener is idempotent.
+     */
     public interface Leave {
         void left(UUID person, String name, String target);
     }
@@ -207,6 +222,11 @@ public final class Grants {
         return index().get(path);
     }
 
+    /** The grant at {@code path} as last read, without reading the files again (null when none was). */
+    public Grant cached(String path) {
+        return byPath.get(path);
+    }
+
     /** The live grants of {@code person}. */
     public List<Grant> of(UUID person) {
         long now = clock.getAsLong();
@@ -219,10 +239,11 @@ public final class Grants {
      * Whether {@code person} lets a caller acting in {@code acting} do {@code kind} to them now: a live grant of theirs
      * reaches it and they stand inside its zone ({@code at}: where they are, null when offline).
      */
-    public boolean consents(UUID person, String kind, Collection<String> acting, At at, Function<String, Policy.Zone> zones) {
+    public boolean consents(UUID person, String kind, Collection<String> acting, At at, Function<String, Policy.Zone> zones,
+                            Function<String, Long> opened) {
         long now = clock.getAsLong();
         for (Grant g : index().values()) {
-            if (g.grantorId().equals(person) && g.live(now) && g.reaches(kind, acting) && g.holdsAt(at, zones)) return true;
+            if (g.grantorId().equals(person) && g.live(now) && g.reaches(kind, acting) && g.holdsAt(at, zones) && g.sameMind(opened)) return true;
         }
         return false;
     }
@@ -269,7 +290,7 @@ public final class Grants {
             Box box = null;
             if (o.get("zone") instanceof JsonPrimitive z) zone = z.getAsString();
             else if (o.get("zone") instanceof JsonObject b) box = box(b);
-            return new Grant(path, id, grantor, grantee, Set.copyOf(kinds), zone, box, until);
+            return new Grant(path, id, grantor, grantee, Set.copyOf(kinds), zone, box, until, o.get("grantee_since") instanceof JsonPrimitive s && s.isNumber() ? s.getAsLong() : 0);
         } catch (RuntimeException | RpcException e) {
             return null;
         }
@@ -279,9 +300,12 @@ public final class Grants {
      * The text a grant's file stores, from what its writer gave: {@code grantee} (a mind's name or a scope path),
      * {@code kinds} (self kinds), {@code zone} (a zone's name or {@code {dim, from, to}}), {@code until} (an ISO time)
      * or {@code minutes} (default {@value #DEFAULT_MINUTES}); the server adds the grantor ({@code grantorName},
-     * {@code grantorId}: whoever writes it, never the text's word) and an absolute {@code until}. 400 for anything else.
+     * {@code grantorId}: whoever writes it, never the text's word), an absolute {@code until} and, for a grantee in a
+     * mind's tree, {@code grantee_since}: when that mind was opened ({@code opened}: a live mind's opening time, null
+     * when none), so a mind closed and opened again under the name is not consented to (400 when no such mind is
+     * open). 400 for anything else.
      */
-    public static Written normalize(String given, String grantorName, UUID grantorId, long now) throws RpcException {
+    public static Written normalize(String given, String grantorName, UUID grantorId, long now, Function<String, Long> opened) throws RpcException {
         JsonObject in;
         try {
             in = JsonParser.parseString(given).getAsJsonObject();
@@ -289,12 +313,12 @@ public final class Grants {
             throw bad("its text is a JSON object");
         }
         for (String k : in.keySet()) {
-            if (!Set.of("grantee", "kinds", "zone", "until", "minutes", "grantor", "grantor_id").contains(k)) {
+            if (!Set.of("grantee", "kinds", "zone", "until", "minutes", "grantor", "grantor_id", "grantee_since").contains(k)) {
                 throw bad("unknown field " + k + " (grantee, kinds, zone, until or minutes)");
             }
         }
-        if (in.has("grantor") && !in.get("grantor").getAsString().equalsIgnoreCase(grantorName)
-                || in.has("grantor_id") && !in.get("grantor_id").getAsString().equalsIgnoreCase(grantorId.toString())) {
+        if (in.has("grantor") && !text(in.get("grantor")).equalsIgnoreCase(grantorName)
+                || in.has("grantor_id") && !text(in.get("grantor_id")).equalsIgnoreCase(grantorId.toString())) {
             throw new RpcException(403, "policy", "A grant is written by the person who grants it: its grantor is whoever writes it ("
                     + grantorName + "), never a name in the text").detail("who_can_allow", array(grantorName));
         }
@@ -334,6 +358,12 @@ public final class Grants {
         out.addProperty("grantor", grantorName);
         out.addProperty("grantor_id", grantorId.toString());
         out.addProperty("grantee", grantee);
+        String root = ScopePaths.root(grantee);
+        if (root.startsWith("mind:")) {
+            Long since = opened.apply(root.substring(5));
+            if (since == null) throw bad("grantee: no mind " + root.substring(5) + " is open (a grant is to a mind now running)");
+            out.addProperty("grantee_since", since);
+        }
         JsonArray k = new JsonArray();
         kinds.forEach(k::add);
         out.add("kinds", k);
@@ -401,6 +431,10 @@ public final class Grants {
         JsonArray a = new JsonArray();
         a.add(s);
         return a;
+    }
+
+    private static String text(JsonElement e) {
+        return e instanceof JsonPrimitive p && p.isString() ? p.getAsString() : "";
     }
 
     private static RpcException bad(String why) {

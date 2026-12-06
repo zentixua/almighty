@@ -36,8 +36,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * A build battle's end: three participants granted {@code self.state} and {@code self.move} in zone {@code arena} to
  * mind {@code judge} by clicking its join button; none of them speaks; the judge puts all three in adventure mode and
  * teleports them. A non-participant is refused, and so is a participant once their grant ended or they left. The
- * judge runs at the host agent's member floor with {@code others.move} denied to it, so only consent lets it act on
- * other players at all.
+ * judge runs at the host agent's member floor, where another player's game mode ({@code others.harm}) is the admin's,
+ * so only consent lets it set theirs; an owner's deny of that kind to the agent stands above the consent.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -96,12 +96,20 @@ public final class GmConsentGameTests {
         ServerPlayer outsider = null;
         Caller judge = GM.withMind(JUDGE);
         try {
-            // The host agent's floor is member (self.state, self.move; others.harm is the admin's) and others.move is
-            // denied to it: the judge may move or set the mode of another player only by that player's consent.
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]\n"
-                    + "[agents.gm]\nceiling = \"admin\"\nfloor = \"member\"\ndeny = [\"others.move\"]\n"
-                    + "[zones.arena]\ndim = \"" + dim + "\"\nfrom = [" + lo.getX() + ", " + lo.getY() + ", " + lo.getZ() + "]\nto = ["
-                    + hi.getX() + ", " + hi.getY() + ", " + hi.getZ() + "]\n"));
+            // The host agent's floor is member (self.state, self.move; others.harm, another player's mode, is the
+            // admin's): the judge may set the mode of another player only by that player's consent.
+            String owner = UUID.randomUUID().toString();
+            java.util.function.Function<String, Policy> policy = deny -> {
+                try {
+                    return Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n"
+                            + "[agents.gm]\nceiling = \"admin\"\nfloor = \"member\"\ndeny = [" + deny + "]\n"
+                            + "[zones.arena]\ndim = \"" + dim + "\"\nfrom = [" + lo.getX() + ", " + lo.getY() + ", " + lo.getZ() + "]\nto = ["
+                            + hi.getX() + ", " + hi.getY() + ", " + hi.getZ() + "]\n");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            };
+            gm.policies().set(policy.apply(""));
             for (String n : names) them.add(player(h, n, UUID.randomUUID()));
             outsider = player(h, "cg_d", UUID.randomUUID());
             Nodes.refresh(server);
@@ -142,10 +150,17 @@ public final class GmConsentGameTests {
                 check(p.blockPosition().equals(out), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + " teleported: " + p.blockPosition());
             }
 
-            // A non-participant: neither is allowed.
-            RpcException other = refused(as(gm, judge, "command", commands("gamemode adventure cg_d")), "a non-participant's mode");
+            // A non-participant: refused, and the call as a whole (the teleport beside it does not run either).
+            RpcException other = refused(as(gm, judge, "command", commands("gamemode adventure cg_d", "tp cg_d " + xyz(out))), "a non-participant's mode");
             check(other.status() == 403, "a non-participant is refused: " + other.getMessage());
-            check(refused(as(gm, judge, "command", commands("tp cg_d " + xyz(out))), "a non-participant moved").status() == 403, "not moved either");
+            check(outsider.blockPosition().equals(stand) && outsider.gameMode.getGameModeForPlayer() != GameType.ADVENTURE, "nothing ran on cg_d");
+
+            // The owner's word stands above a player's consent: denying the kind to the agent refuses it for participants too.
+            gm.policies().set(policy.apply("\"others.harm\""));
+            RpcException denied = refused(as(gm, judge, "command", commands("gamemode survival cg_a")), "an owner's deny");
+            check(denied.status() == 403, "an owner's deny holds over consent: " + denied.getMessage());
+            check(them.get(0).gameMode.getGameModeForPlayer() == GameType.ADVENTURE, "cg_a untouched");
+            gm.policies().set(policy.apply(""));
 
             // A participant who left: /gm leave ends their consent at once; the others' stands.
             ServerPlayer c = them.get(2);

@@ -48,6 +48,9 @@ class GrantsTest {
         }
     }
 
+    /** Every mind asked about is open, opened at 7. */
+    private static final java.util.function.Function<String, Long> OPEN = n -> 7L;
+
     private static Policy.Zone arena() {
         return new Policy.Zone("arena", "minecraft:overworld", new int[] {0, 0, 0}, new int[] {10, 10, 10}, Set.of(), Set.of());
     }
@@ -92,7 +95,7 @@ class GrantsTest {
     void aGrantReachesItsGranteeTreeAndZoneUntilItsEnd() throws Exception {
         AtomicLong now = new AtomicLong(1_000_000);
         Grants.Written w = Grants.normalize("{\"grantee\": \"mind:alex/bb\", \"kinds\": [\"self.state\"], \"zone\": \"arena\", \"minutes\": 30}",
-                "Alex", ALEX, now.get());
+                "Alex", ALEX, now.get(), OPEN);
         Grants.Grant g = Grants.parse("rights/grants/alex/bb.json", w.text());
         assertEquals(now.get() + 30 * 60_000, g.until());
         assertTrue(g.reaches("self.state", List.of("mind:alex/bb")), "the scope itself");
@@ -107,10 +110,17 @@ class GrantsTest {
         assertTrue(g.live(now.get()) && !g.live(g.until()), "it ends at its end");
         // The default life is an hour; at most 30 days.
         assertEquals(now.get() + Grants.DEFAULT_MINUTES * 60_000,
-                Grants.parse("p", Grants.normalize("{\"grantee\": \"judge\", \"kinds\": [\"self.move\"]}", "Alex", ALEX, now.get()).text()).until());
+                Grants.parse("p", Grants.normalize("{\"grantee\": \"judge\", \"kinds\": [\"self.move\"]}", "Alex", ALEX, now.get(), OPEN).text()).until());
         assertEquals(400, assertThrows(RpcException.class, () -> Grants.normalize("{\"grantee\": \"judge\", \"kinds\": [\"self.move\"], \"until\": \"2999-01-01T00:00:00Z\"}",
-                "Alex", ALEX, now.get())).status());
-        assertEquals(400, assertThrows(RpcException.class, () -> Grants.normalize("{\"grantee\": \"no body\", \"kinds\": [\"self.move\"]}", "Alex", ALEX, now.get())).status());
+                "Alex", ALEX, now.get(), OPEN)).status());
+        // A grant is to the mind running now: one closed and opened again under the name is another mind.
+        assertEquals(7L, g.since());
+        assertTrue(g.sameMind(OPEN));
+        assertFalse(g.sameMind(n -> 8L), "the name opened again");
+        assertFalse(g.sameMind(n -> null), "the mind closed");
+        assertEquals(400, assertThrows(RpcException.class, () -> Grants.normalize("{\"grantee\": \"judge\", \"kinds\": [\"self.move\"]}",
+                "Alex", ALEX, now.get(), n -> null)).status(), "no such mind open");
+        assertEquals(400, assertThrows(RpcException.class, () -> Grants.normalize("{\"grantee\": \"no body\", \"kinds\": [\"self.move\"]}", "Alex", ALEX, now.get(), OPEN)).status());
     }
 
     @Test
@@ -121,15 +131,15 @@ class GrantsTest {
         call(t, CLICK, "{\"action\":\"write\",\"path\":\"rights/grants/tutor.json\",\"text\":\"{\\\"grantee\\\": \\\"tutor\\\", \\\"kinds\\\": [\\\"self.items\\\"]}\"}");
         Grants g = new Grants(t.dir(), now::get);
         Grants.At here = new Grants.At("minecraft:overworld", 0, 64, 0);
-        assertTrue(g.consents(ALEX, "self.move", List.of("mind:judge", "mind:alex/bb"), here, n -> null), "a judge opened in the game");
-        assertFalse(g.consents(ALEX, "self.move", List.of("mind:other"), here, n -> null), "another mind");
-        assertFalse(g.consents(UUID.randomUUID(), "self.move", List.of("mind:alex/bb"), here, n -> null), "someone who granted nothing");
+        assertTrue(g.consents(ALEX, "self.move", List.of("mind:judge", "mind:alex/bb"), here, n -> null, n -> 0L), "a judge opened in the game");
+        assertFalse(g.consents(ALEX, "self.move", List.of("mind:other"), here, n -> null, n -> 0L), "another mind");
+        assertFalse(g.consents(UUID.randomUUID(), "self.move", List.of("mind:alex/bb"), here, n -> null, n -> 0L), "someone who granted nothing");
         assertTrue(g.anyFor(List.of("mind:tutor")) && !g.anyFor(List.of("mind:nobody")));
         assertEquals(List.of("rights/grants/alex/bb.json"), g.leaving(ALEX, "mind:alex/bb"), "leaving the game ends the game's grant only");
         assertEquals(List.of("rights/grants/alex/bb.json"), g.leaving(ALEX, "mind:alex/bb/final"), "leaving a part of it ends the grant that reaches it");
         assertEquals(2, g.leaving(ALEX, null).size(), "leaving everything");
         now.addAndGet(Grants.DEFAULT_MINUTES * 60_000 + 60_000);
-        assertFalse(g.consents(ALEX, "self.move", List.of("mind:alex/bb"), here, n -> null), "past its end: refused at once");
+        assertFalse(g.consents(ALEX, "self.move", List.of("mind:alex/bb"), here, n -> null, n -> 0L), "past its end: refused at once");
         assertTrue(g.of(ALEX).isEmpty());
     }
 }

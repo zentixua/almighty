@@ -331,8 +331,8 @@ public final class ChatActions {
         Caller caller = new Caller(action.caller().agent(), action.caller().address(), null, null, action.caller().mind());
         Tickets.Ticket t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.name(), 0, Identity.verified(player.getUUID()));
-        // The click is the player's own act: a grant its call writes is their consent (policy/Grants).
-        gm.tickets().own(t.id());
+        // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).
+        gm.tickets().own(t.id(), caller.mind(), params);
         params.addProperty("for", t.id());
         MinecraftServer server = source.getServer();
         try {

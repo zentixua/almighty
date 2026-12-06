@@ -493,8 +493,10 @@ public final class GmServer {
         this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
-                .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this));
+                .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
+                .minds(minds::openedAt);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
+        grants.reload();
         // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
@@ -530,7 +532,7 @@ public final class GmServer {
             // A confirmed call runs again with the parameters it was bound with: its ticket stands.
             if (minds.holdsTicket(caller.mind(), f.getAsString())) return params;
             // A click on a button this mind sent runs as the clicker with the ticket the server minted for that click.
-            if (tickets.isOwn(f.getAsString())) return params;
+            if (tickets.isOwnBy(f.getAsString(), caller.mind())) return params;
             var b = minds.resolveFor(caller.mind(), f.getAsString());
             JsonObject bound = params.deepCopy();
             bound.addProperty("for", b.ticket());
@@ -601,7 +603,7 @@ public final class GmServer {
                 personId = r.ticket().player();
                 owner = r.owner();
                 // The person's own click (its ticket the server minted for it), not a line a mind serves.
-                own = tickets.isOwn(r.ticket().id());
+                own = tickets.isOwn(r.ticket().id(), a.raw());
             }
         }
         return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
@@ -947,7 +949,9 @@ public final class GmServer {
      * listeners (claims on their lines for it end, WP4).
      */
     private void granted(String path) {
-        var before = grants.at(path);
+        // What the gate knew before this change (the store's write already marked the grants stale; reading them
+        // through at() would read the change itself, and a grant removed would never tell its leave listeners).
+        var before = grants.cached(path);
         grants.reload();
         var after = grants.at(path);
         server.execute(() -> {

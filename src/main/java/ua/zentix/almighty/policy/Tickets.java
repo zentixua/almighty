@@ -110,6 +110,7 @@ public final class Tickets {
                     held.remove(t.id());
                 });
             }
+            own.keySet().removeIf(k -> !byId.containsKey(k));
         }
         Ticket t = new Ticket(id, player, name, agent, seq, created, verified, named);
         byId.put(id, t);
@@ -125,6 +126,7 @@ public final class Tickets {
         if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart unless their line was delivered to a mind): ask the player to repeat");
         if (!alive(t, clockMillis.getAsLong())) {
             byId.remove(id);
+            own.remove(id);
             throw new RpcException(403, "ticket", "The ticket expired (its line is too old to act for): ask the player to repeat");
         }
         if (!t.agent().equals(agent)) {
@@ -145,20 +147,40 @@ public final class Tickets {
         return t == null || !alive(t, clockMillis.getAsLong()) ? null : t;
     }
 
+    /** A click's own call: the mind whose button it was (null: an agent's) and the parameters the person clicked for. */
+    private record Own(String mind, com.google.gson.JsonObject params) {}
+
     /** Tickets of a person's own act (their click on a button, run as them), not of a line a game master reads. */
-    private final java.util.Set<String> own = ConcurrentHashMap.newKeySet();
+    private final Map<String, Own> own = new ConcurrentHashMap<>();
 
     /**
-     * Mark {@code id} as the person's own act: a call with it is what they did themselves, so it may write their consent
-     * (a grant, {@code policy/Grants}); a line's ticket never may (words never grant rights).
+     * Mark {@code id} as the person's own act, for exactly the call they clicked ({@code params}, the button's call,
+     * sent by {@code mind}): that call is what they did themselves, so it may write their consent (a grant,
+     * {@code policy/Grants}). Another call carrying the same ticket is not their act (another mind or agent that learned
+     * the id while the click's call waited), nor is a line's ticket ever (words never grant rights).
      */
-    public void own(String id) {
-        if (byId.containsKey(id)) own.add(id);
+    public void own(String id, String mind, com.google.gson.JsonObject params) {
+        if (byId.containsKey(id)) own.put(id, new Own(mind, params.deepCopy()));
     }
 
-    /** Whether {@code id} is a live ticket of the person's own act ({@link #own}). */
-    public boolean isOwn(String id) {
-        return id != null && own.contains(id) && peek(id) != null;
+    /** Whether {@code id} is a live click ticket of a button {@code mind} sent ({@link #own}). */
+    public boolean isOwnBy(String id, String mind) {
+        Own o = id == null ? null : own.get(id);
+        return o != null && java.util.Objects.equals(o.mind(), mind) && peek(id) != null;
+    }
+
+    /**
+     * Whether a call with {@code params} is the person's own act under click ticket {@code id}: the ticket lives and
+     * every parameter the button's call gave ({@code for} aside) is given the same.
+     */
+    public boolean isOwn(String id, com.google.gson.JsonObject params) {
+        Own o = id == null ? null : own.get(id);
+        if (o == null || peek(id) == null) return false;
+        for (var e : o.params().entrySet()) {
+            if (e.getKey().equals("for")) continue;
+            if (!e.getValue().equals(params.get(e.getKey()))) return false;
+        }
+        return true;
     }
 
     /** End a ticket before its time (a chat button's ticket lives only for its one call). */

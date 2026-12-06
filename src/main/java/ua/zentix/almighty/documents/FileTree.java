@@ -115,11 +115,18 @@ public final class FileTree {
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
     private volatile IntSupplier maxFiles = () -> ua.zentix.almighty.policy.Policy.Defaults.live().maxFiles();
+    /** When each live mind was opened (null when none): a grant to a mind names that mind's generation. */
+    private volatile java.util.function.Function<String, Long> minds = name -> 0L;
 
     /** {@code root}: the world's {@code <world>/almighty} folder. */
     public FileTree(Path root) {
         this.root = root;
         this.store = DocumentStore.at(root);
+    }
+
+    public FileTree minds(java.util.function.Function<String, Long> opened) {
+        this.minds = opened;
+        return this;
     }
 
     public FileTree tables(Tables t) {
@@ -485,20 +492,21 @@ public final class FileTree {
     }
 
     /** A grant's text as stored, its grantor the writer: the person whose own click this is, or the one the console names. */
-    private static ua.zentix.almighty.policy.Grants.Written consent(String text, FileAccess.Who who) throws RpcException {
+    private ua.zentix.almighty.policy.Grants.Written consent(String text, FileAccess.Who who) throws RpcException {
         long now = System.currentTimeMillis();
-        if (who.person() != null && who.personId() != null) return ua.zentix.almighty.policy.Grants.normalize(text, who.person(), who.personId(), now);
+        if (who.person() != null && who.personId() != null) return ua.zentix.almighty.policy.Grants.normalize(text, who.person(), who.personId(), now, minds);
         // The console or an in-process call (the owner): it names the grantor in the text.
         String name;
         java.util.UUID id;
         try {
             JsonObject o = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
             name = o.get("grantor").getAsString();
+            if (!name.matches("[A-Za-z0-9_]{1,16}")) throw new IllegalArgumentException("name");
             id = java.util.UUID.fromString(o.get("grantor_id").getAsString());
         } catch (RuntimeException e) {
             throw RpcException.badRequest("A grant the console writes names its grantor and grantor_id (their UUID)");
         }
-        return ua.zentix.almighty.policy.Grants.normalize(text, name, id, now);
+        return ua.zentix.almighty.policy.Grants.normalize(text, name, id, now, minds);
     }
 
     /** Why a text cannot be this file, or null: a skill needs its front matter (name and description). */

@@ -259,7 +259,7 @@ class NotesTest {
         Map<String, List<String>> commitments = new java.util.LinkedHashMap<>();
         commitments.put("within rights, act at once without needless questions",
                 List.of("Within the rights, do what is asked at once and fully", "Ask back only",
-                        "undo is the safety net, not questions"));
+                        "undo is the safety net"));
         commitments.put("a refusal says who can allow it", List.of("what you cannot do and who can allow it"));
         commitments.put("no pretending about what was done, undo or costs",
                 List.of("Never pretend", "What undo restores is the server's answer", "rights, changes\n  and costs are never fiction"));

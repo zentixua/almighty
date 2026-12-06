@@ -136,12 +136,19 @@ public final class GmClaimGameTests {
             // Its when does not hold: the next claimer takes it.
             check(gm.inbox().gm(alex, "hello", "gm", () -> {}), "accepted");
             check(lines(gm, "cl-arena").size() == 2 && lines(gm, "cl-judge").size() == 1, "a claim whose when fails passes it on");
+            // A claimer that handed the line on and then failed (a file it may not write) has still taken it: nobody else gets it.
+            call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-half\",\"claim\":true,\"priority\":70,"
+                    + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"set\":\"x\"}}]}");
+            check(gm.inbox().gm(alex, "half a duel", "gm", () -> {}), "accepted");
+            check(lines(gm, "cl-arena").size() == 3 && lines(gm, "cl-judge").size() == 1, "taken once, by the half-failed claimer");
+            check(!gm.minds().isLive(companion) || lines(gm, companion).isEmpty(), "the companion got nothing");
+            remove(gm, "cl-half");
             // No claim left: the default route opens the companion.
             remove(gm, "cl-arena", "cl-judge");
             check(gm.inbox().gm(alex, "anyone?", "gm", () -> {}), "accepted");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the default route reached the companion");
         } finally {
-            remove(gm, "cl-arena", "cl-judge");
+            remove(gm, "cl-arena", "cl-judge", "cl-half");
             for (String m : List.of("cl-arena", "cl-judge", companion)) close(gm, m);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);

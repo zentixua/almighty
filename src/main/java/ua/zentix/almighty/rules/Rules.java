@@ -229,13 +229,27 @@ public final class Rules {
          * and the other streams are filtered by who may read them ({@link Guard#reads}).
          */
         public boolean writesFields() {
-            boolean places = trigger instanceof Trigger.Bus || trigger instanceof Trigger.Stream s
-                    && (s.pattern().startsWith("game") || s.pattern().startsWith("chat") || s.pattern().startsWith("*"));
-            return places && decl.fillsFields();
+            return places(trigger, creator) && decl.fillsFields();
         }
 
         public boolean scripts() {
             return decl.scripts();
+        }
+
+        /**
+         * Whether a trigger's events may carry other players' places: a loader event, or a stream pattern whose kind
+         * is a glob or {@code game}, {@code chat} or {@code player} (a glob such as {@code g*} reaches {@code game/...};
+         * a person's own lines, {@code player/<their name>}, are theirs).
+         */
+        static boolean places(Trigger trigger, Declarative.Creator creator) {
+            if (trigger instanceof Trigger.Bus) return true;
+            if (!(trigger instanceof Trigger.Stream s)) return false;
+            String p = s.pattern();
+            int slash = p.indexOf('/');
+            String kind = slash < 0 ? p : p.substring(0, slash);
+            if (kind.indexOf('*') >= 0 || kind.equals("game") || kind.equals("chat")) return true;
+            if (!kind.equals("player")) return false;
+            return creator == null || creator.name() == null || !creator.name().equalsIgnoreCase(s.person() == null ? "" : s.person());
         }
 
         void close() {
@@ -344,6 +358,9 @@ public final class Rules {
         } catch (RpcException e) {
             for (Declarative.Action done : actions) if (done.script() != null) done.script().close();
             throw e;
+        }
+        if (claim && decl.actions("deliver").size() > 1) {
+            throw RpcException.badRequest("claim: one deliver hands the line on (a person's line has one taker)");
         }
         return new Spec(params, trigger, name, every, limit, priority, budget, persist && file == null, claim,
                 new Declarative.Decl(decl.when(), List.copyOf(actions)), creator, expires, file);
@@ -467,7 +484,8 @@ public final class Rules {
         }
         if (rule == null) throw RpcException.notFound("No such rule; rule {action: \"list\"} shows them");
         drop(rule);
-        ruleState.forget(rule.label());
+        // An owner's file rule comes back at the next read: people's releases of it stay.
+        if (rule.spec.file() == null) ruleState.forget(rule.label());
         if (undoLog != null && rule.spec.file() == null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
@@ -570,7 +588,10 @@ public final class Rules {
      */
     public JsonArray describe(java.util.function.Predicate<Declarative.Creator> mine) {
         JsonArray out = new JsonArray();
-        for (Rule r : ordered) if (mine.test(r.spec.creator()) || r.spec.claim()) out.add(r.describe());
+        for (Rule r : ordered) {
+            if (mine.test(r.spec.creator())) out.add(r.describe());
+            else if (r.spec.claim()) out.add(r.brief());
+        }
         for (Rule r : rules.values()) if (r.off != null && mine.test(r.spec.creator())) out.add(r.describe());
         if (mine.test(Declarative.Creator.OWNER)) {
             for (JsonObject u : unloaded) {
@@ -675,18 +696,21 @@ public final class Rules {
     public List<String[]> claiming(UUID person, String name) {
         List<String[]> out = new ArrayList<>();
         for (Rule r : claimers("player/" + name, person)) {
-            out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe(), String.valueOf(r.spec.priority())});
+            out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe(), String.valueOf(r.spec.priority()),
+                    r.spec.file() != null ? "owner" : ""});
         }
         return out;
     }
 
     /**
      * A person takes their lines back from a claiming rule (their consent: always allowed, {@code /gm who}): the rule
-     * no longer claims this person's lines; others' stay as they were. False when no such rule claims them.
+     * no longer claims this person's lines; others' stay as they were. False when no such rule claims them, or it is
+     * the owner's own rule file (the default route): taking a line away from every mind would leave the person unheard,
+     * with nothing to give it back.
      */
     public boolean release(String rule, UUID person, String name) {
         for (Rule r : claimers("player/" + name, person)) {
-            if (!r.label().equals(rule)) continue;
+            if (!r.label().equals(rule) || r.spec.file() != null) continue;
             ruleState.release(r.label(), person);
             return true;
         }

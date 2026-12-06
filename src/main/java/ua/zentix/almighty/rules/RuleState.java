@@ -31,10 +31,12 @@ final class RuleState {
         JsonObject saved = this.file == null ? null : this.file.read();
         if (saved == null) return;
         if (saved.get("clock") instanceof JsonObject c) {
-            for (var e : c.entrySet()) if (e.getValue().isJsonPrimitive()) next.put(e.getKey(), e.getValue().getAsLong());
+            // An unnamed rule's #id is renumbered at restart: its saved state is another rule's, so it is dropped.
+            for (var e : c.entrySet()) if (e.getValue().isJsonPrimitive() && !e.getKey().startsWith("#")) next.put(e.getKey(), e.getValue().getAsLong());
         }
         if (saved.get("released") instanceof JsonObject r) {
             for (var e : r.entrySet()) {
+                if (e.getKey().startsWith("#")) continue;
                 Set<UUID> people = new LinkedHashSet<>();
                 if (e.getValue() instanceof JsonArray a) for (JsonElement u : a) people.add(UUID.fromString(u.getAsString()));
                 released.put(e.getKey(), people);

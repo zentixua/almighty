@@ -194,7 +194,7 @@ public final class GmCommand {
 
     /**
      * {@code /gm who}: the rules that take this player's lines to the game master (claiming rules, the owner's default
-     * route among them), the first that matches taking each line, each with [Take back]: a person may always take their
+     * route among them), the first that matches taking each line, each but the owner's with [Take back]: a person may always take their
      * own lines back from a rule (their consent), which leaves everyone else's as they were.
      */
     static int who(GmServer gm, ServerPlayer player) {
@@ -206,7 +206,10 @@ public final class GmCommand {
         player.sendSystemMessage(t("almighty.gm.who.head", player).copy().withStyle(ChatFormatting.GRAY));
         for (String[] c : claims) {
             net.minecraft.network.chat.MutableComponent line = t("almighty.gm.who.rule", player, c[0], c[3], c[2]).copy().withStyle(ChatFormatting.GRAY);
-            line.append(button(t("almighty.gm.who.release", player), t("almighty.gm.who.release_hint", player), Mc.runCommand("/gm who release " + c[0])));
+            // The owner's default route has no [Take back]: without it nobody would hear the person, with no way back.
+            if (c[4].isEmpty()) {
+                line.append(button(t("almighty.gm.who.release", player), t("almighty.gm.who.release_hint", player), Mc.runCommand("/gm who release " + c[0])));
+            }
             player.sendSystemMessage(line);
         }
         return claims.size();

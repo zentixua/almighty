@@ -15,7 +15,7 @@ import java.util.BitSet;
  *
  * <p>Own code (AGENTS.md prior art): the game, the loaders and the libraries the jar bundles ship no cron parser, and
  * the maintained ones (cron-utils, Quartz) are each larger than this whole class and bring their own dependencies for
- * one feature; five fields with java.time zones is all {@code clock:cron} needs. Pure, unit-tested ({@code CronTest}).
+ * one feature; five fields with java.time zones is all {@code clock:cron} needs. Pure, unit-tested ({@code ScheduleTest}).
  */
 public final class Cron {
     private static final String[] MONTHS = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};

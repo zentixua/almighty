@@ -142,6 +142,22 @@ class TriggerTest {
         }
     }
 
+    /** G78 with streams: a glob that reaches game/ or chat, or others' lines, carries players' places (observe.players). */
+    @Test
+    void whichTriggersCarryPlaces() throws Exception {
+        Declarative.Creator alex = new Declarative.Creator("gm", UUID.randomUUID(), "Alex");
+        assertTrue(Rules.Spec.places(parse("g*"), alex), "a glob kind reaches game/...");
+        assertTrue(Rules.Spec.places(parse("*"), alex));
+        assertTrue(Rules.Spec.places(parse("chat"), alex));
+        assertTrue(Rules.Spec.places(parse("player/*"), alex), "others' lines carry where they stand");
+        assertTrue(!Rules.Spec.places(parse("player/alex"), alex), "one's own lines are one's own");
+        assertTrue(!Rules.Spec.places(parse("out/log"), alex));
+        assertTrue(!Rules.Spec.places(parse("clock:every 1m"), alex));
+        assertThrows(RpcException.class, () -> Rules.parse(new Args(event(
+                "{\"on\":\"player/{p}\",\"claim\":true,\"then\":[{\"deliver\":\"mind/a\"},{\"deliver\":\"mind/b\"}]}"))),
+                "a claimed line has one taker: one deliver");
+    }
+
     @Test
     void claimsOnlyOnLines() {
         RpcException e = assertThrows(RpcException.class, () -> Rules.parse(new Args(event(

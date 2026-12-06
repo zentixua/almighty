@@ -111,7 +111,13 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, c.player(), c.name());
+        // The creator's ticket only when this fire is their own line (they spoke now, as a line to the mind would
+        // hold it): a note from a timer or another stream never renews it, so the mind acts for them no longer than
+        // their own words allow; without it, for them is refused (their rights stay the cap).
+        boolean own = c.player() != null && fields != null && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
+                && u.getAsString().equals(c.player().toString()) && fields.get("stream") instanceof com.google.gson.JsonPrimitive st
+                && st.getAsString().startsWith("player/");
+        gm.minds().noted(mind, seq, own ? c.player() : null, own ? c.name() : null);
         return "d" + seq;
     }
 

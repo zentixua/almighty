@@ -158,7 +158,9 @@ final class Rule {
             warm = true;
             fired++;
         }
-        Fired out = new Fired(true, ok, delivery, deliveredTo, nobody, failure);
+        // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
+        // must not get it too (exactly one taker).
+        Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
         if (off != null) return out;
         if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) end("limit = " + spec.limit() + " reached");
         return out;
@@ -265,10 +267,11 @@ final class Rule {
             return true;
         } catch (RpcException e) {
             failure = e.getMessage();
-            if (e.details().get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
+            JsonObject details = e.details() != null ? e.details() : new JsonObject();
+            if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
             // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-            if (e.details().has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text())) {
+            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text())) {
                 turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
             } else {
                 error(e.getMessage(), 0, false, tick);
@@ -396,6 +399,19 @@ final class Rule {
     /** Its name, else {@code #id}. */
     String label() {
         return spec.name() != null ? spec.name() : "#" + id;
+    }
+
+    /** Another creator's claiming rule as anyone sees it (rule list): who claims whose lines, not what it does. */
+    JsonObject brief() {
+        JsonObject out = new JsonObject();
+        if (spec.name() != null) out.addProperty("name", spec.name());
+        out.addProperty("on", spec.on());
+        out.addProperty("claim", true);
+        out.addProperty("priority", spec.priority());
+        out.addProperty("creator", spec.creator().describe());
+        if (spec.file() != null) out.addProperty("file", spec.file());
+        out.addProperty("state", off != null ? "off" : "on");
+        return out;
     }
 
     JsonObject describe() {

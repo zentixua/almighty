@@ -1,6 +1,6 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-06 23:50 UTC
+Updated: 2026-12-07 00:05 UTC
 
 READY-FOR-REAL-RUN: e41dbbb2199776744dfef921550ef6978bbdba0e
 (round 1 ran on e35f11c; a new READY line for round 2, cases 2 and 4 only, follows once the case-4 fix merges.)
@@ -44,14 +44,15 @@ MISSING for the real-model box run: a claude3 credential the relay can inject, i
 env credentials (relay.ts modelAuth).
 
 ## PRs
-- #628 GM minds: a turn's answer reaches its person whatever path the model took (case 4 root fix). Reviewer: 1
+- #628 MERGED as fb8b3a1. GM minds: a turn's answer reaches its person whatever path the model took (case 4 root fix). Reviewer: 1
   blocker (a say marked lines the host had not taken yet as answered) fixed; GameTest 315/315 on 1.21.1-neoforge;
   verified live with the scripted harness (a turn's text "tool Bash is not available to me" reached guest1 as
   "Almighty → you: …"; a stale redelivered line whose ticket had expired got the "did not answer" notice, as the
   gate refused the reply). CI: one unrelated rule-budget GameTest flaked on 26.3-fabric; re-run.
 - #629 GM host: box hygiene (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in boxes, finding 2; and a folder over
   disk_mb no longer restarts its box for a paid notice turn every minute, found live on the case-4 leftovers).
-  Live: WebFetch still works, datadog gone. In review.
+  Live: WebFetch still works, datadog gone. Reviewer: 1 blocker (Claude Code's own transcript growth re-armed the
+  loop) fixed with a growth margin; CI running. The READY line for round 2 follows its merge.
 - #624 GM host: the box reaches its proxy whatever the host's TMPDIR (gm-real-run's finding: TMPDIR under home ->
   every box ECONNRESET to its relay). Real-box test reproduces it without the fix. Review: no blockers (3 minor
   applied). Green CI. MERGED as e41dbbb.

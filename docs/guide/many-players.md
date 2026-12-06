@@ -26,7 +26,7 @@ node dist/src/main.js --config host.toml
 
 `mcp/gm/host/almighty-gm-host.service` is a systemd unit to keep it running, hardened by default: its own user, no
 access to the server's files or home directories ([Your app's own tools](security.md#your-apps-own-tools)).
-Players use the GM as before: `/gm <text>`, its name in chat, or a conversation. `/gm stop` stops everything the
+Players talk to the game master the usual way: `/gm <text>`, its name in chat, or a conversation. `/gm stop` stops everything the
 game master runs for that player at once: the host interrupts the mind and its background helpers.
 
 A game may ask players to join with a button. Clicking it is the player's consent: for an hour by default, the game
@@ -34,8 +34,9 @@ may do to them what they allowed (move them, set their game mode), inside the ga
 may do to themselves. The server tells them in its own words what they allowed. `/gm leave <game>` (or `/gm leave`
 for every game) ends it at once; the game goes on for the others.
 
-Each line a player says to the game master goes to exactly one place. By default that is their own companion; a game
-may take a player's lines while it runs (a judge in a duel, a host of a raid). `/gm who` shows which rules take your
+Each line a player says to the game master goes to exactly one place. By default that is their own companion
+(`companion-<name>`, opened on their first line by the owner's default route, the rule file
+`config/almighty/rules/default-route.json`); a game may take a player's lines while it runs (a judge in a duel, a host of a raid). `/gm who` shows which rules take your
 lines, with a [Take back] button for each: your lines go past that rule from then on (other players' stay as they
 are). `/gm leave <game>` also ends that game's hold on your lines. When nothing can take a line (the owner turned the
 default route off, or the game master's host is not connected) the server says so instead of staying silent.
@@ -58,7 +59,7 @@ not your friends.
 ## Host size
 
 Each live mind is one process of about 200–250 MB. `max_live` (default 8) caps how many live at once: past it, the
-mind that was idle longest is put to sleep and wakes on its next line (a few seconds more for that reply); when every
+mind that was idle longest is parked and resumes its session on its next line (a few seconds more for that reply); when every
 live mind is busy, a new one waits and the player sees their place in line. So:
 
 - **Memory ≈ 250 MB × players who talk at once, plus 0.5 GB.** Set `max_live` to that number of players.

@@ -29,7 +29,7 @@ mistake keeps the current settings, and the log names the key.
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.gm_messages` | `120` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
-| `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
+| `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). It is also the GM host's agent (`minds.host_agent`): lines it gets go to minds by rules. Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `minds.host_agent` | `gm` | The agent the GM host runs as: only it reads the minds' lines (`host.*`), and each mind acts as it, with that mind's own token. |
 | `minds.ticket_minutes` | `30` | How long after a person's line reached a mind that mind may still act for them (`for: <name>`). |
@@ -83,7 +83,7 @@ game master proposes the change, so it waits for you.
 These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
 watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
+time budget, 10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
 
 ## Files Almighty keeps
@@ -96,10 +96,11 @@ coordinates) holds for every agent; `stop` only goes through the countdown and s
 | `config/almighty/agents/<name>.token` | One token per other agent. Tokens are 32 random bytes in hex; on Linux and macOS only the file's owner can read them. They are never printed or logged. |
 | `config/almighty/oauth/` | Signed-in apps and their hashed refresh tokens. |
 | `config/almighty/roles.json` | Roles given with `/almighty role`. |
-| `config/almighty/notes/` | Your notes for every agent (`server:<name>`), Markdown. The game master writes them only when you ask. |
+| `config/almighty/rules/` | Your own rules as JSON files; `default-route.json` here replaces the default route of players' lines to their companion minds (`{"rules": []}` turns it off). |
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes. |
 | `<world>/almighty/rules.json` | Rules saved with the world. |
-| `<world>/almighty/notes/` | World notes the agents write (`world:<name>`). |
+| `<world>/almighty/files/` | The game masters' files (`file` tool): memory about players, games, skills, notes, facts about places; every version kept. |
+| `<world>/almighty/minds.json`, `<world>/almighty/scopes.json` | The live minds and the scope tree (what each mind and agent runs). |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb`. |
 | `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events`. |
 | `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal. |

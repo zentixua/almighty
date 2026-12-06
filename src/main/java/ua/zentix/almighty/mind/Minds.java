@@ -126,6 +126,13 @@ public final class Minds {
         this.personBudget = personBudget;
     }
 
+    /** The owner's role for the game master ({@code knowledge/GmRoles}): a companion's brief carries it. */
+    private volatile Supplier<String> role = () -> null;
+
+    public void role(Supplier<String> role) {
+        this.role = role;
+    }
+
     /** Whether a person's identity is verified (online mode): tickets minted again at a restart carry it. */
     public void verified(Predicate<UUID> v) {
         this.verified = v;
@@ -406,7 +413,7 @@ public final class Minds {
                 throw RpcException.conflict(mind + " is not the route's companion");
             }
         }
-        open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name), null, null, 0, 0,
+        open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name, role.get()), null, null, 0, 0,
                 false, 60, null));
         String root = "mind:" + mind;
         scopes.serve(root, person, name);
@@ -415,10 +422,18 @@ public final class Minds {
         return mind;
     }
 
-    static String companionBrief(String person) {
-        return "You are " + person + "'s companion game master on this server. Their lines to the game master reach you; answer"
+    /**
+     * A companion's brief: whom it serves, then the owner's role for the game master (the Companion template unless the
+     * owner picked another, {@code config/almighty/roles/<host agent>.md}, a small file read when the companion opens),
+     * so the owner's pick reaches every companion opened after it; within {@link #MAX_BRIEF} as any brief.
+     */
+    static String companionBrief(String person, String role) {
+        String brief = "You are " + person + "'s companion game master on this server. Their lines to the game master reach you; answer"
                 + " them with say to/" + person + " and act for them with for: \"" + person + "\". Open a mind of its own for a"
                 + " role that must think apart (a judge, a game's host), and close it when the role ends.";
+        if (role == null || role.isBlank()) return brief;
+        String whole = brief + "\n\n" + role.strip();
+        return whole.length() <= MAX_BRIEF ? whole : whole.substring(0, MAX_BRIEF);
     }
 
     /**

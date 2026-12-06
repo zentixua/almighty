@@ -15,7 +15,7 @@ ticks, without you.
 ## Variables
 `server` (MinecraftServer); `gm`: `gm.command('...')`, `gm.commandAs(entity, '...')`, `gm.emit(data)` (an `emit`
 event on `game/emit`), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`
-(a mod's own levers, where it has any, are in that mod's note); `state`, a map shared by scripts and rules until the server stops; `args` in a
+(a mod's own levers, where it has any, are in that mod's note); `state`, a map shared by scripts and rules until the server stops (lasting game state belongs in files); `args` in a
 script; `event` and `rule` in a rule. Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB,
 Component, BuiltInRegistries...). The returned value comes back as JSON; `println` goes to `output`.
 

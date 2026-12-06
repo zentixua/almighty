@@ -107,8 +107,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   takes is told why, `almighty.gm.nobody.*`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
   a line delivered to a mind holds it for `[minds] ticket_minutes` (30, `Tickets.hold`); otherwise, as a chat button's,
   10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
-  `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
-  read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor had the host take its line to a mind (`feed/AwayTimer`; while the GM host polls it is never away: its holds are told by `feed/Status`) after
+  `ticket`; other chat has `addressed: false`. A read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor had the host take its line to a mind (`feed/AwayTimer`; while the GM host polls it is never away: its holds are told by `feed/Status`) after
   `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` lines, at most once
   per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies; with no bridge on a real server (single-player without `bridge.integrated`,
   the bridge off, refused or its port taken) a `/gm` line is told no game master is connected (`almighty.gm.unconnected`, G58). A

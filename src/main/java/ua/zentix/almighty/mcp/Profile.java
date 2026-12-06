@@ -3,7 +3,7 @@ package ua.zentix.almighty.mcp;
 import java.util.Locale;
 
 /**
- * Which tools a connection sees: {@code full} (the 14 tools) or {@code compact} (6 tools with one-line descriptions,
+ * Which tools a connection sees: {@code full} (the 15 tools) or {@code compact} (5 tools with one-line descriptions,
  * for local models with small context windows). Chosen by the connection URL ({@code /mcp?profile=compact}), so each
  * harness entry picks its own without a server setting.
  */

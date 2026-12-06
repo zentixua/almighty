@@ -10,6 +10,10 @@ with a four-digit code, and you type `/almighty approve <code>` in the server co
 new server the first level-4 operator who approves in game becomes its owner, and that first app becomes the owner's
 own ([Getting started](../getting-started.md#3-approve-the-sign-in-with-its-code)).
 
+An app connected here gets the same 15 tools as the game master's minds, but it is not a mind: it acts with its own
+token's rights, and players' lines reach your own app only while the GM host is not running. The minds themselves run in the
+GM host ([Many players at once](../many-players.md)).
+
 `/almighty connect` in the console (or in the game, as an operator) prints the address, these lines and clickable
 links for the apps that have install links.
 
@@ -30,7 +34,7 @@ ChatGPT users: use the **ChatGPT desktop app in Codex mode** (it runs Codex on y
 ChatGPT plan). ChatGPT in the browser connects from OpenAI's servers, so it needs your server on a public HTTPS
 address; see [cloud.md](cloud.md).
 
-Small local models: add `?profile=compact&images=false` to the address for 6 short tools and no pictures.
+Small local models: add `?profile=compact&images=false` to the address for 5 short tools and no pictures.
 
 Every app also has its own tools (shell, files, web): Almighty neither decides nor journals them. See
 [Safety and security](../security.md#your-apps-own-tools).

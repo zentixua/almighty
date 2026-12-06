@@ -258,13 +258,13 @@ public final class McpProtocol {
 
     /**
      * A call that waits for a person (202 {@code pending}) is not a failure: the model gets an ordinary result that
-     * says so, with the id to poll, instead of an error it might retry.
+     * says so (a mind hears the outcome as a note on its inbox), instead of an error it might retry.
      */
     static JsonObject waiting(RpcException e) {
         JsonObject state = e.details() == null ? new JsonObject() : e.details().deepCopy();
         state.addProperty("state", "pending");
         JsonArray content = new JsonArray();
-        content.add(text(e.getMessage() + " Not done yet: it runs if they allow it; poll pending {id} rather than repeating the call."));
+        content.add(text(e.getMessage() + " Not done yet: it runs if they allow it; do not repeat the call or ask them again in chat."));
         content.add(text(PRETTY.toJson(state)));
         JsonObject r = new JsonObject();
         r.add("content", content);

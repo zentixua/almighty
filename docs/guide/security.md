@@ -9,8 +9,8 @@ English · [Русский](security.ru.md)
   maker's terms. Usage is billed to you by the app's maker, not by Almighty.
 - Whatever the agent reads from the server goes to the model behind that app: for a cloud model, to its provider.
   That can include the world, player names, UUIDs, positions, health and inventories, public chat, commands players
-  type, and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) are not in the
-  feed, though an agent with scripts (owner rights) can read anything the server holds. A local model keeps
+  type, and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) never reach
+  the agent, though an agent with scripts (owner rights) can read anything the server holds. A local model keeps
   everything on your machine.
 - The server tells each joining player: "An AI game master (<its name>) runs on this server: it reads the public
   chat, and acts on messages addressed to it (/gm, or its name in chat). Server owners can see what it did."
@@ -74,7 +74,7 @@ unit runs as its own user with the server's files out of reach.
   processes, register listeners, sleep or exit the JVM. You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms). When
   the average tick runs longer than the target tick length for 10 seconds, game master work gets a quarter of it until
-  the server recovers. A rule that runs over its time budget, fails 10 times in a row or floods the feed turns itself
+  the server recovers. A rule that runs over its time budget, fails 10 times in a row or emits too much turns itself
   off, and bots its script was driving stop.
 
 ## Undo, audit and the red button

@@ -58,8 +58,8 @@ keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from i
 
 ## The host protocol (C5)
 
-`host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind, another agent or
-the MCP `call` tool is refused). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
+`host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is
+refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
 `set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. Items stay
 until the host's cursor passes them; `host.minds` (the host started) sends every unacked delivery again,
 `redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack` ends a delivery; `host.report {tasks,

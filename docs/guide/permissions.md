@@ -16,7 +16,7 @@ Every player and every agent has one of five roles. Each includes everything bel
 | owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
 | admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
 | builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
-| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write world notes |
+| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the world's files (memory, games, skills, notes) |
 | guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
 
 Commands always go through vanilla's own permission checks: a request runs its commands at the requester's own
@@ -91,7 +91,7 @@ floor = "builder"
   has `owner` in the template.
 - **floor** is what it may do unasked. Without it the preset decides; it is never above the ceiling.
 - **profile** (`full` or `compact`) and **images** (`true` or `false`) are that agent's MCP defaults: `compact` gives
-  6 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
+  5 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
@@ -101,16 +101,17 @@ floor = "builder"
   `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
   its own policy to refuse less or give more, the change waits for your approval.
 - **names**, **typo_names** and **display_name** say how players call this game master and what its lines are signed
-  with: `names = ["chaos", "хаос"]` sends "Chaos, …" in public chat to this agent, `typo_names` are also heard with one
+  with: `names = ["chaos", "хаос"]` makes "Chaos, …" in public chat a line to the game master, `typo_names` are also heard with one
   typo (use only names no real word is one letter away from), and `display_name = "Chaos"` (2 to 24 letters, digits,
   spaces, `_`, `'` or `-`) starts its lines. Without them the default agent is called "almighty" or "алмайти" and
-  signs "Almighty"; another agent is reached with `/gm @<name>`. All game masters share one memory of the players.
+  signs "Almighty". Which mind takes a line is decided by rules, not by the name
+  ([Game master mode](game-master.md#minds-and-where-a-line-goes)). All game masters share the same files.
 
 ### Your own app
 
 `/almighty approve <code> <name> owner` adds `ceiling = "owner"` for that app; on a new server the first app gets it
 from the plain `/almighty approve <code>`. On a friends' or public server the app
-still acts unasked as a member or a guest, because player text can reach it through the event feed. When you ask in
+still acts unasked as a member or a guest, because player text can reach it through the event streams. When you ask in
 game with `/gm`, your request carries your owner rights. To give the app your rights for everything, add
 `floor = "owner"` under its `[agents.<name>]` and run `/almighty reload`; the app then hears only owners (see
 [Who an agent hears](#who-an-agent-hears)).
@@ -127,7 +128,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 
 | Node | Default role | Allows |
 |---|---|---|
-| `almighty.knowledge` | guest | Read notes, the server catalog and the event feed |
+| `almighty.knowledge` | guest | Read notes, the server catalog and the event streams |
 | `almighty.observe.world` | guest | Look at the world: status, maps, views, blocks, entities, jobs |
 | `almighty.speak.reply` | guest | Answer players privately |
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
@@ -317,7 +318,7 @@ More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no lim
 of its workers apart, so one token can serve many conversations at once (a client names its worker with the header
 `X-Almighty-Worker`, or `?worker=<name>` on the MCP address; calls without a name share one count);
 `agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its workers together;
-a standing feed poll (`events` with `wait` and the newest `after`, so it waits) is not counted. `bot_minutes` (240): how many minutes per
+a standing `events` poll (`events` with `wait` and the newest `after`, so it waits) is not counted. `bot_minutes` (240): how many minutes per
 hour the bots it spawned below the owner may be online; then a running bot is removed and new ones are refused.
 
 ### Limits on profile worlds
@@ -383,10 +384,10 @@ needs both `blocks.data` and `blocks.never_build`.
 
 ## Rules made for players
 
-A rule without a script (conditions on an event and actions: cancel, write to the feed, say, run a command) belongs to
+A rule without a script (conditions on an event and actions: cancel, say, deliver to a mind, write a file, run a command) belongs to
 whoever asked for it. Its creator's rights are checked again at every event: it cancels only where they may build,
 runs commands as them, stops when they lose `almighty.rules`, and expires after at most 7 days. Rules made by owners
-have no time limit. A rule that writes an event's fields to the feed needs `almighty.observe.players`, because they
+have no time limit. A rule that passes an event's fields on (in what it says, writes or runs) needs `almighty.observe.players`, because they
 carry players' names and places. Blocks a rule's commands write are recorded like any other change, so they can be
 undone.
 
@@ -405,8 +406,7 @@ rights: it is your code.
 
 ## Changing the policy by asking
 
-The game master can read and edit `policy.toml` and, for owners only, scripts in `config/almighty/scripts/` and your
-notes in `config/almighty/notes/` (any agent reads the notes):
+The game master can read and edit `policy.toml` and, for owners only, scripts in `config/almighty/scripts/` (notes for every agent are files under `notes/`, [Game master mode](game-master.md#memory)):
 
 - **Your request** (you are an owner and ask in game with `/gm`) applies at once.
 - **The agent's own proposal** applies at once only if it restricts. Anything that grants more (a more open preset,

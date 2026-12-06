@@ -38,7 +38,7 @@ bearer_token_env_var = "ALMIGHTY_TOKEN"
 
 `/almighty revoke ci` меняет токен (старый сразу перестаёт работать); `/almighty agent remove ci` отключает агента.
 
-Командная строка `uv run mcp/almighty.py call status` (и `follow` для ленты событий) пользуется тем же токеном из
+Командная строка `uv run mcp/almighty.py call status` (и `follow` для всех потоков событий) пользуется тем же токеном из
 `ALMIGHTY_TOKEN` или `ALMIGHTY_TOKEN_FILE`. `uv run mcp/almighty.py mcp` — посредник stdio для приложений, которые
 не умеют HTTP.
 

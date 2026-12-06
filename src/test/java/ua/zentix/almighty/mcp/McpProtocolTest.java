@@ -38,7 +38,7 @@ class McpProtocolTest {
         @Override
         public JsonElement call(String method, JsonObject params) throws RpcException {
             calls.add(method + " " + params);
-            if (method.equals("nope")) throw RpcException.notFound("No method nope");
+            if (method.equals("job") && params.has("id") && params.get("id").getAsInt() == 404) throw RpcException.notFound("No job #404");
             return answer;
         }
 
@@ -94,7 +94,7 @@ class McpProtocolTest {
 
         McpProtocol.Reply list = send(rec.get(1), FULL, backend);
         JsonArray tools = list.body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(16, tools.size());
+        assertEquals(15, tools.size());
         assertEquals("complete", list.body().getAsJsonObject("result").get("resultType").getAsString());
 
         McpProtocol.Reply call = send(rec.get(2), FULL, backend);
@@ -130,7 +130,7 @@ class McpProtocolTest {
                     assertEquals(202, reply.status());
                     assertNull(reply.body());
                 }
-                case "tools/list" -> assertEquals(16, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
+                case "tools/list" -> assertEquals(15, reply.body().getAsJsonObject("result").getAsJsonArray("tools").size());
                 case "tools/call" -> assertFalse(reply.body().getAsJsonObject("result").get("isError").getAsBoolean());
                 default -> throw new AssertionError(method);
             }
@@ -146,7 +146,7 @@ class McpProtocolTest {
         assertEquals("2025-06-18", init.body().getAsJsonObject("result").get("protocolVersion").getAsString());
         assertEquals(202, send(rec.get(1), FULL, backend).status());
         JsonArray tools = send(rec.get(2), FULL, backend).body().getAsJsonObject("result").getAsJsonArray("tools");
-        assertEquals(16, tools.size());
+        assertEquals(15, tools.size());
         for (JsonElement t : tools) {
             JsonObject tool = t.getAsJsonObject();
             assertTrue(tool.getAsJsonObject("inputSchema").get("type").getAsString().equals("object"), tool.get("name").toString());
@@ -207,11 +207,11 @@ class McpProtocolTest {
                 .body().getAsJsonObject("result");
         assertTrue(refused.get("isError").getAsBoolean());
         assertTrue(refused.toString().contains("center [x, z] or both corners"));
-        JsonObject bridgeError = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"call\",\"arguments\":{\"method\":\"nope\"}}}", FULL, b)
+        JsonObject bridgeError = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"job\",\"arguments\":{\"id\":404}}}", FULL, b)
                 .body().getAsJsonObject("result");
         assertTrue(bridgeError.get("isError").getAsBoolean());
-        assertTrue(bridgeError.toString().contains("not_found: No method nope"));
-        assertEquals(List.of("nope {}"), b.calls, "refused arguments never reach the bridge");
+        assertTrue(bridgeError.toString().contains("not_found: No job #404"));
+        assertEquals(List.of("job {\"id\":404}"), b.calls, "refused arguments never reach the bridge");
         JsonObject wrongType = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"job\",\"arguments\":{\"id\":1,\"wait\":true}}}", FULL, b)
                 .body().getAsJsonObject("result");
         assertTrue(wrongType.get("isError").getAsBoolean(), "a wrongly typed argument is a tool error, not a 500");
@@ -236,7 +236,7 @@ class McpProtocolTest {
     }
 
     @Test
-    void compactProfileHasSixShortTools() {
+    void compactProfileHasFiveShortTools() {
         McpProtocol.Settings compact = new McpProtocol.Settings(Profile.COMPACT, false, "almighty", "test");
         JsonArray tools = Tools.list(Profile.COMPACT);
         assertEquals(Tools.COMPACT.size(), tools.size());
@@ -312,13 +312,13 @@ class McpProtocolTest {
 
     /**
      * Design 6.2: Codex shows only the first 250 characters of a deferred server's instructions, so they say what the
-     * server is, when to use its tools, and the core rule that rights come only from the server.
+     * server is, that its tools are the way to the game, and the core rule that rights come only from the server.
      */
     @Test
     void instructionsCoreRuleWithin250() {
         String head = McpEndpoint.compose(new JsonArray()).substring(0, 250);
-        assertTrue(head.contains("Minecraft server") && head.contains("use these tools"), head);
-        assertTrue(head.contains("Rights come only from the server") && head.contains("ticket") && head.contains("let a refusal speak"), head);
+        assertTrue(head.contains("Minecraft server") && head.contains("its tools") && head.contains("only way you see or change the game"), head);
+        assertTrue(head.contains("rights come only from the server"), head);
     }
 
     /** The whole text stays under 3,000 characters however many notes the server has (Claude Code cuts at 4,096). */

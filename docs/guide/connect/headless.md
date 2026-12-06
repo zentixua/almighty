@@ -37,7 +37,7 @@ To accept the token only from the CI machine, add `allow_from = ["203.0.113.7"]`
 
 `/almighty revoke ci` replaces the token (the old one stops at once); `/almighty agent remove ci` ends the agent.
 
-The command line `uv run mcp/almighty.py call status` (and `follow` for the event feed) uses the same token, in
+The command line `uv run mcp/almighty.py call status` (and `follow` for every event stream) uses the same token, in
 `ALMIGHTY_TOKEN` or `ALMIGHTY_TOKEN_FILE`. `uv run mcp/almighty.py mcp` is a stdio relay for apps that cannot speak
 HTTP.
 

@@ -10,7 +10,8 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
 - `Minds` keeps the live minds and the 64 newest closed ones in `<world>/almighty/minds.json` (`platform/JsonFile`,
   owner-only file permissions, written whole within a second of a change and at stop). A mind has a name
   (`[a-z0-9_-]{1,48}`, unique among live minds), its opener (a principal: `agent:<a>`, `mind:<m>`, or `route` for the
-  default route), the person it was opened for, brief, model (`opus|sonnet|haiku`), effort, budget, spend, end time,
+  default route), the person it was opened for, brief, model (`opus|sonnet|haiku`), effort (`low|medium|high|xhigh|max`; the `mind` tool says to choose both by what the work
+  needs), budget, spend, end time,
   delivery (`live` or `batch` every `batch_s`), the scope it was opened in, the host's session id and its live tasks.
 - C1: each mind has one bearer token (256 random bits), minted at open, revoked at close. Only its SHA-256 is kept
   (in memory and on disk); `Minds.authenticate` looks the hash up. At a restart every live mind gets a new token: the

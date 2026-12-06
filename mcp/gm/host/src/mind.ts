@@ -63,7 +63,9 @@ export const DENIED = [
   'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Monitor',
 ];
 /** Environment variables a mind's process never gets (the host's own bridge credential). */
-const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG'];
+// CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
+// effort setting included): effort comes from those, not from the operator's shell.
+const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
 /** The plugin's own skills (`<plugin>:<folder>`): the only ones a mind sees, not Claude Code's bundled coding skills. */
 export function pluginSkills(pluginDir: string): string[] {

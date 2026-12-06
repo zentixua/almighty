@@ -56,7 +56,7 @@ public final class Minds {
     public static final String ROUTE = "route";
     /** The models a mind may name; empty means the opener's (a mind's own), else the host's default. */
     public static final Set<String> MODELS = Set.of("opus", "sonnet", "haiku");
-    public static final Set<String> EFFORTS = Set.of("low", "medium", "high", "max");
+    public static final Set<String> EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
     /** The stability bounds: live minds on one server, closed ones kept for {@code list}, unacked deliveries per mind. */
     static final int MAX_LIVE = 1024, MAX_CLOSED = 64, MAX_INBOX = 512;
     /** What one delivery remembers of the calls made for it (redelivery shows them). */

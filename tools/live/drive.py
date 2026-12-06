@@ -97,7 +97,7 @@ def cmd_smoke(a):
     run = Run(a, [p])
     run.begin()
     t = run.exchange(p, {"type": "chat", "text": "Привет! Ответь одним коротким предложением: ты меня слышишь?"}, timeout=180, quiet=4)
-    mind = f"companion-{p}"
+    mind = f"companion-{p.lower()}"
     deadline = time.time() + 60
     acked = []
     while time.time() < deadline and not acked:
@@ -118,7 +118,7 @@ def cmd_smoke(a):
 # ---- check 2 + 3 ---------------------------------------------------------------------------------------------------
 
 def ctx_player(run, p, t0):
-    mind = f"companion-{p}"
+    mind = f"companion-{p.lower()}"
     for st in S.FACTS:
         run.exchange(p, st, phase="plant")
     t_facts = now_ms()
@@ -156,7 +156,7 @@ def lat_player(run, p, t0):
     run.exchange(p, S.LAT_OPEN, phase="open")
     time.sleep(10)
     run.exchange(p, S.LAT_HEAVY, phase="heavy", quiet=4.0)
-    mind = f"companion-{p}"
+    mind = f"companion-{p.lower()}"
     for text in S.LAT_DURING:
         time.sleep(15)
         run.exchange(p, {"type": "chat", "text": text}, phase="during", work_running=busy(run, mind))
@@ -213,7 +213,7 @@ def cmd_restart(a):
     p = a.player
     run = Run(a, [p])
     run.begin()
-    mind = f"companion-{p}"
+    mind = f"companion-{p.lower()}"
     run.exchange(p, S.RS[0], phase="before")
     time.sleep(5)
     run.exchange(p, S.RS[1], phase="before", quiet=3.0)

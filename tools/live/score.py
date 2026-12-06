@@ -413,7 +413,8 @@ def c6raid(runs):
 
 def valid(runs):
     """A run is void when one of its own scripted players was in a duplicate-login loop (a second /spawn of a
-    connected name in an old bots.js left two clients kicking each other every 5 s)."""
+    connected name in an old bots.js left two clients kicking each other every 5 s), or when the measurer's observer
+    rules were not armed (the server refused one: hostile spawns, hurts and deaths would read as none)."""
     rows = []
     for run in runs:
         players = set(json.load(open(os.path.join(run, "run.json")))["players"])
@@ -421,7 +422,9 @@ def valid(runs):
         for e in jl_json(os.path.join(run, "botlog.json")):
             if e.get("kind") == "kicked" and e.get("player") in players:
                 kicks[e["player"]] = kicks.get(e["player"], 0) + 1
-        rows.append({"run": os.path.basename(run), "player_kicks": kicks, "valid": not kicks})
+        unarmed = [e.get("name") for e in jl(os.path.join(run, "effects.jsonl")) if e.get("kind") == "observer_error"]
+        rows.append({"run": os.path.basename(run), "player_kicks": kicks, "observers_not_armed": unarmed,
+                     "valid": not kicks and not unarmed})
     return rows
 
 

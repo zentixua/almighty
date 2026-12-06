@@ -179,7 +179,16 @@ class Cost(unittest.TestCase):
     def test_a_scripted_player_kicked_voids_the_run(self):
         steps = [{"player": "rs_1", "text": "x", "t": 1}]
         with Run(steps, botlog=[{"player": "rs_1", "kind": "kicked"}, {"player": "other", "kind": "kicked"}]) as run:
-            self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1}, "valid": False})
+            self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1},
+                                                    "observers_not_armed": [], "valid": False})
+
+    def test_an_observer_the_server_refused_voids_the_run(self):
+        # hostile spawns, hurts and deaths come from the observers: unarmed, they would read as none
+        with Run([{"player": "rs_1", "text": "x", "t": 1}]) as run:
+            with open(os.path.join(run, "effects.jsonl"), "a") as f:
+                f.write(json.dumps({"kind": "observer_error", "name": "measurement-observer-spawn", "err": "bad_request"}) + "\n")
+            r = score.valid([run])[0]
+        self.assertEqual((r["observers_not_armed"], r["valid"]), (["measurement-observer-spawn"], False))
 
 
 if __name__ == "__main__":

@@ -80,7 +80,7 @@ def main():
     t0 = now_ms()
     write_jsonl(run.steps, {"type": "start", "phase": 1, "t": t0})
     play(run, S.RAID_S1, t0, S.RAID_S1_END)
-    for m in ("companion-ZentixUA", "companion-Petya"):
+    for m in ("companion-zentixua", "companion-petya"):   # the mod names companions in lower case
         try:
             r = run.rpc.call("mind.close", {"name": m})
         except RuntimeError as e:

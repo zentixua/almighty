@@ -51,7 +51,7 @@ class Monitor(threading.Thread):
         remove_rules(self.rpc, OBSERVER)   # an earlier run's, left by a crash
         for name, ev, script in self.observers:
             try:
-                self.ids.append(self.rpc.call("rule.add", {"name": name, "event": ev, "script": script, "budget_ms": 3})["rule"])
+                self.ids.append(self.rpc.call("rule.add", {"name": name, "on": ev, "script": script, "budget_ms": 3})["rule"])
             except Exception as e:  # noqa: BLE001 - recorded: an event type this node lacks
                 write_jsonl(self.out, {"t": now_ms(), "kind": "observer_error", "name": name, "err": str(e)[:300]})
 
@@ -79,7 +79,7 @@ class Monitor(threading.Thread):
                 jobs = [j for j in self.rpc.call("jobs", {}, 10) if j.get("state") not in DONE]
                 bots = self.rpc.call("bots", {}, 10)
                 scopes = self.rpc.call("scopes", {}, 10)
-                snap = {"rules": [{"rule": x["rule"], "name": x.get("name"), "event": x.get("event"), "state": x.get("state"),
+                snap = {"rules": [{"rule": x["rule"], "name": x.get("name"), "on": x.get("on"), "state": x.get("state"),
                                    "fired": x.get("fired"), "scope": x.get("scope")} for x in rules],
                         "jobs": [{"id": j.get("id"), "state": j.get("state"), "done": j.get("done"), "total": j.get("total"),
                                   "scope": j.get("scope")} for j in jobs],

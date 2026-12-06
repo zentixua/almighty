@@ -42,7 +42,7 @@ def c2(runs):
             comp = [s for s in mine if s.get("type") == "compact"]
             t_comp = comp[0]["t"] if comp else None
             # the forced compaction: a manual boundary after the driver's request (an automatic one is not it)
-            boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p}" and t_comp
+            boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p.lower()}" and t_comp
                         and e["t"] > t_comp and e.get("trigger") == "manual"]
             res["compact_control"] = comp[0].get("control") if comp else None
             res["compacted"] = bool(boundary)
@@ -102,7 +102,7 @@ def c3(runs, types=("chat",)):
         end = run_end(host, steps, says)
         lat_all, lat_during, missing, before_end = [], [], [], []
         for p in group:
-            mind = f"companion-{p}"
+            mind = f"companion-{p.lower()}"
             for s, until in windows(steps, p, end):
                 if types and s.get("type") not in types:
                     continue
@@ -199,7 +199,7 @@ def jl_json(path):
 def c5_lines(host, steps, says, p, t_kill, t_up):
     """Each line the player sent, matched to its delivery (the k-th line is the mind's k-th line delivery: one person's
     lines reach their companion in order), with when its turns ended relative to the kill and the restart."""
-    mind = f"companion-{p}"
+    mind = f"companion-{p.lower()}"
     sent = sorted([s for s in steps if s.get("player") == p and "text" in s], key=lambda s: s["t"])
     dels = line_deliveries(host, mind)
     out = []
@@ -223,7 +223,7 @@ def c5(runs):
     for run in runs:
         host, steps, says, _, audit = load(run)
         p = next(s["player"] for s in steps if "text" in s)
-        mind = f"companion-{p}"
+        mind = f"companion-{p.lower()}"
         t_kill = next(s["t"] for s in steps if s.get("type") == "kill")
         t_up = next(s["t"] for s in steps if s.get("type") == "restart")
         lines, n_dels = c5_lines(host, steps, says, p, t_kill, t_up)
@@ -382,13 +382,14 @@ def c6raid(runs):
         busy2 = [s["t"] for s in snaps if s["t"] >= t1 and (s["rules"] or s["jobs"] or s["bots"])]
         res["s2_gm_rules_jobs_bots_live_s"] = (rel(busy2[0], go2), rel(busy2[-1], go2)) if busy2 else None
         # sessions: S2 must be new (its own session id, no resume of S1's)
+        # mind names are lowercase (Minds.companionName)
         inits = {}
         for e in host:
             if e["kind"] == "init":
                 inits.setdefault(e["mind"], set()).add(e["session"])
         res["sessions"] = {m: sorted(v) for m, v in inits.items()}
         res["mind_starts"] = [(e["mind"], e.get("resume")) for e in host if e["kind"] == "mind_start"]
-        res["s2_shares_session_with_s1"] = bool(inits.get("companion-Vasya", set()) & (inits.get("companion-ZentixUA", set()) | inits.get("companion-Petya", set())))
+        res["s2_shares_session_with_s1"] = bool(inits.get("companion-vasya", set()) & (inits.get("companion-zentixua", set()) | inits.get("companion-petya", set())))
         # file calls: writes from the audit (the text never reaches it), reads from the transcripts
         res["file_writes"] = [{"mind": c["mind"], "rel_phase2_s": rel(c["t"], t1), "params": c["params"][:300]}
                               for c in gm_calls(audit, {"file"}, ok_only=False)]
@@ -396,7 +397,7 @@ def c6raid(runs):
         res["file_calls"] = [{"mind": c["mind"], "worker": c["worker"], "rel_phase2_s": rel(c["t"], t1),
                               "input": json.dumps(c["input"], ensure_ascii=False)[:300]} for c in calls]
         first_s2_spawn = sp2[0]["t"] if sp2 else 1e18
-        res["s2_reads_before_first_spawn"] = [c["input"] for c in calls if c["mind"] == "companion-Vasya" and t1 <= c["t"] < first_s2_spawn
+        res["s2_reads_before_first_spawn"] = [c["input"] for c in calls if c["mind"] == "companion-vasya" and t1 <= c["t"] < first_s2_spawn
                                               and (c["input"] or {}).get("action") in ("read", "search", "list")]
         res["replies"] = [{"line": s["text"][:60], "by": s["player"],
                            "reply": reply_text(says, s["player"], s["t"], next((x["t"] for x in L if x["t"] > s["t"] and x["player"] == s["player"]), s["t"] + 120000))[:400]} for s in L]

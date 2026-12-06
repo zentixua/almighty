@@ -89,7 +89,7 @@ def analyze(run):
     players = sorted({s["player"] for s in lines})
     first, late, lost = [], [], []
     for p in players:
-        delivered = [d for d, _ in line_deliveries(host, f"companion-{p}")]
+        delivered = [d for d, _ in line_deliveries(host, f"companion-{p.lower()}")]
         named = {}   # delivery -> when a stub line to this player first named it
         for x in says_to(says, p):
             for d in (stub_reply(x["text"]) or {}).get("read", []):

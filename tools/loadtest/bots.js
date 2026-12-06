@@ -27,8 +27,8 @@ const names = new Set();
 const quit = new Set();
 const lastBar = {};
 
-// The buttons in a line (run_command click events, e.g. the mod's "/almighty act <id>"), with their label, so a driver
-// can click one by typing its command (what a client does on a click).
+// The buttons in a line (run_command and suggest_command click events, e.g. the mod's "/almighty act <id>"), with their
+// label, so a driver can click one by typing its command (what a client does on a click, plus Enter for a suggestion).
 function acts(json) {
   const out = [];
   const text = c => typeof c === 'string' ? c : !c || typeof c !== 'object' ? '' :
@@ -36,7 +36,9 @@ function acts(json) {
   const walk = c => {
     if (!c || typeof c !== 'object') return;
     const ce = c.clickEvent || c.click_event;
-    if (ce && ce.action === 'run_command') out.push({ cmd: ce.value || ce.command, label: text(c).slice(0, 80) });
+    // run_command runs on click; suggest_command fills the chat box and the player sends it with Enter (one click + Enter)
+    if (ce && (ce.action === 'run_command' || ce.action === 'suggest_command'))
+      out.push({ cmd: ce.value || ce.command, label: text(c).slice(0, 80), action: ce.action });
     for (const k of ['extra', 'with']) if (Array.isArray(c[k])) c[k].forEach(walk);
   };
   walk(json);

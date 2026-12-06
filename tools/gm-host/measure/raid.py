@@ -19,7 +19,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import CONTROL, SERVER, clear_world_notes, http, now_ms, write_jsonl  # noqa: E402
+from common import CONTROL, SERVER, Rpc, clear_world_notes, http, now_ms, write_jsonl  # noqa: E402
 from drive import Run  # noqa: E402
 from replay import OBSERVERS, Monitor  # noqa: E402
 import scripts as S  # noqa: E402
@@ -124,6 +124,10 @@ def main():
     run = Run(a, PLAYERS, PLAYERS if a.sonnet else [])
     try:
         write_jsonl(run.steps, {"type": "notes_cleared", "t": now_ms(), "ids": clear_world_notes(run.rpc)})
+        # the GM's rules, jobs and bots from earlier runs go first (t-c6raid-opus-2: run 1's Vasya death rule, ttl 1 h,
+        # was still on and sent Vasya to spawn in run 2's phase 2)
+        from modes import clean_gm
+        clean_gm(run.rpc, Rpc("gm"))
         setup(run.rpc)
         before = snapshot_mod_files()
         run.bots.spawn(["ZentixUA", "Petya"])

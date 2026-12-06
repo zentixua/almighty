@@ -73,6 +73,8 @@ def mode_facts(run):
     res["calls"] = gm_calls(host, t0)
     res["minds"] = sorted({e["mind"] for e in host if e["kind"] == "mind_open"})
     res["parks"] = len([e for e in host if e["kind"] == "mind_park"])
+    res["routes"] = [{"t": rel(e["t"], t0), "player": e.get("player"), "mind": e.get("mind"), "by": e.get("by")} for e in host if e["kind"] == "route_add"]
+    res["sends"] = [{"t": rel(e["t"], t0), "from": e.get("from"), "to": e.get("to"), "text": str(e.get("text"))[:160]} for e in host if e["kind"] == "mind_send"]
     res["stops"] = [{"t": rel(e["t"], t0), "player": e.get("player"), "report": e.get("report")} for e in host if e["kind"] == "stop"]
     eff = jl(os.path.join(run, "effects.jsonl"))
     res["observed"] = [dict({k: v for k, v in e.items() if k not in ("kind", "t")}, t=rel(e["t"], t0)) for e in eff if e["kind"] == "effect"]

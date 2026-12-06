@@ -1,14 +1,27 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-07 00:50 UTC
+Updated: 2026-12-06 23:25 UTC
 
 READY-FOR-REAL-RUN: e41dbbb2199776744dfef921550ef6978bbdba0e
-(supersedes e35f11c; adds only #624, the TMPDIR fix. A run already going on e35f11c with TMPDIR=/tmp/... stays valid.)
+(round 1 ran on e35f11c; a new READY line for round 2, cases 2 and 4 only, follows once the case-4 fix merges.)
 
 ## Current step
-Scripted-upstream cases 1-6 all PASS on the build that is now main e35f11c (PR #623 merged). Waiting for the real-model
-run (gm-real-run, branch claude/night-real-run-618, REAL-RUN.md). Archive build is scripted (archive/build-incoming.sh);
-it runs once REAL-RUN.md shows all cases pass (or 3 rounds).
+Real run round 1 (REAL-RUN.md): 4 PASS, 2 FAIL. Verdicts, with evidence:
+- Case 4 (reply lost when the mind wrote its refusal as text, ran no tool): OURS, a host/protocol gap. The host acked
+  the line and dropped the turn's text; nothing in the mod noticed that the person got nothing. Fix in progress
+  (branch claude/618-turn-reply): `host.ack` carries the turn's last text (`reply`) when the turn read one person's
+  line alone; the mod, if no `say` of that mind reached the person and no call was made for the line, says the reply
+  to them as the mind's own `say for` through Dispatch.invoke (rights, journal, audit; plain-text component); with no
+  reply or a refused one the person reads "<GM> did not answer" (lang key) instead of a "thinking" line that just
+  stops. Universal: any path the model takes, not refusals only.
+- Case 2 (unlocked map redrawn as terrain): THE MODEL'S, not patched. Our notes, base and tools say nothing about map
+  items, so nothing misled it; the mind wrote a vanilla `MapItem.create` script (unlocked map data is redrawn by
+  vanilla whenever held in its area, general Minecraft knowledge), then said "Done!" without reading what it gave.
+  The base already requires every stated fact to come from a read now ("Look before you answer"); a narrow
+  map-art line would be the per-scenario patch the player-text rules forbid, and a base change needs a paid
+  measurement. Recorded as model behaviour.
+- Findings 1-6 from REAL-RUN.md: noted for the report (2: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in boxEnv, a
+  small separate PR if time allows; 1, 3, 4, 5: reported, no change tonight).
 
 ## Live cases, scripted upstream (real box + real Claude Code + real relay/bridge; model replaced by a script; $0)
 Evidence: harness/README.md; logs on the trial box (fake.jsonl = every tool_result Claude Code sent back).

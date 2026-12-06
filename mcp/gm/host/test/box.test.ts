@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
-import { allowedBy, buildSpec, mindDirs, quote } from '../src/box-spec.js';
+import { allowedBy, buildSpec, mindDirs, quote, runtimeTmp } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { modelAuth, Relay, type Usage } from '../src/relay.js';
@@ -240,6 +240,44 @@ test('a real box, where this machine can build one: the canary holds, and ending
     assert.deepEqual(boxProcesses(d.root), [], 'nothing survives the mind\'s end');
   } finally {
     fs.rmSync(secret, { force: true });
+    fs.rmSync(cfg.state_dir, { recursive: true, force: true });
+  }
+});
+
+test('the runtime\'s sockets go where the box can reach them: a temp folder under a denied path becomes /tmp', () => {
+  assert.equal(runtimeTmp('/tmp', ['/home/mc'], []), '/tmp');
+  assert.equal(runtimeTmp('/var/tmp/x', ['/home/mc'], []), '/var/tmp/x', 'outside every denied path: kept');
+  assert.equal(runtimeTmp('/home/mc/.cache/tmp', ['/home/mc'], []), '/tmp', 'a TMPDIR in the host user\'s home');
+  assert.equal(runtimeTmp('/home/mc', ['/home/mc'], []), '/tmp');
+  assert.equal(runtimeTmp('/home/mcx/tmp', ['/home/mc'], []), '/home/mcx/tmp', 'a sibling is not under it');
+  assert.equal(runtimeTmp('/home/mc/.local/tmp', ['/home/mc'], ['/home/mc/.local']), '/home/mc/.local/tmp', 're-opened: kept');
+  assert.equal(runtimeTmp('/home/mc/..cache', ['/home/mc'], []), '/tmp', 'a child whose name starts with two dots is under it');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-home-'));
+  const link = path.join(os.tmpdir(), `gm-link-${process.pid}`);
+  fs.symlinkSync(home, link);
+  try {
+    assert.equal(runtimeTmp(link, [home], []), '/tmp', 'a symlink into a denied folder is under it, as the runtime resolves it');
+  } finally {
+    fs.rmSync(link, { force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a real box with the host\'s TMPDIR in its home still reaches its relay (the runtime\'s sockets move to /tmp)', async t => {
+  const cfg = { ...defaults(), state_dir: fs.mkdtempSync(path.join(os.tmpdir(), 'gm-box-')) };
+  const tmp = fs.mkdtempSync(path.join(os.homedir(), '.almighty-tmp-test-'));
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try {
+    const p = await probe(cfg, []);
+    if (!p.ok && p.steps.some(s => !s.ok && /user namespaces|bubblewrap|socat|ripgrep|root|Linux/.test(s.what))) {
+      t.skip(`no box on this machine: ${p.reason}`);
+      return;
+    }
+    assert.ok(p.ok, JSON.stringify(p.steps));
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+    fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(cfg.state_dir, { recursive: true, force: true });
   }
 });

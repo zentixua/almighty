@@ -148,6 +148,8 @@ unattended runs.
   over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
   a note to free space first. Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
+- **The runtime's sockets:** the sandbox runtime keeps its proxy sockets in the runner's temp folder; one under a
+  denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, `unshare -Ur true`, bubblewrap, socat,

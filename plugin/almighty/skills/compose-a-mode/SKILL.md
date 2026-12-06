@@ -23,13 +23,13 @@ Almighty has no built-in game modes. A mode is six answers, each one mechanism:
 6. **What belongs together?** A `scope`: open it when the mode is planned; everything made after joins it, so one
    `scope stop` ends it all and `scope undo` takes its changes back.
 
-Joining: a person's own words to the game master ("count me in") or their click on a join button join them. A join
-is their grant to the game's mind (`rights/grants/<name>.json`, the `file` note): `lines` lets the game's claiming
-rule take their lines, which a button's call writes or the mind that heard their words writes for them; where the
-rights table lets a game act on a player only with their grant, the button's grant also carries those kinds
-(`self.move`, `self.state`) so the game may move or change them within its zone. Both last until they leave
-(`/gm leave`) or the game's scope stops; otherwise the server's rights decide, and an order from whoever may give it
-needs no extra yes.
+Joining: a person's own words to the game master ("count me in") or their click on a join button join them. A
+button's call can also write their grant to the game's mind (`rights/grants/<name>.json`, the `file` note): `lines`
+lets the game's claiming rule take their lines, and where the rights table lets a game act on a player only with
+their grant, `self.move` or `self.state` let it move or change them within its zone. A grant is only ever their own
+click, so one who joined in words and whose lines the game should take gets the button too. It lasts until they
+leave (`/gm leave`) or it ends; otherwise the server's rights decide, and an order from whoever may give it needs no
+extra yes.
 
 ## Example: a build battle with a judge
 
@@ -40,21 +40,14 @@ scope  {"action": "open", "name": "bb", "for": "Alex"}
 file   {"action": "write", "path": "games/bb/state.json", "base": "new",
         "text": "{\"players\": [], \"theme\": \"castle\", \"ends\": null}"}
 mind   {"action": "open", "name": "bb-judge", "model": "sonnet", "ttl_hours": 2,
-        "brief": "You judge the build battle in zone arena. When a note says time is up, look at each plot with view, score 1-10 and say the result to to/@a[tag=bb]. games/bb/state.json lists the plots."}
+        "brief": "You judge the build battle in zone arena. When a note says time is up, look at each plot with view, score 1-10 and say the result to to/@a[tag=bb]. games/bb/state.json lists the players and plots. When a player joins, claim their lines (rule on player/<name>, claim) and add them to the state file."}
 say    {"deliveries": [{"to": "to/@all", "text": "Build battle in 2 min: theme castle!", "buttons": [{"label": "Join",
         "call": {"tool": "file", "args": {"action": "write", "path": "rights/grants/bb.json",
         "text": "{\"grantee\": \"bb-judge\", \"kinds\": [\"lines\", \"self.move\", \"self.state\"], \"zone\": \"arena\", \"minutes\": 30}"}}}]}]}
 ```
 
-When Petya says "count me in" to their own companion instead, the companion writes their join for them:
-
-```
-file   {"action": "write", "path": "rights/grants/bb.json", "for": "Petya",
-        "text": "{\"grantee\": \"bb-judge\", \"kinds\": [\"lines\"], \"minutes\": 30}"}
-```
-
-Once Petya has joined either way, the game routes their lines about it to the mind that owns it and records them in
-the state file:
+When Petya clicks Join (or said "count me in" to their companion, who offered them the button), the judge, whom
+their grant names, routes their lines about the game to itself, and the organiser brings them in:
 
 ```
 rule   {"action": "add", "name": "bb-petya", "on": "player/Petya", "claim": true, "priority": 50,

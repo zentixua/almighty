@@ -991,8 +991,11 @@ public final class GmServer {
         var after = grants.at(path);
         server.execute(() -> {
             if (after != null && after.live(System.currentTimeMillis())) {
-                // A join again: the claims it covers hear the person again, though they left or took their lines back before.
-                if (after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) rules.joined(after.grantorId(), after.grantor());
+                // A new join (no live lines grant before): the claims it covers hear the person again, though they left
+                // before. A renewal or rewrite of a live grant never overrides their own take-back (/gm who release).
+                long now = System.currentTimeMillis();
+                boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
+                if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) rules.joined(after.grantorId(), after.grantor());
                 var p = server.getPlayerList().getPlayer(after.grantorId());
                 if (p == null) return;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);

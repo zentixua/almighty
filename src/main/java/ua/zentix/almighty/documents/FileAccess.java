@@ -158,18 +158,8 @@ public final class FileAccess {
      * grantor.
      */
     public static boolean mayWriteGrant(Who who, Meta meta) {
-        return mayWriteGrant(who, meta, false);
-    }
-
-    /**
-     * As {@link #mayWriteGrant(Who, Meta)}; {@code linesOnly}: the grant, before and after this write, gives only
-     * {@code lines} (its grantor's lines go to the grantee, {@code policy/Grants#LINES}). Where a person's own words go
-     * is theirs to say, so such a grant is also written or removed on their own request: a call that carries their ticket
-     * ({@link Who#person}, from their line to that mind or agent). It moves no right: the grantee still acts with its own.
-     */
-    public static boolean mayWriteGrant(Who who, Meta meta, boolean linesOnly) {
         if (who.server || who.owner) return true;
-        if (!(who.own || linesOnly) || who.person == null) return false;
+        if (!who.own || who.person == null) return false;
         return meta == null || meta.subject == null || meta.subject.equalsIgnoreCase(who.person);
     }
 

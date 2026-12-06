@@ -214,10 +214,11 @@ public final class GmConsentGameTests {
     /**
      * A person's join is their consent to the game hearing them (the rule and file tool descriptions, the base's "one
      * owner"): a builder starts a game, so its owner is the builder's companion acting for them (rules, but no
-     * observe.lines, an admin's). It takes the lines of members who joined, by their own words to their own companion
-     * (which writes their lines grant for them, on their line's ticket) or by their click on the game's join button, and
-     * of nobody else (403 naming the person who can allow it). /gm leave ends it at their next line; stopping the game's
-     * scope removes its claims.
+     * observe.lines, an admin's). It takes the lines of members who joined by their click on a join button (the game's,
+     * or one their own companion offers when they ask in words; words never write a grant, not even on their ticket),
+     * and of nobody else (403 naming the person who can allow it). /gm leave ends it at their next line, and a ticket
+     * from before the leave cannot write it back; their take-back (/gm who release) outlasts a renewed join; stopping
+     * the game's scope removes its claims.
      */
     @GameTest(template = "floor", batch = "gm_consent_join", timeoutTicks = 200)
     public static void aGameHearsTheMembersWhoJoinedItUntilTheyLeave(GameTestHelper h) throws Exception {
@@ -249,16 +250,19 @@ public final class GmConsentGameTests {
                             && early.details().getAsJsonArray("who_can_allow").get(0).getAsString().equals("jn_a"),
                     "refused, naming jn_a first: " + early.getMessage() + " " + early.details());
 
-            // jn_a joins in words: the line goes to their companion, which writes their lines grant on that line's ticket.
+            // jn_a asks in words: their companion may not write a grant on their line's ticket, but offers them a join button.
             say(gm, a, "I want to join the game");
             check(lines(gm, companionA).size() == 1, "the line went to jn_a's companion: " + lines(gm, companionA));
-            GmGameTests.now(as(gm, GM.withMind(companionA), "file", params("{\"action\":\"write\",\"path\":\"rights/grants/game.json\",\"for\":\"jn_a\","
-                    + "\"text\":\"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}")));
-            check(gm.grants().of(a.getUUID()).size() == 1, "jn_a's grant written: " + gm.grants().all().keySet());
-            // Words grant nothing more: a grant with any other kind stays the person's click.
-            RpcException more = refused(as(gm, GM.withMind(companionA), "file", params("{\"action\":\"write\",\"path\":\"rights/grants/more.json\",\"for\":\"jn_a\","
-                    + "\"text\":\"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\", \\\"self.move\\\"]}\"}")), "more than lines on words");
-            check(more.status() == 403, "more than lines needs their click: " + more.getMessage());
+            String grantA = "{\"action\":\"write\",\"path\":\"rights/grants/game.json\",\"for\":\"jn_a\","
+                    + "\"text\":\"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}";
+            RpcException words = refused(as(gm, GM.withMind(companionA), "file", params(grantA)), "a grant on words");
+            check(words.status() == 403, "words never write a grant: " + words.getMessage());
+            String joinA = "{\"for\": \"jn_a\", \"deliveries\": [{\"to\": \"to/jn_a\", \"text\": \"Join the game?\", \"buttons\": [{\"label\": \"Join\","
+                    + " \"call\": {\"tool\": \"file\", \"args\": {\"action\": \"write\", \"path\": \"rights/grants/game.json\", \"text\":"
+                    + " \"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}}}]}]}";
+            GmGameTests.now(as(gm, GM.withMind(companionA), "say", params(joinA)));
+            server.getCommands().performPrefixedCommand(a.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(a.getUUID()).size() == 1, "jn_a's click wrote their grant: " + gm.grants().all().keySet());
 
             GmGameTests.now(as(gm, game, "rule.add", params(claimA)));
             say(gm, a, "I am at the gate");
@@ -283,18 +287,29 @@ public final class GmConsentGameTests {
             // jn_a leaves: their next line goes back to their companion; jn_b stays in the game.
             server.getCommands().performPrefixedCommand(a.createCommandSourceStack(), "gm leave " + host);
             check(gm.grants().of(a.getUUID()).isEmpty(), "leaving removed jn_a's grant");
+            // The game still holds jn_a's ticket from their last line: it cannot write their join back.
+            RpcException back = refused(as(gm, game, "file", params(grantA)), "a join written back with an old ticket");
+            check(back.status() == 403 && gm.grants().of(a.getUUID()).isEmpty(), "a leave is final: " + back.getMessage());
             say(gm, a, "I left");
             check(lines(gm, host).size() == 3, "the game no longer hears jn_a: " + lines(gm, host));
             check(lines(gm, companionA).size() == 2, "jn_a's companion hears them again: " + lines(gm, companionA));
             say(gm, b, "still here");
             check(lines(gm, host).size() == 4, "jn_b's lines still go to the game: " + lines(gm, host));
 
+            // jn_b takes their lines back from the game's claim but stays joined: renewing the join does not override that.
+            check(gm.rules().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
+            GmGameTests.now(as(gm, game, "say", params(join)));
+            server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(b.getUUID()).size() == 1, "jn_b's grant renewed: " + gm.grants().all().keySet());
+            say(gm, b, "my own again");
+            check(lines(gm, host).size() == 4 && lines(gm, companionB).size() == 1, "the take-back holds: " + lines(gm, companionB));
+
             // The game stops: its scope's claims go with it, and jn_b's lines go to their own companion.
             gm.scopes().stop("mind:" + host, null, "test", false);
             check(!gm.rules().describe().toString().contains("\"jn-b\""), "the stop removed the game's claim: " + gm.rules().describe());
             say(gm, b, "the game ended?");
             check(lines(gm, host).size() == 4, "the game hears nothing more");
-            check(gm.minds().isLive(companionB) && lines(gm, companionB).size() == 1, "jn_b's companion took the line: " + lines(gm, companionB));
+            check(gm.minds().isLive(companionB) && lines(gm, companionB).size() == 2, "jn_b's companion took the line: " + lines(gm, companionB));
         } finally {
             for (String r : List.of("jn-a", "jn-b")) {
                 try {

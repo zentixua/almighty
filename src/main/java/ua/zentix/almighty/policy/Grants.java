@@ -127,9 +127,12 @@ public final class Grants {
         /** In plain words for the grantor's receipt: "change their own state, move themself in zone arena". */
         public String words() {
             List<String> w = new ArrayList<>();
-            for (String k : kinds) w.add(k.equals(LINES) ? "take their lines to the game master" : ua.zentix.almighty.policy.effect.Effect.words(k));
+            for (String k : kinds) if (!k.equals(LINES)) w.add(ua.zentix.almighty.policy.effect.Effect.words(k));
             String where = zone != null ? " in zone " + zone : box != null ? " in " + box.dim() + " " + xyz(box.from()) + " .. " + xyz(box.to()) : "";
-            return String.join(", ", w) + where;
+            // A zone bounds the effect kinds only: lines are heard wherever the person is, so they come apart from it.
+            String effects = w.isEmpty() ? "" : String.join(", ", w) + where;
+            if (!kinds.contains(LINES)) return effects;
+            return effects.isEmpty() ? "take their lines to the game master" : "take their lines to the game master; " + effects;
         }
 
         private static String xyz(int[] p) {
@@ -300,20 +303,6 @@ public final class Grants {
     }
 
     /**
-     * Whether a grant's text (as written or as stored) gives {@link #LINES} alone: such a grant only says where the
-     * person's own lines go, so their own request may write it, not only their click ({@code FileAccess#mayWriteGrant}).
-     */
-    public static boolean linesOnly(String text) {
-        if (text == null || text.isBlank()) return false;
-        try {
-            JsonArray k = JsonParser.parseString(text).getAsJsonObject().getAsJsonArray("kinds");
-            return k != null && k.size() == 1 && LINES.equals(k.get(0).getAsString());
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    /**
      * A refusal to take {@code person}'s lines names them first among who can allow it ({@code grant_from}) and says how:
      * their join, a {@link #LINES} grant to {@code grantee}.
      */
@@ -326,7 +315,7 @@ public final class Grants {
         e.detail("who_can_allow", merged);
         String plain = e.details() != null && e.details().get("plain") instanceof JsonPrimitive p ? p.getAsString() + " " : "";
         e.detail("plain", plain + person + " can allow it by joining: their grant of \"" + LINES + "\" to " + grantee
-                + " (" + DIR + "<name>.json), written by their click on a join button or on their own request to the mind serving them.");
+                + " (" + DIR + "<name>.json), written by their click on a join button.");
         return e;
     }
 

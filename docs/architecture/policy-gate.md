@@ -263,9 +263,9 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   (`Grants.normalize`; a text naming another grantor is 403). Only the person's own act writes, changes or removes it (`FileAccess.mayWriteGrant`: their click on
   a button, whose ticket `ChatActions.request` marks `Tickets.own` for exactly the clicked call: the mind that sent
   the button and its parameters, so another call or mind reusing the ticket is not their act; or the console, or an owner): a mind serving
-  their words never can ("words never grant rights"), except for a grant of `lines` alone (before and after the write,
-  `Grants.linesOnly`), which their own request also writes or removes (a call with their ticket: the mind their line
-  went to, `for` them): it moves no right, only says where their own words go. A join button is a `say` button whose call is that `file`
+  their words never can ("words never grant rights"), not even a grant of `lines` alone: a ticket from their line is
+  only a mind's leave to act for them, and a leave must stay final (a mind holding an old ticket could write the join
+  back). A join button is a `say` button whose call is that `file`
   write; the binder lets a mind's own button's click ticket through (`GmServer.wireMinds`). The grantor reads the
   server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
 - **Live index.** `Grants` keeps the files read in memory: the file tree's announcement of a write, undo or purge of a
@@ -291,8 +291,9 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   the claim branch; `Guard.linesGranted`) and lets that rule read their lines (`RuleActions.reads`). Such a claim
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
   `Rules.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
-  take the very next line, without turning the rule off; a new `lines` grant undoes an earlier take-back of the claims
-  it covers (`Rules.joined`, from `GmServer.granted`). The claim joins the creator's scope, so stopping the game removes
+  take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
+  undoes an earlier take-back of the claims it covers (`Rules.joined`, from `GmServer.granted`), a renewal never does.
+  A zone does not bound `lines`, and the receipt says the lines apart from the zone (`Grant.words`). The claim joins the creator's scope, so stopping the game removes
   it. A claim on everyone's lines (`player/*`) still needs `observe.lines`; a zone does not bound `lines`. A refusal
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
@@ -303,7 +304,8 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join
   button; the judge at a member floor, where another player's mode is the admin's, sets adventure and teleports all
   three; a non-participant, an owner's deny of the kind, a participant who left and a grant past its end are refused),
-  `TicketsTest.aClickTicketIsOwnOnlyForTheCallClicked`; lines: `GrantsTest.theirOwnRequestWritesAGrantOfTheirLinesAlone`,
+  `TicketsTest.aClickTicketIsOwnOnlyForTheCallClicked`; lines: `GrantsTest.aGrantOfLinesReachesTheGranteesTree`,
   `TriggerTest.aClaimOnAJoinersLinesHoldsWhileTheirGrantLives`, GameTest
   `GmConsentGameTests.aGameHearsTheMembersWhoJoinedItUntilTheyLeave` (a builder-rights host claims two members after
-  their join by words and by click, nobody else; leave and the scope's stop end it).
+  their click, words alone write nothing, nobody else; leave is final against an old ticket, a take-back outlasts a
+  renewal, the scope's stop ends it).

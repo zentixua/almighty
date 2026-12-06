@@ -386,10 +386,7 @@ public final class FileTree {
             String now = store.read(doc(path));
             boolean exists = !now.isEmpty();
             if (grant) {
-                // A grant of lines alone, before and after, is also the person's own request's to write or remove.
-                boolean linesOnly = (text.isEmpty() || ua.zentix.almighty.policy.Grants.linesOnly(text))
-                        && (now.isEmpty() || ua.zentix.almighty.policy.Grants.linesOnly(now)) && !(text.isEmpty() && now.isEmpty());
-                if (!FileAccess.mayWriteGrant(who, meta, linesOnly)) throw grantRefusal(meta);
+                if (!FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
                 if (!text.isEmpty()) {
                     // The grantor is whoever writes it (from the request), never a name in the text; the console names one.
                     var written = consent(text, who);
@@ -490,8 +487,7 @@ public final class FileTree {
         if (grantor != null) who.add(grantor);
         who.add("the owner");
         return new RpcException(403, "policy", "A grant is written, changed or removed only by the person who grants it, by their own click "
-                + "(a button whose call writes it), or by the owner; never on someone's words. A grant of lines alone (where the person's own lines go)"
-                + " is also written on their own request (for them, with their ticket)" + (grantor != null ? " (" + grantor + " can)" : ""))
+                + "(a button whose call writes it), or by the owner; never on someone's words" + (grantor != null ? " (" + grantor + " can)" : ""))
                 .detail("who_can_allow", who);
     }
 

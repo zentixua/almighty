@@ -12,7 +12,8 @@ kept; nothing is lost when the host restarts: the server hands every line that w
 
 - The server with Almighty (the bridge on, `config/almighty/token` written at first start).
 - A machine for the host: the server's own or another one that reaches the bridge ([Hosting](hosting.md)).
-  Linux or macOS, [Node.js](https://nodejs.org) 20 or newer.
+  Linux (boxes need Linux; on macOS the host runs without boxes, with `isolation = "none"`),
+  [Node.js](https://nodejs.org) 22.12 or newer.
 - Claude credentials: API credits or a Claude subscription (below).
 
 ```sh
@@ -24,8 +25,8 @@ node dist/src/main.js --config host.toml --check   # bridge, base instruction, p
 node dist/src/main.js --config host.toml
 ```
 
-Each mind runs in a box of its own (Linux; bubblewrap, socat and ripgrep, installable without root; `--check` names
-anything missing and its fix): [Your app's own tools](security.md#your-apps-own-tools), the host's README "The box".
+Each mind runs in a box of its own (Linux; bubblewrap, socat and ripgrep, installable without root; user namespaces,
+which the machine's admin turns on if they are off; `--check` names anything missing and its fix): [Your app's own tools](security.md#your-apps-own-tools), the host's README "The box".
 `mcp/gm/host/almighty-gm-host.service` is a systemd unit to keep it running, hardened by default: its own user, no
 access to the server's files or home directories.
 Players talk to the game master the usual way: `/gm <text>`, its name in chat, or a conversation. `/gm stop` stops everything the

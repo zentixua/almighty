@@ -12,16 +12,26 @@ wait}` with `open|set|close|line|note|stop` items; the cursor is the mod's, the 
 file). Each mind connects the bridge's `/mcp` with its own token from the mod; its system prompt is the `claude_code`
 preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped), the mind's brief and a
 line on its own tools appended (not recorded, so a new brief or base applies at the next start); `settingSources: []`,
-auto memory off. **Boxes (#618, FINAL.en.md):** each mind's whole Claude Code runs in a box of its own
+auto memory off. **Boxes (issue #618):** each mind's whole Claude Code runs in a box of its own
 (`box.ts`, `box-run.ts`, `box-spec.ts`): Anthropic's sandbox runtime (bubblewrap: own mount, PID and network
 namespace, same uid, no root) as a library in one runner process per mind, started through the SDK's
 `spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>/{work,home,
-claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable: the host user's home, `state_dir`,
-`[workspace] deny_read`, except the host's packages, Node, the plugin and `~/.local/bin`. The only listed destination
-is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind: `/mcp`, `/rpc` with the mind's token, the rest to the
-model API with the host's credential; the box holds dummies); with `web` the runtime's ask callback allows any public
-host or `[workspace] domains`, private and local addresses never; every destination asked for is counted and sent
-as `host.report {egress}`. Inside, `NO_PROXY` is emptied (the box's loopback is its own). Shapes (`mind.ts`
+claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable (`boxDenyRead`, the same list the
+probe's canary checks): the host user's home, `state_dir`, the token file, the host config, systemd's credentials
+folder, `~/.claude/.credentials.json`, the server folder the token file belongs to (`…/config/almighty/token`; with
+the token from elsewhere `--check` asks for it in `deny_read`) and `[workspace] deny_read`; read-only beneath them:
+the host's `node_modules`, Node's folder, the plugin, `~/.local/bin`, `~/.local/lib`, `~/.local/share/uv` and
+`[workspace] read_only`. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
+origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
+`/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
+methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no
+other local process can use the relay). The relay meters every model response's `usage` (JSON or SSE, a cut stream
+too) at the rates Claude Code's own results report per model (`meter.ts`, no price table); that is a boxed mind's
+spend, and model calls get 429 while `budget_usd_per_hour` is spent. With `web` the runtime's ask callback allows any
+public host or `[workspace] domains` (`*.x` covers `x`; `api.anthropic.com`, WebFetch's preflight, stays allowed in
+a narrowed list); IP literals and `localhost` never (the runtime refuses names that resolve to local, private or
+metadata addresses); every destination asked for through the proxy is counted and sent as `host.report {egress}`
+each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY` is emptied (the box's loopback is its own). Shapes (`mind.ts`
 `shapeOf`, from `powers` in `open`/`set`): box + `workspace` = the `claude_code` tools preset with
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
@@ -29,8 +39,11 @@ denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifac
 `AskUserQuestion`; without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 `unshare -Ur true`, bwrap, socat, rg, a canary box (no secret file readable, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
-workspace` with the fix. Memory over `[workspace] mem_mb`: the largest work process ends; disk over `disk_mb`: the box
-stops, `host.limit workspace`, a note to free space. The workspace is removed when the mind closes. A line's `lacks`
+workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
+process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's `/dev/shm` over it, or
+its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`).
+No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
+removed once the box's last process has ended after the mind closes. A line's `lacks`
 shows as `speaker lacks: …` in the envelope. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
 `worker` subagent (Sonnet at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
@@ -49,7 +62,10 @@ note naming the background tasks the restart ended; a dead process is resumed wi
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`); boxed minds need a credential in the host's environment for the relays (API key, `ANTHROPIC_AUTH_TOKEN`, `setup-token`). An optional local
+(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`); boxes need a
+credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+`CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude login` or a cloud provider cannot be relayed, and boxes
+are then off. An optional local
 control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
 that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`

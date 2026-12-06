@@ -43,7 +43,8 @@ public final class Confirmations {
 
     public enum Kind { REQUESTER, ADMIN }
 
-    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED }
+    /** {@code ASKED_AGAIN}: allowed, and the run met another check that asks a person (its own question, {@code result}). */
+    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED, ASKED_AGAIN }
 
     static final int PER_REQUESTER = 3;
 
@@ -437,20 +438,36 @@ public final class Confirmations {
         RUNNING.set(p);
         try {
             Caller as = console ? Caller.INTERNAL : p.caller.withRequester(null);
-            return dispatch.invoke(as, p.method, params).whenComplete((v, e) -> {
-                p.result = e == null ? v : new JsonPrimitive(e.getCause() != null ? e.getCause().getMessage() : e.getMessage());
-                p.state = e == null ? State.DONE : State.FAILED;
-                p.done.complete(p.describe());
-            });
+            return dispatch.invoke(as, p.method, params).whenComplete((v, e) -> ended(p, v, e));
         } catch (RpcException e) {
-            p.result = new JsonPrimitive(e.getMessage());
-            p.state = State.FAILED;
-            p.done.complete(p.describe());
+            ended(p, null, e);
             return CompletableFuture.failedFuture(e);
         } finally {
             if (outer == null) RUNNING.remove();
             else RUNNING.set(outer);
         }
+    }
+
+    /**
+     * The allowed run's end: done with its result, asked again (another check put a new question: its id and text, so
+     * the note never reads "failed by" the person who allowed it, 06.12 session B11), or failed with the run's error.
+     */
+    static void ended(Pending p, JsonElement value, Throwable error) {
+        Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null ? error.getCause() : error;
+        if (cause == null) {
+            p.result = value;
+            p.state = State.DONE;
+        } else if (cause instanceof RpcException r && r.status() == 202) {
+            JsonObject again = new JsonObject();
+            if (r.details().has("id")) again.add("id", r.details().get("id"));
+            again.addProperty("text", r.getMessage());
+            p.result = again;
+            p.state = State.ASKED_AGAIN;
+        } else {
+            p.result = new JsonPrimitive(String.valueOf(cause.getMessage()));
+            p.state = State.FAILED;
+        }
+        p.done.complete(p.describe());
     }
 
     /**

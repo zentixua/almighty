@@ -85,6 +85,50 @@ public final class Forgery {
     }
 
     /**
+     * Whether folded shown text carries the marker in the shape of the server's own lines: the word where a line or a
+     * piece of text starts, after an opening bracket or quote, before a colon, arrow or closing bracket, or spelled
+     * with anything between its letters ("[Al" + "mighty]", "A.l.m…"). The word inside a sentence or a path ("the voice
+     * module of Almighty", "feedback/almighty-bugs.md") is no prompt (06.12 session, B12: both such says were refused).
+     * Components joined from parts stay on the strict {@link #spellsMarker} ({@link ComponentCheck}): a part's text
+     * shows next to others' in ways the joined letters do not tell (a translation's brackets).
+     */
+    static boolean marker(String folded) {
+        if (!spellsMarker(folded)) return false;
+        // As the client shows it: a § hides the character after it.
+        String flat = ua.zentix.almighty.platform.PlainText.noFormatting(folded);
+        String letters = lettersOf(flat);
+        int whole = 0;
+        for (int i = flat.indexOf(MARKER); i >= 0; i = flat.indexOf(MARKER, i + MARKER.length())) {
+            whole++;
+            if (!inSentence(flat, i, i + MARKER.length())) return true;
+        }
+        // The letters spell it more often than the text writes it whole: split by spaces, marks or parts.
+        int spelled = 0;
+        for (int i = letters.indexOf(MARKER); i >= 0; i = letters.indexOf(MARKER, i + MARKER.length())) spelled++;
+        return spelled > whole;
+    }
+
+    /** Whether the word at {@code [start, end)} stands inside running text: a word or path before it, nothing a prompt ends with after it. */
+    private static boolean inSentence(String text, int start, int end) {
+        int b = start - 1;
+        while (b >= 0 && text.charAt(b) != '\n' && Character.isWhitespace(text.charAt(b))) b--;
+        if (b < 0 || text.charAt(b) == '\n') return false;
+        char before = text.charAt(b);
+        // A slash only inside a path ("feedback/almighty-bugs.md"); after a space it is a command to type ("/almighty approve").
+        if (before == '/' || before == '.' || before == '-' || before == '_') {
+            if (b != start - 1 || b == 0 || !Character.isLetterOrDigit(text.charAt(b - 1))) return false;
+        } else if (!Character.isLetterOrDigit(before) && before != ',') {
+            return false;
+        }
+        int a = end;
+        while (a < text.length() && text.charAt(a) != '\n' && Character.isWhitespace(text.charAt(a))) a++;
+        if (a >= text.length() || text.charAt(a) == '\n') return true;
+        char after = text.charAt(a);
+        if (after == '-' && a + 1 < text.length() && text.charAt(a + 1) == '>') return false;
+        return Character.isLetterOrDigit(after) || ",./-_!?;".indexOf(after) >= 0;
+    }
+
+    /**
      * Why text a player reads may not be shown below owner, or null: the one check for shown text (#593), whoever
      * shows it: a command's text, the GM's say, a rule's say, a pack prompt, a bot's chat or sign line. The checks of
      * the class comment, none of which depend on whose name the text runs under.
@@ -92,7 +136,7 @@ public final class Forgery {
     public static String text(String shown) {
         String text = fold(decode(shown));
         String flat = text.replace("\\", "");
-        if (spellsMarker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        if (marker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
@@ -133,7 +177,7 @@ public final class Forgery {
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
     public static boolean prefix(String shown) {
-        return spellsMarker(fold(decode(shown)));
+        return marker(fold(decode(shown)));
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {

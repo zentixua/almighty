@@ -68,13 +68,29 @@ public final class Decisions {
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
         e.addProperty("origin", "note");
-        String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
-        String who = p.requesterName != null ? " for " + p.requesterName : "";
-        e.addProperty("text", "The server's question about your call" + who + " (" + p.id + ") ended: " + state
-                + (outcome.has("by") ? " by " + outcome.get("by").getAsString() : "") + ". " + p.text);
+        e.addProperty("text", outcomeText(p.id, p.requesterName, outcome, p.text));
         e.add("confirmation", outcome);
         long seq = streams.append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e);
         m.noted(mind, seq);
+    }
+
+    /**
+     * The outcome note's text: who decided, and for a run that did not end done, what it ended in (06.12 session B11:
+     * "failed by ZentixUA" read as a refusal of a run the owner allowed, which had only asked a second question).
+     */
+    static String outcomeText(String id, String requester, JsonObject outcome, String call) {
+        String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
+        String by = outcome.has("by") ? " by " + outcome.get("by").getAsString() : "";
+        com.google.gson.JsonElement result = outcome.get("result");
+        String end = switch (state) {
+            case "asked_again" -> "allowed" + by + ", then the run asked again"
+                    + (result != null && result.isJsonObject() && result.getAsJsonObject().has("id") ? " (" + result.getAsJsonObject().get("id").getAsString() + ")" : "")
+                    + (result != null && result.isJsonObject() && result.getAsJsonObject().has("text") ? ": " + result.getAsJsonObject().get("text").getAsString() : "");
+            case "failed" -> "allowed" + by + ", then the run failed"
+                    + (result != null && result.isJsonPrimitive() ? ": " + result.getAsString() : "");
+            default -> state + by;
+        };
+        return "The server's question about your call" + (requester != null ? " for " + requester : "") + " (" + id + ") ended: " + end + ". " + call;
     }
 
     public Confirmations confirmations() {

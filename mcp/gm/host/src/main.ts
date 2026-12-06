@@ -8,6 +8,7 @@ import { Bridge } from './bridge.js';
 import { authMode, loadConfig, readToken } from './config.js';
 import { serveControl } from './control.js';
 import { Host } from './host.js';
+import { endLeftovers } from './leftovers.js';
 import { stubClaude } from './stub.js';
 import { Store } from './state.js';
 
@@ -44,6 +45,9 @@ async function main() {
   }
 
   const store = new Store(cfg.state_dir);
+  // Minds' processes a killed host left running would act beside the sessions this host resumes (leftovers.ts).
+  const left = cfg.stub_claude > 0 ? [] : await endLeftovers(path.join(store.dir, 'minds'));
+  if (left.length) store.ev('leftovers_ended', { pids: left });
   // stub_claude: the release load gate's minds, no model (stub.ts); never a default.
   const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,

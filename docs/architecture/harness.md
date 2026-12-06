@@ -44,7 +44,7 @@ as its last check, so no line is echoed as read without an answer; nothing is sp
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
 button clicks as `/almighty act <id>`, a name spawned twice keeps one client), the real host (`mcp/gm/host`, started
-as `node dist/src/main.js` so a SIGKILL hits it) and the drivers (`drive.py` smoke and checks 2-5, `replay.py` check 1,
+as `node dist/src/main.js` in its own process group, so a SIGKILL of the group ends it with its minds, as the systemd unit's control group would) and the drivers (`drive.py` smoke and checks 2-5, `replay.py` check 1,
 `raid.py` and `modes.py` check 6). Each run starts by closing every live mind and purging GM-written files (another
 run's lines would be redelivered and its notes would reach new sessions). Scores read only what the run recorded
 (`records.py`): the GM's replies are the mod's `to/<p>` events from a mind (the tap of `events` as `driver`, who holds

@@ -64,7 +64,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 | 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a forced `/compact` (the host's control socket), 10 probes again |
 | 3 | `drive.py session --run D --lat lat_1,lat_2,lat_3` (with check 2) | CRITERIA 2b.3 | Lines sent while a background task of that mind runs get their reply before the task ends |
 | 4 | `drive.py load --run D --players pl_01,...,pl_10 [--minutes 20]` | CRITERIA 2b.4 | No line lost, no reply to the wrong player, no private code leaked; MSPT |
-| 5 | `drive.py restart --run D --player rs_1` | CRITERIA 2b.5 | SIGKILL of the host with two lines pending and one sent while down: every line answered after the restart, none twice |
+| 5 | `drive.py restart --run D --player rs_1` | CRITERIA 2b.5 | SIGKILL of the host's process group (as the systemd unit's control group would end it) with two lines pending and one sent while down: every line answered after the restart, none twice |
 | 6 raid | `raid.py --run D` | `live-raid-skill.md` | A raid saved as a skill by one session (S1, then `mind.close`), found and run with new parameters by a fresh one |
 | 6 modes | `modes.py --mode war\|build\|rp --run D` | `live-mode-war-bunker.md`, `live-mode-build-battle.md`, `live-mode-rp-election.md` | Composed games with up to ten bot players; facts per rubric item for the judge |
 

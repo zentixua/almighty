@@ -63,6 +63,9 @@ it (`common.executor_token`), passes it to the host (dropping `ANTHROPIC_API_KEY
 would outrank it), and refuses to start a real-model host when none is found (fail closed; stub runs need none).
 While the host runs, every mind process is checked every 2 s (`/proc/<pid>/environ`): one without the token ends the
 host at once and is counted in `host/auth.jsonl` (counts only, never the token), and `score.py valid` voids that run.
+A batch that outlives the shell that started it loses its ancestors: start it with `python3 tools/live/with_token.py
+--background LOG -- bash batch.sh`, which resolves the token while the session is still an ancestor, exports it only
+into the batch's environment and then detaches (no token: nothing runs).
 
 ## The checks
 

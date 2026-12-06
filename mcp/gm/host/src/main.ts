@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from './bridge.js';
 import { authMode, loadConfig, readToken } from './config.js';
+import { serveControl } from './control.js';
 import { Host } from './host.js';
 import { Store } from './state.js';
 
@@ -45,11 +46,13 @@ async function main() {
   const host = new Host(cfg, bridge, query, store);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth });
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, models paid with ${auth}`);
+  const control = cfg.control_socket ? await serveControl(cfg.control_socket, host) : undefined;
   let bye = false;
   const stop = async () => {
     if (bye) return;
     bye = true;
     store.ev('host_stop', {});
+    control?.close();
     await host.shutdown();
     await store.close();
     process.exit(0);

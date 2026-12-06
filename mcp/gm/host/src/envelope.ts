@@ -72,6 +72,15 @@ export function noteMessage(text: string, reason: string): Msg {
   };
 }
 
+/** Claude Code's own `/compact`, asked for on the host's local control socket (`control.ts`). The origin is the
+ * one the measurement prototype used for it: a channel, read at the next free turn, never a person's words. */
+export function compactMessage(): Msg {
+  return {
+    type: 'user', message: { role: 'user', content: '/compact' }, parent_tool_use_id: null,
+    priority: 'later', origin: { kind: 'channel', server: 'almighty-host' }, uuid: randomUUID(), session_id: '',
+  };
+}
+
 export function deliveryMessage(d: Delivery, at: Clock): Msg {
   const text = deliveryText(d, at);
   return d.kind === 'line' ? humanMessage(text) : noteMessage(text, d.source?.kind ?? 'note');

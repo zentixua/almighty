@@ -97,9 +97,16 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
 | `time_zone` | | this machine's | The envelope clock |
 | `poll_wait_s`, `model_limit_pause_s` | | 25, 30 | Long poll; pause after a rate limit with no reset time |
 | `worker` | | `host` | The name the bridge counts this host by |
+| `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local control socket (below) |
 
 The config file is `--config <file>` or `ALMIGHTY_HOST_CONFIG`. The bridge over TLS (`https://`) must present a
 certificate Node.js trusts (`NODE_EXTRA_CA_CERTS` for your own CA).
+
+**Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)
+for one JSON command per line: `{"compact": "<mind>"}` hands that mind's session Claude Code's `/compact` (after what
+it already holds; `host.jsonl` records `compact_request` and the session's `compact_boundary`). The live measurement
+(`tools/live`, check 2) forces a compaction this way; the mod's protocol has no such lever, since compaction is the
+session's own. Off by default.
 
 ## Credentials
 
@@ -129,5 +136,5 @@ it on a local disk.
 
 `npm test` (no model, no server): a fake bridge speaks the host protocol over HTTP and a fake Claude Code answers
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
-resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports and the
-options each mind is started with. CI runs them on every pull request.
+resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
+options each mind is started with and the control socket. CI runs them on every pull request.

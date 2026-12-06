@@ -1,7 +1,7 @@
 # Almighty GM host settings (README.md, "Settings"). Every key is optional; these are the defaults unless noted.
 # Environment variables override a few of them: ALMIGHTY_URL, ALMIGHTY_TOKEN_FILE (or the token itself in
 # ALMIGHTY_TOKEN), ALMIGHTY_HOST_STATE_DIR, ALMIGHTY_HOST_MAX_LIVE, ALMIGHTY_HOST_BUDGET_USD_PER_HOUR,
-# ALMIGHTY_HOST_PLUGIN_DIR.
+# ALMIGHTY_HOST_PLUGIN_DIR, ALMIGHTY_HOST_CONTROL_SOCKET.
 
 # The bridge (the mod's address; /rpc and /mcp are added).
 url = "http://127.0.0.1:25650"
@@ -39,6 +39,9 @@ model_limit_pause_s = 30
 
 # The name the bridge counts this host by (X-Almighty-Worker).
 worker = "host"
+
+# A local control socket ({"compact": "<mind>"} per line; README, "Control socket"); empty = none.
+control_socket = ""
 
 # The mod names models by family; these are the ids Claude Code starts with.
 [models]

@@ -4,9 +4,11 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
+import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host } from '../src/host.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
@@ -420,5 +422,32 @@ test('after the bridge was unreachable the host reads the minds again and restar
   bridge.down = false;
   await waitFor(() => bridge.of('host.minds').length > before, 'minds read again', 5000);
   await waitFor(() => q1.closed, 'idle process restarted');
+  await stopAll();
+});
+
+test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', async () => {
+  const { bridge, claude, host, dir, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first line answered');
+  const file = path.join(dir, 'control', 'host.sock');
+  const server = await serveControl(file, host);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'the socket is the host user\'s alone');
+  const ask = (cmd: string) => new Promise<any>((res, rej) => {
+    const s = net.createConnection(file, () => s.write(cmd + '\n'));
+    s.setEncoding('utf8');
+    s.once('data', d => { res(JSON.parse(String(d))); s.end(); });
+    s.once('error', rej);
+  });
+  assert.deepEqual(await ask('{"compact": "alex"}'), { ok: true });
+  await waitFor(() => claude.last('alex').seen.length === 2, '/compact handed over');
+  const seen = claude.last('alex').seen[1];
+  assert.equal(seen.text, '/compact');
+  assert.deepEqual(seen.origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
+  assert.equal(seen.priority, 'later');
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(bridge.of('host.ack').length, 1, 'a control command acks no delivery');
+  assert.deepEqual(await ask('{"compact": "nobody"}'), { ok: false, error: 'no live mind nobody' });
+  assert.equal((await ask('{"close": "alex"}')).ok, false, 'the socket closes nothing: minds are the mod\'s');
+  server.close();
   await stopAll();
 });

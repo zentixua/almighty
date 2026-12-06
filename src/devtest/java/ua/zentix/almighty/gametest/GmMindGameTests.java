@@ -258,4 +258,77 @@ public final class GmMindGameTests {
                 })
                 .thenSucceed();
     }
+
+    private static List<String> powers(JsonObject mind) {
+        List<String> out = new ArrayList<>();
+        mind.getAsJsonArray("powers").forEach(e -> out.add(e.getAsString()));
+        return out;
+    }
+
+    private static JsonObject listed(GmServer gm, String name) {
+        for (JsonElement e : GmGameTests.now(as(gm, GM, "host.minds", "{}")).getAsJsonObject().getAsJsonArray("minds")) {
+            if (e.getAsJsonObject().get("name").getAsString().equals(name)) return e.getAsJsonObject();
+        }
+        throw new GameTestAssertException("host.minds lists no " + name);
+    }
+
+    /**
+     * #618 (C5 powers): the host reads each mind's powers from the live rights table: a mind the owner's host opens on a
+     * private server holds the box, the web and the engine; one that drops web lacks it; one opened for a guest on a
+     * public server holds none.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_powers")
+    public static void aMindsPowersComeFromTheRightsTable(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\""));
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"mt-own\",\"brief\":\"You build.\"}"));
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"mt-kids\",\"brief\":\"You play.\",\"drop\":[\"web\"]}"));
+            check(powers(listed(gm, "mt-own")).equals(List.of("workspace", "web", "engine")), "the owner's mind: " + listed(gm, "mt-own"));
+            check(powers(listed(gm, "mt-kids")).equals(List.of("workspace", "engine")), "drop web: " + listed(gm, "mt-kids"));
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
+            gm.minds().open(new Minds.Opening("mt-guest", "agent:gm", UUID.randomUUID(), "mt-guest", null, Set.of(UUID.randomUUID()), List.of(),
+                    Set.of(), "You greet.", null, null, 0, 0, false, 60, null));
+            check(powers(listed(gm, "mt-guest")).isEmpty(), "a guest's mind on a public server: " + listed(gm, "mt-guest"));
+        } finally {
+            gm.policies().set(before);
+            for (String n : List.of("mt-own", "mt-kids", "mt-guest")) close(gm, n);
+        }
+        h.succeed();
+    }
+
+    /**
+     * #618 (C5): the host's egress report is one audit entry of the mind (not undone); a destination it cannot show
+     * folds into {@code other} and never sinks the report (its spend still lands); a workspace limit names why and
+     * shows in the mind's listing without holding its lines.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_egress")
+    public static void egressIsAuditedAndAWorkspaceLimitIsShown(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-egress";
+        try {
+            gm.minds().open(opening(name, List.of()));
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"egress\":[{\"host\":\"minecraft.wiki\",\"allowed\":3,\"denied\":1}]}", name));
+            com.google.gson.JsonArray audit = gm.audit().recent(5, e -> "egress".equals(e.get("method").getAsString()) && e.has("mind")
+                    && name.equals(e.get("mind").getAsString()));
+            check(audit.size() == 1, "one audit entry of the mind: " + audit);
+            check(audit.get(0).getAsJsonObject().get("params").getAsString().equals("minecraft.wiki: 3 allowed, 1 denied"), "summarised: " + audit);
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"spend_usd\":0.5,\"egress\":[{\"host\":\"a b\",\"allowed\":2}]}", name));
+            JsonObject spent = null;
+            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
+            check(spent != null && spent.get("spend_usd").getAsDouble() == 0.5, "a bad host still records the spend: " + spent);
+            com.google.gson.JsonArray folded = gm.audit().recent(1, e -> "egress".equals(e.get("method").getAsString()));
+            check(folded.get(0).getAsJsonObject().get("params").getAsString().equals("other: 2 allowed"), "folded into other: " + folded);
+            GmGameTests.now(as(gm, GM, "host.limit", "{\"reason\":\"workspace\",\"mind\":\"%s\",\"detail\":\"over its disk cap\"}", name));
+            JsonObject listed = null;
+            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();
+            check(listed != null && "over its disk cap".equals(listed.has("workspace_limit") ? listed.get("workspace_limit").getAsString() : null),
+                    "/almighty minds shows why: " + listed);
+            check(!listed.has("held"), "it holds no line: " + listed);
+        } finally {
+            close(gm, name);
+        }
+        h.succeed();
+    }
 }

@@ -123,7 +123,7 @@ ladder at its default role.
 
 The default roles are data: the mod's `data/almighty/almighty/rights/methods.json`. A datapack's
 `data/<namespace>/almighty/rights/*.json` or your own `config/almighty/rights/*.json` changes them, for example
-`{"defaults": {"web.read": "guest", "bots.admin": "builder"}}` (a later file wins). Only your own files may lower
+`{"defaults": {"web": "guest", "bots.admin": "builder"}}` (a later file wins). Only your own files may lower
 a node whose default is admin or owner. Changes apply within two seconds.
 
 | Node | Default role | Allows |
@@ -136,6 +136,8 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.files.write` | guest | Write, undo and purge the game masters' files (who may read or change each file is the file's own readers and writers) |
 | `almighty.minds` | member | Open, change and close minds: separate game master sessions with the opener's rights minus what each drops (how many at once: `[minds] open_guest`, `open_member`, `open_builder` in `config/almighty-common.toml`, 0, 1 and 3; admins and owners have no bound) |
 | `almighty.speak.all` | member | Speak to everyone, titles |
+| `almighty.workspace` | member | A mind runs its full Claude Code toolset (shell, files, subagents) inside a box that holds only its own workspace. The game master's host enforces it; a mind lends its box to everyone it serves |
+| `almighty.web` | member | A mind reaches the web (WebSearch, WebFetch, curl) from your server's IP address. Outside actions show in the audit but are not undone; a mind lends its web to everyone it serves |
 | `almighty.build` | member | Build, and undo one's own builds |
 | `almighty.bots` | member | Bots in survival or adventure |
 | `almighty.area` | builder | Keep areas loaded |

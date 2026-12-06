@@ -71,12 +71,11 @@ class ToolsTest {
 
     /**
      * gm-sessions WP7: the levers only call reached keep a home on the 15 tools, each as its own method so the gate
-     * checks that method's rights and friction: a web page under view, a resource pack, a player's role and a lift of
-     * a kind under file paths.
+     * checks that method's rights and friction: a resource pack, a player's role and a lift of a kind under file
+     * paths.
      */
     @Test
     void leversOnceUnderCallHaveAHome() throws Tools.ToolError {
-        call("view", "{\"kind\":\"web\",\"url\":\"https://example.org\"}", "web.read", "{\"url\":\"https://example.org\"}");
         call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"files\\\":{\\\"pack.mcmeta\\\":\\\"{}\\\"},\\\"players\\\":\\\"all\\\"}\"}",
                 "pack", "{\"name\":\"sky\",\"action\":\"add\",\"files\":{\"pack.mcmeta\":\"{}\"},\"players\":\"all\"}");
         call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"\"}", "pack", "{\"name\":\"sky\",\"action\":\"remove\"}");
@@ -94,8 +93,6 @@ class ToolsTest {
                 "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{}\",\"readers\":[\"all\"]}")) {
             assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
         }
-        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\"}"), "web needs a url");
-        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\",\"url\":\"https://x\",\"center\":[0,0]}"));
         assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"map\",\"center\":[0,0],\"url\":\"https://x\"}"));
         // An ordinary file under rights/ (the owner's table, grants) stays a file.
         assertEquals("file", route("file", "{\"action\":\"read\",\"path\":\"rights/grants/alex/bb.json\"}").method());
@@ -114,7 +111,7 @@ class ToolsTest {
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
                 {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},
-                {"file", "{\"action\":\"search\"}"}, {"view", "{\"kind\":\"web\"}"}}) {
+                {"file", "{\"action\":\"search\"}"}, {"view", "{\"kind\":\"web\",\"url\":\"https://x\"}"}}) {
             assertThrows(Tools.ToolError.class, () -> route(bad[0], bad[1]), bad[0] + " " + bad[1]);
         }
     }
@@ -172,8 +169,7 @@ class ToolsTest {
                 java.util.Map.entry("events", List.of("{\"after\":1}")),
                 java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
                         "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
-                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
-                        "{\"kind\":\"web\",\"url\":\"https://example.org\"}")),
+                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),

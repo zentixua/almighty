@@ -94,7 +94,23 @@ public final class Minds {
     volatile Supplier<Integer> ticketMinutes = () -> 30;
     volatile Supplier<Double> personBudget = () -> 0.0;
     volatile Predicate<UUID> verified = p -> false;
+    volatile Powers powers = new Powers() {};
     final Host host;
+
+    /**
+     * #618: the powers the host enforces for a mind (box, web, unboxed engine), as the gate computes them like every
+     * right of the mind ({@code Gate.powers}), and whether a person holds one themself ({@code lacks} on their lines).
+     * Called under the registry's lock: the gate reads the policy and the table, never the registry's lock again.
+     */
+    public interface Powers {
+        default List<String> of(ua.zentix.almighty.policy.Gate.MindCap cap) {
+            return List.of();
+        }
+
+        default boolean personHolds(UUID person, String power) {
+            return false;
+        }
+    }
 
     /** {@code file} null: in memory only (GameTest, unit tests). */
     public Minds(java.nio.file.Path file, Streams streams, Scopes scopes, Tickets tickets, LongSupplier clock) {
@@ -131,6 +147,26 @@ public final class Minds {
 
     public void role(Supplier<String> role) {
         this.role = role;
+    }
+
+    /** Where a mind's powers and a person's own come from (the gate; GmServer). */
+    public void powers(Powers p) {
+        this.powers = p;
+    }
+
+    /** Under the lock: the powers the mind holds now (its caps and drops, the table as it stands). */
+    List<String> powersOf(Mind m) {
+        return List.copyOf(powers.of(new ua.zentix.almighty.policy.Gate.MindCap(m.capAgent, Set.copyOf(m.capPersons), m.dropAll)));
+    }
+
+    /** Under the lock: the host's start info for a mind, its powers now included (and remembered as told). */
+    JsonObject info(Mind m) {
+        JsonObject o = m.info();
+        m.powers = powersOf(m);
+        JsonArray p = new JsonArray();
+        m.powers.forEach(p::add);
+        o.add("powers", p);
+        return o;
     }
 
     /** Whether a person's identity is verified (online mode): tickets minted again at a restart carry it. */
@@ -245,7 +281,7 @@ public final class Minds {
             mint(m);
             closed.remove(m.name);
             live.put(m.name, m);
-            host.control(Host.open(m));
+            host.control(host.open(m));
             saveSoon();
         }
         // A mind of this name before was closed with a fenced stop of its root (nobody is left to confirm it): the new
@@ -289,6 +325,14 @@ public final class Minds {
                 JsonArray d = new JsonArray();
                 m.drop.forEach(d::add);
                 item.add("drop", d);
+                // A dropped power leaves the box or the web now, not at the next look (#618).
+                List<String> now = powersOf(m);
+                if (!now.equals(m.powers)) {
+                    m.powers = now;
+                    JsonArray p = new JsonArray();
+                    now.forEach(p::add);
+                    item.add("powers", p);
+                }
             }
             if (c.budgetUsd() != null) m.budgetUsd = c.budgetUsd();
             if (c.ttlMs() != null) m.expires = c.ttlMs() > 0 ? clock.getAsLong() + c.ttlMs() : 0;
@@ -462,6 +506,13 @@ public final class Minds {
             e.addProperty("line", lineSeq);
             if (where != null) for (String k : new String[]{"dimension", "x", "y", "z"}) if (where.has(k)) e.add(k, where.get(k));
             if (touching != null && !touching.isEmpty()) e.add("touching", touching);
+            // #618: the box and the web serve everyone the mind serves; the mind treats a speaker who lacks one like for.
+            JsonArray lacks = new JsonArray();
+            List<String> held = powersOf(m);
+            for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.LENT) {
+                if (held.contains(n.id()) && !powers.personHolds(person, n.id())) lacks.add(n.id());
+            }
+            if (!lacks.isEmpty()) e.add("lacks", lacks);
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);
@@ -711,6 +762,8 @@ public final class Minds {
             if (!m.tasks.isEmpty()) o.add("tasks", m.tasks.deepCopy());
             String hold = host.hold(m);
             if (hold != null) o.addProperty("held", hold);
+            String noBox = host.workspaceLimit(m.name);
+            if (noBox != null) o.addProperty("workspace_limit", noBox);
         }
         return o;
     }

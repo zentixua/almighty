@@ -1,7 +1,7 @@
 {
-  "description": "GameTest (E2.3): a datapack's rows change method defaults. web.read narrowed to builders (no other test reads the web); engine is never lowered by a datapack, so its row is refused and named.",
+  "description": "GameTest (E2.3): a datapack's rows change method defaults. web narrowed to builders (no other test reads the web); engine is never lowered by a datapack, so its row is refused and named.",
   "defaults": {
-    "web.read": "builder",
+    "web": "builder",
     "engine": "admin"
   }
 }

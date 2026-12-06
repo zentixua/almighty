@@ -38,7 +38,9 @@ public final class Host {
     static final long LIMIT_MS = 30 * 60_000;
     /** The host counts as present within this long of its last call. */
     static final long PRESENT_MS = 60_000;
-    public static final Set<String> LIMITS = Set.of("budget", "model_limit", "limit", "failed");
+    public static final Set<String> LIMITS = Set.of("budget", "model_limit", "limit", "failed", "workspace");
+    /** How often a poll looks whether a live mind's powers changed (a table edit, a role change, a reload). */
+    static final long POWERS_MS = 2_000;
 
     private final Minds minds;
     /** Control items not yet numbered ({@code open}, {@code set}, {@code close}). */
@@ -50,16 +52,59 @@ public final class Host {
     private record Limit(String reason, long at) {}
     /** The host's word on what holds a mind's lines ({@code ""}: all of them). */
     private final Map<String, Limit> limits = new HashMap<>();
+    /**
+     * #618: the host's word that it cannot build a box ({@code host.limit workspace}), by mind ({@code ""}: every
+     * mind), with its detail (why and the fix). Lines still flow (the minds keep the bridge), so it holds no one. It
+     * stays until the host says the box works again ({@code host.limit workspace} with an empty detail, for the same
+     * mind or none) or, for one mind, that mind closes. In memory only: the host sends it again after every gap.
+     */
+    private final Map<String, String> noBox = new HashMap<>();
+    private long powersAt;
 
     Host(Minds minds) {
         this.minds = minds;
     }
 
-    /** An {@code open} item: what the host starts the mind with, its token included. */
-    static JsonObject open(Mind m) {
-        JsonObject o = m.info();
+    /** Under the lock: an {@code open} item: what the host starts the mind with, its token and powers included. */
+    JsonObject open(Mind m) {
+        JsonObject o = minds.info(m);
         o.addProperty("kind", "open");
         return o;
+    }
+
+    /**
+     * Under the lock: a {@code set} item with {@code powers} for each live mind whose powers changed since the host was
+     * told (#618), looked at once per {@value #POWERS_MS} ms: a rights-table edit or reload, a role change of its opener
+     * or the persons capping it reach the host within that, whatever moved them.
+     */
+    private void powers(long now) {
+        if (now - powersAt < POWERS_MS) return;
+        powersAt = now;
+        for (Mind m : minds.live.values()) {
+            // A mind loaded from disk was never told (null): the host learns its powers now, not at its next start.
+            List<String> p = minds.powersOf(m);
+            if (p.equals(m.powers)) continue;
+            m.powers = p;
+            JsonObject item = new JsonObject();
+            item.addProperty("kind", "set");
+            item.addProperty("mind", m.name);
+            JsonArray a = new JsonArray();
+            p.forEach(a::add);
+            item.add("powers", a);
+            control.add(item);
+        }
+    }
+
+    /** Under the lock: why the host builds no box for this mind ({@code host.limit workspace}), or null. */
+    String workspaceLimit(String mind) {
+        return noBox.get(mind);
+    }
+
+    /** Why the host builds no box for any mind ({@code host.limit workspace} without a mind), or null. */
+    public String workspaceLimit() {
+        synchronized (minds.lock) {
+            return noBox.get("");
+        }
     }
 
     /** Under the lock: a control item for the next poll. */
@@ -71,6 +116,7 @@ public final class Host {
     /** Under the lock: a closed mind's limit holds no one any more. */
     void closed(String mind) {
         limits.remove(mind);
+        noBox.remove(mind);
     }
 
     /** Under the lock: a standing poll looks again. */
@@ -122,6 +168,7 @@ public final class Host {
     /** Under the lock: the items not passed yet, then new ones (control first, then each mind's stops and deliveries). */
     private JsonArray gather(List<UUID> taken) {
         long now = minds.clock.getAsLong();
+        powers(now);
         for (JsonObject c : control) sent.put(++seq, c);
         control.clear();
         for (Mind m : minds.live.values()) {
@@ -171,6 +218,8 @@ public final class Host {
             if (e.has("via")) o.add("via", e.get("via"));
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
             if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
+            // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.
+            if (e.has("lacks")) o.add("lacks", e.get("lacks"));
             o.addProperty("time", e.get("time").getAsLong());
             String text = e.get("text") instanceof JsonPrimitive t ? t.getAsString()
                     : e.has("component") ? e.get("component").toString() : "";
@@ -283,7 +332,7 @@ public final class Host {
             control.clear();
             sent.clear();
             for (Mind m : minds.live.values()) {
-                out.add(m.info());
+                out.add(minds.info(m));
                 for (Mind.Delivery d : m.inbox.values()) {
                     if (d.item > 0) d.redelivered = true;
                     d.item = 0;
@@ -366,14 +415,36 @@ public final class Host {
     /**
      * {@code host.limit}: what holds the host back ({@code budget}: its hourly cap, {@code model_limit}: the provider,
      * {@code limit}: no room under {@code max_live}, {@code failed}: a mind's process keeps failing). On {@code system}
-     * as a {@code limit} event; the people whose lines wait read which limit and their place in line.
+     * as a {@code limit} event; the people whose lines wait read which limit and their place in line. {@code workspace}
+     * (#618): the host builds no box, for one mind or every one ({@code detail}: why and the fix); the minds keep the
+     * bridge and their lines flow, so it holds no one's place in line: the owner reads it on {@code system} and in
+     * {@code /almighty minds}, the mind in its first note (the host's). An empty or missing {@code detail} says the
+     * box works again and clears it.
      */
     public void limit(String reason, String mind, String detail) throws RpcException {
         seen();
-        if (!LIMITS.contains(reason)) throw RpcException.badRequest("reason: budget, model_limit, limit or failed");
+        if (!LIMITS.contains(reason)) throw RpcException.badRequest("reason: budget, model_limit, limit, failed or workspace");
+        boolean cleared = reason.equals("workspace") && (detail == null || detail.isBlank());
         synchronized (minds.lock) {
             if (mind != null) mind(mind);
-            limits.put(mind == null ? "" : mind, new Limit(reason, minds.clock.getAsLong()));
+            String key = mind == null ? "" : mind;
+            if (cleared) {
+                // The box works again; nothing was told, nothing to clear.
+                if (noBox.remove(key) == null) return;
+            } else if (reason.equals("workspace")) {
+                noBox.put(key, detail);
+            } else {
+                limits.put(key, new Limit(reason, minds.clock.getAsLong()));
+            }
+        }
+        if (cleared) {
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "limit");
+            e.addProperty("reason", reason);
+            e.addProperty("cleared", true);
+            if (mind != null) e.addProperty("mind", mind);
+            minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
+            return;
         }
         JsonObject e = new JsonObject();
         e.addProperty("type", "limit");

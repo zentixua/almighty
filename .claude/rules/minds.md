@@ -19,3 +19,11 @@ Details: [minds.md](../../docs/architecture/minds.md).
 - Only a live mind acts (`Gate.rights` refuses a closed one): a GameTest acting as a mind opens it first
   (`GmGameTests.mind`).
 - Every new hold or limit must show on the person's status line (`Host.waiting`): never silent.
+- Powers (#618): `workspace`, `web`, `engine` are rights-table rows the host enforces, computed by `Gate.powers` like
+  every right of the mind. They travel as `powers` on `open` items and `host.minds`, and as a `set` item when they
+  change (a drop at once; a table or role change within `Host.POWERS_MS`; a mind loaded from disk at the first poll).
+  A person's `line` carries `lacks` (the mind's `workspace`/`web` the speaker lacks; absent on notes).
+- `host.report egress` is written to the audit after tasks and spend, and never sinks a report: what it cannot show
+  folds into one `other` entry. A refused report would leave every budget cap unheld.
+- `host.limit workspace` holds no line (the minds keep the bridge): it shows in `/almighty minds` until the host
+  clears it (an empty `detail`) or that mind closes; `host.minds` does not clear it.

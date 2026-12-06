@@ -164,6 +164,9 @@ public final class AlmightyCommand {
         com.google.gson.JsonArray all = gm.minds().list(n -> true, n -> gm.scopes().paused("mind:" + n));
         StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "Almighty minds: %d (host %s)", all.size(),
                 gm.minds().host().present() ? "connected" : "not connected"));
+        // #618: the host builds no box for its minds (they keep the bridge): why, and the fix.
+        String noBox = gm.minds().host().workspaceLimit();
+        if (noBox != null) out.append("\nNo workspace boxes: ").append(noBox);
         int n = 0;
         for (var e : all) {
             if (n++ == 20) {
@@ -175,6 +178,7 @@ public final class AlmightyCommand {
                     m.get("state").getAsString(), m.get("opener").getAsString(), m.get("model").getAsString(), m.get("spend_usd").getAsDouble()));
             if (m.has("inbox")) out.append(", ").append(m.get("inbox").getAsInt()).append(" unread");
             if (m.has("held")) out.append(", held: ").append(m.get("held").getAsString());
+            if (m.has("workspace_limit")) out.append(", no workspace box: ").append(m.get("workspace_limit").getAsString());
         }
         source.sendSuccess(() -> Component.literal(out.toString()), false);
         return all.size();

@@ -17,7 +17,7 @@ import java.time.Duration;
  */
 public final class ClientMetadata {
     static final int MAX_BYTES = 16 * 1024;
-    private static final Fetch.Limits LIMITS = new Fetch.Limits(MAX_BYTES, Duration.ofSeconds(6), 0, false);
+    private static final Fetch.Limits LIMITS = new Fetch.Limits(MAX_BYTES, Duration.ofSeconds(6));
 
     private ClientMetadata() {}
 

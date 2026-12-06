@@ -70,6 +70,8 @@ final class Mind {
     long lastBatch;
     /** The hold its limit event was last told for ({@code budget:<scope>} …), so each hold is told once. */
     String toldHold;
+    /** The powers the host was last told it holds (#618; null: not told since the server started). Not saved. */
+    List<String> powers;
 
     Mind(String name, long opened) {
         this.name = name;

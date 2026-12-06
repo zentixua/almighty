@@ -426,14 +426,7 @@ public final class EffectDecisions {
      * tree and the scope it was opened in (a game's mind acts for that game).
      */
     private java.util.List<String> acting(String mind, String here) {
-        java.util.List<String> out = new java.util.ArrayList<>(3);
-        if (here != null) out.add(here);
-        if (mind != null) {
-            out.add("mind:" + mind);
-            String in = gm.minds().scoped().get(mind);
-            if (in != null) out.add(in);
-        }
-        return out;
+        return ua.zentix.almighty.policy.Grants.acting(mind, here, m -> gm.minds().scoped().get(m));
     }
 
     /**

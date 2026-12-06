@@ -50,8 +50,17 @@ import java.util.stream.Stream;
 public final class Grants {
     /** The grants' folder in the world's file tree. */
     public static final String DIR = "rights/grants/";
-    /** The kinds a person may grant: what they may do to themselves. */
+    /** The effect kinds a person may grant: what they may do to themselves. */
     public static final Set<String> KINDS;
+    /**
+     * The grant kind that lets the grantee's claiming rules take the grantor's lines ({@code rule.add} with {@code claim}
+     * on {@code player/<grantor>}) while the grant lives, without {@code observe.lines}: a person's join is their
+     * consent to the game hearing them. It moves no right over the world: it says where the person's own words go.
+     * Not an effect kind, so the gate never re-reads an effect as it; a zone does not bound it.
+     */
+    public static final String LINES = "lines";
+    /** Every kind a grant may carry: {@link #KINDS} and {@link #LINES}. */
+    public static final Set<String> GRANTABLE;
     /** A grant's life when the writer gives none: an hour (the join default, PLAN decision 6). */
     public static final long DEFAULT_MINUTES = 60;
     /** A grant's life, at most: 30 days (a season); the person renews it, or leaves earlier. */
@@ -61,6 +70,9 @@ public final class Grants {
         Set<String> k = new LinkedHashSet<>();
         for (var kind : ua.zentix.almighty.policy.effect.Kinds.ALL) if (kind.id().startsWith("self.")) k.add(kind.id());
         KINDS = Set.copyOf(k);
+        Set<String> all = new LinkedHashSet<>(k);
+        all.add(LINES);
+        GRANTABLE = java.util.Collections.unmodifiableSet(all);
     }
 
     /** A box in a dimension, inclusive. */
@@ -115,7 +127,7 @@ public final class Grants {
         /** In plain words for the grantor's receipt: "change their own state, move themself in zone arena". */
         public String words() {
             List<String> w = new ArrayList<>();
-            for (String k : kinds) w.add(ua.zentix.almighty.policy.effect.Effect.words(k));
+            for (String k : kinds) w.add(k.equals(LINES) ? "take their lines to the game master" : ua.zentix.almighty.policy.effect.Effect.words(k));
             String where = zone != null ? " in zone " + zone : box != null ? " in " + box.dim() + " " + xyz(box.from()) + " .. " + xyz(box.to()) : "";
             return String.join(", ", w) + where;
         }
@@ -259,6 +271,66 @@ public final class Grants {
     }
 
     /**
+     * Whether {@code person} (a player's name) lets a caller acting in {@code acting} take their lines now: a live
+     * {@link #LINES} grant of theirs reaches it, to the mind it was written for ({@code opened}).
+     */
+    public boolean lines(String person, Collection<String> acting, Function<String, Long> opened) {
+        if (person == null || acting.isEmpty()) return false;
+        long now = clock.getAsLong();
+        for (Grant g : index().values()) {
+            if (g.grantor().equalsIgnoreCase(person) && g.live(now) && g.reaches(LINES, acting) && g.sameMind(opened)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The scope paths a caller acts in, for grants: the scope its call or rule runs in ({@code here}), and for a mind its
+     * own tree and the scope it was opened in ({@code openedIn}: a live mind's, null when none), so a game's minds act
+     * for that game.
+     */
+    public static List<String> acting(String mind, String here, Function<String, String> openedIn) {
+        List<String> out = new ArrayList<>(3);
+        if (here != null) out.add(here);
+        if (mind != null) {
+            out.add("mind:" + mind);
+            String in = openedIn.apply(mind);
+            if (in != null) out.add(in);
+        }
+        return out;
+    }
+
+    /**
+     * Whether a grant's text (as written or as stored) gives {@link #LINES} alone: such a grant only says where the
+     * person's own lines go, so their own request may write it, not only their click ({@code FileAccess#mayWriteGrant}).
+     */
+    public static boolean linesOnly(String text) {
+        if (text == null || text.isBlank()) return false;
+        try {
+            JsonArray k = JsonParser.parseString(text).getAsJsonObject().getAsJsonArray("kinds");
+            return k != null && k.size() == 1 && LINES.equals(k.get(0).getAsString());
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * A refusal to take {@code person}'s lines names them first among who can allow it ({@code grant_from}) and says how:
+     * their join, a {@link #LINES} grant to {@code grantee}.
+     */
+    public static RpcException linesFrom(RpcException e, String person, String grantee) {
+        e.detail("grant_from", array(person));
+        JsonArray merged = array(person);
+        if (e.details() != null && e.details().get("who_can_allow") instanceof JsonArray w) {
+            for (JsonElement x : w) if (!x.getAsString().equalsIgnoreCase(person)) merged.add(x);
+        }
+        e.detail("who_can_allow", merged);
+        String plain = e.details() != null && e.details().get("plain") instanceof JsonPrimitive p ? p.getAsString() + " " : "";
+        e.detail("plain", plain + person + " can allow it by joining: their grant of \"" + LINES + "\" to " + grantee
+                + " (" + DIR + "<name>.json), written by their click on a join button or on their own request to the mind serving them.");
+        return e;
+    }
+
+    /**
      * The paths of {@code person}'s grants a leave of {@code target} ends: every grant whose grantee is {@code target}
      * or lies below it, or that reaches a caller acting in {@code target} (leaving a mind ends grants to the scope it
      * plays in, as far as that mind is concerned: the grant is the person's consent to that game). {@code target} null:
@@ -284,7 +356,7 @@ public final class Grants {
             String grantor = o.get("grantor").getAsString();
             String grantee = o.get("grantee").getAsString();
             Set<String> kinds = new LinkedHashSet<>();
-            for (JsonElement k : o.getAsJsonArray("kinds")) if (KINDS.contains(k.getAsString())) kinds.add(k.getAsString());
+            for (JsonElement k : o.getAsJsonArray("kinds")) if (GRANTABLE.contains(k.getAsString())) kinds.add(k.getAsString());
             long until = Instant.parse(o.get("until").getAsString()).toEpochMilli();
             String zone = null;
             Box box = null;
@@ -324,11 +396,12 @@ public final class Grants {
         }
         if (!(in.get("grantee") instanceof JsonPrimitive g) || !g.isString()) throw bad("grantee: a mind's name (judge) or a scope path (mind:alex/bb)");
         String grantee = grantee(g.getAsString());
-        if (!(in.get("kinds") instanceof JsonArray ks) || ks.isEmpty()) throw bad("kinds: what the grantee may do to the grantor, of " + String.join(", ", KINDS));
+        if (!(in.get("kinds") instanceof JsonArray ks) || ks.isEmpty()) throw bad("kinds: what the grantee may do to the grantor, of " + String.join(", ", GRANTABLE));
         Set<String> kinds = new LinkedHashSet<>();
         for (JsonElement k : ks) {
             String id = k.isJsonPrimitive() ? k.getAsString() : "";
-            if (!KINDS.contains(id)) throw bad("kinds: \"" + id + "\" is not a kind a person grants (" + String.join(", ", KINDS) + ": what they may do to themselves)");
+            if (!GRANTABLE.contains(id)) throw bad("kinds: \"" + id + "\" is not a kind a person grants (" + String.join(", ", KINDS)
+                    + ": what they may do to themselves; " + LINES + ": their lines go to the grantee)");
             kinds.add(id);
         }
         long until;

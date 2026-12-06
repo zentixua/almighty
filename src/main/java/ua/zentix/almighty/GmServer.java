@@ -991,6 +991,8 @@ public final class GmServer {
         var after = grants.at(path);
         server.execute(() -> {
             if (after != null && after.live(System.currentTimeMillis())) {
+                // A join again: the claims it covers hear the person again, though they left or took their lines back before.
+                if (after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) rules.joined(after.grantorId(), after.grantor());
                 var p = server.getPlayerList().getPlayer(after.grantorId());
                 if (p == null) return;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);

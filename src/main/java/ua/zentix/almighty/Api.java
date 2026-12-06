@@ -354,10 +354,26 @@ public final class Api {
             a.raw().remove("file");
             Rules.Spec spec = Rules.parse(a, creator, owner, System.currentTimeMillis());
             if (!owner) {
-                // Event fields that carry players' names and places (final audit M1, G78): observe.players.
-                if (spec.writesFields()) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-                            "a rule that hands on event fields shows where players are");
+                // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
+                // grant (their join, policy/Grants.LINES) reaches the creator's scope or mind, which also covers where
+                // those lines say they stand; else observe.lines (an admin's). A refusal names the person first.
+                String claimed = spec.claim() ? ((ua.zentix.almighty.rules.Trigger.Stream) spec.trigger()).person() : null;
+                boolean joined = claimed != null && gm.ruleActions().linesGranted(creator, claimed);
+                try {
+                    if (spec.claim() && !joined && (claimed == null || creator.name() == null || !claimed.equalsIgnoreCase(creator.name()))) {
+                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
+                    }
+                    // Event fields that carry players' names and places (final audit M1, G78): observe.players.
+                    if (spec.writesFields() && !joined) {
+                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
+                                "a rule that hands on event fields shows where players are");
+                    }
+                } catch (RpcException e) {
+                    if (claimed != null && e.status() == 403) {
+                        throw ua.zentix.almighty.policy.Grants.linesFrom(e, claimed,
+                                creator.mind() != null ? "mind " + creator.mind() : creator.scope() != null ? "scope " + creator.scope() : "this game master");
+                    }
+                    throw e;
                 }
                 if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
                         && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
@@ -370,13 +386,6 @@ public final class Api {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
                 }
                 if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");
-                if (spec.claim()) {
-                    // Taking a person's lines: their own (the rule made for their request), else observe.lines (an admin's).
-                    String person = ((ua.zentix.almighty.rules.Trigger.Stream) spec.trigger()).person();
-                    if (person == null || creator.name() == null || !person.equalsIgnoreCase(creator.name())) {
-                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
-                    }
-                }
                 // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
                 for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
                     for (JsonElement d : s.deliveries()) {

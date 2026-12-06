@@ -75,6 +75,15 @@ public interface Guard {
      */
     default void canceled(Declarative.Creator c, Object event, String rule) {}
 
+    /**
+     * Whether {@code person} (a player's name) lets the creator take their lines now: a live {@code lines} grant of theirs
+     * ({@code policy/Grants#LINES}, their join) reaches the creator's scope, its mind's tree or the scope that mind was
+     * opened in. The default: nobody has (no server).
+     */
+    default boolean linesGranted(Declarative.Creator c, String person) {
+        return false;
+    }
+
     /** Whether the creator is the owner (no TTL, no re-checks). */
     boolean owner(Declarative.Creator c);
 

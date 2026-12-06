@@ -36,7 +36,9 @@ for every game) ends it at once; the game goes on for the others.
 
 Each line a player says to the game master goes to exactly one place. By default that is their own companion
 (`companion-<name>`, opened on their first line by the owner's default route, the rule file
-`config/almighty/rules/default-route.json`); a game may take a player's lines while it runs (a judge in a duel, a host of a raid). `/gm who` shows which rules take your
+`config/almighty/rules/default-route.json`); a game may take a player's lines while it runs (a judge in a duel, a host of a raid).
+Joining a game, by its button or by saying so to your companion, lets that game hear your lines until you leave; without
+your join only an admin's game may take them. `/gm who` shows which rules take your
 lines, with a [Take back] button for each: your lines go past that rule from then on (other players' stay as they
 are). `/gm leave <game>` also ends that game's hold on your lines. When nothing can take a line (the owner turned the
 default route off, or the game master's host is not connected) the server says so instead of staying silent.

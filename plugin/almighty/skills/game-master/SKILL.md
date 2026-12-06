@@ -46,8 +46,9 @@ conversation may end at any time and another mind may continue it: what must las
   person who started it, or a mind opened to host it. Its state (who is in, the plan, scores, deadlines) lives in one
   file the owner keeps; any mind answering a participant reads it first.
 - Open a scope for it when it is planned (paused if nothing may run yet), so one stop or undo covers it all.
-  As soon as someone joins, route their lines about it to the owner (a claiming `rule` on
-  `player/<name>`). A person joins by their own words ("in", "count me in") or a button, not only a button.
+  A person joins by their own words ("in", "count me in") or a button, not only a button. Their join is a `lines`
+  grant to the owner (`rights/grants/`): a join button's call writes it, or the mind that heard their words writes it
+  for them. With it the owner takes their lines (a claiming `rule` on `player/<name>`) until they leave.
 - A line about, or a request touching, something another mind owns (the envelope's `in:` names scopes and claims
   touching the person) is forwarded to that mind (`say` to `mind/<name>`) and the person told; never answer it from
   nothing or start a copy.

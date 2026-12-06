@@ -202,7 +202,8 @@ final class Rule {
     /** Whether the rule's creator is the owner now (asked once a second with the rights). */
     boolean ownerMade() {
         if (spec.creator().agent() == null) return true;
-        long tick = rules.server.getTickCount();
+        // No server (a unit test's copy): one moment, the cache kept until the policy changes.
+        long tick = rules.server == null ? 0 : rules.server.getTickCount();
         if (!ownerChecked || tick - checkedTick >= Rules.WINDOW || checkedChanges != ua.zentix.almighty.policy.Policies.CHANGES.get()) creatorLacks(tick);
         return owner;
     }
@@ -219,18 +220,51 @@ final class Rule {
         ownerChecked = true;
         Guard guard = rules.guard;
         owner = guard.owner(spec.creator());
+        byGrant = false;
         if (owner) return lacking = null;
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
         if (lacking == null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
-        if (lacking == null && spec.writesFields()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
+        if (lacking == null && spec.writesFields()) {
+            String no = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
+            // A claim fires only on its person's own lines (never a copy): their join covers where those lines say
+            // they stand, as it covers the lines themselves (claimHeld).
+            if (no != null && joinable()) byGrant = true;
+            else lacking = no;
+        }
         if (lacking == null && !spec.decl().actions("file").isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.FILES_WRITE);
         if (lacking == null && spec.claim()) {
             String person = ((Trigger.Stream) spec.trigger()).person();
             if (person == null || spec.creator().name() == null || !person.equalsIgnoreCase(spec.creator().name())) {
-                lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_LINES);
+                String no = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_LINES);
+                // One person's lines without observe.lines: claimed only while that person's lines grant lives (their
+                // join), checked at each line by claimHeld, so it never turns the rule off; everyone's needs the right.
+                if (no != null && joinable()) byGrant = true;
+                else lacking = no;
             }
         }
         return lacking;
+    }
+
+    /** Whether this is a claim on one person's lines ({@code player/<name>}), which that person's join may cover. */
+    boolean joinable() {
+        return spec.claim() && ((Trigger.Stream) spec.trigger()).person() != null;
+    }
+
+    /**
+     * Whether this claim on one person's lines stands on their lines grant: its creator lacks a right it needs
+     * ({@code observe.lines}, {@code observe.players} for what the line hands on), which their join covers.
+     */
+    boolean byGrant;
+
+    /**
+     * Whether this rule takes its person's lines now: any rule that is not a claim, the owner's, one whose creator
+     * holds the right to (their own lines, observe.lines), else while the person's live {@code lines} grant reaches its
+     * creator ({@link Guard#linesGranted}: their join; read at every line, so a leave or the grant's end stops it at
+     * the very next line). Server thread.
+     */
+    boolean claimHeld() {
+        if (!spec.claim() || spec.file() != null || ownerMade()) return true;
+        return !byGrant || rules.guard.linesGranted(spec.creator(), ((Trigger.Stream) spec.trigger()).person());
     }
 
     /** A planned end (limit, expiry, a scope's stop, a time that came): removed from the list and the file. */

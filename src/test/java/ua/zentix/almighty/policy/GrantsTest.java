@@ -142,4 +142,39 @@ class GrantsTest {
         assertFalse(g.consents(ALEX, "self.move", List.of("mind:alex/bb"), here, n -> null, n -> 0L), "past its end: refused at once");
         assertTrue(g.of(ALEX).isEmpty());
     }
+
+    /**
+     * A join on one's own words (the file tool's description): a grant of lines alone says where the person's own lines
+     * go, so their own request (a mind serving their line, for them) writes or removes it; anything more, or turning
+     * another grant into it, stays their click's. It reaches the grantee's tree until its end; it is never an effect kind.
+     */
+    @Test
+    void theirOwnRequestWritesAGrantOfTheirLinesAlone() throws Exception {
+        FileTree t = new FileTree(root).maxFiles(() -> 100);
+        String lines = "{\"action\":\"write\",\"path\":\"rights/grants/host.json\",\"text\":\"{\\\"grantee\\\": \\\"host\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}";
+        assertEquals(403, assertThrows(RpcException.class, () -> call(t, JUDGE, lines)).status(), "a mind on its own never writes it");
+        assertEquals("rights/grants/alex/host.json", call(t, WORDS, lines).get("path").getAsString(), "Alex's own request writes it, filed under Alex");
+        assertEquals(403, assertThrows(RpcException.class, () -> call(t, WORDS, "{\"action\":\"write\",\"path\":\"rights/grants/more.json\",\"text\":"
+                + "\"{\\\"grantee\\\": \\\"host\\\", \\\"kinds\\\": [\\\"lines\\\", \\\"self.move\\\"]}\"}")).status(), "lines and more: their click only");
+        call(t, CLICK, "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"" + JOIN + "\"}");
+        assertEquals(403, assertThrows(RpcException.class, () -> call(t, WORDS, "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":"
+                + "\"{\\\"grantee\\\": \\\"host\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}")).status(), "words never rewrite a grant of more");
+        assertEquals(403, assertThrows(RpcException.class, () -> call(t, WORDS, "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"\"}")).status(),
+                "nor remove it");
+        AtomicLong now = new AtomicLong(System.currentTimeMillis());
+        Grants g = new Grants(t.dir(), now::get);
+        assertTrue(g.lines("Alex", List.of("mind:host/round"), OPEN), "the host's tree takes Alex's lines");
+        assertTrue(g.lines("alex", Grants.acting("judge", "mind:judge", m -> "mind:host"), OPEN), "and a mind opened in it");
+        assertFalse(g.lines("Alex", List.of("mind:judge"), OPEN), "another mind does not");
+        assertFalse(g.lines("Bob", List.of("mind:host"), OPEN), "nor anyone's but Alex's");
+        assertFalse(Grants.KINDS.contains(Grants.LINES), "never an effect kind the gate re-reads");
+        assertTrue(Grants.linesOnly("{\"kinds\":[\"lines\"]}") && !Grants.linesOnly("{\"kinds\":[\"lines\",\"self.move\"]}") && !Grants.linesOnly(""));
+        call(t, WORDS, "{\"action\":\"write\",\"path\":\"rights/grants/host.json\",\"text\":\"\"}");
+        g.reload();
+        assertFalse(g.lines("Alex", List.of("mind:host"), OPEN), "their own request removes it too");
+        call(t, WORDS, lines);
+        g.reload();
+        now.set(System.currentTimeMillis() + Grants.DEFAULT_MINUTES * 60_000 + 60_000);
+        assertFalse(g.lines("Alex", List.of("mind:host"), OPEN), "past its end");
+    }
 }

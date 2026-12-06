@@ -181,6 +181,7 @@ public final class RuleActions implements Guard {
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)
+                        || kind.equals("player") && linesGranted(c, stream.substring(7))
                         || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
             }
             case "mind" -> c.mind() != null && stream.substring(5).equalsIgnoreCase(c.mind());
@@ -191,6 +192,14 @@ public final class RuleActions implements Guard {
             }
             default -> true;
         };
+    }
+
+    @Override
+    public boolean linesGranted(Declarative.Creator c, String person) {
+        ua.zentix.almighty.policy.Grants grants = gm.grants();
+        if (grants == null || person == null || person.isEmpty() || person.contains("/")) return false;
+        java.util.Map<String, String> scoped = gm.minds().scoped();
+        return grants.lines(person, ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get), gm.minds()::openedAt);
     }
 
     /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */

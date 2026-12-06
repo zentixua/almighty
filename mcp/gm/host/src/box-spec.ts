@@ -78,6 +78,22 @@ export function readOnlyDirs(extra: string[], home = os.homedir()): string[] {
   return [...new Set(extra.map(p => expandHome(p, home)))].filter(p => fs.existsSync(p));
 }
 
+/** Whether `p` is `dir` or lies under it. */
+function under(p: string, dir: string): boolean {
+  const rel = path.relative(path.resolve(dir), path.resolve(p));
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/**
+ * The folder the sandbox runtime keeps its proxy sockets in (it uses the runner's temp folder). The box must reach
+ * them, so a temp folder under a denied path (a TMPDIR in the host user's home: every box would lose its proxy and
+ * its relay) is replaced by the system's `/tmp`, which no box denies.
+ */
+export function runtimeTmp(tmp: string, denyRead: string[], allowRead: string[]): string {
+  const denied = denyRead.some(d => under(tmp, d)) && !allowRead.some(a => under(tmp, a));
+  return denied ? '/tmp' : tmp;
+}
+
 export interface SpecInput {
   dirs: MindDirs;
   stateDir: string;

@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { SandboxManager, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
-import { allowedBy, quote, type BoxSpec } from './box-spec.js';
+import { allowedBy, quote, runtimeTmp, type BoxSpec } from './box-spec.js';
 
 async function main() {
   const file = process.argv[2];
@@ -27,6 +27,8 @@ async function main() {
     egress = fs.createWriteStream('', { fd: 3 });
     egress.on('error', () => { egress = undefined; });
   } catch { /* fd 3 not open: no audit lines */ }
+  // The runtime's sockets go in this process's temp folder: one the box can reach, never under a denied path.
+  process.env.TMPDIR = runtimeTmp(os.tmpdir(), spec.deny_read, spec.allow_read);
   const config: SandboxRuntimeConfig = {
     network: {
       // The relay is the only listed destination: the box's door to the bridge and the model.

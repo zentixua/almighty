@@ -150,20 +150,7 @@ class NotesTest {
                 + "|(never|do not|don't|must not|should not) (give|ban|kick|op|deop|kill|teleport|tp|summon|clear|touch|whitelist)\\b");
         assertTrue(withholds.matcher("Actions on people (op, ban, kick, whitelist, inventories, kills) need the owner's word.").find());
         assertTrue(withholds.matcher("Ask before building over what players made").find());
-        Path resources = null;
-        for (Path dir = Path.of("").toAbsolutePath(); dir != null && resources == null; dir = dir.getParent()) {
-            if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) resources = dir.resolve("src/main/resources");
-        }
-        assertTrue(resources != null, "run from the project directory");
-        Map<String, String> texts = new java.util.LinkedHashMap<>();
-        try (var files = Files.walk(resources.resolve("data/almighty/almighty"))) {
-            for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) texts.put(f.toString(), Files.readString(f));
-        }
-        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("gm/base.md")), texts.keySet().toString());
-        texts.put("tools.json", Files.readString(resources.resolve("assets/almighty/mcp/tools.json")));
-        texts.put("MCP instructions", ua.zentix.almighty.mcp.McpEndpoint.CORE);
-        texts.put("for and summary", ua.zentix.almighty.mcp.Tools.FOR + ua.zentix.almighty.mcp.Tools.SUMMARY);
-        for (var e : texts.entrySet()) {
+        for (var e : shippedTexts().entrySet()) {
             var m = withholds.matcher(e.getValue());
             if (m.find()) {
                 String v = e.getValue();
@@ -183,23 +170,34 @@ class NotesTest {
         java.util.regex.Pattern counted = java.util.regex.Pattern.compile(
                 "(?i)\\b(lines?|messages?|replies|reply|chat)\\b[^.\\n]{0,40}?\\b\\d{2,3}\\s*(characters|chars)\\b");
         assertTrue(counted.matcher("Chat lines are short (about 50 characters), without internal words").find());
+        for (var e : shippedTexts().entrySet()) {
+            var m = counted.matcher(e.getValue());
+            if (m.find()) throw new AssertionError(e.getKey() + " sets a character count per line: \"" + m.group() + "\"");
+        }
+    }
+
+    /**
+     * Every shipped text a mind reads, by where it comes from: the mod's notes and base, the tool descriptions, the MCP
+     * instructions, the {@code for} and {@code summary} parameter texts, and the plugin's agent definitions.
+     */
+    private static Map<String, String> shippedTexts() throws IOException {
         Path root = null;
         for (Path dir = Path.of("").toAbsolutePath(); dir != null && root == null; dir = dir.getParent()) {
             if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) root = dir;
         }
         assertTrue(root != null, "run from the project directory");
-        List<Path> files = new java.util.ArrayList<>();
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
         for (String dir : List.of("src/main/resources/data/almighty/almighty", "plugin/almighty/agents")) {
-            try (var walk = Files.walk(root.resolve(dir))) {
-                files.addAll(walk.filter(f -> f.toString().endsWith(".md")).toList());
+            try (var files = Files.walk(root.resolve(dir))) {
+                for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) texts.put(f.toString(), Files.readString(f));
             }
         }
-        files.add(root.resolve("src/main/resources/assets/almighty/mcp/tools.json"));
-        assertTrue(files.stream().anyMatch(f -> f.endsWith("worker.md")), files.toString());
-        for (Path f : files) {
-            var m = counted.matcher(Files.readString(f));
-            if (m.find()) throw new AssertionError(f + " sets a character count per line: \"" + m.group() + "\"");
-        }
+        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("gm/base.md")), texts.keySet().toString());
+        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("worker.md")), texts.keySet().toString());
+        texts.put("tools.json", Files.readString(root.resolve("src/main/resources/assets/almighty/mcp/tools.json")));
+        texts.put("MCP instructions", ua.zentix.almighty.mcp.McpEndpoint.CORE);
+        texts.put("for and summary", ua.zentix.almighty.mcp.Tools.FOR + ua.zentix.almighty.mcp.Tools.SUMMARY);
+        return texts;
     }
 
     /**

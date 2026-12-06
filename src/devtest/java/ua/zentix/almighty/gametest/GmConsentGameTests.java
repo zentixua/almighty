@@ -163,11 +163,10 @@ public final class GmConsentGameTests {
             check(ended.status() == 403, "past its end: refused: " + ended.getMessage());
         } finally {
             gm.grants().clock(null);
-            for (String n : names) {
-                for (var g : gm.grants().leaving(server.getPlayerList().getPlayerByName(n) == null ? UUID.randomUUID()
-                        : server.getPlayerList().getPlayerByName(n).getUUID(), null)) {
-                    JsonObject p = params("{\"action\":\"purge\",\"path\":\"%s\"}", g);
-                    gm.fileTree().call(new ua.zentix.almighty.bridge.Args(p), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
+            for (ServerPlayer p : them) {
+                for (String g : gm.grants().leaving(p.getUUID(), null)) {
+                    gm.fileTree().call(new ua.zentix.almighty.bridge.Args(params("{\"action\":\"purge\",\"path\":\"%s\"}", g)),
+                            ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
                 }
             }
             if (gm.minds().close(JUDGE, "test") && gm.scopes().exists("mind:" + JUDGE)) gm.scopes().stop("mind:" + JUDGE, null, "test", false);

@@ -117,6 +117,7 @@ class CeilingsTest {
             Map.entry("packs/Packs.MAX_PROMPT", GAME + " (a pack prompt's length)"),
             Map.entry("policy/CommandWalk.MAX_FORKS", TICK + " (execute forks one command is read across)"),
             Map.entry("policy/ComponentCheck.MAX_DEPTH", INPUT + " (a text component's nesting)"),
+            Map.entry("policy/Grants.MAX_MS", "consent bound: a person's grant ends within 30 days, so one old click never stands unrenewed"),
             Map.entry("policy/Confirmations.MAX", HEAP + " (questions waiting server-wide; refused 429, said, beyond it)"),
             Map.entry("policy/Confirmations.MAX_SHOWN", OUTPUT + " (questions one listing shows)"),
             Map.entry("policy/effect/EffectReader.MAX_TARGET_PLACES", TICK + " (entity places one effect records)"),

@@ -272,7 +272,9 @@ public final class GmMarkupGameTests {
                     + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
             Nodes.refresh(server);
             com.google.gson.JsonObject said = gm.dispatch().invoke(GM, "say", params(line)).join().getAsJsonObject();
-            check(said.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("received").size() == 2, "both read it: " + said);
+            // Players other tests left online may read it too: this test's two must.
+            String received = said.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("received").toString();
+            check(received.contains("\"run-member\"") && received.contains("\"run-builder\""), "both read it: " + said);
             String button = ChatActions.newest().id();
             check(ChatActions.newest().call().get("method").getAsString().equals("command"), "routed as the command tool: " + ChatActions.newest().call());
             Caller low = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("low", "l".repeat(32))).get("low"), "test");

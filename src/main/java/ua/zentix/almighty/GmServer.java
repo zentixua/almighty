@@ -117,6 +117,11 @@ public final class GmServer {
     private final Path rightsDir;
     /** The owner's rule files, {@code config/almighty/rules/} (the default route among them: {@code rules/RuleFiles}). */
     private final Path rulesDir;
+
+    /** The owner's rule files' folder ({@code config/almighty/rules}). */
+    public Path rulesDir() {
+        return rulesDir;
+    }
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     /**
      * What a stopped scope's fence lets through: cleaning up (as a pause does), undo, and moving to another scope; every

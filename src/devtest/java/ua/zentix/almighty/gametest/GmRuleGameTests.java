@@ -593,6 +593,42 @@ public final class GmRuleGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * An owner's rule file past its budget stays on and is told on system as rule.slow: the default route is one, and a
+     * burst of lines must not switch routing off for everyone (found on CI: a flood test turned the default route off).
+     */
+    @GameTest(template = "floor", batch = "gm_rules_budget_file", timeoutTicks = RELOAD_TICKS)
+    public static void anOwnersRuleFilePastItsBudgetStaysOn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        java.nio.file.Path file = gm.rulesDir().resolve("slow-file.json");
+        // A run that failed here left its file behind (it loads at start, stays on and only says rule.slow): rewritten.
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(file, "{\"name\": \"slow-file\", \"on\": \"tick:1\", \"budget_ms\": 0.1,"
+                + " \"script\": \"long t = System.nanoTime(); while (System.nanoTime() - t < 1_000_000L) {}\"}");
+        Runnable cleanup = () -> {
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+            } catch (java.io.IOException ignored) {
+                // The next test run's folder check reads it again; nothing else depends on it.
+            }
+        };
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.streams().stream("system", after).stream()
+                        .anyMatch(o -> o.get("type").getAsString().equals("rule.slow") && o.toString().contains("slow-file")), "no rule.slow yet"))
+                .thenExecute(() -> {
+                    try {
+                        check("on".equals(state(gm, "slow-file")), "the owner's file stays on: " + state(gm, "slow-file"));
+                        check(gm.streams().stream("system", after).stream()
+                                .noneMatch(o -> o.get("type").getAsString().equals("rule.off") && o.toString().contains("slow-file")), "no rule.off");
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenWaitUntil(() -> check(!gm.rules().describe().toString().contains("slow-file"), "the file's rule is gone with the file"))
+                .thenSucceed();
+    }
+
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
     @GameTest(template = "floor", batch = "gm_rules_fields")
     public static void fieldRulesNeedObservePlayers(GameTestHelper h) throws Exception {
@@ -803,7 +839,8 @@ public final class GmRuleGameTests {
                 shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             }
             check(shipped.contains("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", "), "members hold blocks in the shipped profile");
-            java.nio.file.Files.createDirectories(file.getParent());
+            // A run that failed here left its file behind (it loads at start, stays on and only says rule.slow): rewritten.
+        java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(file, shipped.replace("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", ", "[\"read\", \"chat.reply\", \"chat.all\", "));
             GmDecideGameTests.byEffect(h, gm, "rules-test", UUID.randomUUID());
             h.getLevel().setBlockAndUpdate(gold, Blocks.AIR.defaultBlockState());

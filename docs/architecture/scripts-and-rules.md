@@ -110,6 +110,10 @@ server thread. Disabling stops bots its script controlled (`act`, `send`) at the
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently
 (does not stop bots: a planned end). Emergency switch: `scripts.enabled` in `config/almighty-common.toml`.
+The owner's rule files (`config/almighty/rules/`, datapacks, the shipped default route) are the exception to the
+average-time limit: past it they stay on and say `rule.slow` on `system` (and the log) at most once a minute. The
+default route carries every person's line to their companion, so one player's burst of lines must not switch the
+game master off for everyone (CI found it: a flood test turned it off on a slow runner). The other limits apply.
 A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).

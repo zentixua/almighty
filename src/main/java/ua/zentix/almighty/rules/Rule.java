@@ -40,6 +40,9 @@ final class Rule {
     long lastRun = Long.MIN_VALUE;
     /** Counting-window starts (tick number; one window before zero until the first) and error stream reporting. */
     long timeTick = -Rules.WINDOW, timeNanos, emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
+    /** An owner's file past its budget is told at most once per this many ticks (a minute). */
+    static final long SLOW_EVERY = 1200;
+    private long slowTick = -SLOW_EVERY;
     int windowEmits;
     boolean running, warm;
     volatile boolean wrongThread;
@@ -166,9 +169,27 @@ final class Rule {
         return out;
     }
 
-    /** Turns the rule off past its budget; true when it did. */
+    /**
+     * Turns the rule off past its budget; true when it did. The owner's rule files are the owner's policy, as the
+     * settings are, and the default route among them carries every person's line to their companion: a burst of
+     * lines (one player flooding /gm) must not switch the game master off for everyone. Past its budget an owner's
+     * file stays on and is told once a minute ({@code system} {@code rule.slow}, the log).
+     */
     private boolean overBudget() {
         if (timeNanos <= spec.budgetMs() * 1e6 * Rules.WINDOW) return false;
+        if (spec.file() != null) {
+            if (timeTick - slowTick >= SLOW_EVERY) {
+                slowTick = timeTick;
+                String reason = String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)",
+                        timeNanos / 1e6, Rules.WINDOW, spec.budgetMs());
+                LOG.warn("GM rule {} (the owner's file {}) is slow: {}; it stays on", label(), spec.file(), reason);
+                JsonObject d = who();
+                d.addProperty("reason", reason);
+                d.addProperty("file", spec.file());
+                post("system", "rule.slow", d);
+            }
+            return false;
+        }
         turnOff(String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", timeNanos / 1e6, Rules.WINDOW, spec.budgetMs()));
         return true;
     }

@@ -94,8 +94,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   function continuation lines are joined and lines trimmed as the game trims them
   (`FunctionLines.logical`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
-  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
-  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player
+  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. A mind hears
+  the outcome as a note on its inbox `mind/<m>` when the question ends (`Decisions.watch`); another agent polls `pending
+  {id, wait?}` on `/rpc`; every state change is a `confirmation` event on `system`. Refusals never shut a player
   out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
 
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`

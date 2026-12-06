@@ -74,8 +74,15 @@ whose line it serves; another agent passes the ticket of the person's line) and,
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
 has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);
-the job then releases it. The 16 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`) follow Artem's principle, "few levers, each reaching
-all the way down": `status` (+ player), `entities`, `command` (commands or function lines), `say`, `script`, `rule`
-(add/remove/list/types), `events`, `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
-(spawn/remove/list/state/act), `scope`, `mind` (open/set/close/list), `file` (read/write/list/search/history/undo/purge), `call` (any method). Before adding something, consider a script or rule;
+the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`; the gm-sessions S6 surface) follow Artem's principle, "few levers, each reaching
+all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
+`view` (map/look/blocks/eye, and `web` for a public page: `web.read`), `build` (+ undo), `area`, `job` (+ cancel), `bot`
+(spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
+(read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
+friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
+JSON text); `changes`, `undo {change}`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI). A
+mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
+`mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
+effects only, as S6 (a read passes a given `for` through). Before adding something, consider a script or rule;
 add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.

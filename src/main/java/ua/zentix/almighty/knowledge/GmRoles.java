@@ -16,9 +16,8 @@ import java.util.regex.Pattern;
  * below the base and the house norms. Templates ship in the jar ({@code data/almighty/almighty/roles/<name>.md}:
  * companion, chaos, helper, story, host); the owner's copy for one GM is {@code config/almighty/roles/<agent>.md}
  * (written by the owner through {@code file}, a document with history and undo, E4.2); a GM without one is the
- * Companion. In the runner the role is never in the system prompt (only the base is, {@code almighty:base}: one cached
- * prefix for every GM): {@code requests.take} returns it as {@code role}, sent first in a new session. A harness without
- * the runner reads it after the base in note {@code almighty:game_master}, resolved for the agent that asks.
+ * Companion. A mind's role is its brief (the GM host puts it after the base); an agent that is not a mind reads the
+ * role after the base in note {@code almighty:game_master}.
  */
 public final class GmRoles {
     public static final List<String> TEMPLATES = List.of("companion", "chaos", "helper", "story", "host");

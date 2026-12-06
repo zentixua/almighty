@@ -20,7 +20,7 @@ paths:
 - Store pages are assembled from `docs/store/description.md` and `description.ru.md` by `scripts/store.py` (CI `--check`).
 - `plugin/almighty/skills/` is generated from the notes in `src/main/resources/data/almighty/almighty/notes/` and
   `gm/base.md` by `scripts/export_skills.py` (CI `--check`): edit the notes, then run it.
-- `gm/base.md` is byte-stable (the runner's cached prefix); `NotesTest.basePinned` pins its hash: change it only after
-  the paper measurement and the live one (`tools/live`) ran on it. No shipped text withholds an action by its kind
+- `gm/base.md` is byte-stable (every mind's system prompt, read by the host at `notes/almighty/base.md`); `NotesTest.basePinned`
+  pins its hash: the base is accepted by the paper measurement and the live one (`tools/live`), never by a replay. No shipped text withholds an action by its kind
   (`NotesTest.noShippedTextWithholdsByKind`). Details: [knowledge.md](../../docs/architecture/knowledge.md).
 - `docs/guide/tools.md` is generated from `tools.json` by `scripts/gen_tools_md.py`.

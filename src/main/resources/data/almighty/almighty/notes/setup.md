@@ -17,8 +17,8 @@ act within the server's rights as a sensible newcomer would, without asking anyo
   - Write the house norms with the owner's ticket: `file {action: "write", path: "norms.md", text, for}`. Use a few of the owner's
     own sentences, lightly cleaned, and keep any end time they gave. This applies at once and can be undone.
   - Pick the profile that fits: `creative-friends`, `survival-friends`, `rp`, `minigames`, `public`, `skyblock`
-    (`call file {action: "read", path: "world.toml"}` shows the current one). Propose it with the owner's ticket:
-    `call file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`, the current name too when it
+    (`file {action: "read", path: "world.toml"}` shows the current one). Propose it for the owner:
+    `file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`, the current name too when it
     already fits: setup ends only with this choice, never with the norms alone.
 - A profile that only narrows applies at once. One that lets anyone do more comes back `pending`: the server shows the
   owner its own summary of what changes, and the owner applies it with a click. Say in one line that it is waiting for
@@ -37,8 +37,9 @@ act within the server's rights as a sensible newcomer would, without asking anyo
 ## Later
 The owner changes the norms with one sentence at any time (the character says how).
 - When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
-  owner's ticket: `call grant {kind, role: member|builder|admin, until: "06:00" | "tonight" | duration: "3h" |
-  always: true, for}` (`kind`: an effect kind such as `world.explosive`, or a method node such as `web.read`). From the
+  owner's `for`: `file {action: "write", path: "rights/lifts/<kind>", text: "{\"role\": \"member\", \"until\":
+  \"tonight\"}", for}` (`role`: member, builder or admin; `until` "06:00" or "tonight", or `duration` "3h", or
+  `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a method node such as `web.read`). From the
   owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
   your own initiative it waits for the owner's click. Harm to others, the world's rules, server administration and
   code are never lifted this way. Profiles and norms are never

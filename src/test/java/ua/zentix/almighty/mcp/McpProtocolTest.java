@@ -266,13 +266,13 @@ class McpProtocolTest {
         assertEquals(b.answer, JsonParser.parseString(content.get(1).getAsJsonObject().get("text").getAsString()), "the JSON block is the whole result");
         assertFalse(r.has("structuredContent"), "Codex would show only structuredContent and drop the summary and images");
 
-        assertEquals("2 events (1 chat, 1 gm); 1 addressed to an agent: check its agent field and ticket; next after = 8.",
+        assertEquals("2 events (1 chat, 1 gm); 1 addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither); next after = 8.",
                 Brief.of("events", JsonParser.parseString("{\"boot\":\"b\",\"next\":8,\"dropped\":0,\"events\":[{\"type\":\"chat\",\"addressed\":false},"
                         + "{\"type\":\"gm\",\"addressed\":true}]}")));
         assertEquals("No new events; next after = 3.", Brief.of("events", JsonParser.parseString("{\"next\":3,\"events\":[]}")));
         assertEquals("1 of 2 commands failed (first: kill Bob); see errors and needs_level.", Brief.of("command", JsonParser.parseString(
                 "[{\"command\":\"time set day\",\"ok\":true},{\"command\":\"kill Bob\",\"ok\":false,\"needs_level\":2}]")));
-        assertEquals("build job 4: running; still going: job {id: 4, wait: 30}.", Brief.of("build", JsonParser.parseString(
+        assertEquals("build job 4: running; still going: job {id: 4, wait: 5}.", Brief.of("build", JsonParser.parseString(
                 "{\"id\":4,\"kind\":\"build\",\"state\":\"running\"}")));
         assertEquals("3 entities: 2 zombie, 1 skeleton.", Brief.of("entities", JsonParser.parseString(
                 "{\"total\":3,\"by_type\":{\"minecraft:zombie\":2,\"minecraft:skeleton\":1},\"nearest\":[]}")));

@@ -123,6 +123,10 @@ class ScopesTest {
     void pathsAreNamesBelowARoot() throws RpcException {
         assertEquals("agent:gm/war", ScopePaths.resolve("agent:gm", "war"));
         assertEquals("mind:x/war", ScopePaths.resolve("agent:gm", "mind:x/war"), "absolute");
+        // Mind names are lowercase (the scope tool's examples name Pete's companion so): a capital reaches the same tree;
+        // an agent's root and the names below a root keep their case.
+        assertEquals("mind:companion-pete/War", ScopePaths.resolve("agent:gm", "mind:Companion-Pete/War"));
+        assertEquals("agent:GM/war", ScopePaths.resolve("agent:gm", "agent:GM/war"));
         for (String bad : new String[] {"", "war//b", "../x", "war/b c", "evil:x/war", "a/b/c/d/e/f/g"}) {
             assertThrows(RpcException.class, () -> ScopePaths.resolve("agent:gm", bad), bad);
         }

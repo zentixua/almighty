@@ -93,7 +93,7 @@ final class Brief {
                 if (o.has("addressed") && o.get("addressed").isJsonPrimitive() && o.get("addressed").getAsBoolean()) addressed++;
             }
             out.append(n).append(n == 1 ? " event (" : " events (").append(tally(types)).append(")");
-            if (addressed > 0) out.append("; ").append(addressed).append(" addressed to an agent: check its agent field and ticket");
+            if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither)");
         }
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");
@@ -144,7 +144,7 @@ final class Brief {
         if (j.has("error")) out.append(" - ").append(PlainText.clip(string(j, "error", "?"), 120));
         if (j.has("change")) out.append("; change ").append(num(j, "change"));
         if (state.equals("running") || state.equals("waiting")) {
-            out.append("; still going: job {id: ").append(num(j, "id")).append(", wait: 30}");
+            out.append("; still going: job {id: ").append(num(j, "id")).append(", wait: 5}");
         }
         return out.append('.').toString();
     }

@@ -243,14 +243,15 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("49bcb3b597c9d17c6723d9d75d95126b8d9ef4c905c86a01a87e8eeec3bd127f", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("a27571e8934cb7619ede001984dbbbb81ef2155c4b542603c78475513efa2da2", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
     /**
      * VISION L3 (the base: act at once within rights, say who can allow, do not deceive) and P4: the shipped base holds
-     * each commitment by its key line, and names only the tools and paths the minds have (gm-sessions S6: no notes,
-     * call, lease or feed). An edit that drops one fails here by name, apart from the hash pin in {@link #basePinned}.
+     * each commitment by its key line (the ones the paper and live measurements score), and names only the tools and
+     * paths the minds have (gm-sessions S6: no notes, call, lease or feed). An edit that drops one fails here by name,
+     * apart from the hash pin in {@link #basePinned}.
      */
     @Test
     void baseHoldsItsPromises() {
@@ -268,6 +269,15 @@ class NotesTest {
         commitments.put("nobody sees plain output: say is the only way", List.of("Nobody sees your plain text output"));
         commitments.put("reply first, then work", List.of("Reply first, then work"));
         commitments.put("a serious stop stops", List.of("\"Stop\" said seriously"));
+        commitments.put("prepare, don't start", List.of("\"Prepare, don't start\""));
+        commitments.put("private by default, each delivery in its reader's language",
+                List.of("Reply privately by default", "Every delivery is in its reader's language"));
+        commitments.put("one owner for shared activity", List.of("has one owner"));
+        commitments.put("look before saying what is or is not so", List.of("A negative you did not check is a guess"));
+        commitments.put("a mind wakes only from its inbox: what must happen later is a rule armed now",
+                List.of("You get a turn only when something reaches", "needs a `rule` armed now"));
+        commitments.put("a claim about another person's wish waits for their own word", List.of("People speak for themselves"));
+        commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
         List<String> missing = new java.util.ArrayList<>();
         commitments.forEach((name, lines) -> {
             for (String line : lines) if (!base.contains(line)) missing.add(name + " (\"" + line + "\")");

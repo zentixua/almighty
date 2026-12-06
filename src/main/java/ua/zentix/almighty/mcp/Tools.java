@@ -68,17 +68,17 @@ public final class Tools {
      * rights (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends
      * them a receipt.
      */
-    public static final String FOR = "The person you act for (a player name). The call is then limited to what that person may do as well "
-            + "as what you may do; act for the person whose line you are serving (it works while their line to you is under "
-            + "30 minutes old). An agent that is not a mind passes the ticket of the person's line instead. Without it the call "
-            + "runs with your own rights (status shows them).";
+    public static final String FOR = "The person you act for (a player name): the one whose line you are serving. The call is then "
+            + "limited to what that person may do as well as what you may do, and they get its receipt; it works while their line "
+            + "to you is under 30 minutes old. An agent that is not a mind passes the ticket of the person's line instead. Without "
+            + "it the call runs with your own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
-    public static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
+    public static final String SUMMARY = "With for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
             + " characters) of what this call does, in the player's words and language, e.g. \"snow over your base\". The "
-            + "player sees it in quotes, marked as your words, in their confirmation and receipt, always beside the server's own "
-            + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "
-            + "own words (its name, \"what runs\", \"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
+            + "player sees it in quotes, as your words, beside the server's own description of what runs in their confirmation "
+            + "and receipt; formatting is dropped, and a summary that imitates the server's own words (its name, \"what runs\", "
+            + "\"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
 
     /**
      * As S6: {@code for} and {@code summary} are advertised on the tools with effects only (a read acts with the
@@ -137,7 +137,7 @@ public final class Tools {
     private static JsonObject act() {
         return JsonParser.parseString("""
                 {"name": "act", "title": "Act in the world",
-                 "description": "Change the world. kind command: commands (list of strings). kind build: ops (fill/set/layers) or undo (job id). kind say: text, to (player names). Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
+                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers) or undo (a job id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
                  "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
                  "inputSchema": {"type": "object", "properties": {
                    "kind": {"type": "string", "enum": ["command", "build", "say"]},

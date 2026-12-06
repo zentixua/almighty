@@ -39,9 +39,13 @@ message there (chat carries its player). Tests of a mod without a build for the 
 (`runGameTestServer` → Loom's `runGametest`) writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits
 with the number of failed tests, as NeoForge's.
 
-CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then build, unit tests and GameTest for every
-node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
-тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
+CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once and, beside it, build, unit tests and GameTest
+for every node in parallel (`versions/*`), each node in one Gradle run with the configuration cache (so its unit tests
+run while its GameTest server does) and `~/.gradle` cached by `gradle/actions/setup-gradle` (written by `main`, read
+by PRs); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
+of them. A PR that changes only files the Gradle build never reads (the `plan` job's list: docs, `mcp/`, `plugin/`,
+`tools/`, `scripts/`, `.claude/`, top-level `*.md`) skips the node jobs and passes on the toolkit; any other path
+builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the

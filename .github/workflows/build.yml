@@ -1,5 +1,5 @@
-# GM toolkit (Python, Node), then for every Stonecutter node (versions/<node>: game version and loader) the mod build,
-# unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
+# GM toolkit (Python, Node) and, side by side, for every Stonecutter node (versions/<node>: game version and loader)
+# the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
 # load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
 # then a GitHub release v<mod_version> with every node's jar, the gate file and notes from
 # docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
@@ -27,12 +27,43 @@ permissions:
   contents: read
 
 jobs:
+  # What to build: the node list, and whether the mod needs building at all. A pull request that touches only files
+  # the Gradle build never reads (docs, the Python and Node tools, the plugin, agent files) skips the node jobs, and
+  # "Сборка и тесты" passes on the toolkit alone; any other file, a push to main and a manual run build every node.
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      nodes: ${{ steps.plan.outputs.nodes }}
+      mod: ${{ steps.plan.outputs.mod }}
+    steps:
+      # Depth 2: a pull request's merge commit and its first parent, the base it merges into.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Nodes and changed files
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "nodes=$(ls versions | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+          mod=true
+          if [ "$EVENT" = pull_request ]; then
+            # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
+            # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
+            # build input is never skipped.
+            outside='^(docs/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/publish\.yml$|[^/]+\.md$)'
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed"; then mod=false; fi
+            { echo "Mod build: $mod. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "mod=$mod" >> "$GITHUB_OUTPUT"
+
   toolkit:
     name: GM toolkit
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      nodes: ${{ steps.nodes.outputs.nodes }}
     steps:
       - uses: actions/checkout@v5
 
@@ -54,24 +85,24 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/gm/host/package-lock.json
 
       - name: GM host (mcp/gm/host)
         working-directory: mcp/gm/host
         run: npm ci && npm test
 
-      - name: Nodes (versions/*)
-        id: nodes
-        run: echo "nodes=$(ls versions | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
-
+  # Starts beside the toolkit, not after it: the nodes need only the plan.
   build:
     name: ${{ matrix.node }}
-    needs: toolkit
+    needs: plan
+    if: needs.plan.outputs.mod == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        node: ${{ fromJSON(needs.toolkit.outputs.nodes) }}
+        node: ${{ fromJSON(needs.plan.outputs.nodes) }}
     steps:
       - uses: actions/checkout@v5
 
@@ -83,21 +114,23 @@ jobs:
             21
             25
 
+      # ~/.gradle (dependencies, the build cache, NeoForm's and Loom's Minecraft artifacts): written by main, read by PRs.
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Build and unit tests
-        run: ./gradlew :${{ matrix.node }}:build --console=plain
+      # One Gradle run for the jar, the unit tests and GameTest: configured once, and with the configuration cache
+      # Gradle runs independent tasks of one project side by side, so the unit tests run while the GameTest server
+      # does. Configure on demand leaves the other nodes unconfigured.
+      - name: Build, unit tests and GameTest
+        run: |
+          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer \
+            --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
+          grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
       - uses: actions/upload-artifact@v6
         with:
           name: almighty-${{ matrix.node }}
           path: versions/${{ matrix.node }}/build/libs/*.jar
           if-no-files-found: error
-
-      - name: GameTest
-        run: |
-          ./gradlew :${{ matrix.node }}:runGameTestServer --console=plain
-          grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
 
       - name: Reports on failure
         if: failure()
@@ -109,15 +142,23 @@ jobs:
             run/${{ matrix.node }}/gametest/logs/
           if-no-files-found: ignore
 
-  # One required check for branch protection, whatever the node list.
+  # One required check for branch protection, whatever the node list: the plan, the toolkit and every node (the nodes
+  # skipped only when the plan found nothing the Gradle build reads).
   checks:
     name: Сборка и тесты
-    needs: [toolkit, build]
+    needs: [plan, toolkit, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          [ "${{ needs.toolkit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          MOD: ${{ needs.plan.outputs.mod }}
+          TOOLKIT: ${{ needs.toolkit.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT build=$BUILD"
+          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] &&
+            { [ "$BUILD" = success ] || { [ "$MOD" = false ] && [ "$BUILD" = skipped ]; }; }
 
   # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the
   # last release; tools/live/README.md, "Release load gate"): the release's own NeoForge 1.21.1 jar on a real dedicated

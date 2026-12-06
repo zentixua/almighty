@@ -208,10 +208,10 @@ class Sampler(threading.Thread):
 class HostProc:
     """The real GM host (mcp/gm/host, built with `npm run build`) as a child process: `node dist/src/main.js` itself,
     so a SIGKILL hits the host and nothing between. Its settings file is written into the state directory: the server's
-    bridge and host-agent token, `default_model`, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host) and the
-    local control socket (check 2's `/compact`). LIVE_GM_CPUS pins it (taskset), apart from the server."""
+    bridge and host-agent token, `default_model`, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host), the
+    local control socket (check 2's `/compact`) and, for the load gate, `stub_claude` (stub minds, no model). LIVE_GM_CPUS pins it (taskset), apart from the server."""
 
-    def __init__(self, state_dir, model="opus", effort=None, max_live=None):
+    def __init__(self, state_dir, model="opus", effort=None, max_live=None, stub_ms=0):
         self.state_dir = state_dir
         self.p = None
         # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
@@ -222,6 +222,8 @@ class HostProc:
             cfg["effort"] = effort
         if max_live is not None:
             cfg["max_live"] = max_live
+        if stub_ms:
+            cfg["stub_claude"] = stub_ms   # the load gate: every mind on the host's stub, no model
         os.makedirs(state_dir, exist_ok=True)
         self.config = os.path.join(state_dir, "host.json")
         json.dump(cfg, open(self.config, "w"), indent=1)

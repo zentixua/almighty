@@ -8,6 +8,7 @@ import { Bridge } from './bridge.js';
 import { authMode, loadConfig, readToken } from './config.js';
 import { serveControl } from './control.js';
 import { Host } from './host.js';
+import { stubClaude } from './stub.js';
 import { Store } from './state.js';
 
 async function main() {
@@ -43,9 +44,12 @@ async function main() {
   }
 
   const store = new Store(cfg.state_dir);
-  const host = new Host(cfg, bridge, query, store);
-  store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth });
-  console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, models paid with ${auth}`);
+  // stub_claude: the release load gate's minds, no model (stub.ts); never a default.
+  const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store);
+  store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,
+    stub_claude: cfg.stub_claude });
+  const paid = cfg.stub_claude > 0 ? `STUB minds (no model, ${cfg.stub_claude} ms a turn)` : `models paid with ${auth}`;
+  console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);
   const control = cfg.control_socket ? await serveControl(cfg.control_socket, host) : undefined;
   let bye = false;
   const stop = async () => {

@@ -43,6 +43,9 @@ worker = "host"
 # A local control socket ({"compact": "<mind>"} per line; README, "Control socket"); empty = none.
 control_socket = ""
 
+# Test runs only (the release load gate): > 0 runs every mind on the stub, no model, answering after this many ms.
+stub_claude = 0
+
 # The mod names models by family; these are the ids Claude Code starts with.
 [models]
 opus = "claude-opus-5-5"

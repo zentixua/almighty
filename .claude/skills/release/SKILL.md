@@ -16,7 +16,10 @@ the `store-pages` skill.
    the release needs; it costs money, so say what it cost) and put its numbers into `docs/releases/<version>.md`.
 4. Merge into `main`, then run the `build` workflow on `main` with `release=true`
    (`gh api -X POST repos/zentixua/almighty/actions/workflows/build.yml/dispatches -f ref=main -f inputs[release]=true`).
-   Once the checks pass, the workflow releases `v<version>` with every node's jar and the notes.
+   Once the checks and the load gate pass (job "Нагрузочный тест": stub minds, 10/50/100 bot players and 10 with the
+   host killed, against the last release's `loadtest.json`; `tools/live/README.md`, "Release load gate"), the
+   workflow releases `v<version>` with every node's jar, `loadtest.json` and the notes followed by the gate's table.
+   A failed gate: read the `loadtest-runs` artifact, fix, and run the release again.
 5. open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at
    once). Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins
    here.

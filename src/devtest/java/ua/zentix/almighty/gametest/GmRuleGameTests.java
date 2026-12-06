@@ -605,14 +605,15 @@ public final class GmRuleGameTests {
         java.nio.file.Path file = gm.rulesDir().resolve("slow-file.json");
         java.nio.file.Files.deleteIfExists(file);
         // The folder is read at most every 2 s of wall-clock time, while an idle GameTest server runs ticks unthrottled:
-        // the timeout is the reload tests' (RELOAD_TICKS). Four fills of 1024 air blocks with air above the floor:
-        // nothing changes, each tick costs well past 0.1 ms.
-        BlockPos a = h.absolutePos(new BlockPos(0, 6, 0)), b = h.absolutePos(new BlockPos(15, 9, 15));
+        // the timeout is the reload tests' (RELOAD_TICKS). Eight fills of 32,768 air blocks with air above the floor, in
+        // the test's own chunk column: nothing changes, and each tick costs well past 0.1 ms on any machine (four fills
+        // of 1,024 blocks were under it on a fast CI runner for 26.3, so no rule.slow came).
+        BlockPos a = h.absolutePos(new BlockPos(0, 6, 0)), b = h.absolutePos(new BlockPos(15, 133, 15));
         String fill = "{\"command\": \"fill " + a.getX() + " " + a.getY() + " " + a.getZ() + " " + b.getX() + " " + b.getY() + " " + b.getZ()
                 + " minecraft:air replace minecraft:air\"}";
         java.nio.file.Files.createDirectories(file.getParent());
         java.nio.file.Files.writeString(file, "{\"name\": \"slow-file\", \"on\": \"tick:1\", \"budget_ms\": 0.1, \"then\": ["
-                + String.join(", ", fill, fill, fill, fill) + "]}");
+                + String.join(", ", java.util.Collections.nCopies(8, fill)) + "]}");
         Runnable cleanup = () -> {
             try {
                 java.nio.file.Files.deleteIfExists(file);

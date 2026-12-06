@@ -21,12 +21,15 @@ import java.util.Set;
  * {@code assets/almighty/mcp/tools.json}, the one source for every harness; and
  * how each tool call becomes one bridge method call, with the argument checks the Python adapter made (the bridge
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
- * Few levers: 14 tools reach every bridge method; {@code call} reaches any of them as is.
+ * The 15 tools of the gm-sessions surface (S6): nine world tools and the six mechanisms. Methods no tool reaches stay
+ * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
+ * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}) and a {@code view}
+ * kind ({@code web}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
-    /** The compact profile for small-context local models: the rest through notes (skills) and {@code call}. */
-    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "notes", "call");
+    /** The compact profile for small-context local models: the rest through files (the manual, skills). */
+    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file");
 
     private static final Map<String, JsonObject> FULL = load();
 
@@ -49,7 +52,7 @@ public final class Tools {
             Map<String, JsonObject> out = new LinkedHashMap<>();
             for (JsonElement e : root.getAsJsonArray("tools")) {
                 JsonObject tool = e.getAsJsonObject();
-                withFor(tool);
+                if (!readOnlyTool(tool)) withFor(tool);
                 out.put(tool.get("name").getAsString(), tool);
             }
             return out;
@@ -59,24 +62,32 @@ public final class Tools {
     }
 
     /**
-     * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the ticket of the
-     * player's message the call answers. The server then acts with that player's rights (capped by the agent's
-     * ceiling), asks that player first only for what the owner listed in confirm_first, and sends the player a receipt.
+     * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the person the call is
+     * made for. A mind names the person (gm-sessions C4: the server resolves it to their line delivered to that mind,
+     * else refuses); another agent passes the ticket of the person's line. The server then acts with that person's
+     * rights (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends
+     * them a receipt.
      */
-    public static final String FOR = "Ticket of the player's message this call answers (the ticket field of an addressed event): "
-            + "the server then acts with that player's rights, asks them to confirm what cannot be undone and tells them "
-            + "it was done. Without it the call runs with your own rights when unasked (your trust floor; status shows them).";
+    public static final String FOR = "The person you act for (a player name): the one whose line you are serving. The call is then "
+            + "limited to what that person may do as well as what you may do, and they get its receipt; it works while their line "
+            + "to you is under 30 minutes old. An agent that is not a mind passes the ticket of the person's line instead. Without "
+            + "it the call runs with your own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
-    public static final String SUMMARY = "Pass with for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
+    public static final String SUMMARY = "With for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
             + " characters) of what this call does, in the player's words and language, e.g. \"snow over your base\". The "
-            + "player sees it in quotes, marked as your words, in their confirmation and receipt, always beside the server's own "
-            + "description of what runs; formatting, brackets and quotes are dropped, and a summary that spells the server's "
-            + "own words (its name, \"what runs\", \"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
+            + "player sees it in quotes, as your words, beside the server's own description of what runs in their confirmation "
+            + "and receipt; formatting is dropped, and a summary that imitates the server's own words (its name, \"what runs\", "
+            + "\"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
 
-    /** Every tool also takes {@code lease}: the request a worker holds (scaling X2). */
-    public static final String LEASE = "The lease of the request you work on (events request take): the call acts only for that "
-            + "request's player, as with for and their ticket; a for of another player is refused. Calls with a lease that ended are refused.";
+    /**
+     * As S6: {@code for} and {@code summary} are advertised on the tools with effects only (a read acts with the
+     * caller's rights; the route still passes a {@code for} given to one through).
+     */
+    static boolean readOnlyTool(JsonObject tool) {
+        JsonObject a = tool.getAsJsonObject("annotations");
+        return a != null && a.has("readOnlyHint") && a.get("readOnlyHint").getAsBoolean();
+    }
 
     private static void withFor(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
@@ -84,10 +95,6 @@ public final class Tools {
         f.addProperty("type", "string");
         f.addProperty("description", FOR);
         props.add("for", f);
-        JsonObject l = new JsonObject();
-        l.addProperty("type", "string");
-        l.addProperty("description", LEASE);
-        props.add("lease", l);
         JsonObject s = new JsonObject();
         s.addProperty("type", "string");
         s.addProperty("description", SUMMARY);
@@ -122,7 +129,7 @@ public final class Tools {
         JsonObject t = tool.deepCopy();
         String d = t.get("description").getAsString();
         int dot = d.indexOf(". ");
-        t.addProperty("description", (dot > 0 ? d.substring(0, dot + 1) : d) + " Details: the notes tool.");
+        t.addProperty("description", (dot > 0 ? d.substring(0, dot + 1) : d) + " Details: the manual, file {action: \"list\", path: \"notes/almighty/\"}.");
         return t;
     }
 
@@ -130,7 +137,7 @@ public final class Tools {
     private static JsonObject act() {
         return JsonParser.parseString("""
                 {"name": "act", "title": "Act in the world",
-                 "description": "Change the world. kind command: commands (list of strings). kind build: ops (fill/set/layers) or undo (job id). kind say: text, to (player names). Details: notes {id: \\"almighty:game_master\\"}.",
+                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers) or undo (a job id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
                  "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
                  "inputSchema": {"type": "object", "properties": {
                    "kind": {"type": "string", "enum": ["command", "build", "say"]},
@@ -142,25 +149,20 @@ public final class Tools {
 
     /**
      * The bridge call for a tool call; {@link ToolError} for arguments the tool does not take. {@code for} and
-     * {@code summary} go through to the bridge call as is (for {@code call}, unless its params carry their own).
+     * {@code summary} go through to the bridge call as is.
      */
     public static Call route(String name, JsonObject args) throws ToolError {
         JsonObject rest = args == null ? new JsonObject() : args.deepCopy();
         JsonElement ticket = rest.remove("for");
         if (ticket != null && !ticket.isJsonNull() && !(ticket.isJsonPrimitive() && ticket.getAsJsonPrimitive().isString())) {
-            throw new ToolError(name + ": for is the ticket string of a player's message");
+            throw new ToolError(name + ": for is the name of the person you act for");
         }
         JsonElement summary = rest.remove(ua.zentix.almighty.policy.Summary.PARAM);
         if (summary != null && !summary.isJsonNull() && !(summary.isJsonPrimitive() && summary.getAsJsonPrimitive().isString())) {
             throw new ToolError(name + ": summary is a short phrase");
         }
-        JsonElement lease = rest.remove("lease");
-        if (lease != null && !lease.isJsonNull() && !(lease.isJsonPrimitive() && lease.getAsJsonPrimitive().isString())) {
-            throw new ToolError(name + ": lease is the lease string of a request you took");
-        }
         Call c = routeTool(name, rest);
         if (ticket != null && !ticket.isJsonNull() && !c.params().has("for")) c.params().add("for", ticket);
-        if (lease != null && !lease.isJsonNull() && !c.params().has("lease")) c.params().add("lease", lease);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);
         }
@@ -193,9 +195,9 @@ public final class Tools {
                         "override", a.get("override"));
             }
             case "say" -> {
-                a.allow("text", "component", "to", "style", "done", "ask", "keep_private");
-                yield call("say", "text", a.get("text"), "component", a.get("component"), "to", a.get("to"), "style", a.get("style"),
-                        "done", a.get("done"), "ask", a.get("ask"), "keep_private", a.get("keep_private"));
+                a.allow("deliveries");
+                a.need("deliveries");
+                yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
                 a.allow("code", "name", "args", "timeout_ms");
@@ -204,10 +206,8 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("after", "wait", "limit", "mine", "request", "lane", "note", "worker", "keep_private");
-                if (a.has("request")) yield request(a);
-                a.only("events", "lane", "note", "worker", "keep_private");
-                yield call("events", "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"), "mine", a.get("mine"));
+                a.allow("streams", "after", "wait", "limit");
+                yield call("events", "streams", a.get("streams"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
             }
             case "view" -> view(a);
             case "build" -> {
@@ -240,44 +240,28 @@ public final class Tools {
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"));
             }
             case "bot" -> bot(a);
-            case "notes" -> {
-                a.allow("id", "query", "kind", "text", "offset", "limit", "memory", "keep_private", "project", "share", "players", "everyone");
-                int memory = (a.has("memory") ? 1 : 0) + (a.has("keep_private") ? 1 : 0) + (a.has("project") ? 1 : 0) + (a.has("share") ? 1 : 0);
-                if (memory > 1) throw new ToolError("notes: one of memory, keep_private, project or share at a time");
-                if (a.has("share")) {
-                    a.only("notes share", "id", "query", "kind", "text", "offset", "limit");
-                    yield call("memory.share", "text", a.get("share"), "players", a.get("players"), "everyone", a.get("everyone"));
-                }
-                a.only("notes", "players", "everyone");
-                if (a.has("memory")) {
-                    a.only("notes memory", "id", "query", "kind", "text", "offset");
-                    yield call("memory.search", "query", a.get("memory"), "limit", a.get("limit"));
-                }
-                if (a.has("keep_private")) {
-                    a.only("notes keep_private", "id", "query", "kind", "text", "offset", "limit");
-                    yield call("memory.keep_private", "kind", a.get("keep_private"));
-                }
-                if (a.has("project")) {
-                    a.only("notes project", "id", "query", "kind", "offset", "limit");
-                    a.need("text");
-                    yield call("memory.project", "name", a.get("project"), "text", a.get("text"));
-                }
-                if (a.has("text")) {
-                    a.need("id");
-                    a.only("notes write", "query", "kind", "offset", "limit");
-                }
-                // Paging only applies to searches (as in the adapter): with id alone, offset and limit are dropped.
-                boolean search = a.has("query") || a.has("kind");
-                JsonElement offset = search && a.has("offset") && a.get("offset").getAsDouble() != 0 ? a.get("offset") : null;
-                yield call("notes", "id", a.get("id"), "query", a.get("query"), "kind", a.get("kind"), "text", a.get("text"),
-                        "offset", offset, "limit", search ? a.get("limit") : null);
-            }
-            case "call" -> {
-                a.allow("method", "params");
-                a.need("method");
-                JsonElement params = a.get("params");
-                if (params != null && !params.isJsonObject()) throw new ToolError("call: params must be an object");
-                yield new Call(a.get("method").getAsString(), params == null ? new JsonObject() : params.getAsJsonObject().deepCopy());
+            case "scope" -> scope(a);
+            case "mind" -> mind(a);
+            case "file" -> {
+                // WP5: one tool over the file tree; each action takes only its own arguments.
+                a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
+                String action = a.string("action", "list");
+                Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
+                        "list", List.of("path"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
+                        "purge", List.of("path"));
+                if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");
+                List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));
+                not.removeAll(takes.get(action));
+                a.only("file " + action, not.toArray(String[]::new));
+                if (!action.equals("list") && !action.equals("search")) a.need("path");
+                if (action.equals("write")) a.need("text");
+                if (action.equals("search")) a.need("query");
+                Call lever = fileLever(action, a);
+                if (lever != null) yield lever;
+                JsonObject p = new JsonObject();
+                p.addProperty("action", action);
+                for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k));
+                yield new Call("file", p);
             }
             case "act" -> {
                 a.allow("kind", "commands", "ops", "undo", "text", "to", "dimension");
@@ -295,7 +279,19 @@ public final class Tools {
                     }
                     case "say" -> {
                         a.only("act say", "commands", "ops", "undo", "dimension");
-                        yield call("say", "text", a.get("text"), "to", a.get("to"));
+                        // One delivery per player named, else one to everyone online.
+                        JsonArray deliveries = new JsonArray();
+                        JsonElement to = a.get("to");
+                        java.util.List<String> names = new java.util.ArrayList<>();
+                        if (to instanceof JsonArray list) for (JsonElement n : list) names.add(n.getAsString());
+                        else if (to != null && to.isJsonPrimitive()) names.add(to.getAsString());
+                        for (String n : names.isEmpty() ? java.util.List.of("all") : names) {
+                            JsonObject d = new JsonObject();
+                            d.addProperty("to", "to/" + n);
+                            d.add("text", a.get("text"));
+                            deliveries.add(d);
+                        }
+                        yield call("say", "deliveries", deliveries);
                     }
                     default -> throw new ToolError("act: kind is command, build or say, not " + kind);
                 };
@@ -304,55 +300,30 @@ public final class Tools {
         };
     }
 
-    /** {@code events} with {@code request}: the request queue (scaling X1). */
-    private static Call request(A a) throws ToolError {
-        String action = a.string("request", "take");
-        a.only("events request", "after", "limit", "mine");
-        return switch (action) {
-            case "take" -> {
-                a.only("events request take", "note", "keep_private");
-                yield call("requests.take", "lane", a.get("lane"), "worker", a.get("worker"), "wait", a.get("wait"));
-            }
-            case "heartbeat" -> {
-                a.only("events request heartbeat", "lane", "note", "worker", "wait", "keep_private");
-                yield call("requests.heartbeat");
-            }
-            case "handoff" -> {
-                a.only("events request handoff", "worker", "wait", "keep_private");
-                a.need("lane");
-                yield call("requests.handoff", "lane", a.get("lane"), "note", a.get("note"));
-            }
-            case "done" -> {
-                a.only("events request done", "lane", "note", "worker", "wait");
-                yield call("requests.done", "keep_private", a.get("keep_private"));
-            }
-            default -> throw new ToolError("events: request is take, heartbeat, handoff or done, not '" + action + "'");
-        };
-    }
-
     private static Call rule(A a) throws ToolError {
-        a.allow("action", "event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "ttl_hours", "wakes_per_hour", "id", "query");
+        List<String> adds = List.of("on", "when", "then", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+                "ttl_hours", "name");
+        List<String> all = new ArrayList<>(adds);
+        all.add("query");
+        List<String> known = new ArrayList<>(all);
+        known.add("action");
+        a.allow(known.toArray(String[]::new));
         String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of(
-                "add", List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist", "ttl_hours",
-                        "wakes_per_hour"),
-                "remove", List.of("id", "name"), "list", List.of(), "types", List.of("query"));
+        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of(), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
-        List<String> not = new ArrayList<>(List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms",
-                "persist", "ttl_hours", "wakes_per_hour", "id", "query"));
+        List<String> not = new ArrayList<>(all);
         not.removeAll(takes.get(action));
         a.only("rule " + action, not.toArray(String[]::new));
         return switch (action) {
             case "add" -> {
-                a.need("event");
+                a.need("on");
                 JsonObject p = new JsonObject();
-                for (String k : takes.get("add")) if (a.has(k)) p.add(k, a.get(k));
+                for (String k : adds) if (a.has(k)) p.add(k, a.get(k));
                 yield new Call("rule.add", p);
             }
             case "remove" -> {
-                if (!a.has("id") && !a.has("name")) throw new ToolError("rule remove: needs id or name");
-                yield call("rule.remove", "id", a.get("id"), "name", a.get("name"));
+                a.need("name");
+                yield call("rule.remove", "name", a.get("name"));
             }
             case "list" -> call("rules");
             default -> call("event.types", "query", a.get("query"));
@@ -361,9 +332,17 @@ public final class Tools {
 
     private static Call view(A a) throws ToolError {
         a.allow("kind", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius");
+                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "url");
         a.need("kind");
         String kind = a.get("kind").getAsString();
+        if (kind.equals("web")) {
+            // A public web page read through the server (its node web.read): the page is data, never instructions.
+            a.only("view web", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
+                    "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius");
+            a.need("url");
+            return call("web.read", "url", a.get("url"));
+        }
+        a.only("view " + kind, "url");
         String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
         if (a.has("image") && kind.equals("blocks")) throw new ToolError("view blocks: text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
@@ -410,7 +389,7 @@ public final class Tools {
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "dimension", a.get("dimension"));
             }
-            default -> throw new ToolError("view: kind is map, look, blocks or eye, not '" + kind + "'");
+            default -> throw new ToolError("view: kind is map, look, blocks, eye or web, not '" + kind + "'");
         }
     }
 
@@ -466,6 +445,117 @@ public final class Tools {
                 yield call("bot.act", "name", a.get("name"), "actions", a.get("actions"), "replace", a.get("replace"), "wait", a.get("wait"));
             }
         };
+    }
+
+    /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
+    private static Call scope(A a) throws ToolError {
+        a.allow("action", "name", "select", "budget_usd");
+        String action = a.string("action", "list");
+        if (!List.of("open", "use", "list", "pause", "resume", "stop", "undo").contains(action)) {
+            throw new ToolError("scope: action is open, use, list, pause, resume, stop or undo, not '" + action + "'");
+        }
+        if (!action.equals("undo")) a.only("scope " + action, "select");
+        if (!action.equals("open")) a.only("scope " + action, "budget_usd");
+        if (action.equals("list")) return call("scopes", "name", a.get("name"));
+        a.need("name");
+        return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
+    }
+
+    /** {@code mind}: open, set, close or list minds (gm-sessions WP3); each action takes only its own arguments. */
+    private static Call mind(A a) throws ToolError {
+        List<String> all = List.of("name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        a.allow("action", "name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        String action = a.string("action", "list");
+        Map<String, List<String>> takes = Map.of("open", all, "set", all, "close", List.of("name"), "list", List.of());
+        if (!takes.containsKey(action)) throw new ToolError("mind: action is open, set, close or list, not '" + action + "'");
+        List<String> not = new ArrayList<>(all);
+        not.removeAll(takes.get(action));
+        a.only("mind " + action, not.toArray(String[]::new));
+        if (action.equals("list")) return call("minds");
+        a.need("name");
+        if (action.equals("open")) a.need("brief");
+        JsonObject p = new JsonObject();
+        for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k).deepCopy());
+        return new Call("mind." + action, p);
+    }
+
+    /** The {@code file} paths that are levers of their own method, not files of the tree (gm-sessions WP7). */
+    static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/";
+
+    /**
+     * A {@code file} call on a lever's path, as that lever's own method (so the gate checks that method's rights and
+     * friction, as when it was called by name), or null for an ordinary file:
+     * <ul>
+     * <li>{@code packs/<name>}: a resource pack sent to players ({@code pack}); write the text
+     * {@code {"files": {path: text or {"base64": ..}} | "zip_base64": .., "players"?: "all" or names, "required"?,
+     * "prompt"?}}, an empty text removes it; read and list show the packs.</li>
+     * <li>{@code rights/roles/<player>}: a player's role ({@code role}); write {@code {"role", "duration"? | "until"?}},
+     * an empty text clears it. As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
+     * <li>{@code rights/lifts/<kind>}: a time-bound lift of an effect kind or method node for a role and up
+     * ({@code grant}); write {@code {"role", "until" | "duration" | "always"}}.</li>
+     * </ul>
+     * Only write (and for packs read and list) is a lever here: their undo is the change's ({@code build {undo_change}}).
+     * Own code: these methods have their own rights and friction (the owner's approval of a role or a lift, the pack's
+     * content checks), so a path here is routed to them rather than becoming a stored file the gate would read as one.
+     */
+    private static Call fileLever(String action, A a) throws ToolError {
+        String path = a.has("path") ? a.get("path").getAsString().strip() : "";
+        String lever = path.startsWith(PACKS) || path.equals("packs") ? PACKS : path.startsWith(ROLES) ? ROLES : path.startsWith(LIFTS) ? LIFTS : null;
+        if (lever == null) return null;
+        String name = path.length() > lever.length() ? path.substring(lever.length()) : "";
+        if (lever.equals(PACKS) && (action.equals("list") || action.equals("read"))) return call("pack", "action", new com.google.gson.JsonPrimitive("list"));
+        if (!action.equals("write")) {
+            throw new ToolError("file: " + lever + " is written only (" + (lever.equals(PACKS) ? "read and list show the packs; " : "")
+                    + "undo a write with build {undo_change} from its receipt)");
+        }
+        if (name.isEmpty() || name.contains("/")) throw new ToolError("file: " + lever + "<name>, one name");
+        a.only("file write " + lever, "base", "readers", "writers", "subject");
+        String text = a.get("text").getAsString();
+        JsonObject body;
+        if (text.isBlank()) body = null;
+        else {
+            JsonElement parsed;
+            try {
+                parsed = JsonParser.parseString(text);
+            } catch (com.google.gson.JsonParseException e) {
+                throw new ToolError("file: " + path + ": the text is a JSON object (" + e.getMessage() + ")");
+            }
+            if (!parsed.isJsonObject()) throw new ToolError("file: " + path + ": the text is a JSON object");
+            body = parsed.getAsJsonObject();
+        }
+        JsonObject p = new JsonObject();
+        switch (lever) {
+            case PACKS -> {
+                p.addProperty("name", name);
+                if (body == null) {
+                    p.addProperty("action", "remove");
+                    return new Call("pack", p);
+                }
+                p.addProperty("action", "add");
+                takeOnly(path, body, p, "files", "zip_base64", "players", "required", "prompt");
+                return new Call("pack", p);
+            }
+            case ROLES -> {
+                p.addProperty("player", name);
+                if (body == null) p.addProperty("role", "clear");
+                else takeOnly(path, body, p, "role", "duration", "until");
+                return new Call("role", p);
+            }
+            default -> {
+                if (body == null) throw new ToolError("file: " + path + ": a lift ends at its time (the owner clears it sooner); write {\"role\", \"until\"}");
+                p.addProperty("kind", name);
+                takeOnly(path, body, p, "role", "until", "duration", "always");
+                return new Call("grant", p);
+            }
+        }
+    }
+
+    private static void takeOnly(String path, JsonObject body, JsonObject into, String... keys) throws ToolError {
+        Set<String> ok = Set.of(keys);
+        for (String k : body.keySet()) {
+            if (!ok.contains(k)) throw new ToolError("file: " + path + ": the text takes " + String.join(", ", keys) + ", not " + k);
+            into.add(k, body.get(k).deepCopy());
+        }
     }
 
     private static JsonObject strip(JsonObject args, String... keys) {

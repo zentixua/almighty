@@ -106,7 +106,7 @@ public final class Ticks {
             if (ms > GmConfig.LAG_MS.get()) {
                 JsonObject d = new JsonObject();
                 d.addProperty("ms", ms);
-                gm.feed().add("lag", d);
+                gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag", d));
             }
         }
         lastTick = now;
@@ -142,7 +142,6 @@ public final class Ticks {
     public void lagUpdate(double mspt, double targetMspt, long now) {
         var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
         if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
-        gm.requests().lagging(lagGuard.lagging());
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
         d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
@@ -157,7 +156,7 @@ public final class Ticks {
             }
             d.addProperty("gm_mobs", mobs);
         }
-        gm.feed().add("lag_guard", d);
+        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag_guard", d));
         LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging()
                         ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
                 d.get("mspt"));

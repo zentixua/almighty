@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Brief X5 (VISION V2, V4): a player's line holds while a worker holds their request, shows their place in line only
- * while the owner's limits hold it back, and never ends in silence where the agent works through requests.
+ * gm-sessions WP3 (VISION V2, V4): a player's line holds while the host has taken their line to a mind, shows their
+ * place only while a hold (busy, budget) keeps it back, and never ends in silence: a line no host took is told.
  */
 class StatusTest {
     private static final long T = 1_000_000;
@@ -16,64 +16,52 @@ class StatusTest {
         return new Status.Shown(Status.Line.THINKING, T + Status.HOLD_MS);
     }
 
-    private static Requests.View leased() {
-        return new Requests.View(true, true, 0, 0, null);
+    private static ua.zentix.almighty.mind.Host.Waiting taken() {
+        return new ua.zentix.almighty.mind.Host.Waiting(true, 0, null);
     }
 
-    private static Requests.View queued(long lostAt, int position, String limit) {
-        return new Requests.View(true, false, lostAt, position, limit);
+    private static ua.zentix.almighty.mind.Host.Waiting waiting(int position, String limit) {
+        return new ua.zentix.almighty.mind.Host.Waiting(false, position, limit);
     }
 
     @Test
-    void aHeldRequestKeepsTheLineFarPastTheOldTenSeconds() {
+    void aTakenLineKeepsTheStatusFarPastTheHold() {
         Status.Shown s = thinking();
-        for (long t = T; t < T + 10 * Status.HOLD_MS; t += 500) assertEquals(Status.Outcome.KEEP, Status.step(s, leased(), t));
+        for (long t = T; t < T + 10 * Status.HOLD_MS; t += 500) assertEquals(Status.Outcome.KEEP, Status.step(s, taken(), t));
         assertEquals(Status.Line.THINKING, s.line);
     }
 
     @Test
-    void withoutRequestsTheLineLastsTheHoldThenEndsQuietly() {
+    void withoutALineToAMindTheStatusLastsTheHoldThenEndsQuietly() {
         Status.Shown s = thinking();
         assertEquals(Status.Outcome.KEEP, Status.step(s, null, T + 10_000), "longer than the old 10 s");
         assertEquals(Status.Outcome.END, Status.step(s, null, T + Status.HOLD_MS));
-        Status.Shown legacy = thinking();
-        assertEquals(Status.Outcome.END, Status.step(legacy, new Requests.View(false, false, 0, 0, null), T + Status.HOLD_MS),
-                "an agent that does not work through requests: the old quiet end");
     }
 
     @Test
-    void aPlaceInLineOnlyWhileALimitHolds() {
+    void aPlaceInLineOnlyWhileAHoldKeepsItBack() {
         Status.Shown s = thinking();
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 0, null), T + 1000));
-        assertEquals(Status.Line.THINKING, s.line, "queued with no limit: no place in line");
+        assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(0, null), T + 1000));
+        assertEquals(Status.Line.THINKING, s.line, "not held: no place in line");
         s.dirty = false;
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 3, "workers"), T + 2000));
+        assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(3, "busy"), T + 2000));
         assertEquals(Status.Line.QUEUED, s.line);
         assertEquals(3, s.position);
         assertTrue(s.dirty, "sent at once");
-        // Behind a limit the line holds as long as the limit does.
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 2, "budget"), T + 5 * Status.HOLD_MS));
+        // Behind a hold the line stays as long as the hold does.
+        assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(2, "budget"), T + 5 * Status.HOLD_MS));
         assertEquals(Status.Line.QUEUED_BUDGET, s.line);
         assertEquals(2, s.position);
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 0, null), T + 5 * Status.HOLD_MS + 500));
-        assertEquals(Status.Line.THINKING, s.line, "the limit lifted: thinking again");
-        assertEquals(Status.Outcome.KEEP, Status.step(s, leased(), T + 6 * Status.HOLD_MS));
+        assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(0, null), T + 5 * Status.HOLD_MS + 500));
+        assertEquals(Status.Line.THINKING, s.line, "the hold lifted: thinking again");
+        assertEquals(Status.Outcome.KEEP, Status.step(s, taken(), T + 6 * Status.HOLD_MS));
     }
 
     @Test
-    void aLostLeaseIsToldAfterTheGrace() {
-        Status.Shown s = thinking();
-        long lost = T + 3000;
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(lost, 0, null), lost + Status.LOST_GRACE_MS - 1),
-                "another worker may still take it");
-        assertEquals(Status.Outcome.LOST, Status.step(s, queued(lost, 0, null), lost + Status.LOST_GRACE_MS));
-    }
-
-    @Test
-    void aRequestNobodyTakesIsToldNotDropped() {
+    void aLineNobodyTakesIsToldNotDropped() {
         Status.Shown s = new Status.Shown(Status.Line.ON_IT, T + Status.HOLD_MS);
-        assertEquals(Status.Outcome.KEEP, Status.step(s, queued(0, 0, null), T + Status.HOLD_MS - 1));
-        assertEquals(Status.Outcome.WAITING, Status.step(s, queued(0, 0, null), T + Status.HOLD_MS));
+        assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(0, null), T + Status.HOLD_MS - 1));
+        assertEquals(Status.Outcome.WAITING, Status.step(s, waiting(0, null), T + Status.HOLD_MS));
     }
 
     /** E8.4: the player reads which limit holds them: one line per reason. */

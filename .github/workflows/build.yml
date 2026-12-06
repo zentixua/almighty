@@ -1,7 +1,9 @@
 # GM toolkit (Python, Node), then for every Stonecutter node (versions/<node>: game version and loader) the mod build,
-# unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: checks, the load
-# test gate (stub 10/50/100, and 10 with killed workers) and the radar gate, then a GitHub release v<mod_version> with
-# every node's jar, the gate file and notes from docs/releases/<mod_version>.md followed by the load test's table.
+# unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
+# load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
+# then a GitHub release v<mod_version> with every node's jar, the gate file and notes from
+# docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
+# checks 1-6) is a manual release step, not a job: it costs money.
 name: build
 
 # Each commit is checked once: branches via pull_request (which decides merging), main via push.
@@ -34,12 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: GM runner (mcp/gm/runner)
-        run: python3 -m unittest discover -s mcp/gm/runner/tests
-      - name: Load test analysis (tools/loadtest)
-        run: python3 -m unittest discover -s tools/loadtest/tests
-      - name: Replay labels (tools/replay)
-        run: python3 -m unittest discover -s tools/replay/tests
+      - name: Live measurement scores (tools/live)
+        run: python3 -m unittest discover -s tools/live/tests
 
       - name: Plugin skills match the notes in the jar
         run: python3 scripts/export_skills.py --check
@@ -55,15 +53,11 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
 
-      - name: Chat channel syntax
-        working-directory: mcp/gm/almighty-chat
-        run: node --check almighty-chat.mjs
-
-      - name: Chat routing tests
-        working-directory: mcp/gm/almighty-chat
-        run: node --test
+      - name: GM host (mcp/gm/host)
+        working-directory: mcp/gm/host
+        run: npm ci && npm test
 
       - name: Nodes (versions/*)
         id: nodes
@@ -125,20 +119,24 @@ jobs:
       - run: |
           [ "${{ needs.toolkit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
 
-  # The release gate (VISION Scalability; tools/loadtest): the shipped runner with stub sessions (no model) on a real
-  # dedicated server with 10, 50 and 100 bot players (100: reported, not yet gating), and 10 and 50 on the 26.1.2 Fabric
-  # node (G43: the release ships Fabric and 26.x jars too). Nothing lost, nobody left in silence, TPS held, and no worse
-  # than the last release's gate file (attached to its GitHub release). A real-model run is a manual release step
-  # (tools/loadtest/README.md, "Release").
+  # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the
+  # last release; tools/live/README.md, "Release load gate"): the release's own NeoForge 1.21.1 jar on a real dedicated
+  # server, the real GM host with every mind on its stub (stub_claude: no model, a fixed think time, one say per turn),
+  # N mineflayer players typing /gm lines. Nothing lost, no delivery answered twice, TPS held, and no worse than the
+  # last release's gate file (attached to its GitHub release). 100 players is reported, not yet gating.
   loadtest:
     name: Нагрузочный тест
     needs: checks
     if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 90
+    env:
+      # The server and the GM host on their own cores, as on a real host; the bots are not pinned.
+      LIVE_SERVER_CPUS: 0-1
+      LIVE_GM_CPUS: 2-3
     steps:
       - uses: actions/checkout@v5
-      # 21 last is the default (NeoForge 1.21.1's run.sh starts `java`); the Fabric node's run.sh names Java 25.
+      # 21 last is the default: the NeoForge 1.21.1 server and its installer run on `java`.
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -148,55 +146,40 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - uses: astral-sh/setup-uv@v6
       - uses: actions/download-artifact@v7
         with:
           name: almighty-1.21.1-neoforge
           path: build/libs
-      - uses: actions/download-artifact@v7
-        with:
-          name: almighty-26.1.2-fabric
-          path: build/fabric
-      - name: Bots and server
+      - name: Server, host and bots
         run: |
-          (cd tools/loadtest && npm ci)
+          echo "LIVE_SERVER=$RUNNER_TEMP/live-server" >> "$GITHUB_ENV"
+          export LIVE_SERVER="$RUNNER_TEMP/live-server"
+          (cd tools/live && npm ci)
+          (cd mcp/gm/host && npm ci && npm run build)
           neo=$(sed -n 's/^neo_version=//p' versions/1.21.1-neoforge/gradle.properties)
           curl -fsSLo "$RUNNER_TEMP/installer.jar" "https://maven.neoforged.net/releases/net/neoforged/neoforge/$neo/neoforge-$neo-installer.jar"
-          python3 tools/loadtest/loadtest.py prepare --server "$RUNNER_TEMP/srv" --jar build/libs/*.jar --installer "$RUNNER_TEMP/installer.jar"
-          # G43: the 26.1.2 Fabric node (Fabric's server launcher and the node's Fabric API, downloaded by prepare).
-          python3 tools/loadtest/loadtest.py prepare --server "$RUNNER_TEMP/srv-fabric" --jar build/fabric/*.jar \
-            --loader fabric --mc 26.1.2 --java "$JAVA_HOME_25_X64/bin/java"
-      - name: Stub 10, 50, 100
+          jar=$(ls build/libs/almighty-*+1.21.1-neoforge.jar | grep -v -- -sources)
+          python3 tools/live/server.py prepare --jar "$jar" --installer "$RUNNER_TEMP/installer.jar"
+      - name: Stub 10, 50, 100 and 10 with the host killed
         run: |
+          python3 tools/live/server.py start
+          MC_PORT=25665 BOTS_PORT=25700 node tools/live/bots.js > "$RUNNER_TEMP/bots.out" 2>&1 &
           for n in 10 50 100; do
-            python3 tools/loadtest/loadtest.py run --server "$RUNNER_TEMP/srv" --players $n --tag stub-$n --model stub \
-              --out "$RUNNER_TEMP/runs" --server-cpus 0-1 --gm-cpus 2-3 \
-              || [ $n = 100 ]   # 100 is informative (see Gate): a run that breaks there must not block the release
+            python3 tools/live/drive.py gate --run "$RUNNER_TEMP/runs/stub-$n" --players $n \
+              || [ $n = 100 ]   # 100 is informative (see the gate): a run that breaks there must not block the release
           done
-      - name: Stub 10 with killed workers
-        # G41: every 4th front turn dies mid-request (before or after its reply); its lease runs out, another turn
-        # takes the request, and the gate wants every message answered once (stub.py --kill-every).
-        run: |
-          python3 tools/loadtest/loadtest.py run --server "$RUNNER_TEMP/srv" --players 10 --tag stub-10-kill --model stub \
-            --kill-every 4 --out "$RUNNER_TEMP/runs" --server-cpus 0-1 --gm-cpus 2-3
-      - name: Stub 10, 50 on Fabric 26.1.2
-        run: |
-          for n in 10 50; do
-            python3 tools/loadtest/loadtest.py run --server "$RUNNER_TEMP/srv-fabric" --players $n --tag stub-$n-fabric \
-              --model stub --out "$RUNNER_TEMP/runs" --server-cpus 0-1 --gm-cpus 2-3
-          done
+          # The host is SIGKILLed 30 s in and started 5 s later: its minds resume, the mod hands every unacked line
+          # back, and the gate wants every line answered and none twice within one host life.
+          python3 tools/live/drive.py gate --run "$RUNNER_TEMP/runs/stub-10-kill" --players 10 --lines 8 --kill-host-after 30
+          python3 tools/live/server.py stop
       - name: Gate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download --pattern loadtest.json --dir "$RUNNER_TEMP/last" || echo "no earlier gate file: absolute gate only"
-          # A run the last gate file lacks (the Fabric runs until a release carries them) gets the absolute gate only.
           base=""; [ -f "$RUNNER_TEMP/last/loadtest.json" ] && base="--baseline $RUNNER_TEMP/last/loadtest.json"
-          # 100 players is measured and printed, not yet promised: the runner's kept sessions hit their live cap there
-          # (SPIKE-scale Q2); the session pool (E8.2, default in E8.3) makes it a gate. Drop --inform stub-100 then.
-          python3 tools/loadtest/analyze.py "$RUNNER_TEMP"/runs/stub-10 "$RUNNER_TEMP"/runs/stub-50 "$RUNNER_TEMP"/runs/stub-100 \
-            "$RUNNER_TEMP"/runs/stub-10-kill "$RUNNER_TEMP"/runs/stub-10-fabric "$RUNNER_TEMP"/runs/stub-50-fabric \
-            --md loadtest.md --json loadtest.json --gate --inform stub-100 $base
+          python3 tools/live/gate.py "$RUNNER_TEMP"/runs/stub-10 "$RUNNER_TEMP"/runs/stub-50 "$RUNNER_TEMP"/runs/stub-100 \
+            "$RUNNER_TEMP"/runs/stub-10-kill --md loadtest.md --json loadtest.json --gate --inform stub-100 $base
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -205,44 +188,21 @@ jobs:
             loadtest.md
             loadtest.json
           if-no-files-found: ignore
-
-  # The AI quality gate (VISION "How we prove it", G42): this version's committed radar (tools/replay, measured by hand
-  # with the model before the release) exists and is no worse than the last release's. Offline: it reads the two
-  # committed radar files, no model and no replay (tools/replay/README.md, "Radar and the release gate").
-  radar:
-    name: Радар
-    needs: checks
-    if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-      - name: Radar against the last release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          v=$(sed -n 's/^mod_version=//p' gradle.properties)
-          now=tools/replay/radar/v$v.json
-          if [ ! -f "$now" ]; then
-            echo "::error file=$now::$now is missing: run the replay for v$v and commit its radar (tools/replay/README.md, \"Radar and the release gate\")"
-            exit 1
-          fi
-          last=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
-          if [ -z "$last" ] || [ "$last" = "v$v" ]; then
-            echo "no earlier release: only this version's radar is checked"
-            python3 tools/replay/analyze.py --check "$now"
-          elif [ ! -f "tools/replay/radar/$last.json" ]; then
-            # A release from before the radar existed has nothing to compare with: the first radar sets the baseline.
-            echo "::notice::$last has no radar (released before the gate): only this version's radar is checked"
-            python3 tools/replay/analyze.py --check "$now"
-          else
-            python3 tools/replay/analyze.py --check "$now" --compare "$last" \
-              || { echo "::error::the radar v$v is worse than $last's (see the lines above)"; exit 1; }
-          fi
+      - name: Runs on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: loadtest-runs
+          path: |
+            ${{ runner.temp }}/runs/
+            ${{ runner.temp }}/bots.out
+            ${{ runner.temp }}/live-server/server.out
+            ${{ runner.temp }}/live-server/logs/latest.log
+          if-no-files-found: ignore
 
   release:
     name: Релиз
-    needs: [checks, loadtest, radar]
+    needs: [checks, loadtest]
     if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -264,7 +224,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^mod_version=//p' gradle.properties)
-          # The notes, then the load test's table (the release gate's figures for this version).
-          { cat "docs/releases/$v.md"; printf '\n## Load test (stub sessions, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
+          # The notes, then the load gate's table (this build's figures); loadtest.json is the next release's baseline.
+          { cat "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           gh release create "v$v" build/libs/*.jar loadtest/loadtest.json --target "$GITHUB_SHA" \
             --title "Almighty $v" --notes-file notes.md

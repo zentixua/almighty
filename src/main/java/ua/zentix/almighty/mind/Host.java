@@ -1,0 +1,409 @@
+package ua.zentix.almighty.mind;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.stream.Streams;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.UUID;
+
+/**
+ * The host protocol (gm-sessions C5) over the registry ({@link Minds}): what {@code host.poll} hands the host agent
+ * ({@code open}, {@code set}, {@code close}, {@code line}, {@code note}, {@code stop} items), and what the host says
+ * back ({@code host.minds}, {@code host.session}, {@code host.ack}, {@code host.report}, {@code host.stopped},
+ * {@code host.limit}).
+ *
+ * <p>The cursor: each item gets the next number; {@code host.poll {after}} forgets the items up to {@code after} (the
+ * host saved past them) and answers the rest again, then new ones, so an answer lost on the way is sent again. The
+ * mod keeps the host's last {@code after} with the registry (an {@code after} left out reads from there). A delivery
+ * stays in its mind's inbox until {@code host.ack}; {@code host.minds} means the host (re)started: every unacked
+ * delivery and every unconfirmed stop goes again (deliveries marked {@code redelivered}, with what calls made for them
+ * already did).
+ *
+ * <p>Holds: a mind's deliveries wait while its root or the scope it was opened in (or one above) is paused, while it is
+ * over its own budget or a scope above it is over its budget ({@code system} {@code limit} event, told once per hold),
+ * and a batch mind's until its batch is due. A stop passes every hold. Guarded by the registry's lock.
+ */
+public final class Host {
+    /** How long a {@code host.limit} without a later ack or report holds a person's place in line, at most. */
+    static final long LIMIT_MS = 30 * 60_000;
+    /** The host counts as present within this long of its last call. */
+    static final long PRESENT_MS = 60_000;
+    public static final Set<String> LIMITS = Set.of("budget", "model_limit", "limit", "failed");
+
+    private final Minds minds;
+    /** Control items not yet numbered ({@code open}, {@code set}, {@code close}). */
+    private final List<JsonObject> control = new ArrayList<>();
+    /** Numbered items the host has not passed yet ({@code after}): answered again by the next poll. */
+    private final TreeMap<Long, JsonObject> sent = new TreeMap<>();
+    private long seq, cursor;
+    private volatile long seenAt;
+    private record Limit(String reason, long at) {}
+    /** The host's word on what holds a mind's lines ({@code ""}: all of them). */
+    private final Map<String, Limit> limits = new HashMap<>();
+
+    Host(Minds minds) {
+        this.minds = minds;
+    }
+
+    /** An {@code open} item: what the host starts the mind with, its token included. */
+    static JsonObject open(Mind m) {
+        JsonObject o = m.info();
+        o.addProperty("kind", "open");
+        return o;
+    }
+
+    /** Under the lock: a control item for the next poll. */
+    void control(JsonObject item) {
+        control.add(item);
+        changed();
+    }
+
+    /** Under the lock: a closed mind's limit holds no one any more. */
+    void closed(String mind) {
+        limits.remove(mind);
+    }
+
+    /** Under the lock: a standing poll looks again. */
+    void changed() {
+        minds.lock.notifyAll();
+    }
+
+    /** Whether the host made a call lately (the away notice is not told while it works through the minds). */
+    public boolean present() {
+        return seenAt > 0 && minds.clock.getAsLong() - seenAt < PRESENT_MS;
+    }
+
+    private void seen() {
+        seenAt = minds.clock.getAsLong();
+    }
+
+    // ---- host.poll ----
+
+    /** {@code host.poll {after, wait}}: {@code {next, items}}, waiting up to {@code waitMs} for an item. */
+    public JsonObject poll(Long after, long waitMs) throws InterruptedException {
+        seen();
+        long deadline = System.nanoTime() + waitMs * 1_000_000;
+        List<UUID> taken = new ArrayList<>();
+        JsonObject out;
+        synchronized (minds.lock) {
+            long from = after != null ? after : cursor;
+            if (from > seq) seq = from;   // a host ahead of a lost minds.json: number on from its cursor
+            sent.headMap(from, true).clear();
+            if (from != cursor) {
+                cursor = from;
+                minds.saveSoon();
+            }
+            JsonArray items;
+            while (true) {
+                items = gather(taken);
+                long left = deadline - System.nanoTime();
+                if (!items.isEmpty() || left <= 0) break;
+                // Holds lift with time (a batch falls due, a budget is raised): look again at least every second.
+                minds.lock.wait(Math.max(1, Math.min(1000, left / 1_000_000)));
+            }
+            out = new JsonObject();
+            out.addProperty("next", seq);
+            out.add("items", items);
+        }
+        for (UUID p : taken) minds.told.taken(p);
+        return out;
+    }
+
+    /** Under the lock: the items not passed yet, then new ones (control first, then each mind's stops and deliveries). */
+    private JsonArray gather(List<UUID> taken) {
+        long now = minds.clock.getAsLong();
+        for (JsonObject c : control) sent.put(++seq, c);
+        control.clear();
+        for (Mind m : minds.live.values()) {
+            for (Mind.Stop s : m.stops.values()) {
+                if (s.item > 0) continue;
+                JsonObject o = new JsonObject();
+                o.addProperty("kind", "stop");
+                o.addProperty("mind", m.name);
+                o.addProperty("stop", s.id);
+                if (s.by != null) o.addProperty("by", s.by);
+                o.addProperty("time", s.time);
+                o.addProperty("text", s.text);
+                s.item = ++seq;
+                sent.put(s.item, o);
+            }
+            if (m.inbox.isEmpty() || held(m)) continue;
+            boolean pending = m.inbox.values().stream().anyMatch(d -> d.item == 0);
+            if (!pending) continue;
+            if (m.batch && now - m.lastBatch < m.batchS * 1000L) continue;
+            if (m.batch) m.lastBatch = now;
+            for (Mind.Delivery d : m.inbox.values()) {
+                if (d.item > 0) continue;
+                d.item = ++seq;
+                sent.put(d.item, item(m, d));
+                if (d.person != null) taken.add(d.person);
+            }
+            minds.saveSoon();
+        }
+        JsonArray out = new JsonArray();
+        sent.values().forEach(out::add);
+        return out;
+    }
+
+    /** The item for a delivery: the event's own words and source, what was done for it already when it goes again. */
+    private JsonObject item(Mind m, Mind.Delivery d) {
+        JsonObject e = null;
+        for (JsonObject x : minds.streams.stream("mind/" + m.name, d.seq - 1)) {
+            if (x.get("seq").getAsLong() == d.seq) e = x;
+            break;
+        }
+        JsonObject o = new JsonObject();
+        o.addProperty("kind", d.kind);
+        o.addProperty("mind", m.name);
+        o.addProperty("delivery", d.id);
+        if (e != null) {
+            o.add("source", e.get("source").deepCopy());
+            if (e.has("via")) o.add("via", e.get("via"));
+            // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
+            if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
+            o.addProperty("time", e.get("time").getAsLong());
+            String text = e.get("text") instanceof JsonPrimitive t ? t.getAsString()
+                    : e.has("component") ? e.get("component").toString() : "";
+            o.addProperty("text", text);
+            if (e.has("rule")) o.add("rule", e.get("rule"));
+        } else {
+            JsonObject src = new JsonObject();
+            src.addProperty("kind", "server");
+            src.addProperty("name", "server");
+            o.add("source", src);
+            o.addProperty("time", d.time);
+            o.addProperty("text", "(this line is no longer in the streams: it was older than their retention)");
+        }
+        if (d.redelivered) o.addProperty("redelivered", true);
+        if (!d.effects.isEmpty()) {
+            JsonArray fx = new JsonArray();
+            for (String s : d.effects) {
+                JsonObject f = new JsonObject();
+                f.addProperty("summary", s);
+                fx.add(f);
+            }
+            o.add("effects", fx);
+        }
+        return o;
+    }
+
+    // ---- holds ----
+
+    /** Under the lock: why a mind's deliveries wait now ({@code paused}, {@code budget}, {@code budget:<scope>}), or null. */
+    String hold(Mind m) {
+        if (minds.scopes.paused(m.root()) || m.scope != null && minds.scopes.paused(m.scope)) return "paused";
+        if (m.budgetUsd > 0 && m.spendUsd >= m.budgetUsd) return "budget";
+        String over = minds.scopes.overBudget(m.root());
+        if (over == null && m.scope != null) over = minds.scopes.overBudget(m.scope);
+        return over == null ? null : "budget:" + over;
+    }
+
+    /** Under the lock: whether a mind's deliveries wait; a budget hold is told on {@code system} once per hold. */
+    private boolean held(Mind m) {
+        String h = hold(m);
+        if (h != null && h.startsWith("budget") && !h.equals(m.toldHold)) {
+            m.toldHold = h;
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "limit");
+            e.addProperty("reason", "budget");
+            e.addProperty("mind", m.name);
+            if (h.startsWith("budget:")) e.addProperty("scope", h.substring(7));
+            else e.addProperty("budget_usd", m.budgetUsd);
+            minds.streams.append("system", Streams.Source.SERVER, e);
+            minds.saveSoon();
+            minds.told.limits();
+        } else if (h == null && m.toldHold != null) {
+            m.toldHold = null;
+            minds.saveSoon();
+        }
+        return h != null;
+    }
+
+    /** What a person's status line shows: whether the host took their line, else their place in line and what holds it. */
+    public record Waiting(boolean taken, int position, String limit) {}
+
+    /** The person's newest unacked line to a mind, as their status line reads it; null when none is unacked. */
+    public Waiting waiting(UUID person) {
+        long now = minds.clock.getAsLong();
+        synchronized (minds.lock) {
+            limits.values().removeIf(l -> now - l.at >= LIMIT_MS);
+            record Held(long seq, UUID person, String reason) {}
+            List<Held> all = new ArrayList<>();
+            boolean any = false, taken = false;
+            for (Mind m : minds.live.values()) {
+                String why = hold(m);
+                if (why == null && limits.get(m.name) != null) why = limits.get(m.name).reason;
+                if (why == null && limits.get("") != null) why = limits.get("").reason;
+                for (Mind.Delivery d : m.inbox.values()) {
+                    if (d.person == null || !"line".equals(d.kind)) continue;
+                    if (why != null) all.add(new Held(d.seq, d.person, why));
+                    if (!d.person.equals(person)) continue;
+                    any = true;
+                    if (why == null && d.item > 0 && present()) taken = true;   // a host gone quiet no longer has it: told, never "thinking" for ever
+                }
+            }
+            if (!any) return null;
+            all.sort(Comparator.comparingLong(Held::seq));
+            for (int i = 0; i < all.size(); i++) {
+                Held h = all.get(i);
+                if (!h.person.equals(person)) continue;
+                String r = h.reason.startsWith("budget") ? "budget" : h.reason.equals("limit") ? "capacity" : h.reason;
+                return new Waiting(false, i + 1, r);
+            }
+            return new Waiting(taken, 0, null);
+        }
+    }
+
+    // ---- what the host says ----
+
+    private Mind mind(String name) throws RpcException {
+        Mind m = minds.live.get(name);
+        if (m == null) throw RpcException.notFound("No live mind " + name);
+        return m;
+    }
+
+    /**
+     * {@code host.minds}: every live mind's start info, token included. The host (re)started: every unacked delivery
+     * and every unconfirmed stop goes again with the next poll.
+     */
+    public JsonArray minds() {
+        seen();
+        JsonArray out = new JsonArray();
+        synchronized (minds.lock) {
+            control.clear();
+            sent.clear();
+            for (Mind m : minds.live.values()) {
+                out.add(m.info());
+                for (Mind.Delivery d : m.inbox.values()) {
+                    if (d.item > 0) d.redelivered = true;
+                    d.item = 0;
+                }
+                for (Mind.Stop s : m.stops.values()) s.item = 0;
+                m.lastBatch = 0;
+            }
+            minds.saveSoon();
+            changed();
+        }
+        return out;
+    }
+
+    public void session(String mind, String id) throws RpcException {
+        seen();
+        synchronized (minds.lock) {
+            mind(mind).sessionId = id;
+            minds.saveSoon();
+        }
+    }
+
+    /** The turn that read {@code delivery} ended: it leaves the inbox (a repeat is answered the same: an ack may be lost). */
+    public void ack(String mind, String delivery) throws RpcException {
+        seen();
+        UUID person = null;
+        synchronized (minds.lock) {
+            Mind m = mind(mind);
+            Mind.Delivery d = m.inbox.remove(delivery);
+            limits.remove(mind);
+            limits.remove("");
+            if (d != null) {
+                if (d.item > 0) sent.remove(d.item);
+                if ("line".equals(d.kind)) person = d.person;
+                minds.saveSoon();
+            }
+        }
+        if (person != null) minds.told.acked(person);
+        minds.told.limits();
+    }
+
+    /** {@code host.report}: the mind's live tasks (the full set) and what it spent since the last report (USD). */
+    public void report(String mind, JsonArray tasks, double spendUsd) throws RpcException {
+        seen();
+        synchronized (minds.lock) {
+            Mind m = mind(mind);
+            m.tasks = tasks.deepCopy();
+            if (spendUsd > 0) {
+                m.spendUsd += spendUsd;
+                // Rolls up the tree (C2): the mind's own root, and the scope it was opened in (the game it serves).
+                minds.scopes.spend(m.root(), spendUsd);
+                if (m.scope != null) minds.scopes.spend(m.scope, spendUsd);
+            }
+            // A report follows a turn the mind ran: whatever held it has passed.
+            limits.remove(mind);
+            held(m);
+            minds.saveSoon();
+            changed();
+        }
+        minds.told.limits();
+    }
+
+    /**
+     * {@code host.stopped}: the mind's turn that read the stop ended. The stop's fence lifts once no other mind still
+     * has it to read. Returns the path whose fence may lift, or null.
+     */
+    public String stopped(String mind, String stop) throws RpcException {
+        seen();
+        String path;
+        synchronized (minds.lock) {
+            Mind m = minds.live.get(mind);
+            Mind.Stop s = m == null ? null : m.stops.remove(stop);
+            if (s == null) return null;   // confirmed before, or the mind closed: nothing holds
+            if (s.item > 0) sent.remove(s.item);
+            minds.saveSoon();
+            path = s.path;
+        }
+        return minds.stopPending(path) ? null : path;
+    }
+
+    /**
+     * {@code host.limit}: what holds the host back ({@code budget}: its hourly cap, {@code model_limit}: the provider,
+     * {@code limit}: no room under {@code max_live}, {@code failed}: a mind's process keeps failing). On {@code system}
+     * as a {@code limit} event; the people whose lines wait read which limit and their place in line.
+     */
+    public void limit(String reason, String mind, String detail) throws RpcException {
+        seen();
+        if (!LIMITS.contains(reason)) throw RpcException.badRequest("reason: budget, model_limit, limit or failed");
+        synchronized (minds.lock) {
+            if (mind != null) mind(mind);
+            limits.put(mind == null ? "" : mind, new Limit(reason, minds.clock.getAsLong()));
+        }
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "limit");
+        e.addProperty("reason", reason);
+        if (mind != null) e.addProperty("mind", mind);
+        if (detail != null) e.addProperty("detail", detail);
+        minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
+        minds.told.limits();
+    }
+
+    // ---- persistence ----
+
+    JsonObject json() {
+        JsonObject o = new JsonObject();
+        o.addProperty("seq", seq);
+        o.addProperty("cursor", cursor);
+        return o;
+    }
+
+    void load(JsonObject o) {
+        if (o.get("seq") instanceof JsonElement s) seq = s.getAsLong();
+        if (o.get("cursor") instanceof JsonElement c) cursor = c.getAsLong();
+    }
+
+    /** Under the lock: a live mind's token was minted again at a restart; the host learns it (also from {@code host.minds}). */
+    void token(Mind m) {
+        JsonObject item = new JsonObject();
+        item.addProperty("kind", "set");
+        item.addProperty("mind", m.name);
+        item.addProperty("token", m.token);
+        control.add(item);
+    }
+}

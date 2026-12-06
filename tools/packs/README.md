@@ -9,7 +9,7 @@ GameTest cannot do this (no network client), so it is the manual check behind `G
    and `[agents.gm] ceiling = "owner"` (packs are an admin's right; a fresh install's agent acts as a member).
    Start it with stdin from `/dev/null` (`./run.sh nogui < /dev/null`): a closed stdin pipe makes NeoForge's console
    read stray bytes (docs/design/resource-pack-hosting.md).
-2. `npm ci` in `tools/loadtest` (mineflayer), or set `MINEFLAYER` to a mineflayer module.
+2. `npm ci` in `tools/live` (mineflayer), or set `MINEFLAYER` to a mineflayer module.
 3. Add a pack for everyone through the bridge (`uv run mcp/almighty.py call pack '{"action": "add", "name": "check",
    "players": "all", "files": {"pack.mcmeta": "{\"pack\":{\"pack_format\":34,\"description\":\"check\"}}"}}'`).
 4. `node tools/packs/client.js 127.0.0.1 <port> PackTester 8000`: an `add_resource_pack` line with a game-port URL,

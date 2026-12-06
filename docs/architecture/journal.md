@@ -23,8 +23,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   agent's too; only the console's and internal rules run on). The console, internal callers and the owner's commands
   (`/almighty undo`) are never paused (`Pause.paused`; the agent name `internal` is reserved, `Agents.RESERVED`), so the
   owner's undo runs during a pause of all (E0.8, `PauseTest`, `GmAuditGameTests.ownersUndoRunsDuringPauseOfAll`).
-  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, cancel that agent's jobs (every agent's: all but `internal`),
-  which closes their changes so `/almighty undo` reverts them, stop its bots and turn its rules off (`Rules.turnOffAgents`);
+  `/almighty stop [agent]` (E0.9, `GmServer.stop`): pause, then the scope stop of each of that agent's roots (every
+  agent's: all but `agent:internal`; [scopes](scopes.md)): its jobs cancel, which closes their changes so `/almighty
+  undo` reverts them, its bots leave and its rules are removed, in one tick;
   a server stop still counting down is called off and players told (G84, `Restart.cancel`, `RestartTest`);
   `resume` lifts the pause only. `/almighty cancel <job|all>` ends any job, or every job, now
   (`PauseTest.pauseSurvivesAReload`, `GmAuditGameTests.stopEndsJobsRulesAndBots`).
@@ -225,7 +226,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   receipt waiting, or a request dropped without one; `timeOnlyRequestHearsWhatHoldsWithoutAReceipt`). The same value again or the same
   owner's newer change is no override. Rules and `policy.toml` are not in the lane: rules are per name and bound to
   their creator, and policy edits already compare-and-swap (409). The recent changes view is not a second mechanism:
-  workers read what the GM did, where and for whom from the memory action log (a request's `context`,
-  `memory.search`, privacy by `Privacy`) and their player's own changes from `changes {mine: true}`. Load test: `analyze.py` reports 409 `busy` per request type
+  workers read what the GM did from `changes` (their player's own with `changes {mine: true}`) and what the game
+  masters kept in files. Load test: `analyze.py` reports 409 `busy` per request type
   (`busy_by_type`). Tests: `HoldsTest`, `GlobalLaneTest`, `EffectTableTest.shippedConflicts|conflictsAreData`, GameTest
   `GmConsistencyGameTests` (`dataKindsJoinTheLaneAndHold`).

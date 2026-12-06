@@ -90,6 +90,10 @@ public final class Bot {
     private volatile String controller = "internal";
     /** The agent whose call spawned this bot ({@code internal}: a script, a rule, a test); others need bots.admin. */
     volatile String spawner = "internal";
+    /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
+    volatile String scope;
+    /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
+    private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
     String meter;
     long meteredTicks;
@@ -218,32 +222,36 @@ public final class Bot {
         if (replace) cancelFor(caller.requester(), "replaced by a new program");
         Program program = new Program(++programIds, steps, caller.requester());
         program.agent = by;
+        program.scope = bots.scopeHere();
         programs.add(program);
         return program;
     }
 
-    /**
-     * {@code /gm stop}: cancel the running and queued programs made for this player's requests, releasing the keys
-     * if the running one was such; other programs go on. Server thread, outside this bot's tick. Returns how many.
-     */
-    public int stopFor(java.util.UUID requester, String why) {
-        int n = 0;
-        if (current != null && requester.equals(current.requester)) {
+    /** A scope's stop: cancel the running and queued programs whose scope {@code in} accepts; their ids. Server thread. */
+    java.util.List<String> cancelIn(java.util.function.Predicate<String> in, String why) {
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        if (current != null && in.test(current.scope)) {
+            ids.add(name + "#" + current.id);
             current.cancel(this, why);
             finished(current);
             current = null;
-            n++;
             if (online()) controls.releaseAll(player());
         }
         for (java.util.Iterator<Program> it = programs.iterator(); it.hasNext(); ) {
             Program p = it.next();
-            if (!requester.equals(p.requester)) continue;
+            if (!in.test(p.scope)) continue;
             it.remove();
+            ids.add(name + "#" + p.id);
             p.cancel(this, why);
             finished(p);
-            n++;
         }
-        return n;
+        return ids;
+    }
+
+    /** Its running and queued programs by {@code <bot>#<id>}, with the scope each joined. */
+    void programs(java.util.Map<String, String> out) {
+        if (current != null && current.scope != null) out.put(name + "#" + current.id, current.scope);
+        for (Program p : programs) if (p.scope != null) out.put(name + "#" + p.id, p.scope);
     }
 
     /** Cancel the running and queued programs made for {@code requester} (null: the agent's own). Server thread. */
@@ -373,6 +381,13 @@ public final class Bot {
                 current = programs.poll();
                 if (current == null) return;
             }
+            // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
+            if (bots.scopePaused(current.scope)) {
+                if (!holding) controls.releaseAll(player());
+                holding = true;
+                return;
+            }
+            holding = false;
             Program program = current;
             if (!program.tick(this)) return;
             // A step may trigger a rule that calls act(..., true) on this same bot: the removed program has already ended.
@@ -623,6 +638,7 @@ public final class Bot {
             if (p.isDeadOrDying()) o.addProperty("dead", true);
         }
         o.addProperty("marked", marked);
+        if (scope != null) o.addProperty("scope", scope);
         JsonArray keys = new JsonArray();
         controls.held().forEach(k -> keys.add(k.id()));
         o.add("keys", keys);

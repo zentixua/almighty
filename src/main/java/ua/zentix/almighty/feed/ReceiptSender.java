@@ -37,25 +37,6 @@ public final class ReceiptSender {
         }
     }
 
-    /**
-     * The agent's closing reply ({@code say {done: true}}, design 4.3): when the request's work is all finished, its
-     * receipt is this reply, so the server sends no "Done for you" line; returns the change its [Undo] reverts (with
-     * the rest of the request, as the receipt's would), or null when nothing can be undone. {@code state} gets
-     * {@code closed}, {@code working} (the server's receipt still comes when the work ends) or {@code none}. Server thread.
-     */
-    public Long closeByReply(String ticket, java.util.function.Consumer<String> state) {
-        Journal journal = gm.journal();
-        Inbox inbox = gm.inbox();
-        Long[] undo = {null};
-        var close = gm.receipts().closeByReply(ticket, this::jobState,
-                id -> journal.describe(id) instanceof JsonObject m && m.has("open"), done -> {
-                    inbox.friction().done(done.ticket());
-                    if (!done.calls().isEmpty()) undo[0] = group(done);
-                });
-        state.accept(close.name().toLowerCase(java.util.Locale.ROOT));
-        return undo[0];
-    }
-
     private Receipts.JobState jobState(long id) {
         ua.zentix.almighty.work.Job j = gm.jobs().get(id);
         if (j == null) return Receipts.JobState.GONE;
@@ -109,7 +90,7 @@ public final class ReceiptSender {
             JsonArray args = new JsonArray();
             args.add(summary);
             o.add("args", args);
-            gm.requests().untold(done.player(), o);
+            gm.keep(done.player(), o);
             return;
         }
         Receipts.Call lead = null;

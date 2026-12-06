@@ -60,6 +60,19 @@ final class Gt {
     static final String SCRIPT_TAGS = "tags";
     //?}
 
+    /**
+     * A rule action that marks each fire (gm-sessions WP4: the declarative emit is gone): a line to the outside stream
+     * {@code out/gm-test}, counted by {@link #fires}. Raw JSON for a rule's {@code then}.
+     */
+    static final String EMIT = "{\"say\":[{\"to\":\"out/gm-test\",\"text\":\"fired\"}]}";
+
+    /** How many times rules marked a fire ({@link #EMIT}) after {@code after}. */
+    static int fires(ua.zentix.almighty.GmServer gm, long after) {
+        int n = 0;
+        for (com.google.gson.JsonObject e : gm.streams().stream("out/gm-test", after)) n++;
+        return n;
+    }
+
     // Rule events by the names the bridge gives them (rule.add, event.types). NeoForge: any event on its bus; Fabric:
     // Fabric API callbacks (FabricEvents), cancelled by returning their "stop" value.
 

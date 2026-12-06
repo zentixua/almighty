@@ -6,7 +6,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.feed.Feed;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.HashSet;
@@ -18,28 +17,64 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Confirmations at work on the server: shows the question, takes the answer ({@code /almighty confirm|deny}), runs
- * the allowed call, tells the agent ({@code confirmation} feed event, {@code pending} method) and the requester,
- * expires stale questions, and sends admins one quiet digest line at most every {@code [defaults] digest_minutes} (10).
+ * the allowed call, tells the agent (a {@code confirmation} event on {@code system}; for a mind, a note with the
+ * outcome on its inbox {@code mind/<m>}; the {@code pending} method on {@code /rpc}) and the requester, expires stale
+ * questions, and sends admins one quiet digest line at most every {@code [defaults] digest_minutes} (10).
  */
 public final class Decisions {
 
     private final MinecraftServer server;
     private final Confirmations confirmations;
     private final Tickets tickets;
-    private final Feed feed;
+    private final ua.zentix.almighty.stream.Streams streams;
     private Dispatch dispatch;
     private int lastDigest = Integer.MIN_VALUE / 2;
     private boolean news;
 
-    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, Feed feed) {
+    public Decisions(MinecraftServer server, Confirmations confirmations, Tickets tickets, ua.zentix.almighty.stream.Streams streams) {
         this.server = server;
         this.confirmations = confirmations;
         this.tickets = tickets;
-        this.feed = feed;
+        this.streams = streams;
     }
 
     public void dispatch(Dispatch d) {
         this.dispatch = d;
+    }
+
+    /** The minds whose calls the server asked about: each hears the outcome as a note (gm-sessions WP7). */
+    private volatile ua.zentix.almighty.mind.Minds minds;
+
+    public void minds(ua.zentix.almighty.mind.Minds minds) {
+        this.minds = minds;
+    }
+
+    /**
+     * A mind's call the server asked someone about (202 {@code pending}): when it ends (allowed and run, denied,
+     * expired or failed), the outcome is a note on the mind's inbox {@code mind/<m>} (origin note, the server as its
+     * source), so the mind learns it in its conversation instead of polling. The {@code command} tool's description
+     * promises this. Merged repeats of one admin ask share the first one's outcome note.
+     */
+    private void watch(Confirmations.Pending p) {
+        String mind = p.caller.mind();
+        if (mind == null) return;
+        // Off the thread that completes the question (it may hold the confirmations' lock): the note goes out on the tick.
+        p.done.thenAccept(outcome -> server.execute(() -> noteOutcome(mind, p, outcome)));
+    }
+
+    private void noteOutcome(String mind, Confirmations.Pending p, JsonObject outcome) {
+        ua.zentix.almighty.mind.Minds m = minds;
+        if (m == null || !m.isLive(mind)) return;
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "note");
+        e.addProperty("origin", "note");
+        String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
+        String who = p.requesterName != null ? " for " + p.requesterName : "";
+        e.addProperty("text", "The server's question about your call" + who + " (" + p.id + ") ended: " + state
+                + (outcome.has("by") ? " by " + outcome.get("by").getAsString() : "") + ". " + p.text);
+        e.add("confirmation", outcome);
+        long seq = streams.append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e);
+        m.noted(mind, seq);
     }
 
     public Confirmations confirmations() {
@@ -54,6 +89,7 @@ public final class Decisions {
      * digest and {@code /almighty inbox} as before. An admin who joins after a direct question finds it in the inbox.
      */
     public void prompt(Confirmations.Pending p) {
+        watch(p);
         server.execute(() -> {
             if (p.kind == Confirmations.Kind.REQUESTER) Prompts.ask(server, p);
             else if (!direct(p)) news = true;
@@ -318,7 +354,7 @@ public final class Decisions {
     }
 
     private void event(Confirmations.Pending p) {
-        feed.add("confirmation", p.describe());
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("confirmation", p.describe()));
     }
 
     /** Once a second: expiries; the digest when new admin requests wait and the last digest is old enough. */

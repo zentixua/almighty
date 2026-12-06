@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy.effect;
 
-import ua.zentix.almighty.memory.Personal;
 import ua.zentix.almighty.policy.Facts;
 
 import java.util.LinkedHashMap;
@@ -9,8 +8,8 @@ import java.util.Map;
 
 /**
  * What each recent call's commands were decided on, kept by the call's change for its receipt's facts
- * ({@link Facts.Described}) and the memory's privacy label ({@link Personal}), so neither reads command text. Only what
- * those readers need is kept, not the effects: the bounded facts and a running "personal". The oldest calls go first
+ * ({@link Facts.Described}), so it never reads command text. Only what the receipt needs is kept, not the effects:
+ * the bounded facts. The oldest calls go first
  * past {@link #MAX}. Thread-safe (recorded on the server thread, read by the call's listeners).
  */
 public final class DecidedCalls {
@@ -19,7 +18,6 @@ public final class DecidedCalls {
 
     private static final class Call {
         final Facts.Described facts = new Facts.Described();
-        volatile boolean personal = true;
     }
 
     private final Map<Long, Call> calls = java.util.Collections.synchronizedMap(new LinkedHashMap<>() {
@@ -33,22 +31,13 @@ public final class DecidedCalls {
     public void record(long change, List<Effect> effects, String requesterName) {
         if (change <= 0 || effects.isEmpty()) return;
         Call c = calls.computeIfAbsent(change, k -> new Call());
-        for (Effect e : effects) {
-            c.facts.add(e, requesterName);
-            if (!Personal.personal(e)) c.personal = false;
-        }
+        for (Effect e : effects) c.facts.add(e, requesterName);
     }
 
     /** The described commands of the call that made {@code change}; null when none were decided or it is gone. */
     public Facts.Described facts(long change) {
         Call c = calls.get(change);
         return c == null ? null : c.facts;
-    }
-
-    /** Whether the call that made {@code change} acted on its requester alone; false when unknown. */
-    public boolean personal(long change) {
-        Call c = calls.get(change);
-        return c != null && c.personal;
     }
 
     int size() {

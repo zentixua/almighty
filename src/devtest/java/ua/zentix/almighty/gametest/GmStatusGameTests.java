@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * What a player sees of the GM's work for them: the "thinking" line after a message the agent took, the echo before
  * any notice, a progress bar only for the requester while their build runs, one receipt per request only once its
- * jobs are done, and {@code /gm stop} stopping only that player's work.
+ * jobs are done, and {@code /gm stop} stopping only that player's work (the scope serving them).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -46,9 +46,9 @@ public final class GmStatusGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -136,13 +136,14 @@ public final class GmStatusGameTests {
                 })
                 .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.DIAMOND_BLOCK, new BlockPos(6, 2, 4)))
                 .thenExecute(() -> {
-                    // The agent's closing reply is the receipt (design 4.3): the request's group is formed now.
+                    // The agent's reply to the player: the receipt goes once the jobs are done, forming the request's group.
                     try {
-                        gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"status-undo\"],\"for\":\"%s\",\"done\":true}", ticket)).join();
+                        gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/status-undo\",\"text\":\"done\"}],\"for\":\"%s\"}", ticket)).join();
                     } catch (Exception e) {
                         throw new GameTestAssertException("reply: " + e);
                     }
                 })
+                .thenWaitUntil(() -> check(!gm.receipts().waiting(ticket), "the receipt is not sent yet"))
                 .thenExecute(() -> {
                     check(gm.receiptSender().requestChanges(ids[2]).equals(java.util.List.of(ids[2])), "the group is the standing build alone: " + gm.receiptSender().requestChanges(ids[2]));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
@@ -193,7 +194,7 @@ public final class GmStatusGameTests {
                         // A second call and a reply for the same request: still no receipt while the build runs.
                         second.set(gm.dispatch().invoke(GM, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"for\":\"%s\"}",
                                 at(h, 20, 10, 20), ticket)));
-                        reply.set(gm.dispatch().invoke(GM, "say", params("{\"text\":\"on it\",\"to\":[\"status-alex\"],\"for\":\"%s\"}", ticket)));
+                        reply.set(gm.dispatch().invoke(GM, "say", params("{\"deliveries\":[{\"to\":\"to/status-alex\",\"text\":\"on it\"}],\"for\":\"%s\"}", ticket)));
                     } catch (Exception e) {
                         throw new GameTestAssertException("calls: " + e);
                     }
@@ -241,50 +242,9 @@ public final class GmStatusGameTests {
     }
 
     /**
-     * Design 4.3: the agent's closing line ({@code say {done}}) is the request's receipt once its work is done: it
-     * names the change its [Undo] reverts, and the server sends no "Done for you" of its own. A reply marked
-     * {@code ask} counts as a question back in the player's friction.
+     * {@code /gm stop} cancels Alex's build only: Bob's and the agent's own go on. The agent opened no scope: a call for
+     * a player acts in the scope serving them ({@code agent:<gm>/for-<name>}), which their stop takes.
      */
-    @GameTest(template = "floor", batch = "gm_status_done", timeoutTicks = 400)
-    public static void sayDoneIsTheReceipt(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        ServerPlayer alex = player(h, "done-alex", UUID.randomUUID());
-        gm.policies().set(owners(alex.getUUID()));
-        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        String ticket = ticket(h, gm, alex, "a gold block here please");
-        int sent = gm.receiptSender().receiptsSent();
-        JsonElement set = gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
-                h.absolutePos(new BlockPos(1, 2, 1)).getX(), h.absolutePos(new BlockPos(1, 2, 1)).getY(), h.absolutePos(new BlockPos(1, 2, 1)).getZ(), ticket))
-                .join();
-        JsonObject said = gm.dispatch().invoke(GM, "say", params("{\"text\":\"Here is your gold block\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"done\":true}", ticket))
-                .join().getAsJsonObject();
-        check(said.get("request").getAsString().equals("closed"), "the work is done: this line is the receipt: " + said);
-        check(said.has("undo_change"), "its [Undo] reverts the request's change: " + said + " after " + set);
-        // An actionbar line cannot carry the [Undo]: that request keeps the server's own receipt.
-        String ticket3 = ticket(h, gm, alex, "another gold block");
-        BlockPos other = h.absolutePos(new BlockPos(2, 2, 1));
-        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"%s\"}",
-                other.getX(), other.getY(), other.getZ(), ticket3)).join();
-        JsonObject kept = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"to\":[\"done-alex\"],\"style\":\"actionbar\",\"for\":\"%s\",\"done\":true}", ticket3))
-                .join().getAsJsonObject();
-        check(kept.get("request").getAsString().equals("kept"), "an actionbar line is not the receipt: " + kept);
-        String ticket2 = ticket(h, gm, alex, "build something");
-        gm.dispatch().invoke(GM, "say", params("{\"text\":\"Where: here or at spawn?\",\"to\":[\"done-alex\"],\"for\":\"%s\",\"ask\":true}", ticket2)).join();
-        h.runAfterDelay(30, () -> {
-            check(gm.receiptSender().receiptsSent() == sent + 1, "one server receipt, for the kept request only: " + (gm.receiptSender().receiptsSent() - sent));
-            JsonObject mine = null;
-            for (var e : gm.inbox().friction().snapshot(3_600_000L).getAsJsonArray("players")) {
-                if (e.getAsJsonObject().get("uuid").getAsString().equals(alex.getUUID().toString())) mine = e.getAsJsonObject();
-            }
-            check(mine != null && mine.get("ask_backs").getAsInt() == 1 && mine.has("done_ms"), "friction: " + mine);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            h.succeed();
-        });
-    }
-
-    /** {@code /gm stop} cancels Alex's build only: Bob's and the agent's own go on. */
     @GameTest(template = "floor", batch = "gm_status_stop", timeoutTicks = 400, skyAccess = true)
     public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -303,15 +263,17 @@ public final class GmStatusGameTests {
             build(h, gm, null, 0, 40);
             Job a = jobsFor(gm, alex.getUUID()).getFirst(), b = jobsFor(gm, bob.getUUID()).getFirst();
             Job own = gm.jobs().active().stream().filter(j -> j.requester() == null && j.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm stop");
             check(a.state() == Job.State.CANCELLED, "Alex's build stopped: " + a.describe());
             check(!b.state().finished() && !own.state().finished(), "Bob's and the agent's builds go on");
             AtomicBoolean told = new AtomicBoolean();
-            for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("gm_stop")) {
-                    told.set(o.getAsJsonArray("jobs").size() == 1 && o.getAsJsonArray("jobs").get(0).getAsLong() == a.id());
+                    JsonObject removed = o.getAsJsonObject("removed");
+                    told.set(removed.has("job") && removed.getAsJsonArray("job").size() == 1
+                            && removed.getAsJsonArray("job").get(0).getAsString().equals(String.valueOf(a.id())));
                 }
             }
             check(told.get(), "the agent reads what the player stopped");
@@ -319,6 +281,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(own.id());
         } finally {
             Ticks.releaseTestClock(clock);
+            gm.scopes().heard(alex.getUUID());
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
@@ -361,30 +324,40 @@ public final class GmStatusGameTests {
         return gm.dispatch().invoke(GM, method, params).join().getAsJsonObject();
     }
 
-    /** Take and close every request queued now (requests are server-wide: a test starts from an empty queue). */
-    private static void drain(GmServer gm) throws ua.zentix.almighty.bridge.RpcException {
-        for (int i = 0; i < 100; i++) {
-            JsonObject r = call(gm, "requests.take", new JsonObject());
-            if (r.get("request").isJsonNull()) return;
-            if (!r.has("follow_up")) call(gm, "requests.done", params("{\"lease\":\"%s\"}", r.get("lease").getAsString()));
-        }
-    }
-
     private static void removeAll(GameTestHelper h, GmServer gm, Policy before, ServerPlayer... players) {
-        try {
-            gm.requests().limit("gm", null, null, null, false);
-        } catch (ua.zentix.almighty.bridge.RpcException e) {
-            throw new GameTestAssertException("limit: " + e);
+        for (ServerPlayer p : players) {
+            // Each player's companion mind closes with its tree, as mind close does.
+            String mind = ua.zentix.almighty.mind.Minds.companionName(Mc.name(p.getGameProfile()));
+            if (gm.minds().close(mind, "test") && gm.scopes().exists("mind:" + mind)) {
+                try {
+                    gm.scopes().stop("mind:" + mind, null, "test", false);
+                } catch (ua.zentix.almighty.bridge.RpcException e) {
+                    throw new GameTestAssertException("stop: " + e);
+                }
+            }
+            h.getLevel().getServer().getPlayerList().remove(p);
         }
-        for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
         gm.policies().set(before);
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
     }
 
+    /** The host's poll now: the line items handed for {@code mind}, by delivery id. */
+    private static List<String> handed(GmServer gm, String mind) {
+        try {
+            List<String> out = new java.util.ArrayList<>();
+            for (JsonElement e : gm.minds().host().poll(null, 0).getAsJsonArray("items")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("kind").getAsString().equals("line") && o.get("mind").getAsString().equals(mind)) out.add(o.get("delivery").getAsString());
+            }
+            return out;
+        } catch (InterruptedException e) {
+            throw new GameTestAssertException("poll: " + e);
+        }
+    }
+
     /**
-     * Brief X5 (V2, V4): "thinking" holds while a worker holds the request, far past the old 10 s, and ends at the
-     * request's first say to that player; a public line for another request does not end it. A lease lost with no
-     * new holder ends the line with plain words, never silence.
+     * gm-sessions WP3 (V2, V4): a person's line goes to their companion mind; "thinking" holds while the host has it, far
+     * past the hold, and ends at the first say to them. A line no host takes ends with plain words, never silence.
      */
     @GameTest(template = "floor", batch = "gm_status_until_reply", timeoutTicks = 200)
     public static void thinkingLastsUntilReply(GameTestHelper h) throws Exception {
@@ -393,85 +366,39 @@ public final class GmStatusGameTests {
         ServerPlayer alex = player(h, "until-alex", UUID.randomUUID()), bob = player(h, "until-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        drain(gm);
-        String ticket = ticket(h, gm, alex, "what is the best way to the nether fortress?");
-        JsonObject taken = call(gm, "requests.take", new JsonObject());
-        check(taken.get("player").getAsString().equals("until-alex"), "the worker takes Alex's request: " + taken);
-        String lease = taken.get("lease").getAsString();
+        String mind = ua.zentix.almighty.mind.Minds.companionName("until-alex");
+        ticket(h, gm, alex, "what is the best way to the nether fortress?");
+        check(gm.minds().isLive(mind), "the default route opened Alex's companion");
+        check(handed(gm, mind).size() == 1, "the host is handed Alex's line");
         check(gm.status().thinking(alex.getUUID()), "heard: thinking");
-        // A minute and a half pass for Alex's line: the worker still holds the request.
+        // A minute and a half pass for Alex's line: the host still has it.
         gm.status().age(alex.getUUID(), 90_000);
         h.startSequence()
                 .thenExecuteAfter(11, () -> {
-                    check(gm.status().thinking(alex.getUUID()), "a held request keeps the line past the hold");
+                    check(gm.status().thinking(alex.getUUID()), "a taken line keeps the status past the hold");
                     try {
-                        // A public line answering no request of Alex's (another request's, with for) is not Alex's reply.
-                        String other = ticket(h, gm, bob, "hello there");
-                        call(gm, "say", params("{\"text\":\"hi Bob\",\"for\":\"%s\"}", other));
-                        check(gm.status().thinking(alex.getUUID()), "Bob's reply leaves Alex's line");
-                        check(gm.status().line(bob.getUUID()) == null, "Bob's own line ended with his reply");
-                        call(gm, "say", params("{\"text\":\"Follow the bridges\",\"to\":[\"until-alex\"],\"lease\":\"%s\"}", lease));
+                        gm.dispatch().invoke(GM.withMind(mind), "say", params("{\"deliveries\":[{\"to\":\"to/until-alex\",\"text\":\"Follow the bridges\"}],\"for\":\"until-alex\"}")).join();
                     } catch (Exception e) {
-                        throw new GameTestAssertException("calls: " + e);
+                        throw new GameTestAssertException("say: " + e);
                     }
-                    check(gm.status().line(alex.getUUID()) == null, "the first say to Alex ends the line: " + ticket);
+                    check(gm.status().line(alex.getUUID()) == null, "the first say to Alex ends the line");
+                    // Bob speaks and no host takes his line: past the hold he is told plainly.
                     try {
-                        call(gm, "requests.done", params("{\"lease\":\"%s\"}", lease));
-                        drain(gm);
-                        // Bob asks again; the worker taking it dies (no heartbeat), and nobody takes it over.
                         ticket(h, gm, bob, "and a second thing");
-                        JsonObject b = call(gm, "requests.take", new JsonObject());
-                        check(b.get("player").getAsString().equals("until-bob"), "taken: " + b);
-                    } catch (Exception e) {
-                        throw new GameTestAssertException("calls: " + e);
+                    } catch (InterruptedException e) {
+                        throw new GameTestAssertException("bob: " + e);
                     }
-                    gm.requests().tick(System.currentTimeMillis() + ua.zentix.almighty.feed.Requests.LEASE_MS + 1);
-                    gm.status().age(bob.getUUID(), ua.zentix.almighty.feed.Requests.LEASE_MS + 10_000);
+                    gm.status().age(bob.getUUID(), 120_000);
                 })
                 .thenExecuteAfter(11, () -> {
-                    check(gm.status().line(bob.getUUID()) == null, "the lost lease ended Bob's line: " + gm.status().line(bob.getUUID()));
+                    check(gm.status().line(bob.getUUID()) == null, "a line nobody took ended Bob's status: " + gm.status().line(bob.getUUID()));
                     check(gm.status().toldAt(bob.getUUID()) > 0, "and Bob was told plainly");
-                    try {
-                        drain(gm);
-                    } catch (Exception e) {
-                        throw new GameTestAssertException("drain: " + e);
-                    }
                     removeAll(h, gm, before, alex, bob);
                 })
                 .thenSucceed();
     }
 
-    /** Brief X5: a request handed to the master lane says "on it" at once, holds while the master works, ends at done. */
-    @GameTest(template = "floor", batch = "gm_status_handoff", timeoutTicks = 200)
-    public static void handoffAcknowledgedAtOnce(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        ServerPlayer alex = player(h, "handoff-alex", UUID.randomUUID());
-        gm.policies().set(owners(alex.getUUID()));
-        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        drain(gm);
-        ticket(h, gm, alex, "build me a castle on the hill");
-        JsonObject talk = call(gm, "requests.take", params("{\"lane\":\"talk\"}"));
-        call(gm, "requests.handoff", params("{\"lease\":\"%s\",\"lane\":\"master\",\"note\":\"castle\"}", talk.get("lease").getAsString()));
-        check(gm.status().line(alex.getUUID()) == ua.zentix.almighty.feed.Status.Line.ON_IT, "on it at once: " + gm.status().line(alex.getUUID()));
-        JsonObject master = call(gm, "requests.take", params("{\"lane\":\"master\"}"));
-        check(master.get("player").getAsString().equals("handoff-alex"), "the master takes it: " + master);
-        gm.status().age(alex.getUUID(), 120_000);
-        h.startSequence()
-                .thenExecuteAfter(11, () -> {
-                    check(gm.status().line(alex.getUUID()) == ua.zentix.almighty.feed.Status.Line.ON_IT, "held while the master works");
-                    try {
-                        call(gm, "requests.done", params("{\"lease\":\"%s\"}", master.get("lease").getAsString()));
-                    } catch (Exception e) {
-                        throw new GameTestAssertException("done: " + e);
-                    }
-                    check(gm.status().line(alex.getUUID()) == null, "done ends the line");
-                    removeAll(h, gm, before, alex);
-                })
-                .thenSucceed();
-    }
-
-    /** Brief X5: "busy, you're N-th" only while the harness says its owner's limits hold requests back. */
+    /** gm-sessions WP3: "busy · #N" only while a hold keeps lines back (the host's limit, a spent budget), by its reason. */
     @GameTest(template = "floor", batch = "gm_status_queued", timeoutTicks = 200)
     public static void queuedOnlyAtLimit(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -479,45 +406,50 @@ public final class GmStatusGameTests {
         ServerPlayer ann = player(h, "queue-ann", UUID.randomUUID()), bob = player(h, "queue-bob", UUID.randomUUID());
         gm.policies().set(owners(ann.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        drain(gm);
+        String annMind = ua.zentix.almighty.mind.Minds.companionName("queue-ann"), bobMind = ua.zentix.almighty.mind.Minds.companionName("queue-bob");
         ticket(h, gm, ann, "a tower please");
         ticket(h, gm, bob, "a bridge please");
-        var queued = ua.zentix.almighty.feed.Status.Line.QUEUED;
+        List<String> annLines = handed(gm, annMind);
+        check(annLines.size() == 1, "Ann's line handed: " + annLines);
+        var host = gm.minds().host();
         h.startSequence()
                 .thenExecuteAfter(11, () -> {
                     check(gm.status().thinking(ann.getUUID()) && gm.status().position(ann.getUUID()) == 0,
-                            "waiting with no limit reached: thinking, no place in line");
+                            "taken with no hold: thinking, no place in line");
                     try {
-                        call(gm, "requests.limit", params("{\"reached\":true,\"reason\":\"workers\"}"));
+                        // Each mind's own limit (a global one would hold the status lines of tests beside this one).
+                        host.limit("limit", annMind, "max_live");
+                        host.limit("limit", bobMind, "max_live");
                     } catch (Exception e) {
                         throw new GameTestAssertException("limit: " + e);
                     }
                 })
                 .thenExecuteAfter(11, () -> {
                     int a = gm.status().position(ann.getUUID()), b = gm.status().position(bob.getUUID());
-                    check(gm.status().line(ann.getUUID()) == queued && a >= 1, "Ann sees her place: " + a);
-                    check(gm.status().line(bob.getUUID()) == queued && b == a + 1, "Bob is next after her: " + b);
+                    var capacity = ua.zentix.almighty.feed.Status.Line.QUEUED_CAPACITY;
+                    check(gm.status().line(ann.getUUID()) == capacity && a >= 1, "Ann sees her place: " + a);
+                    check(gm.status().line(bob.getUUID()) == capacity && b == a + 1, "Bob is next after her: " + b);
                     try {
-                        call(gm, "requests.limit", params("{\"reached\":true,\"reason\":\"budget\"}"));
+                        gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.01, null, null, null));
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0.02);
                     } catch (Exception e) {
-                        throw new GameTestAssertException("limit: " + e);
+                        throw new GameTestAssertException("budget: " + e);
                     }
                 })
                 .thenExecuteAfter(11, () -> {
-                    check(gm.status().line(ann.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(ann.getUUID()));
+                    check(gm.status().line(bob.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(bob.getUUID()));
                     try {
-                        call(gm, "requests.limit", params("{\"reached\":false}"));
+                        // The host works again: an ack or a report ends a mind's limit; Bob's budget is raised.
+                        host.ack(annMind, annLines.getFirst());
+                        gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.0, null, null, null));
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0);
                     } catch (Exception e) {
-                        throw new GameTestAssertException("limit: " + e);
+                        throw new GameTestAssertException("lift: " + e);
                     }
+                    check(handed(gm, bobMind).size() == 1, "the budget raised: Bob's line goes");
                 })
                 .thenExecuteAfter(11, () -> {
-                    check(gm.status().thinking(ann.getUUID()) && gm.status().position(bob.getUUID()) == 0, "the limit lifted: no place in line");
-                    try {
-                        drain(gm);
-                    } catch (Exception e) {
-                        throw new GameTestAssertException("drain: " + e);
-                    }
+                    check(gm.status().thinking(bob.getUUID()) && gm.status().position(bob.getUUID()) == 0, "the holds lifted: no place in line");
                     removeAll(h, gm, before, ann, bob);
                 })
                 .thenSucceed();

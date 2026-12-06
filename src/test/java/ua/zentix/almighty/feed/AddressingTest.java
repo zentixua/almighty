@@ -64,18 +64,20 @@ class AddressingTest {
         }
     }
 
-    /** E7.3: each agent is called by its own words; the default agent's come first, an exact name beats a typo. */
+    /**
+     * E7.3: any agent's own words call the game master; which agent or mind takes the line is the rules' (gm-sessions
+     * WP4: claims and the owner's default route), not the addressing's. An exact name or a typo of a typo-tolerant one.
+     */
     @Test
-    void namesRouteToTheirAgent() {
+    void anyAgentsNameCallsTheGameMaster() {
         Addressing x = new Addressing(List.of(), List.of(), () -> 0);
         x.book(java.util.Map.of("gm", List.of(List.of("almighty"), List.of("almighty")), "chaos", List.of(List.of("chaos", "хаос"), List.of()),
                 "helper", List.of(List.of("helper"), List.of("helper"))));
-        assertEquals("chaos", x.named("Chaos, blow it up"));
-        assertEquals("chaos", x.named("ХАОС давай"));
-        assertEquals("helper", x.named("helper: a ladder please"));
-        assertEquals("helper", x.named("helpr, a ladder"), "a typo of a typo-tolerant name");
-        assertEquals("gm", x.named("almighty hi"));
-        assertNull(x.named("chaotic weather"));
+        assertTrue(x.called("Chaos, blow it up"));
+        assertTrue(x.called("ХАОС давай"));
+        assertTrue(x.called("helpr, a ladder"), "a typo of a typo-tolerant name");
+        assertTrue(x.called("almighty hi"));
+        assertFalse(x.called("chaotic weather"));
         assertEquals(Addressing.Via.NAME, x.chat(sam, "Chaos, hi", false));
     }
 

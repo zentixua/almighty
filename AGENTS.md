@@ -112,15 +112,16 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 | `policy/effect/`, `policy/ContentLimits`, `policy/DenyList` | effects read from vanilla's parse, content limits, deny list | [policy-effects](docs/architecture/policy-effects.md) |
 | `documents/`, `policy/ConfigFiles` | file areas, policy edits, the document store, export and import | [documents](docs/architecture/documents.md) |
 | `audit/`, `command/`, `mixin/` | audit, pause and stop, the change journal and undo, holds and the global lane | [journal](docs/architecture/journal.md) |
-| `act/`, `feed/` | commands, chat markup and buttons, the feed, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
-| `feed/Requests`, `memory/` | requests, leases, memory and privacy | [requests-and-memory](docs/architecture/requests-and-memory.md) |
+| `scope/` | the ownership tree: what each call makes joins its scope; list, pause, stop (fence), undo | [scopes](docs/architecture/scopes.md) |
+| `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
+| `mind/` | minds: registry, tokens, rights minus drop, lines and `for`, the host protocol | [minds](docs/architecture/minds.md) |
 | `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](docs/architecture/knowledge.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](docs/architecture/levers.md) |
 | `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](docs/architecture/scripts-and-rules.md) |
 | `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](docs/architecture/bots-compat-voice.md), [Bots and vision](docs/agent-bots.md) |
 
-Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/` (Claude Code GM kit and the
-runner for many players), `tools/loadtest/`, `tools/replay/` ([harness](docs/architecture/harness.md)); versions, CI and
+Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
+session per mind), `tools/live/` (the live measurement; [harness](docs/architecture/harness.md)); versions, CI and
 release gates: [versions-and-loaders](docs/architecture/versions-and-loaders.md); what each test covers:
 [testing](docs/architecture/testing.md).
 

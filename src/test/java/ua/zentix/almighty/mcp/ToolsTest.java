@@ -34,7 +34,7 @@ class ToolsTest {
         call("entities", "{\"start\":[0,0,0],\"end\":[1,1,1]}", "entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}");
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
         call("rule", "{}", "rules", "{}");
-        call("rule", "{\"action\":\"add\",\"event\":\"tick\",\"every\":20}", "rule.add", "{\"event\":\"tick\",\"every\":20}");
+        call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
         call("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":64}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
@@ -52,17 +52,53 @@ class ToolsTest {
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
         call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
         call("script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}", "script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}");
-        call("events", "{\"after\":3,\"mine\":true}", "events", "{\"after\":3,\"mine\":true}");
-        call("rule", "{\"action\":\"add\",\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
-                "rule.add", "{\"event\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}");
+        call("events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}", "events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}");
+        call("rule", "{\"action\":\"add\",\"on\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
+                "rule.add", "{\"on\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}");
         call("area", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[100,100],\"wait\":10}", "area.prepare", "{\"from\":[0,0],\"to\":[100,100],\"wait\":10}");
         call("area", "{}", "areas", "{}");
         call("job", "{}", "jobs", "{}");
         call("job", "{\"id\":3,\"cancel\":true}", "cancel", "{\"id\":3}");
         call("bot", "{\"action\":\"state\",\"name\":\"B\",\"after\":4}", "bot", "{\"name\":\"B\",\"after\":4}");
         call("bot", "{\"action\":\"act\",\"name\":\"B\",\"actions\":[{\"wait\":1}]}", "bot.act", "{\"name\":\"B\",\"actions\":[{\"wait\":1}]}");
-        call("notes", "{\"id\":\"world:x\",\"text\":\"t\"}", "notes", "{\"id\":\"world:x\",\"text\":\"t\"}");
-        call("call", "{\"method\":\"ships\",\"params\":{\"name\":\"Grand\"}}", "ships", "{\"name\":\"Grand\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}", "file",
+                "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}");
+        call("file", "{}", "file", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"search\",\"query\":\"raid\",\"path\":\"skills/\"}", "file", "{\"action\":\"search\",\"path\":\"skills/\",\"query\":\"raid\"}");
+        call("file", "{\"action\":\"search\",\"query\":\"stone\",\"path\":\"catalog/blocks\",\"offset\":40}", "file",
+                "{\"action\":\"search\",\"path\":\"catalog/blocks\",\"query\":\"stone\",\"offset\":40}");
+    }
+
+    /**
+     * gm-sessions WP7: the levers only call reached keep a home on the 15 tools, each as its own method so the gate
+     * checks that method's rights and friction: a web page under view, a resource pack, a player's role and a lift of
+     * a kind under file paths.
+     */
+    @Test
+    void leversOnceUnderCallHaveAHome() throws Tools.ToolError {
+        call("view", "{\"kind\":\"web\",\"url\":\"https://example.org\"}", "web.read", "{\"url\":\"https://example.org\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"files\\\":{\\\"pack.mcmeta\\\":\\\"{}\\\"},\\\"players\\\":\\\"all\\\"}\"}",
+                "pack", "{\"name\":\"sky\",\"action\":\"add\",\"files\":{\"pack.mcmeta\":\"{}\"},\"players\":\"all\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"\"}", "pack", "{\"name\":\"sky\",\"action\":\"remove\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"packs/\"}", "pack", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"{\\\"role\\\":\\\"builder\\\",\\\"duration\\\":\\\"3h\\\"}\",\"for\":\"Artem\"}",
+                "role", "{\"player\":\"Petya\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"Artem\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"\"}", "role", "{\"player\":\"Petya\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"{\\\"role\\\":\\\"member\\\",\\\"until\\\":\\\"tonight\\\"}\"}",
+                "grant", "{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"tonight\"}");
+        for (String bad : List.of("{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"[1]\"}",
+                "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"evil\\\":1}\"}",
+                "{\"action\":\"write\",\"path\":\"rights/roles/a/b\",\"text\":\"\"}",
+                "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}",
+                "{\"action\":\"history\",\"path\":\"rights/roles/Petya\"}",
+                "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{}\",\"readers\":[\"all\"]}")) {
+            assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
+        }
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\"}"), "web needs a url");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\",\"url\":\"https://x\",\"center\":[0,0]}"));
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"map\",\"center\":[0,0],\"url\":\"https://x\"}"));
+        // An ordinary file under rights/ (the owner's table, grants) stays a file.
+        assertEquals("file", route("file", "{\"action\":\"read\",\"path\":\"rights/grants/alex/bb.json\"}").method());
     }
 
     @Test
@@ -70,13 +106,15 @@ class ToolsTest {
         for (String[] bad : new String[][]{
                 {"command", "{}"}, {"command", "{\"commands\":[\"a\"],\"lines\":[\"b\"]}"}, {"command", "{\"commands\":[\"a\"],\"args\":{}}"},
                 {"status", "{\"name\":\"Alex\"}"}, {"rule", "{\"action\":\"add\"}"}, {"rule", "{\"action\":\"remove\"}"},
-                {"rule", "{\"action\":\"list\",\"event\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
+                {"rule", "{\"action\":\"list\",\"on\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
                 {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
                 {"build", "{}"}, {"build", "{\"undo\":1,\"dimension\":\"x\"}"}, {"build", "{\"undo\":1,\"undo_change\":2}"},
                 {"build", "{\"undo\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
-                {"bot", "{\"action\":\"fly\"}"}, {"notes", "{\"text\":\"t\"}"}, {"call", "{}"}}) {
+                {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
+                {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},
+                {"file", "{\"action\":\"search\"}"}, {"view", "{\"kind\":\"web\"}"}}) {
             assertThrows(Tools.ToolError.class, () -> route(bad[0], bad[1]), bad[0] + " " + bad[1]);
         }
     }
@@ -84,17 +122,18 @@ class ToolsTest {
     /** Plan 4.13: every tool takes the player's ticket, and it reaches the bridge call (so the gate acts as that player). */
     @Test
     void everyToolPassesThePlayersTicket() throws Tools.ToolError {
-        call("say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}", "say", "{\"text\":\"hi\",\"to\":[\"Alex\"],\"for\":\"t1\"}");
+        call("say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}");
         call("build", "{\"undo\":3,\"for\":\"t1\"}", "undo", "{\"job\":3,\"for\":\"t1\"}");
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}", "command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}");
-        call("call", "{\"method\":\"changes\",\"params\":{\"limit\":3},\"for\":\"t1\"}", "changes", "{\"limit\":3,\"for\":\"t1\"}");
-        call("call", "{\"method\":\"changes\",\"params\":{\"for\":\"t2\"},\"for\":\"t1\"}", "changes", "{\"for\":\"t2\"}");
-        assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"hi\",\"for\":5}"));
+        call("status", "{\"for\":\"t1\"}", "status", "{\"for\":\"t1\"}");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"for\":5}"));
+        // S6: the tools with effects advertise for and summary; a read-only tool does not (a for given to one still passes).
         for (Profile profile : Profile.values()) {
             for (var e : Tools.list(profile)) {
                 JsonObject t = e.getAsJsonObject();
-                assertTrue(t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("for"), profile + " " + t.get("name") + " lacks for");
-                assertTrue(t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("summary"), profile + " " + t.get("name") + " lacks summary");
+                boolean effects = !Tools.readOnlyTool(t);
+                assertEquals(effects, t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("for"), profile + " " + t.get("name") + " for");
+                assertEquals(effects, t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("summary"), profile + " " + t.get("name") + " summary");
             }
         }
     }
@@ -105,12 +144,13 @@ class ToolsTest {
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}", "command",
                 "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}");
         call("build", "{\"undo\":3,\"summary\":\"put it back\"}", "undo", "{\"job\":3,\"summary\":\"put it back\"}");
-        assertThrows(Tools.ToolError.class, () -> route("say", "{\"text\":\"hi\",\"summary\":[1]}"));
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"summary\":[1]}"));
     }
 
     @Test
-    void definitionsCoverTheFourteenToolsWithHints() {
-        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "bot", "notes", "call"),
+    void definitionsCoverTheToolsWithHints() {
+        // gm-sessions C6: the S6 surface, 15 tools; call is gone (what only it reached is on /rpc or has a home above).
+        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "mind", "bot", "file"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -132,17 +172,19 @@ class ToolsTest {
                 java.util.Map.entry("events", List.of("{\"after\":1}")),
                 java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
                         "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
-                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
+                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
+                        "{\"kind\":\"web\",\"url\":\"https://example.org\"}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
-                java.util.Map.entry("say", List.of("{\"text\":\"hi\"}")),
+                java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
-                java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"event\":\"tick\"}", "{\"action\":\"remove\",\"id\":1}")),
+                java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"on\":\"tick\"}", "{\"action\":\"remove\",\"name\":\"x\"}")),
                 java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo\":1}")),
                 java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
-                java.util.Map.entry("notes", List.of("{}", "{\"id\":\"world:x\",\"text\":\"t\"}")),
-                java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
+                java.util.Map.entry("scope", List.of("{}", "{\"action\":\"stop\",\"name\":\"war\"}")),
+                java.util.Map.entry("mind", List.of("{}", "{\"action\":\"close\",\"name\":\"judge\"}")),
+                java.util.Map.entry("file", List.of("{}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\"}")));
         assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -163,38 +205,51 @@ class ToolsTest {
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
-    /** Scaling X1/X2: requests fold into events, the memory into notes, and every tool passes lease through. */
+    /**
+     * gm-sessions WP3: requests and leases are gone; events, say and every tool keep only what minds use (for is a
+     * person's name), and the host protocol is never a tool.
+     */
     @Test
-    void requestsAndMemoryFoldIntoExistingTools() throws Tools.ToolError {
-        Tools.Call take = route("events", "{\"request\":\"take\",\"lane\":\"talk\",\"wait\":25}");
-        assertEquals("requests.take", take.method());
-        assertEquals("talk", take.params().get("lane").getAsString());
-        Tools.Call beat = route("events", "{\"request\":\"heartbeat\",\"lease\":\"l1\"}");
-        assertEquals("requests.heartbeat", beat.method());
-        assertEquals("l1", beat.params().get("lease").getAsString());
-        assertEquals("requests.handoff", route("events", "{\"request\":\"handoff\",\"lease\":\"l1\",\"lane\":\"master\",\"note\":\"n\"}").method());
-        assertEquals("requests.done", route("events", "{\"request\":\"done\",\"lease\":\"l1\"}").method());
-        assertEquals("secret", route("events", "{\"request\":\"done\",\"lease\":\"l1\",\"keep_private\":\"secret\"}").params()
-                .get("keep_private").getAsString(), "E7.6: done carries keep_private");
-        assertEquals("prank", route("say", "{\"text\":\"ok\",\"lease\":\"l1\",\"keep_private\":\"prank\"}").params()
-                .get("keep_private").getAsString(), "E7.6: say carries keep_private");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"keep_private\":\"secret\"}"), "keep_private only with request done");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"handoff\",\"lease\":\"l1\"}"), "handoff needs a lane");
-        assertThrows(Tools.ToolError.class, () -> route("events", "{\"lane\":\"talk\"}"), "lane only with request");
-        Tools.Call search = route("notes", "{\"memory\":\"furnace\",\"lease\":\"l1\"}");
-        assertEquals("memory.search", search.method());
-        assertEquals("l1", search.params().get("lease").getAsString());
-        assertEquals("memory.keep_private", route("notes", "{\"keep_private\":\"prank\"}").method());
-        assertEquals("memory.project", route("notes", "{\"project\":\"harbour\",\"text\":\"t\"}").method());
-        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"memory\":\"x\",\"keep_private\":\"secret\"}"));
-        Tools.Call share = route("notes", "{\"share\":\"Lena may use the furnace\",\"players\":[\"Lena\"]}");
-        assertEquals("memory.share", share.method());
-        assertEquals("Lena", share.params().getAsJsonArray("players").get(0).getAsString());
-        assertThrows(Tools.ToolError.class, () -> route("notes", "{\"query\":\"x\",\"players\":[\"Lena\"]}"), "players only with share");
-        assertEquals("l1", route("command", "{\"commands\":[\"time set day\"],\"lease\":\"l1\"}").params().get("lease").getAsString());
+    void noRequestsLeasesOrHostProtocolInTools() throws Tools.ToolError {
+        assertThrows(Tools.ToolError.class, () -> route("events", "{\"request\":\"take\"}"), "no request queue");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"done\":true}"));
+        assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"keep_private\":\"prank\"}"),
+                "WP5: privacy is a file's readers");
+        assertThrows(Tools.ToolError.class, () -> route("call", "{\"method\":\"host.poll\"}"), "no call tool: host.* is the host's, on /rpc");
+        for (String name : Tools.names()) assertFalse(name.startsWith("host"), name);
+        assertEquals("Alex", route("command", "{\"commands\":[\"time set day\"],\"for\":\"Alex\"}").params().get("for").getAsString());
         for (var t : Tools.list(Profile.FULL)) {
-            assertTrue(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
+            assertFalse(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());
         }
-        assertTrue(ua.zentix.almighty.Api.readOnly("requests.take", new com.google.gson.JsonObject()), "events stays read-only");
+    }
+
+    /** gm-sessions WP3 (S6 mind.json): one mind tool; each action its method, taking only its own arguments. */
+    @Test
+    void mindActionsAreMethods() throws Tools.ToolError {
+        call("mind", "{}", "minds", "{}");
+        call("mind", "{\"action\":\"open\",\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}",
+                "mind.open", "{\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}");
+        call("mind", "{\"action\":\"set\",\"name\":\"judge\",\"budget_usd\":2}", "mind.set", "{\"name\":\"judge\",\"budget_usd\":2}");
+        call("mind", "{\"action\":\"close\",\"name\":\"judge\"}", "mind.close", "{\"name\":\"judge\"}");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"open\",\"name\":\"judge\"}"), "open needs a brief");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"close\",\"name\":\"judge\",\"brief\":\"b\"}"), "close takes only name");
+        assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"fork\"}"));
+        call("scope", "{\"action\":\"open\",\"name\":\"war\",\"budget_usd\":5}", "scope.open", "{\"name\":\"war\",\"budget_usd\":5}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"war\",\"budget_usd\":5}"), "budget only on open");
+    }
+
+    /** gm-sessions C2: one scope tool; list is the read-only scopes, every other action its scope.* method. */
+    @Test
+    void scopeActionsAreMethods() throws Tools.ToolError {
+        call("scope", "{}", "scopes", "{}");
+        call("scope", "{\"action\":\"list\",\"name\":\"war\"}", "scopes", "{\"name\":\"war\"}");
+        call("scope", "{\"action\":\"open\",\"name\":\"war\",\"for\":\"t1\"}", "scope.open", "{\"name\":\"war\",\"for\":\"t1\"}");
+        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"kind\":\"build\"}}", "scope.undo",
+                "{\"name\":\"war\",\"select\":{\"kind\":\"build\"}}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));
+        assertTrue(ua.zentix.almighty.Api.readOnly("scopes", new com.google.gson.JsonObject()));
+        assertFalse(ua.zentix.almighty.Api.readOnly("scope.use", new com.google.gson.JsonObject()));
     }
 }

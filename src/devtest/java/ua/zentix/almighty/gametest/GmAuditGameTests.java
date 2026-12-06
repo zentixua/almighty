@@ -136,9 +136,10 @@ public final class GmAuditGameTests {
     }
 
     /**
-     * Hard rule 2 (E0.9): `/almighty stop <agent>` ends what that agent does now. Its build running across ticks is
-     * cancelled and its change closes, so `/almighty undo` reverts what it wrote; its rule turns off; its bot's program
-     * ends. One agent is stopped, not every agent: batches running side by side (26.x) go on.
+     * Hard rule 2 (E0.9): `/almighty stop <agent>` ends what that agent does now, through the scope stop of its root.
+     * Its build running across ticks is cancelled and its change closes, so `/almighty undo` reverts what it wrote; its
+     * rule is removed; its bot leaves and so its program ends. One agent is stopped, not every agent: batches running
+     * side by side (26.x) go on.
      */
     @GameTest(template = "floor", batch = "gm_audit_stop", timeoutTicks = 400)
     public static void stopEndsJobsRulesAndBots(GameTestHelper h) throws Exception {
@@ -160,7 +161,7 @@ public final class GmAuditGameTests {
         try {
             GmGameTests.now(as(gm, STOPPER, "bot.spawn", params("{\"name\":\"%s\",\"pos\":[%d.5,%d,%d.5]}", bot, botAt.getX(), botAt.getY(), botAt.getZ())));
             program = as(gm, STOPPER, "bot.act", params("{\"name\":\"%s\",\"actions\":[{\"wait\":300}],\"wait\":50}", bot));
-            as(gm, STOPPER, "rule.add", params("{\"event\":\"%s\",\"name\":\"stop-rule\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            as(gm, STOPPER, "rule.add", params("{\"on\":\"%s\",\"name\":\"stop-rule\",\"then\":[" + Gt.EMIT + "]}", Gt.BREAK_EVENT)).get(1, java.util.concurrent.TimeUnit.SECONDS);
             as(gm, STOPPER, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                     from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()));
             for (JsonElement j : gm.jobs().describe()) {
@@ -190,13 +191,15 @@ public final class GmAuditGameTests {
                         Ticks.releaseTestClock(clock);
                     }
                     check(gm.jobs().get(id).state().finished(), "the build still runs after the stop: " + gm.jobs().get(id).describe());
-                    check(r.get("jobs_cancelled").getAsInt() >= 1 && r.get("rules_off").toString().contains("stop-rule"), "stop: " + r);
-                    String state = null;
+                    JsonObject removed = r.getAsJsonObject("removed");
+                    check(removed.has("job") && removed.has("rule") && removed.get("rule").toString().contains("stop-rule")
+                            && removed.has("bot") && removed.get("bot").toString().contains(bot), "stop: " + r);
+                    boolean listed = false;
                     for (JsonElement e : gm.rules().describe()) {
                         JsonObject o = e.getAsJsonObject();
-                        if (o.has("name") && o.get("name").getAsString().equals("stop-rule")) state = o.get("state").getAsString();
+                        listed |= o.has("name") && o.get("name").getAsString().equals("stop-rule");
                     }
-                    check("off".equals(state), "the agent's rule: " + state);
+                    check(!listed, "the agent's rule is gone");
                     JsonObject meta = change[0] > 0 ? gm.journal().describe(change[0]) : null;
                     check(meta != null && !meta.has("open"), "the cancelled build's change is still open: " + meta);
                     check(change[0] > 0, "the build's change: " + gm.journal().list(5));
@@ -219,7 +222,6 @@ public final class GmAuditGameTests {
                     gm.pause().resume("audit-stopper");
                     check(!gm.pause().paused("audit-stopper"), "resume lifts the pause");
                     if (gm.bots().find(bot) != null) GmGameTests.call(h, "bot.remove", params("{\"name\":\"%s\"}", bot));
-                    GmGameTests.call(h, "rule.remove", params("{\"name\":\"stop-rule\"}"));
                 })
                 .thenSucceed();
     }

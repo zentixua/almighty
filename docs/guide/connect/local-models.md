@@ -4,7 +4,7 @@ English · [Русский](local-models.ru.md)
 
 Apps that run a model on your own computer connect like any other app. Two things help small models:
 
-- Add `?profile=compact` to the address: 6 tools with one-line descriptions instead of 14 long ones (the details are
+- Add `?profile=compact` to the address: 5 tools with one-line descriptions instead of 15 long ones (the details are
   in the notes, which the agent reads when it needs them).
 - Add `images=false` if the model cannot see pictures (LM Studio does not pass MCP images to vision models; GLM
   text models have no image input). Maps and views then come as text only.
@@ -29,5 +29,5 @@ Almighty decides only what the app may do **in the game**. The app's own tools, 
 reading and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide
 them. Actions in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app
 where those tools can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn
-them off. The [GM runner](../../../mcp/gm/runner/README.md) does this by default: its model sessions have no built-in tools, and its systemd
+them off. The [GM host](../../../mcp/gm/host/README.md) does this by default: its minds have no shell, file or web tools, and its systemd
 unit runs as its own user with the server's files out of reach.

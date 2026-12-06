@@ -41,6 +41,9 @@ public final class DocumentStore {
     /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
     public interface Listener {
         void changed(DocumentStore store, String path, String before, String after);
+
+        /** A document and its history were removed for good ({@link #purge}): the hashes of every text it held. */
+        default void purged(DocumentStore store, String path, java.util.Set<String> shas) {}
     }
 
     private static volatile Listener listener;
@@ -264,6 +267,61 @@ public final class DocumentStore {
         Files.deleteIfExists(mark);
         told(path, now, back);
         return new Result(path, true, null, sha(now), sha(back), reload(kind), true);
+    }
+
+    /**
+     * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
+     * forgotten): the file, its history entries and their marks, its undone texts and its last mark; the history
+     * folder goes when nothing else (a same-named document of another extension) is left in it. The listener hears the
+     * hashes of every text removed, so the journal's copies go too. False when there was nothing to remove.
+     */
+    public boolean purge(String path) throws IOException {
+        java.util.Set<String> shas = new java.util.TreeSet<>();
+        boolean any;
+        synchronized (lock) {
+            Path f = file(path);
+            any = Files.exists(f);
+            if (any) shas.add(sha(read(path)));
+            String ext = ext(path);
+            for (Path entry : history(path)) {
+                shas.add(sha(Files.readString(entry, StandardCharsets.UTF_8)));
+                Files.deleteIfExists(entry);
+                Files.deleteIfExists(sidecar(entry));
+                any = true;
+            }
+            Path undone = historyDir(path).resolve("undone");
+            if (Files.isDirectory(undone)) {
+                try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext)) {
+                    for (Path u : s) {
+                        shas.add(sha(Files.readString(u, StandardCharsets.UTF_8)));
+                        Files.deleteIfExists(u);
+                        any = true;
+                    }
+                }
+                deleteIfEmpty(undone);
+            }
+            Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
+            Files.deleteIfExists(f);
+            deleteIfEmpty(historyDir(path));
+        }
+        shas.remove(sha(""));
+        Listener l = listener;
+        if (any && l != null) {
+            try {
+                l.purged(this, path, shas);
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: the journal's copies of {} not removed: {}", path, e.toString());
+            }
+        }
+        return any;
+    }
+
+    private static void deleteIfEmpty(Path dir) throws IOException {
+        if (!Files.isDirectory(dir)) return;
+        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir)) {
+            if (s.iterator().hasNext()) return;
+        }
+        Files.deleteIfExists(dir);
     }
 
     private static String reload(Kind kind) {

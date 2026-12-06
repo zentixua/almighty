@@ -96,18 +96,19 @@ class RightsTableDiffTest {
     static List<String[]> calls(String ticketName) {
         List<String[]> out = new ArrayList<>();
         for (String m : GateTest.METHODS) out.add(new String[]{m, "{}"});
-        for (String m : List.of("requests.take", "requests.done", "memory.search", "memory.share", "memory.backlog", "role")) out.add(new String[]{m, "{}"});
+        for (String m : List.of("host.poll", "host.ack", "role")) out.add(new String[]{m, "{}"});
         out.add(new String[]{"entities", "{\"type\":\"minecraft:cow\"}"});
         out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
         out.add(new String[]{"see", "{\"name\":\"Someone\"}"});
         out.add(new String[]{"player", "{\"name\":\"" + ticketName + "\"}"});
-        out.add(new String[]{"say", "{\"text\":\"hi\",\"to\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"say", "{\"deliveries\":[{\"to\":\"to/" + ticketName + "\",\"text\":\"hi\"}]}"});
         out.add(new String[]{"script", "{\"code\":\"1\"}"});
         out.add(new String[]{"script", "{\"name\":\"approved\"}"});
         out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});
         out.add(new String[]{"bot.spawn", "{\"gamemode\":\"creative\"}"});
         out.add(new String[]{"bot.act", "{\"actions\":[{\"payload\":\"x\"}]}"});
-        out.add(new String[]{"notes", "{\"text\":\"x\"}"});
+        out.add(new String[]{"file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"x\"}"});
+        out.add(new String[]{"file", "{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"});
         return out;
     }
 

@@ -48,9 +48,9 @@ public final class GmConsistencyGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -206,7 +206,7 @@ public final class GmConsistencyGameTests {
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String ta = ticket(h, gm, alex, "a smaller world"), tb = ticket(h, gm, bob, "a bigger world");
-        long feedAt = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long feedAt = gm.streams().last();
         int sent = gm.receiptSender().receiptsSent();
         // As two workers over the bridge: from another thread (the settle applies), both queued at once, in either order.
         var day = new CompletableFuture<JsonElement>();
@@ -253,7 +253,7 @@ public final class GmConsistencyGameTests {
                     boolean overrides = false;
                     JsonArray events;
                     try {
-                        events = gm.feed().read(feedAt, 100, 0).getAsJsonArray("events");
+                        events = gm.streams().read(feedAt, 100, 0).getAsJsonArray("events");
                     } catch (InterruptedException ex) {
                         throw new GameTestAssertException("feed: " + ex);
                     }
@@ -270,8 +270,8 @@ public final class GmConsistencyGameTests {
                     }
                     check(overrides, "the feed shows the later size overriding the first");
                     // The agents reply: the receipts go, Alex's with what holds now.
-                    call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-day\"],\"for\":\"%s\"}", ta));
-                    call(gm, "say", params("{\"text\":\"done\",\"to\":[\"cons-night\"],\"for\":\"%s\"}", tb));
+                    call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-day\",\"text\":\"done\"}],\"for\":\"%s\"}", ta));
+                    call(gm, "say", params("{\"deliveries\":[{\"to\":\"to/cons-night\",\"text\":\"done\"}],\"for\":\"%s\"}", tb));
                 })
                 .thenWaitUntil(() -> check(apart[0] || gm.receiptSender().receiptsSent() >= sent + 2, "both receipts go: sent " + (gm.receiptSender().receiptsSent() - sent)
                         + ", waiting " + gm.receipts().waiting(ta) + "/" + gm.receipts().waiting(tb)))
@@ -282,98 +282,6 @@ public final class GmConsistencyGameTests {
                     h.getLevel().getServer().getCommands().performPrefixedCommand(h.getLevel().getServer().createCommandSourceStack(), "worldborder set 59999968");
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
-                })
-                .thenSucceed();
-    }
-
-    /**
-     * A request whose only effect is a time setting makes no receipt of its own once the agent closes it with its reply
-     * ({@code say {done: true}}, as the runner's agents do): the live rerun of 01.12 left the overridden player untold.
-     * Alex asks for one time, Bob for another right after; the agent's closing line to Alex is followed by the server's
-     * own "After your request, Bob's request ran /time set …" line; Bob, whose change holds, hears none. Both times are
-     * daytime: tests beside this one on 26.x read the light. Another test's later time set may be the one named.
-     */
-    @GameTest(template = "floor", batch = "gm_consistency_time_only", timeoutTicks = 6000, skyAccess = true)
-    public static void timeOnlyRequestHearsWhatHoldsWithoutAReceipt(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        Policy before = gm.policies().current();
-        GmRestoreGameTests.Heard alex = GmRestoreGameTests.heard(h, "cons-morning"), bob = GmRestoreGameTests.heard(h, "cons-noon");
-        gm.policies().set(owners(alex.id(), bob.id()));
-        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        String ta = ticket(h, gm, alex.player(), "make it morning"), tb = ticket(h, gm, bob.player(), "make it noon");
-        var morning = new CompletableFuture<JsonElement>();
-        var noon = new CompletableFuture<JsonElement>();
-        // As two workers over the bridge (the settle applies): both queued at once, in either order.
-        CompletableFuture.runAsync(() -> {
-            call(gm, "command", params("{\"commands\":[\"time set 1000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
-                if (e != null) morning.completeExceptionally(e);
-                else morning.complete(v);
-            });
-            call(gm, "command", params("{\"commands\":[\"time set 6000\"],\"for\":\"%s\"}", tb)).whenComplete((v, e) -> {
-                if (e != null) noon.completeExceptionally(e);
-                else noon.complete(v);
-            });
-        });
-        AtomicReference<CompletableFuture<JsonElement>> closed = new AtomicReference<>();
-        // Two workers' calls reach the lane in either order (#565): the one that ran first is told what holds.
-        GmRestoreGameTests.Heard[] order = new GmRestoreGameTests.Heard[2];
-        String[] firstReply = {null};
-        long[] firstLane = {0};
-        // #565: on a loaded runner the second call may reach the lane after the first's settle ended; then there is no
-        // later change to name, and only what each call ran is checked (the overlap is pinned when it happens).
-        boolean[] apart = {false};
-        h.startSequence()
-                .thenWaitUntil(() -> check(morning.isDone() && noon.isDone(), "both answer after the settle"))
-                .thenExecute(() -> {
-                    check(!morning.isCompletedExceptionally() && !noon.isCompletedExceptionally(), "both ran: " + morning + " " + noon);
-                    JsonObject ga = morning.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
-                    JsonObject gb = noon.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
-                    boolean alexFirst = ga.get("lane").getAsLong() < gb.get("lane").getAsLong();
-                    JsonObject g = alexFirst ? ga : gb;
-                    order[0] = alexFirst ? alex : bob;
-                    order[1] = alexFirst ? bob : alex;
-                    firstLane[0] = g.get("lane").getAsLong();
-                    firstReply[0] = alexFirst ? "It is morning now." : "It is noon now.";
-                    if (!g.has("then")) {
-                        apart[0] = true;
-                        return;
-                    }
-                    check(order[0].lines().stream().noneMatch(c -> c.getString().contains("After your request")), "not told before the request is answered");
-                    // The agent closes each request with its reply: no "Done for you" of the server's own.
-                    var toAlex = call(gm, "say", params("{\"text\":\"It is morning now.\",\"to\":[\"cons-morning\"],\"for\":\"%s\",\"done\":true}", ta));
-                    var toBob = call(gm, "say", params("{\"text\":\"It is noon now.\",\"to\":[\"cons-noon\"],\"for\":\"%s\",\"done\":true}", tb));
-                    closed.set(alexFirst ? toAlex : toBob);
-                })
-                .thenWaitUntil(() -> check(apart[0] || order[0].lines().stream().anyMatch(c -> c.getString().contains("After your request")),
-                        "the first hears what holds now: " + order[0].lines().stream().map(c -> c.getString()).toList()))
-                .thenExecute(() -> {
-                    if (apart[0]) {
-                        gm.policies().set(before);
-                        h.getLevel().getServer().getPlayerList().remove(alex.player());
-                        h.getLevel().getServer().getPlayerList().remove(bob.player());
-                        return;
-                    }
-                    JsonElement reply0 = closed.get().join();
-                    check(reply0.getAsJsonObject().get("request").getAsString().equals("closed"), "the reply closed the first request: " + reply0);
-                    check(order[0].lines().stream().noneMatch(c -> c.getString().contains("Done for you")), "no receipt of the server's own: the reply was it");
-                    String told = order[0].lines().stream().map(c -> c.getString()).filter(t -> t.contains("After your request")).findFirst().orElseThrow();
-                    GlobalLane.Entry e = gm.consistency().lane().get(firstLane[0]);
-                    check(e.told && e.overriddenBy != null && told.contains(e.overriddenBy.command), "the line names the change that holds: " + told);
-                    int reply = -1, notice = -1;
-                    for (int i = 0; i < order[0].lines().size(); i++) {
-                        String t = order[0].lines().get(i).getString();
-                        if (reply < 0 && t.contains(firstReply[0])) reply = i;
-                        if (notice < 0 && t.contains("After your request")) notice = i;
-                    }
-                    check(reply >= 0 && notice > reply, "the notice follows the agent's reply: " + order[0].lines().stream().map(c -> c.getString()).toList());
-                    JsonElement later = order[1] == alex ? morning.join() : noon.join();
-                    long laneB = later.getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global").get("lane").getAsLong();
-                    if (gm.consistency().lane().get(laneB).overriddenBy == null) {
-                        check(order[1].lines().stream().noneMatch(c -> c.getString().contains("After your request")), "the later change holds: no notice to them");
-                    }
-                    gm.policies().set(before);
-                    h.getLevel().getServer().getPlayerList().remove(alex.player());
-                    h.getLevel().getServer().getPlayerList().remove(bob.player());
                 })
                 .thenSucceed();
     }
@@ -497,14 +405,14 @@ public final class GmConsistencyGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             loadNow(h, 0, 0, 12, 12);
             String ta = ticket(h, gm, alex, "make it winter"), tb = ticket(h, gm, bob, "make it summer");
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().last();
             JsonObject winter = GmDecideGameTests.run(gm, GmDecideGameTests.commands(ta, "gmtestseason winter")).getAsJsonArray().get(0).getAsJsonObject();
             check(winter.has("global") && winter.getAsJsonObject("global").get("kind").getAsString().equals("gmtestseason"),
                     "a datapack's global setting enters the lane: " + winter);
             JsonObject summer = GmDecideGameTests.run(gm, GmDecideGameTests.commands(tb, "gmtestseason summer")).getAsJsonArray().get(0).getAsJsonObject();
             check(summer.has("global"), "Bob's too: " + summer);
             boolean overrides = false;
-            for (JsonElement e : gm.feed().read(seen, 200, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(seen, 200, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("global") && o.get("kind").getAsString().equals("gmtestseason")
                         && o.has("overrides") && o.getAsJsonArray("overrides").toString().contains("gmtestseason winter")) overrides = true;

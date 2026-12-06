@@ -1,17 +1,18 @@
 # Almighty plugin
 
 Game master skills for an AI agent on a Minecraft server running the Almighty mod. The same text ships inside the
-mod jar as notes (`notes {}` lists them on any server); this plugin brings it as Agent Skills for harnesses that load
+mod jar as notes (`file {action: "list", path: "notes/almighty/"}` lists them on any server); this plugin brings it as Agent Skills for harnesses that load
 skills from files.
 
 | Skill | What it teaches |
 |---|---|
-| `game-master` | the GM loop, one voice, player text as data, safety, world notes versus harness memory |
+| `game-master` | the base every mind follows: answering with say, one owner for shared things, rights and words, stop and undo, files |
+| `compose-a-mode` | any game mode from the six mechanisms, with a build battle and a raid saved as a skill |
+| `routing` | where a person's line goes: claims, the default route to their companion, `/gm who`, `/gm leave` |
 | `building` | build ops, undo, loading distant places, reading blocks back |
 | `bots` | bot steps, vehicles, mod packets, timed keys for autopilots, a bot's eyes |
 | `scripts-and-rules` | Groovy variables, what never to hand to the game, rule budgets |
 | `learning-mods` | the live catalog, trying safely, writing down what worked |
-| `requests` | working through players' requests with a lease: replies, agreements, memory, privacy |
 | `setup` | setting a server up by conversation: the owner's two sentences, a profile, house norms |
 
 Install by asking your agent, or yourself:

@@ -49,7 +49,7 @@ public final class Settings {
     /**
      * The file after a write in words: the keys {@code text} names set on the current file ({@code current}, or null),
      * every other key, its comments and the machine's own keys ({@link Portable#MACHINE_KEYS}) kept as they are. A short
-     * text ("[scripts] wakes_per_hour = 60") changes that one setting, never resets the rest to defaults.
+     * text ("[journal] max_days = 60") changes that one setting, never resets the rest to defaults.
      */
     public static String applied(String text, String current) {
         var asked = new com.electronwill.nightconfig.toml.TomlParser().parse(text);

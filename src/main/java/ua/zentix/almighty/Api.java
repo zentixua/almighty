@@ -7,15 +7,12 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
-import ua.zentix.almighty.act.Chat;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.Bots;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
-import ua.zentix.almighty.knowledge.Knowledge;
-import ua.zentix.almighty.knowledge.Notes;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.script.Json;
@@ -59,11 +56,11 @@ public final class Api {
     }
     private static final Logger LOG = LogUtils.getLogger();
     /**
-     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the feed, a worker
-     * waiting for a request) apart from the methods that may wait for a job, a player's answer or a web page, both
+     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the streams, the GM host
+     * waiting for its minds' items) apart from the methods that may wait for a job, a player's answer or a web page, both
      * apart from ordinary calls.
      */
-    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "requests.take"),
+    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
             java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read"));
 
     /**
@@ -74,53 +71,17 @@ public final class Api {
      * counted, so a loop that never advances its cursor still meets the limit; so are {@code job} and {@code pending}
      * waits, which a loop on a finished job would otherwise repeat without bound.
      */
-    public static boolean standingPoll(ua.zentix.almighty.feed.Feed feed, String method, JsonObject params) {
+    public static boolean standingPoll(ua.zentix.almighty.stream.Streams streams, String method, JsonObject params) {
         if (!method.equals("events") || params == null) return false;
         JsonElement wait = params.get("wait"), after = params.get("after");
         return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0
-                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && feed.caughtUp(after.getAsLong());
+                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && streams.caughtUp(after.getAsLong());
     }
 
-    /**
-     * {@code keep_private} on {@code say} and {@code requests.done} (ADR-11, E7.6): any harness tells the server its
-     * request is a secret or a prank, as {@code memory.keep_private} does. {@code none} or absent: the server's own
-     * default (its classifier of the player's words) stands. A flag only rises; rule 0 (a secret request's agreements
-     * are never shared) is the memory's. Needs the request's player: a lease, or for. Returns the kind to raise, or
-     * null; checked before the call runs, applied by {@link #flagPrivate} once it succeeded.
-     */
-    static String keepPrivate(ua.zentix.almighty.bridge.Args a, java.util.UUID player) throws RpcException {
-        if (!a.has("keep_private")) return null;
-        String kind = a.string("keep_private");
-        if (kind.equals("none")) return null;
-        if (!kind.equals("secret") && !kind.equals("prank")) throw RpcException.badRequest("keep_private: none, secret or prank");
-        if (player == null) throw RpcException.badRequest("keep_private: for the request's player, with lease (or for)");
-        return kind;
-    }
-
-    /**
-     * The request a call answers: the open request holding its ticket ({@code for}, which a lease binds to its own
-     * request's ticket), else the player's open request with this agent, else their newest one (also a recently closed
-     * one: acts finish after done).
-     */
-    static String requestOf(GmServer gm, ua.zentix.almighty.bridge.Args a, java.util.UUID player) {
-        String ticket = a.raw().get("for") instanceof JsonPrimitive f && f.isString() ? f.getAsString() : null;
-        String request = ticket == null ? null : gm.requests().holding(ticket);
-        if (request == null) request = gm.requests().openFor(player, a.caller().name());
-        return request != null ? request : gm.requests().currentFor(player);
-    }
-
-    /** Raise {@code request} (and the memory's view of the player's acts) to {@code kind}; returns the request id or null. */
-    static String flagPrivate(GmServer gm, java.util.UUID player, String request, String kind) {
-        var flags = new ua.zentix.almighty.memory.Privacy.Flags(kind.equals("secret"), kind.equals("prank"));
-        if (request != null) gm.requests().flag(request, flags);
-        gm.memory().flag(player, request, flags, System.currentTimeMillis());
-        return request;
-    }
-
-    /** Whether a call has no effects: idempotency keys are ignored for it. {@code notes} with {@code text} writes a note. */
+    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */
     public static boolean readOnly(String method, JsonObject params) {
-        return READ_ONLY.contains(method) || (method.equals("notes") && !params.has("text"))
-                || (method.equals("file") && java.util.Set.of("list", "read").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "")))
+        return READ_ONLY.contains(method)
+                || (method.equals("file") && !java.util.Set.of("write", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
                 || (method.equals("pack") && "list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action")));
     }
 
@@ -128,8 +89,9 @@ public final class Api {
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
-            // Requests change the queue, not the world: no journal change, no audit line per heartbeat, allowed while paused.
-            "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.backlog");
+            // The host protocol (C5) moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
+            "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
+            "scopes", "minds");
 
     private Api() {}
 
@@ -160,10 +122,11 @@ public final class Api {
                     p.add("errors", errors);
                 }
                 s.add("profile", p);
-                s.add("style", ua.zentix.almighty.policy.Profiles.styleJson(profile.style()));
+                JsonObject style = ua.zentix.almighty.policy.Profiles.styleJson(profile.style());
+                // Where a reply to a request belongs now (say names every audience: to/<requester> or to/@all).
+                style.addProperty("reply_privately", profile.style().replyPrivately(server.getPlayerCount()));
+                s.add("style", style);
                 if (setup != null) s.add("setup", setup);
-                s.add("requests", gm.requests().describe());
-                s.add("memory", gm.memory().describe());
                 var voice = ua.zentix.almighty.voice.Voice.of(server);
                 if (voice != null) s.add("voice", voice.status());
                 // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
@@ -171,17 +134,6 @@ public final class Api {
                 if (bridge != null) s.add("bridge", bridge.saturation());
                 return s;
             });
-        });
-        // Provenance set by the server (plan 5.4): the requester of the call, and confirmed when the owner asked
-        // (an in-process call, or a request whose player is an owner), the same origin rule as policy edits.
-        m.put("notes", a -> {
-            java.util.UUID requester = a.caller().requester();
-            boolean confirmed = a.caller().agent() == null;
-            if (!confirmed && requester != null) {
-                ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
-                confirmed = r.ticket() != null && r.owner();
-            }
-            return Knowledge.notes(gm, a, new Notes.Author(a.caller().name(), requester == null ? null : requester.toString(), confirmed));
         });
         // F20: a public web page, read on this bridge thread (never the server thread); the page is untrusted data.
         m.put("web.read", a -> CompletableFuture.completedFuture(ua.zentix.almighty.web.WebRead.read(a.string("url"))));
@@ -194,17 +146,6 @@ public final class Api {
         m.put("pack", a -> pack(gm, a));
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("say", a -> {
-            // ADR-11: the harness's own privacy word for the request this line answers (raises the flag, never lowers).
-            String kind = keepPrivate(a, a.caller().requester());
-            if (kind == null) return gm.onMain(() -> Chat.say(server, a));
-            String request = requestOf(gm, a, a.caller().requester());
-            // Raised once the line went out: a refused say (an offline player, a bad style) changes nothing.
-            return gm.onMain(() -> Chat.say(server, a)).thenApply(r -> {
-                flagPrivate(gm, a.caller().requester(), request, kind);
-                return r;
-            });
-        });
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
@@ -213,7 +154,8 @@ public final class Api {
         });
         m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("look")))));
         m.put("build", a -> ApiBuild.build(gm, a));
-        m.put("file", a -> CompletableFuture.completedFuture(gm.files().call(a)));
+        // WP5: one file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
+        m.put("file", a -> gm.fileTree().call(a, gm.who(a)));
         m.put("role", a -> {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
@@ -333,6 +275,7 @@ public final class Api {
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
                 lease.owner("area #" + lease.id());
                 lease.agent(a.caller().name());
+                lease.scope(gm.scopes().here());
                 return lease;
             }).thenCompose(lease -> wait == 0
                     ? gm.onMain(lease::describe)
@@ -360,7 +303,7 @@ public final class Api {
         m.put("bot", a -> {
             String name = a.string("name");
             long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
-            java.util.function.Predicate<java.util.UUID> heard = ApiRequests.heardBy(gm, a.caller());
+            java.util.function.Predicate<java.util.UUID> heard = ApiStreams.heardBy(gm, a.caller());
             return gm.onMain(() -> gm.bots().get(name).describe(after, heard));
         });
         m.put("bot.spawn", a -> {
@@ -406,24 +349,42 @@ public final class Api {
                 throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
             }
             ua.zentix.almighty.rules.Declarative.Creator creator = creator(gm, a);
-            boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player()) == ua.zentix.almighty.policy.Role.OWNER;
+            boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
+            // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
+            a.raw().remove("file");
             Rules.Spec spec = Rules.parse(a, creator, owner, System.currentTimeMillis());
-            // Event fields in the feed carry players' names and places (final audit M1): below owner, observe.players.
-            if (!owner && spec.writesFields()) {
-                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-                        "a rule that writes event fields to the feed shows where players are");
-            }
-            if (!owner && spec.decl() != null) {
-                if (spec.decl().cancels() && !ua.zentix.almighty.rules.Declarative.placed(spec.event().type())) {
+            if (!owner) {
+                // Event fields that carry players' names and places (final audit M1, G78): observe.players.
+                if (spec.writesFields()) {
+                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
+                            "a rule that hands on event fields shows where players are");
+                }
+                if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
+                        && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
-                            spec.event().name() + " has no place in the world: a rule that cancels it does so everywhere");
+                            spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
                 }
                 if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
                 if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
+                if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
+                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
+                }
+                if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");
+                if (spec.claim()) {
+                    // Taking a person's lines: their own (the rule made for their request), else observe.lines (an admin's).
+                    String person = ((ua.zentix.almighty.rules.Trigger.Stream) spec.trigger()).person();
+                    if (person == null || creator.name() == null || !person.equalsIgnoreCase(creator.name())) {
+                        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
+                    }
+                }
                 // The same shown-text check as the GM's own say (#593), again when the rule fires (RuleActions.say).
                 for (ua.zentix.almighty.rules.Declarative.Action s : spec.decl().actions("say")) {
-                    String forged = ua.zentix.almighty.policy.Forgery.text(s.text());
-                    if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
+                    for (JsonElement d : s.deliveries()) {
+                        if (d.getAsJsonObject().get("buttons") != null) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
+                        if (!(d.getAsJsonObject().get("text") instanceof com.google.gson.JsonPrimitive t)) continue;
+                        String forged = ua.zentix.almighty.policy.Forgery.text(t.getAsString());
+                        if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
+                    }
                 }
                 if (spec.decl().commands()) {
                     // The same checks a command call gets below owner, on the template (fields fill only plain names and
@@ -432,9 +393,9 @@ public final class Api {
                 }
             }
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
-            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
+            boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
-            if (spec.decl() != null && !owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            if (!owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             return gm.onMain(() -> {
                 // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
@@ -444,10 +405,17 @@ public final class Api {
         m.put("rule.remove", a -> {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY);
+            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
             return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me)));
         });
-        m.put("rules", a -> gm.onMain(() -> gm.rules().describe()));
+        m.put("rules", a -> {
+            // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.
+            ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
+            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
+            return gm.onMain(() -> gm.rules().describe(c -> admin || sameCreator(c, me)));
+        });
+        // The ownership tree (gm-sessions C2): scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
+        ua.zentix.almighty.scope.ScopeMethods.add(gm, m);
         m.put("event.types", a -> {
             String query = a.string("query", "");
             int limit = a.integer("limit", 50, 1, 500);
@@ -460,101 +428,28 @@ public final class Api {
                     (agent == null || e.get("agent").getAsString().equals(agent))
                             && (method == null || e.get("method").getAsString().equals(method))));
         });
-        m.put("events", a -> {
-            long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
-            int wait = a.integer("wait", 0, 0, 25);
-            int limit = a.integer("limit", 200, 1, 1000);
-            // mine: messages routed to other agents are left out (each message reaches one agent).
-            boolean mine = a.bool("mine", false);
-            String me = a.caller().agent() == null ? null : a.caller().agent().name();
-            try {
-                // Player-authored text only from players who may reach this agent (its trust floor, plan 4.2).
-                java.util.function.Predicate<java.util.UUID> heard = ApiRequests.heardBy(gm, a.caller());
-                // Who each kept message belongs to now, decided once per read under the feed lock (review of #105).
-                java.util.Map<JsonObject, String> moved = new java.util.IdentityHashMap<>();
-                java.util.function.Predicate<JsonObject> mineNow = ApiRequests.holders(gm, me, moved);
-                JsonObject page = gm.feed().read(after, limit, wait * 1000L, e -> (me == null || mineNow.test(e) || !mine)
-                        && (!e.has("untrusted") || !e.has("uuid") || heard.test(java.util.UUID.fromString(e.get("uuid").getAsString()))));
-                // A kept message shows the agent it belongs to now: the reader's own once its agent is away (its
-                // ticket moves on use), or the agent it moved to (lead's N6); kept_for names the agent it first went to.
-                com.google.gson.JsonArray events = page.getAsJsonArray("events");
-                // G71: where another player is (their join, leave, death, chat or /gm place) only for a caller who may
-                // observe players; the requester's own events keep their place.
-                // A message addressed to this caller keeps its place: its player chose to ask this agent (observe.self).
-                // Rules' and scripts' emits carry what their creator could observe: the data is hidden too (a caller
-                // that cannot observe players could not have made a rule that reports them).
-                java.util.UUID self = a.caller().requester();
-                boolean placed = false;
-                for (int i = 0; i < events.size() && !placed; i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    placed = e.has("uuid") && e.has("x") || e.get("type") != null && "emit".equals(e.get("type").getAsString());
-                }
-                boolean sees = !placed || seesPlayers(gm, a, "where other players are in the feed");
-                for (int i = 0; !sees && i < events.size(); i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    boolean emit = e.get("type") != null && "emit".equals(e.get("type").getAsString());
-                    if (emit) {
-                        if (!e.has("data")) continue;
-                        JsonObject copy = e.deepCopy();
-                        copy.remove("data");
-                        copy.addProperty("data_hidden", true);
-                        events.set(i, copy);
-                        continue;
-                    }
-                    if (!e.has("uuid") || !e.has("x") || self != null && self.toString().equals(e.get("uuid").getAsString())) continue;
-                    String to = moved.containsKey(e) ? moved.get(e) : e.get("agent") == null ? null : e.get("agent").getAsString();
-                    if (me != null && e.has("ticket") && me.equals(to)) continue;
-                    JsonObject copy = e.deepCopy();
-                    for (String k : new String[]{"dimension", "x", "y", "z"}) copy.remove(k);
-                    copy.addProperty("place_hidden", true);
-                    if (moved.containsKey(e)) moved.put(copy, moved.get(e));
-                    events.set(i, copy);
-                }
-                for (int i = 0; i < events.size(); i++) {
-                    JsonObject e = events.get(i).getAsJsonObject();
-                    String holder = moved.get(e);
-                    if (holder == null) continue;
-                    JsonObject copy = e.deepCopy();
-                    copy.addProperty("kept_for", e.get("agent").getAsString());
-                    copy.addProperty("agent", holder);
-                    events.set(i, copy);
-                }
-                if (a.caller().agent() != null) a.caller().agent().read(page.get("next").getAsLong());
-                // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
-                if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
-                    page.add("norms", gm.norms().digest());
-                    // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
-                    JsonObject setup = gm.setup();
-                    if (setup != null) page.add("setup", setup);
-                }
-                return CompletableFuture.completedFuture(page);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw RpcException.unavailable("The bridge is stopping");
-            }
-        });
-        ApiRequests.register(gm, m);
+        ApiStreams.register(gm, m);
+        // The minds and the host protocol (gm-sessions WP3, C5).
+        ua.zentix.almighty.mind.MindMethods.add(gm, m);
         return m;
-    }
-
-    /** A lane name: lowercase letters, digits, - and _. */
-    static String lane(Args a, String fallback) throws RpcException {
-        String lane = a.string("lane", fallback);
-        if (lane != null && !lane.matches("[a-z0-9_-]{1,32}")) throw RpcException.badRequest("lane: lowercase letters, digits, - and _ (talk, master …)");
-        return lane;
     }
 
     /** The same rule creator: the same player, or the same agent unasked (the owner's rules are nobody's below admin). */
     private static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me) {
-        return c.agent() != null && java.util.Objects.equals(c.player(), me.player()) && (me.player() != null || c.agent().equals(me.agent()));
+        return c.agent() != null && java.util.Objects.equals(c.player(), me.player()) && (me.player() != null
+                || c.agent().equals(me.agent()) && java.util.Objects.equals(c.mind(), me.mind()));
     }
 
-    /** Who a rule is for: the console or internal caller (the owner), the requester of this call, or the agent unasked. */
+    /**
+     * Who a rule is for: the console or internal caller (the owner), the requester of this call, or the agent unasked;
+     * in the scope the call acts in (a stop or pause of it reaches the rule).
+     */
     private static ua.zentix.almighty.rules.Declarative.Creator creator(GmServer gm, Args a) throws RpcException {
-        if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER;
+        String scope = gm.scopes().here();
+        if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER.in(scope);
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
-        return r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
-                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name());
+        return (r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
+                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope);
     }
 
     /**
@@ -594,7 +489,7 @@ public final class Api {
                 JsonObject d = new JsonObject();
                 d.addProperty("script", true);
                 d.add("data", data);
-                gm.feed().add("emit", d);
+                gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(a.caller()), GmServer.typed("emit", d));
             });
             try {
                 Map<String, Object> vars = new java.util.HashMap<>(Map.of("server", gm.server(), "gm", api, "state", gm.state(), "args", args));

@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The gate: floor without a ticket, requester's rights capped by the ceiling with one, deny by default. */
 class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
-    static final List<String> METHODS = List.of("status", "notes", "players", "player", "entities", "command", "function", "say",
+    static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
             "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file", "web.read");
@@ -71,17 +71,24 @@ class GateTest {
         assertThrows(RpcException.class, () -> g.check(gm, "player", json("{\"name\":\"Bob\"}")));
         Gate pub = gate("preset = \"public\"");
         assertThrows(RpcException.class, () -> pub.check(gm, "build", new JsonObject()), "public floor is guest");
-        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\"}")), "everyone needs speak.all");
-        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":[\"Bob\"]}")),
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")), "everyone needs speak.all");
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Bob\",\"text\":\"hi\"}]}")),
                 "unasked, even a whisper is speak.all: speak.reply is a reply to the requester alone");
         String t = Tickets.newId();
         tickets.mint(t, guest, "Guest", "gm", 1, true);
-        pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":[\"guest\"],\"for\":\"" + t + "\"}"));
-        pub.check(gm, "say", json("{\"text\":\"hi\",\"to\":\"Guest\",\"style\":\"actionbar\",\"for\":\"" + t + "\"}"));
-        for (String bad : new String[]{"\"to\":null", "\"to\":[\"Guest\",\"Bob\"]", "\"to\":[\"Guest\"],\"style\":\"TITLE\""}) {
-            assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"text\":\"hi\"," + bad + ",\"for\":\"" + t + "\"}")),
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/guest\",\"text\":\"hi\"},{\"to\":\"mind/gm\",\"text\":\"noted\"}],\"for\":\"" + t + "\"}"));
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"actionbar\"}],\"for\":\"" + t + "\"}"));
+        for (String bad : new String[]{"[]", "[{\"to\":\"to/@all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
+                "[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"TITLE\"}]", "[{\"to\":\"to/@a\",\"text\":\"hi\"}]", "[{\"to\":\"out/log\",\"text\":\"hi\"}]"}) {
+            assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");
         }
+        // Review of WP1: a requester named All replies to to/All alone; everyone (to/@all) stays speak.all.
+        String all = Tickets.newId();
+        tickets.mint(all, UUID.randomUUID(), "All", "gm", 1, true);
+        pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/All\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}"));
+        assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"for\":\"" + all + "\"}")),
+                "everyone is never a reply, whatever the requester is named");
     }
 
     @Test
@@ -112,8 +119,14 @@ class GateTest {
         assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, MethodNodes.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, MethodNodes.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
-        assertEquals(Node.NOTES_WRITE, MethodNodes.node("notes", json("{\"id\":\"world:a\",\"text\":\"t\"}"), n -> false));
-        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"to\":[\"a\"],\"style\":\"title\"}"), n -> false));
+        // WP5: the world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
+        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
+        assertEquals(Node.FILES_WRITE, MethodNodes.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{\"action\":\"search\",\"query\":\"x\"}"), n -> false));
+        assertEquals(Node.KNOWLEDGE, MethodNodes.node("file", json("{}"), n -> false));
+        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"write\",\"path\":\"rights/x.json\",\"text\":\"{}\"}"), n -> false));
+        assertEquals(Node.POLICY, MethodNodes.node("file", json("{\"action\":\"read\",\"path\":\"/Policy.toml\"}"), n -> false));
+        assertEquals(Node.SPEAK_ALL, MethodNodes.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
         assertEquals(Node.OBSERVE_PLAYERS, MethodNodes.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
         assertEquals(Node.OBSERVE_WORLD, MethodNodes.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
@@ -255,5 +268,30 @@ class GateTest {
             assertEquals(400, e.status(), c[0] + " " + c[1]);
         }
         assertDoesNotThrow(() -> MethodNodes.node("bot.spawn", json("{\"marker\":null}"), n -> false));
+    }
+
+    /**
+     * gm-sessions WP3 (the mind tool: "Its rights are yours (the opener's) minus drop"): a mind's call is decided as its
+     * opener agent, that agent's own rows of the table included; a dropped node is refused with no ask; a closed mind
+     * acts no more; what a mind made (a rule) is held to the same rights at each fire.
+     */
+    @Test
+    void aMindActsAsItsOpenerMinusDrop() throws Exception {
+        Gate g = gate("preset = \"private\"\n[agents.mod]\ndeny = [\"build\"]\n");
+        g.minds(m -> switch (m) {
+            case "judge" -> new Gate.MindCap("mod", Set.of(), Set.of());
+            case "blind" -> new Gate.MindCap(null, Set.of(), Set.of("observe.players"));
+            default -> null;
+        });
+        assertDoesNotThrow(() -> g.check(gm, "build", new JsonObject()), "the host agent builds");
+        assertThrows(RpcException.class, () -> g.check(gm.withMind("judge"), "build", new JsonObject()), "mod's own deny row holds for its mind");
+        assertDoesNotThrow(() -> g.check(gm.withMind("blind"), "status", new JsonObject()));
+        RpcException dropped = assertThrows(RpcException.class, () -> g.check(gm.withMind("blind"), "players", new JsonObject()));
+        assertEquals(403, dropped.status());
+        RpcException closed = assertThrows(RpcException.class, () -> g.check(gm.withMind("gone"), "status", new JsonObject()));
+        assertEquals("mind", closed.code());
+        assertTrue(g.holds("gm", null, Node.OBSERVE_PLAYERS, null));
+        assertFalse(g.holds("gm", null, Node.OBSERVE_PLAYERS, "blind"), "a rule the mind made sees no more than the mind");
+        assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
     }
 }

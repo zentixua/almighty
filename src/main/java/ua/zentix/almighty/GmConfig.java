@@ -24,8 +24,10 @@ public final class GmConfig {
     public static final Setting<Integer> BRIDGE_CALL_THREADS, BRIDGE_CALL_QUEUE, BRIDGE_WAIT_THREADS, BRIDGE_WAIT_QUEUE,
             BRIDGE_POLL_THREADS, BRIDGE_POLL_QUEUE;
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
-    public static final Setting<Integer> MAX_OPEN_REQUESTS, REQUEST_IDLE_MINUTES, KEPT_LINES;
-    public static final Setting<Integer> MEMORY_TRANSCRIPT, MEMORY_OBSERVATIONS, MEMORY_EXCHANGES, MEMORY_LOG, MEMORY_PROJECTS, MEMORY_AGREEMENTS;
+    public static final Setting<String> MINDS_HOST_AGENT;
+    public static final Setting<Integer> MINDS_TICKET_MINUTES, MINDS_OPEN_GUEST, MINDS_OPEN_MEMBER, MINDS_OPEN_BUILDER;
+    public static final Setting<Double> MINDS_PERSON_BUDGET_USD;
+    public static final Setting<Integer> STREAMS_MAX_EVENTS, STREAMS_DAYS, KEPT_LINES;
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
@@ -37,7 +39,6 @@ public final class GmConfig {
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
-    public static final Setting<Integer> RULE_WAKES_PER_HOUR;
     /** The game master's name when policy.toml gives the default agent no {@code display_name} (E7.3). */
     public static final String DEFAULT_NAME = "Almighty";
     public static final Setting<Boolean> RESTART_SUPERVISED;
@@ -77,7 +78,7 @@ public final class GmConfig {
         BRIDGE_WAIT_THREADS = b.integer("wait_threads", 64, 1, 4096, "Threads for calls that wait for a job, a player's answer or a web page (build, map, job wait...):",
                         "one per worker waiting at once.");
         BRIDGE_WAIT_QUEUE = b.integer("wait_queue", 64, 1, 65_536, "Waiting calls that may queue for a thread; past it, 503 busy.");
-        BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and requests.take with wait): one per standing poll.");
+        BRIDGE_POLL_THREADS = b.integer("poll_threads", 128, 1, 8192, "Threads for parked polls (events and the GM host's host.poll with wait): one per standing poll.");
         BRIDGE_POLL_QUEUE = b.integer("poll_queue", 128, 1, 65_536, "Parked polls that may queue for a thread; past it, 503 busy. Keep it at least poll_threads: an",
                         "event answers every standing poll at once and each sends the next at once.");
         b.section("work");
@@ -95,26 +96,16 @@ public final class GmConfig {
         FEED_DEFAULT_AGENT = b.string("default_agent", "gm", "Agent that receives messages addressed to the game master while it has made a call in the last minute. Otherwise they go to the most recently active agent with an owner ceiling, if it called within the last minute; if none is, they wait for this agent. /gm @<agent> <text> picks another.");
         FEED_AWAY_SECONDS = b.integer("away_seconds", 30, 5, 3600, "If the agent has not read a message this many seconds after it arrived, the server tells the player",
                         "the game master is away (the message is kept).");
-        MAX_OPEN_REQUESTS = b.integer("max_open_requests", 512, 16, 8192, "Players' requests open at once (queued or being answered). Past it the oldest queued one is",
-                        "dropped and its player told; with all of them being answered, the new message is. Each costs memory and a line",
-                        "in <world>/almighty/requests.json.");
-        REQUEST_IDLE_MINUTES = b.integer("request_idle_minutes", 60, 1, 10_080, "A queued request nobody took, with no new message for this many minutes, is dropped and its player told.",
-                        "One whose every message was answered closes quietly instead.");
-        KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines kept for a player who is offline (the game master's replies, receipts, dropped requests), told at",
-                        "their next join; past it the oldest go and they are told how many.");
-        // G38: what the memory keeps is the owner's; each maximum is the stability bound (the memory lives in the heap
-        // and the log is read in one pass per request's context).
-        b.section("memory");
-        MEMORY_TRANSCRIPT = b.integer("transcript", 200, 20, 2000, "Lines kept per player of their talk with the game master (their messages and its replies),",
-                        "<world>/almighty/memory/players/. The newest are kept.");
-        MEMORY_OBSERVATIONS = b.integer("observations", 100, 10, 1000, "Dated observations kept per player (what the game master learned about them). The newest are kept.");
-        MEMORY_EXCHANGES = b.integer("exchanges", 10, 1, 50, "Recent exchanges given verbatim to the game master with each request (more: better recall, more tokens).");
-        MEMORY_LOG = b.integer("log", 2000, 100, 100_000, "What the game master did (for whom, where, the commands), kept for all players together. The oldest",
-                        "go first, and the server log says so (at most hourly).");
-        MEMORY_AGREEMENTS = b.integer("agreements_per_player", 30, 5, 1000, "Agreements kept per player (permissions, promises, rules about their things, made by them or the game master",
-                        "for them). The newest are kept; the oldest go, the server log says so (at most hourly) and the writing call names them.");
-        MEMORY_PROJECTS = b.integer("projects", 200, 10, 10_000, "Shared project notes (multi-day plans) kept on the server. The oldest go first, and the server log says",
-                        "so (at most hourly).");
+        // gm-sessions WP3: the minds the GM host runs (one Claude Code session each), <world>/almighty/minds.json.
+        b.section("minds");
+        MINDS_HOST_AGENT = b.string("host_agent", "gm", "The agent the GM host runs as (its token: config/almighty/token for gm). Only it gets the minds'",
+                        "tokens (host.minds) and their lines (host.poll); people's lines routed to it go to their minds.");
+        MINDS_TICKET_MINUTES = b.integer("ticket_minutes", 30, 1, 1440, "How long after a person's line reached a mind that mind may still act for them (for: <name>).");
+        MINDS_PERSON_BUDGET_USD = b.real("person_budget_usd", 0.0, 0.0, 1_000_000.0, "What one person's companion mind may spend, with all it opens (USD); its lines wait past it",
+                        "and the system stream says so. 0: no budget per person.");
+        MINDS_OPEN_GUEST = b.integer("open_guest", 0, 0, 1000, "Live minds a guest may have open (opened by their own call or for them); admins and owners: no bound.");
+        MINDS_OPEN_MEMBER = b.integer("open_member", 1, 0, 1000, "Live minds a member may have open.");
+        MINDS_OPEN_BUILDER = b.integer("open_builder", 3, 0, 1000, "Live minds a builder may have open.");
         b.section("consistency");
         HOLD_SECONDS = b.integer("hold_seconds", 60, 0, 3600, "Block work for one request (a build, or a command's fill, setblock or clone) holds its box while it runs and",
                         "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two players'",
@@ -123,6 +114,14 @@ public final class GmConfig {
                         "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
         GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
                         "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
+        // C3: the streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
+        b.section("streams");
+        STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,
+                        "Events kept in the world's streams (<world>/almighty/streams/: what players said to the game master, chat, game",
+                        "events, what each player was shown...). Past it the oldest go; readers are told how many they missed.");
+        STREAMS_DAYS = b.integer("days", ua.zentix.almighty.stream.Streams.DAYS, 1, 365, "Days an event stays in the streams; older ones go.");
+        KEPT_LINES = b.integer("kept_lines", 8, 2, 256, "Lines shown at a player's next join that reached them while they were offline (the game master's",
+                        "lines to them, receipts, dropped requests); past it the oldest are left out and they are told how many.");
         b.section("audit");
         AUDIT_DAYS = b.integer("days", 30, 1, 3650, "Days of audit log kept in logs/almighty/audit-<date>.jsonl (every GM call with effects and every refusal).");
         b.section("journal");
@@ -134,8 +133,6 @@ public final class GmConfig {
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
-        RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
-                        "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
         b.section("restart");
         RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
                         "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",

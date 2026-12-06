@@ -22,22 +22,22 @@ mistake keeps the current settings, and the log names the key.
 | `bridge.integrated` | `false` | Also start the bridge in single-player and LAN worlds, on loopback only. |
 | `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Threads for calls that wait for a job, a player's answer or a web page: one per worker waiting at once. |
-| `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and `requests.take` with a wait): one per standing poll. Keep the queue at least the threads. |
+| `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). When the server lags, the game master gets a quarter of it until the server recovers. |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build. |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.gm_messages` | `120` | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
-| `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs; `/gm @<agent> <text>` picks another. |
+| `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). It is also the GM host's agent (`minds.host_agent`): lines it gets go to minds by rules. Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
-| `feed.max_open_requests` | `512` | Players' requests open at once. Past it the oldest waiting one is dropped and its player told; if all are being answered, the new message is. |
-| `feed.kept_lines` | `8` | Lines kept for a player who is offline (the game master's replies, receipts, dropped requests) and told at their next join. Past it the oldest go, and the player is told how many. |
-| `feed.request_idle_minutes` | `60` | A waiting request nobody took, with no new message for this long, is dropped and its player told. A request whose every message was already answered closes quietly instead (also when room is needed for a new one). |
-| `memory.transcript`, `memory.observations` | `200`, `100` | Per player: lines kept of their talk with the game master, and what it learned about them. The newest are kept. |
-| `memory.agreements_per_player` | `30` | Per player: agreements kept (permissions, promises, rules about their things). The newest are kept; when one more pushes the oldest out, `status` counts it, the server log says so (at most hourly), and the game master's call that wrote it names the agreement that went. |
-| `memory.exchanges` | `10` | Recent exchanges given to the game master word for word with each request: more means better recall and more tokens. |
-| `memory.log`, `memory.projects` | `2000`, `200` | For all players together: what the game master did, and shared project notes. The oldest go first, `status` counts them, and the server log says so (at most hourly). |
+| `minds.host_agent` | `gm` | The agent the GM host runs as: only it reads the minds' lines (`host.*`), and each mind acts as it, with that mind's own token. |
+| `minds.ticket_minutes` | `30` | How long after a person's line reached a mind that mind may still act for them (`for: <name>`). |
+| `minds.person_budget_usd` | `0` | What one person's companion mind may spend with everything it opens, in USD (0: no limit). Past it their lines wait and they see that the budget is used. |
+| `minds.open_guest`, `minds.open_member`, `minds.open_builder` | `0`, `1`, `3` | Live minds a guest, member or builder may have open (opened by their own call or for them); admins and owners have no bound. |
+| `streams.max_events` | `50000` | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
+| `streams.days` | `7` | Days an event stays in the streams. |
+| `streams.kept_lines` | `8` | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |
 | `consistency.hold_seconds` | `60` | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
 | `consistency.global_window_seconds` | `60` | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
@@ -76,14 +76,14 @@ game master proposes the change, so it waits for you.
 | `lag_hold_seconds` | `10` | How long the average must stay over (or back under) that line before the guard turns on (or off). |
 | `lag_pauses_rules` | `true` | While the guard is on, rules made below the owner pause and the bots they drive stop. The game master's own work is always cut to a quarter while it is on. |
 | `norms_max_chars` | `1000` | The house norms' length in characters. The game master reads them beside every message addressed to it, so longer norms cost more of its attention. |
-| `max_world_notes` | `500` | World notes the agents may keep (`world:<name>`). |
+| `max_files` | `2000` | Files the game masters may keep in the world (memory, games, skills, notes; not the owner's tables). |
 
 ## Stability caps
 
 These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
 watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 feed lines in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
+time budget, 10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
 
 ## Files Almighty keeps
@@ -96,11 +96,13 @@ coordinates) holds for every agent; `stop` only goes through the countdown and s
 | `config/almighty/agents/<name>.token` | One token per other agent. Tokens are 32 random bytes in hex; on Linux and macOS only the file's owner can read them. They are never printed or logged. |
 | `config/almighty/oauth/` | Signed-in apps and their hashed refresh tokens. |
 | `config/almighty/roles.json` | Roles given with `/almighty role`. |
-| `config/almighty/notes/` | Your notes for every agent (`server:<name>`), Markdown. The game master writes them only when you ask. |
+| `config/almighty/rules/` | Your own rules as JSON files; `default-route.json` here replaces the default route of players' lines to their companion minds (`{"rules": []}` turns it off). |
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes. |
 | `<world>/almighty/rules.json` | Rules saved with the world. |
-| `<world>/almighty/notes/` | World notes the agents write (`world:<name>`). |
+| `<world>/almighty/files/` | The game masters' files (`file` tool): memory about players, games, skills, notes, facts about places; every version kept. |
+| `<world>/almighty/minds.json`, `<world>/almighty/scopes.json` | The live minds and the scope tree (what each mind and agent runs). |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb`. |
+| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events`. |
 | `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal. |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server.

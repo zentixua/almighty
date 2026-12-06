@@ -47,9 +47,9 @@ public final class GmSetupGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -113,8 +113,8 @@ public final class GmSetupGameTests {
             String hint = SignInCommand.setupHint(gm);
             check(hint.contains("two sentences") && hint.contains("survival-friends"), "approve reply: " + hint);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
-            check(status.has("setup") && status.getAsJsonObject("setup").get("hint").getAsString().contains("almighty:setup"), "status: " + status.get("setup"));
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            check(status.has("setup") && status.getAsJsonObject("setup").get("hint").getAsString().contains("notes/almighty/setup.md"), "status: " + status.get("setup"));
+            long seen = gm.streams().last();
             ticket(h, gm, owner, "hello");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("setup"), "the hint beside each request until setup is done: " + page.keySet());
@@ -161,7 +161,7 @@ public final class GmSetupGameTests {
         withOwner(h, FRIENDS, (gm, owner, t) -> {
             Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", true, false));
             gm.profiles().reread();
-            JsonObject r = gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
+            JsonObject r = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Survival with three friends, small pranks are fine.\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(gm.norms().text().startsWith("Survival with three friends"), "norms at once: " + gm.norms().text());
             // G45: norms choose no rights, so setup stays open and the answer says the profile is still to choose.
@@ -196,13 +196,13 @@ public final class GmSetupGameTests {
             ServerPlayer guest = player(h, "lan-guest", UUID.randomUUID());
             ServerPlayer second = player(h, "lan-second", UUID.randomUUID());
             try {
-                long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+                long seen = gm.streams().last();
                 gm.lanGuest(guest, host.getUUID(), false);
                 gm.lanGuest(host, host.getUUID(), true);
-                check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
+                check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
                 gm.lanGuest(guest, host.getUUID(), true);
                 gm.lanGuest(second, host.getUUID(), true);
-                var events = gm.feed().read(seen, 100, 0).getAsJsonArray("events");
+                var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();
                 check(ev.get("type").getAsString().equals("setup") && ev.get("kind").getAsString().equals("lan_guest")

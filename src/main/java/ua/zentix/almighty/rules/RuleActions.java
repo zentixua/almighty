@@ -1,37 +1,58 @@
 package ua.zentix.almighty.rules;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.stream.Streams;
+
+import java.util.UUID;
 
 /**
- * What a declarative rule does in the world, checked as its creator ({@link Guard}): telling a stopped player, waking the
- * creator's agent, recording its writes in the rule's change, and the creator's rights for cancel, say and command.
+ * What a declarative rule does in the world, checked as its creator ({@link Guard}): telling a stopped player, handing
+ * events and people's lines to minds, saying, writing files, recording its writes in the rule's change, and the
+ * creator's rights for cancel, say, command, deliver, file and what a rule may read of the streams.
  */
 public final class RuleActions implements Guard {
+    /** A note's event fields beyond this many characters go as a short summary (a mind reads the rest with events). */
+    static final int MAX_EVENT_CHARS = 4000;
+
     private final GmServer gm;
+    /** Whether the GM host is connected to take people's lines; null: the host agent's presence on the bridge. */
+    private volatile java.util.function.BooleanSupplier hostPresent;
 
     public RuleActions(GmServer gm) {
         this.gm = gm;
     }
 
-    /** The last wake event told per request and rule (server thread): a burst within the merge window is told once. */
-    private final java.util.Map<String, Long> wakesTold = new java.util.LinkedHashMap<>();
+    /**
+     * Whether a host takes people's lines now (GameTest: no bridge, counted as present); a test may say there is none,
+     * {@code null} goes back to the host agent's presence.
+     */
+    public void hostPresent(java.util.function.BooleanSupplier present) {
+        this.hostPresent = present;
+    }
+
+    private boolean hostPresent() {
+        java.util.function.BooleanSupplier p = hostPresent;
+        return p != null ? p.getAsBoolean() : gm.inbox() == null || gm.inbox().present(gm.minds().hostAgent());
+    }
 
     /** G22: when each player was last told that a rule stopped them (player and rule), at most once a minute. */
     private final java.util.Map<String, Long> canceledTold = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Whether {@code player} was told within the minute that rule {@code rule} stopped them (G22; tests). */
-    public boolean toldCanceled(java.util.UUID player, String rule) {
+    public boolean toldCanceled(UUID player, String rule) {
         return canceledTold.containsKey(player + "\u0000" + rule);
     }
 
     /** G22 (principle 7): the player a rule stopped hears which rule and whose, at most once a minute per rule. */
     @Override
-    public void canceled(ua.zentix.almighty.rules.Declarative.Creator c, Object event, String rule) {
+    public void canceled(Declarative.Creator c, Object event, String rule) {
         if (!ua.zentix.almighty.platform.Platform.present()) return;
         var who = ua.zentix.almighty.platform.Platform.get().events().player(event);
         if (!(who instanceof net.minecraft.server.level.ServerPlayer p) || gm.bots().of(p) != null) return;
@@ -45,106 +66,220 @@ public final class RuleActions implements Guard {
                 ua.zentix.almighty.feed.GmMessages.language(p), rule, c.describe()));
     }
 
-    /** E5.3: a wake is a system request of the creator's agent; a player's rule carries a ticket of the creator. */
+    /**
+     * C4: a claimed line goes to the mind as the person's own line (origin human, their ticket held while the mind may
+     * act for them); the owner's default route opens the person's companion the first time ({@code Minds#companion}).
+     * Any other fire is a note on {@code mind/<m>} (origin note, the rule as its source) with the event's fields; a note
+     * from a rule a person's request made lets the mind act {@code for} them, capped by their rights.
+     */
     @Override
-    public void wake(ua.zentix.almighty.rules.Declarative.Creator c, String rule, String note, String key, JsonObject fields, int used,
-                     int perHour) {
-        String agent = c.agent() != null ? c.agent() : GmConfig.FEED_DEFAULT_AGENT.get();
-        // Minted only when the wake starts a new message (Requests.system): never one per fire.
-        java.util.function.Supplier<String> ticket = c.player() == null ? null : () -> {
-            String id = ua.zentix.almighty.policy.Tickets.newId();
-            gm.tickets().mint(id, c.player(), c.name(), agent, 0, ua.zentix.almighty.policy.Identity.verified(c.player()), true);
-            return id;
-        };
-        String event = fields == null ? "" : fields.toString();
-        String text = note + "\nEvent: " + ua.zentix.almighty.platform.PlainText.clip(event, 1501);
-        long now = System.currentTimeMillis();
-        String request = gm.requests().system(rule, agent, c.agent(), c.player(), c.name(), ticket, text, key, now, used, perHour);
-        if (request == null) return;   // dropped (every open request is being worked on): nothing to take
-        // E5.6: a harness that follows the feed (the chat channel) wakes its session on this; the request itself
-        // is taken with requests.take (only by this agent). A burst merged into one request wakes it once.
-        String last = request + "@" + rule;
-        Long seen = wakesTold.put(last, now);
-        if (seen != null && now - seen < ua.zentix.almighty.feed.Requests.WAKE_MERGE_MS) return;
-        wakesTold.keySet().removeIf(k -> !k.equals(last) && wakesTold.size() > 256);
+    public String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, Rules.Line line) throws RpcException {
+        if (line != null) {
+            if (!hostPresent()) {
+                throw RpcException.unavailable("No game master host is connected to take the line").detail(NOBODY, new com.google.gson.JsonPrimitive("host"));
+            }
+            if (!gm.minds().isLive(mind)) {
+                if (!mind.equals(ua.zentix.almighty.mind.Minds.companionName(line.name()))) throw RpcException.notFound("No live mind " + mind);
+                try {
+                    gm.minds().companion(line.person(), line.name());
+                } catch (RpcException e) {
+                    throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
+                }
+            }
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), line.where(),
+                    gm.touching(line.person(), line.name(), mind));
+            if (d == null) throw RpcException.notFound("No live mind " + mind);
+            return d;
+        }
+        if (!owner(c) && !gm.gate().holds(c.agent(), c.player(), Node.SPEAK_REPLY, c.mind())) {
+            throw new RpcException(403, "policy", c.describe() + " may not " + Node.SPEAK_REPLY.description());
+        }
+        if (!gm.minds().isLive(mind)) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
         JsonObject e = new JsonObject();
-        e.addProperty("agent", agent);
+        e.addProperty("type", "note");
+        e.addProperty("origin", "note");
         e.addProperty("rule", rule);
-        e.addProperty("request", request);
-        gm.feed().add("wake", e);
+        e.addProperty("text", note != null ? note : "rule " + rule + " fired");
+        if (fields != null) {
+            String all = fields.toString();
+            if (all.length() <= MAX_EVENT_CHARS) e.add("event", fields);
+            else {
+                JsonObject brief = new JsonObject();
+                for (String k : new String[]{"seq", "stream", "type", "player", "uuid"}) if (fields.has(k)) brief.add(k, fields.get(k));
+                brief.addProperty("cut", all.length());
+                e.add("event", brief);
+            }
+        }
+        if (c.player() != null) e.addProperty("for", c.name());
+        long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
+        // The creator's ticket only when this fire is their own line (they spoke now, as a line to the mind would
+        // hold it): a note from a timer or another stream never renews it, so the mind acts for them no longer than
+        // their own words allow; without it, for them is refused (their rights stay the cap).
+        boolean own = c.player() != null && fields != null && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
+                && u.getAsString().equals(c.player().toString()) && fields.get("stream") instanceof com.google.gson.JsonPrimitive st
+                && st.getAsString().startsWith("player/");
+        gm.minds().noted(mind, seq, own ? c.player() : null, own ? c.name() : null);
+        return "d" + seq;
+    }
+
+    /** A world file as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */
+    @Override
+    public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
+        String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
+        if (Declarative.grants(clean) || ua.zentix.almighty.policy.Grants.isGrant(clean)) {
+            throw new RpcException(403, "policy", "A rule never writes people's consent (" + clean + "): only their own click does");
+        }
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
+            throw new RpcException(403, "policy", "A rule writes the world's files, not " + clean + " (the owner's tables, the manual, the catalog)");
+        }
+        boolean owner = owner(c);
+        ua.zentix.almighty.documents.FileAccess.Who who = owner && c.agent() == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER
+                : new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner);
+        String full = text;
+        String base = null;
+        if (mode.equals("append")) {
+            JsonObject read = new JsonObject();
+            read.addProperty("action", "read");
+            read.addProperty("path", clean);
+            try {
+                JsonObject was = now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(read), who)).getAsJsonObject();
+                full = was.get("text").getAsString() + text;
+                base = was.get("version").getAsString();
+            } catch (RpcException e) {
+                if (e.status() != 404) throw e;
+            }
+        }
+        JsonObject write = new JsonObject();
+        write.addProperty("action", "write");
+        write.addProperty("path", clean);
+        write.addProperty("text", full);
+        if (base != null) write.addProperty("base", base);
+        now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(write), who));
+    }
+
+    private static com.google.gson.JsonElement now(java.util.concurrent.CompletableFuture<com.google.gson.JsonElement> f) throws RpcException {
+        if (!f.isDone()) throw RpcException.unavailable("the file tree did not answer at once");
+        try {
+            return f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) throw r;
+            throw new RpcException(500, "io", String.valueOf(e.getCause()));
+        }
+    }
+
+    /**
+     * C3's reader for a rule's creator: a person's line ({@code player/}) or what they were shown ({@code to/}) only
+     * their own, or with {@code observe.lines}; a mind's inbox only that mind's; a file's change only if they may read
+     * the file. The rest as {@code events} shows it to an agent.
+     */
+    @Override
+    public boolean reads(Declarative.Creator c, JsonObject event) {
+        if (owner(c)) return true;
+        String stream = event.get("stream").getAsString();
+        String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
+        return switch (kind) {
+            case "player", "to" -> {
+                String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
+                yield c.player() != null && c.player().toString().equals(uuid)
+                        || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
+            }
+            case "mind" -> c.mind() != null && stream.substring(5).equalsIgnoreCase(c.mind());
+            case "file" -> {
+                ua.zentix.almighty.documents.FileAccess.Meta meta = event.get("meta") instanceof JsonObject m
+                        ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
+                yield ua.zentix.almighty.documents.FileAccess.mayRead(new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), false), meta);
+            }
+            default -> true;
+        };
     }
 
     /** E3.5: every fire, a script's included, writes into the rule's minute change (stability M9). */
     @Override
-    public <T> T recorded(ua.zentix.almighty.rules.Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
+    public <T> T recorded(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
         return Journal.with(gm.ruleChange(c, rule), work::get);
     }
 
     @Override
-    public boolean owner(ua.zentix.almighty.rules.Declarative.Creator c) {
-        return c.agent() == null || gm.gate().role(c.agent(), c.player()) == ua.zentix.almighty.policy.Role.OWNER;
+    public boolean owner(Declarative.Creator c) {
+        return c.agent() == null || gm.gate().role(c.agent(), c.player(), c.mind()) == Role.OWNER;
     }
 
     @Override
-    public String lacks(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
-        return gm.gate().holds(c.agent(), c.player(), node) ? null : "no " + node.key() + " any more";
+    public String lacks(Declarative.Creator c, Node node) {
+        return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
-    /** The event's place: a block event's position, else its entity's; null for an event without one. */
+    /** The event's place: a block event's position, else its entity's; null for an event without one (or no loader event). */
     private Object[] place(Object e) {
+        if (e == null) return null;
         ua.zentix.almighty.platform.GameEvents.Place at = ua.zentix.almighty.platform.Platform.get().events().place(e);
         return at == null ? null : new Object[]{at.level(), at.pos()};
     }
 
     @Override
-    public String cancel(ua.zentix.almighty.rules.Declarative.Creator c, Object e) {
+    public String cancel(Declarative.Creator c, Object e) {
         if (owner(c)) return null;
         Object[] at = place(e);
-        if (at == null) return lacks(c, ua.zentix.almighty.policy.Node.RULES_EVERYWHERE) == null ? null
-                : "this event has no place in the world; a server-wide cancel needs " + ua.zentix.almighty.policy.Node.RULES_EVERYWHERE.key();
-        if (!gm.gate().holds(c.agent(), c.player(), ua.zentix.almighty.policy.Node.BUILD)) return c.describe() + " may not build";
+        if (at == null) return lacks(c, Node.RULES_EVERYWHERE) == null ? null
+                : "this event has no place in the world; a server-wide cancel needs " + Node.RULES_EVERYWHERE.key();
+        if (!gm.gate().holds(c.agent(), c.player(), Node.BUILD, c.mind())) return c.describe() + " may not build";
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
         int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player()), c.agent(), ua.zentix.almighty.policy.Node.BUILD,
+        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(level), p, p);
         if (zone != null) return zone;
-        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player())), c.player(), level, p[0], p[2], p[0], p[2]);
+        return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), level, p[0], p[2], p[0], p[2]);
     }
 
+    /**
+     * Say's own path (C6) for a rule's deliveries: each line on its readers' {@code to/<p>} streams, the rule its
+     * source. Below the owner each delivery needs {@code speak.reply} (a chat line to the creator themself, a note to a
+     * mind) or {@code speak.all}, and the text the GM's own say check.
+     */
     @Override
-    public void say(ua.zentix.almighty.rules.Declarative.Creator c, String text, String to, String style) throws RpcException {
-        // Only a chat line to the creator themself is a reply; anyone else, or a title, speaks to all.
-        boolean all = ua.zentix.almighty.rules.Declarative.speaksToAll(to, style, c);
-        if (!owner(c)) {
-            String forged = ua.zentix.almighty.policy.Forgery.text(text);
-            if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
-            ua.zentix.almighty.policy.Node node = all ? ua.zentix.almighty.policy.Node.SPEAK_ALL : ua.zentix.almighty.policy.Node.SPEAK_REPLY;
-            if (!gm.gate().holds(c.agent(), c.player(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
-        }
+    public void say(Declarative.Creator c, String rule, JsonArray deliveries) throws RpcException {
+        boolean owner = owner(c);
         JsonObject p = new JsonObject();
-        p.addProperty("text", text);
-        p.addProperty("style", style);
-        if (to != null) p.addProperty("to", to);
-        ua.zentix.almighty.act.Chat.say(gm.server(), new ua.zentix.almighty.bridge.Args(p));
+        p.add("deliveries", deliveries);
+        var parsed = ua.zentix.almighty.act.Deliveries.parse(new ua.zentix.almighty.bridge.Args(p));
+        if (!owner) {
+            for (var d : parsed) {
+                boolean all = Declarative.speaksToAll(d.to(), d.style(), c);
+                Node node = all ? Node.SPEAK_ALL : Node.SPEAK_REPLY;
+                if (!gm.gate().holds(c.agent(), c.player(), node, c.mind())) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
+                if (d.text() != null) {
+                    String forged = ua.zentix.almighty.policy.Forgery.text(d.text());
+                    if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
+                }
+            }
+        }
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner);
     }
 
     @Override
-    public void command(ua.zentix.almighty.rules.Declarative.Creator c, Object e, String command, String rule) throws RpcException {
+    public void command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
         Object[] at = place(e);
-        if (at == null) {
+        if (at == null && e != null) {
             // A player event's commands run where the player stands (checked there); only a cancel ignores it.
             ua.zentix.almighty.platform.GameEvents.Place actor = ua.zentix.almighty.platform.Platform.get().events().actor(e);
             if (actor != null) at = new Object[]{actor.level(), actor.pos()};
         }
+        if (at == null && fields != null && fields.has("x") && fields.has("y") && fields.has("z")) {
+            // A stream event's place (a person's line says where they stood).
+            net.minecraft.server.level.ServerLevel level = fields.has("dimension")
+                    ? ua.zentix.almighty.world.Dims.level(gm.server(), fields.get("dimension").getAsString()) : gm.server().overworld();
+            at = new Object[]{level, net.minecraft.core.BlockPos.containing(fields.get("x").getAsDouble(),
+                    fields.get("y").getAsDouble(), fields.get("z").getAsDouble())};
+        }
         net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : (net.minecraft.core.BlockPos) at[1]);
-        ua.zentix.almighty.policy.Role role = c.agent() == null ? ua.zentix.almighty.policy.Role.OWNER : gm.gate().role(c.agent(), c.player());
+        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // The owner's rule: as the GM, or as the owner's own player at level 4 while they are online. Below the
         // owner the decision by effect picks the source and level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = c.player() == null || gm.server().getPlayerList().getPlayer(c.player()) == null
                 ? ua.zentix.almighty.act.CommandRunner.As.GM : new ua.zentix.almighty.act.CommandRunner.As(4, gm.server().getPlayerList().getPlayer(c.player()));
-        if (role != ua.zentix.almighty.policy.Role.OWNER) {
+        if (role != Role.OWNER) {
             // The filled command, not only the template: plain-name fills could still complete a forged prefix.
             String forged = ua.zentix.almighty.policy.Forgery.refusal(gm.server().getCommands().getDispatcher(),
                     ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);

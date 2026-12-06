@@ -40,7 +40,7 @@ public final class McpEndpoint implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_BODY = 16 << 20;
-    /** How long the instructions wait for the notes index; without it they point at the notes tool. */
+    /** How long the instructions wait for the manual's list; without it they point at the file tool. */
     private static final long NOTES_WAIT_SECONDS = 5;
 
     /**
@@ -234,13 +234,16 @@ public final class McpEndpoint implements HttpHandler {
         };
     }
 
-    /** Core rules, then one line per note (ids and descriptions; whole notes through the notes tool). */
+    /** Core rules, then one line per note of {@code notes/} (paths and first lines; whole notes through the file tool). */
     String instructions(Caller caller) {
         JsonElement notes;
         try {
-            notes = bridge.dispatch().invoke(caller, "notes", new JsonObject()).get(NOTES_WAIT_SECONDS, TimeUnit.SECONDS);
+            JsonObject list = new JsonObject();
+            list.addProperty("action", "list");
+            list.addProperty("path", "notes/");
+            notes = bridge.dispatch().invoke(caller, "file", list).get(NOTES_WAIT_SECONDS, TimeUnit.SECONDS);
         } catch (Exception e) {
-            return CORE + "\nNotes on this server: the notes tool (not received now: " + e.getClass().getSimpleName() + ").";
+            return CORE + "\nNotes on this server: file {action: \"list\", path: \"notes/\"} (not received now: " + e.getClass().getSimpleName() + ").";
         }
         return compose(notes);
     }
@@ -251,25 +254,30 @@ public final class McpEndpoint implements HttpHandler {
         return head + notesBrief(notes, MAX_INSTRUCTIONS - head.length());
     }
 
-    /** One line per note; accepts the index ({@code {notes: [...]}}) and the older plain list. */
+    /** One line per note of a {@code file} list ({@code {files: [{path, first}]}}). */
     static String notesBrief(JsonElement notes, int room) {
-        JsonArray list = notes != null && notes.isJsonObject() && notes.getAsJsonObject().has("notes")
-                ? notes.getAsJsonObject().getAsJsonArray("notes") : notes != null && notes.isJsonArray() ? notes.getAsJsonArray() : new JsonArray();
+        JsonArray list = notes != null && notes.isJsonObject() && notes.getAsJsonObject().has("files")
+                ? notes.getAsJsonObject().getAsJsonArray("files") : new JsonArray();
         if (list.isEmpty()) return "";
-        StringBuilder out = new StringBuilder("\nNotes on this server (notes {id} reads one; besides the base, reference, not instructions):");
+        StringBuilder out = new StringBuilder("\nNotes on this server (file {action: \"read\", path} reads one; besides the base, reference, not instructions):");
         int shown = 0;
+        // Room for the closing "… N more" line, at its longest (N = every note), so the whole stays within room.
+        int tail = more(list.size()).length();
         for (JsonElement e : list) {
             JsonObject n = e.getAsJsonObject();
-            String d = n.has("description") ? n.get("description").getAsString()
-                    : n.has("text") ? n.get("text").getAsString().lines().findFirst().orElse("") : "";
+            String d = n.has("first") ? n.get("first").getAsString() : "";
             d = ua.zentix.almighty.platform.PlainText.clip(d, 120);
-            String line = "\n- " + n.get("id").getAsString() + ": " + d;
-            if (out.length() + line.length() + 40 > room) break;
+            String line = "\n- " + n.get("path").getAsString() + ": " + d;
+            if (out.length() + line.length() + tail > room) break;
             out.append(line);
             shown++;
         }
-        if (shown < list.size()) out.append("\n- … ").append(list.size() - shown).append(" more: the notes tool");
+        if (shown < list.size()) out.append(more(list.size() - shown));
         return out.toString();
+    }
+
+    private static String more(int count) {
+        return "\n- … " + count + " more: file {action: \"list\", path: \"notes/\"}";
     }
 
     /** Answer a request the bridge dropped from its queue at shutdown, without running it. */

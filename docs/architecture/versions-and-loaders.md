@@ -42,12 +42,13 @@ with the number of failed tests, as NeoForge's.
 CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once, then build, unit tests and GameTest for every
 node in parallel (`versions/*`); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и
 тесты", which waits for all of them. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
-into `main` and manually run `build` on `main` with `release=true`; the workflow runs the load test gate (stub 10/50/100 on
-a real 1.21.1 NeoForge server and 10/50 on the 26.1.2 Fabric node, 100 reported but not gating until a 100-player run passes on the release host, `tools/loadtest/README.md` "Release"; nothing lost or silent, TPS held, no worse than the last release's
-`loadtest.json`, no message answered twice: a stub-10 run kills every 4th turn mid-request, G41), the radar gate (job
-"Радар", G42: `tools/replay/radar/v<version>.json` must be committed and `tools/replay/analyze.py --check … --compare
-v<last>` pass, offline) and releases `v<version>` with every node's jar, the gate file and the load table in the notes; one
-real-model run is a manual step whose row goes into `docs/releases/<version>.md`.
+into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
+"Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
+players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
+workflow releases `v<version>` with every node's jar, the gate file `loadtest.json` (the next release's baseline) and
+the notes followed by the gate's table. The live measurement with real models (`tools/live`: CRITERIA §2b
+checks 1-6 against the real host and a trial server) is a manual step before it, whose numbers go into
+`docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
 Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins here.
 Modrinth and CurseForge pages use the manually triggered `publish` workflow: `draft` (hidden Modrinth draft),

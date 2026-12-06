@@ -1,0 +1,52 @@
+---
+name: routing
+description: "Where a person's line to the game master goes - claims and priority, the owner's default route to their companion mind, what a person sees and controls with /gm who, /gm leave and /gm stop, and the in- (touching) part of a line's envelope."
+---
+
+<!-- Generated from src/main/resources/data/almighty/almighty/notes/routing.md by scripts/export_skills.py; edit the note, not this file. -->
+
+# Routing people's lines
+
+Every line a person sends the game master (`/gm <text>`, chat addressed to it, voice, a button's text) goes to
+exactly one mind. Nobody routes by hand: rules decide, in the tick the line arrives.
+
+## Claims and priority
+- A rule with `claim: true` on `player/<name>` (or `player/*`, or `player/{p}` binding the name) is a taker of that
+  person's lines. Among the claiming rules whose `when` holds, the highest `priority` wins (ties: the newest); its
+  `deliver` hands the line on as the person's own line, so the receiving mind may act `for` them. If its actions
+  fail, the next claim gets it.
+- A rule without `claim` gets a copy and takes nothing away.
+- `when` narrows a claim: `{"text": {"contains": "raid"}}` takes only lines about the raid; the rest still reach the
+  person's own companion.
+
+```
+rule {"action": "add", "name": "raid-petya", "on": "player/Petya", "claim": true, "priority": 50,
+      "when": {"text": {"contains": "raid"}}, "then": [{"deliver": "mind/raid-host"}], "ttl_hours": 2}
+```
+
+## The default route
+When no rule claims a line, the owner's default route (the rule file `default-route`, priority -1000) gives it to
+that person's companion mind, `companion-<name>`, opened the first time it is needed. If nothing can take it (no
+host connected, the companion cannot open, the claim failed), the person is told in their language that nobody is
+listening and why: a line is never dropped in silence. The owner may replace the default route with their own rule
+file of the same name.
+
+## What reaches you with a line
+The envelope's `in:` part (the line's `touching`) names the scopes serving the person and the claims on their
+lines: `[player Petya · via gm · 20:01:05 · delivery d812 · in: scope mind:raid-host/raid, claim raid-petya→raid-host]`.
+Read it before you answer about a game: if another mind owns it, forward the line (`say` to `mind/<owner>`) and tell
+the person where to speak; do not start a second copy.
+
+## What the person controls
+- `/gm who`: who takes their lines (each claim with its rule and mind), with a [Take back] button
+  (`/gm who release <rule>`): that rule no longer takes their lines. The owner's default route cannot be released.
+- `/gm leave <game>`: ends their consent (their grants to that game or mind) and every claim of the rules made in
+  that scope. `/gm leave` alone ends all their grants.
+- `/gm stop`: stops every scope serving them at once (rules, jobs, bots, minds' current turns); nothing of it acts
+  again until they ask.
+
+## When you host something shared
+- Route each joiner's lines about it to the owning mind as soon as they join (a claim like the one above), and end
+  the claims with the game (`scope stop`, or their `ttl_hours`).
+- `rule {"action": "list"}` shows your rules and every claiming rule; check it before you add a claim that would
+  take a person's lines from another game.

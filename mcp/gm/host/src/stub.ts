@@ -1,0 +1,272 @@
+// A stand-in for Claude Code with no model: the Agent SDK's `Query` as far as the host uses it (streaming input, the
+// init message, a turn per batch of messages, results that echo the people's lines they read, background task sets,
+// interrupt, stopTask, crashes). The host's tests drive it by hand (test/host.test.ts); the release load gate
+// (`stub_claude`, tools/live/gate.py) runs every mind on it, each turn answering the people it read with one `say`.
+//
+// Our own code, not a library: the Agent SDK ships no test double for `query()`, and the gate needs the host's real
+// loop, parking, acks and restart path in front of a session that costs nothing and answers on a fixed clock.
+import { randomUUID } from 'node:crypto';
+import type { Options, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { readHead } from './envelope.js';
+
+/** A user message as the stub saw it. */
+export interface Seen { text: string; uuid: string; priority?: string; origin?: any }
+
+/** What a stub turn does before it ends: `read` is what the turn read and has not been given to `turn` yet. */
+export type TurnFn = (q: StubQuery, read: Seen[]) => Promise<void>;
+
+class Channel<T> {
+  private items: T[] = [];
+  private wake?: () => void;
+  done = false;
+  put(x: T) { this.items.push(x); this.wake?.(); }
+  end() { this.done = true; this.wake?.(); }
+  async *[Symbol.asyncIterator]() {
+    for (;;) {
+      if (this.items.length) { yield this.items.shift()!; continue; }
+      if (this.done) return;
+      await new Promise<void>(r => (this.wake = r));
+      this.wake = undefined;
+    }
+  }
+}
+
+/** Saved cost totals per session (Claude Code's transcript keeps the running total across resumes). */
+export const savedTotals = new Map<string, number>();
+/** Sessions whose transcript is gone (resume fails). */
+export const lostSessions = new Set<string>();
+
+export class StubQuery {
+  out = new Channel<any>();
+  seen: Seen[] = [];
+  /** Waiting for a new turn (notes, and anything that arrived after an interrupt). */
+  unread: Seen[] = [];
+  /** Read by the running turn (what started it, and people's lines folded in at a tool boundary). */
+  turnRead: Seen[] = [];
+  tasks: { task_id: string; description: string }[] = [];
+  /** Uuids an empty result already counted as delivered: a later result does not echo them (emptyResume). */
+  unechoed = new Set<string>();
+  interrupts = 0;
+  stopped: string[] = [];
+  closed = false;
+  sessionId = '';
+  total = 0;
+  turn = false;
+  private turnNo = 0;
+  private timer?: NodeJS.Timeout;
+
+  constructor(public options: Options, prompt: AsyncIterable<SDKUserMessage>, public ctl: StubClaude) {
+    if (options.resume && lostSessions.has(options.resume)) {
+      queueMicrotask(() => this.fail('No conversation found with session ID'));
+      return;
+    }
+    this.sessionId = options.resume ?? randomUUID();
+    this.total = savedTotals.get(this.sessionId) ?? 0;
+    void (async () => {
+      for await (const m of prompt) {
+        const content = m.message.content;
+        const s: Seen = { text: typeof content === 'string' ? content : JSON.stringify(content), uuid: m.uuid!, priority: m.priority, origin: m.origin };
+        if (!this.seen.length) this.emit({ type: 'system', subtype: 'init', session_id: this.sessionId, model: options.model, tools: [], mcp_servers: [], plugins: [] });
+        this.seen.push(s);
+        if (!this.turn) { this.unread.push(s); this.startTurn(); }
+        else if (s.origin?.kind === 'human') this.turnRead.push(s);   // `next`: folded in at a tool boundary
+        else this.unread.push(s);                                       // `later`: waits for a new turn
+      }
+    })();
+  }
+
+  private emit(m: any) { if (!this.closed) this.out.put(m); }
+  private fail(msg: string) { this.out.put({ __error: msg }); this.out.end(); }
+
+  private startTurn() {
+    if (this.turn || !this.unread.length) return;
+    this.turn = true;
+    const no = ++this.turnNo;
+    this.turnRead = this.unread.splice(0);
+    this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
+    if (this.ctl.manual) return;
+    if (this.ctl.turn) { void this.play(no, this.ctl.turn); return; }
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.finish(), 5);
+  }
+
+  /** The turn function on everything the turn reads, lines folded in while it worked included; then the turn ends
+   * in the same tick as the last check, so no line is echoed as read without having been given to `turn`. */
+  private async play(no: number, turn: TurnFn) {
+    const given = new Set<string>();
+    for (;;) {
+      if (this.closed || no !== this.turnNo || !this.turn) return;   // interrupted or closed meanwhile
+      const fresh = this.turnRead.filter(s => !given.has(s.uuid));
+      if (!fresh.length) break;
+      for (const s of fresh) given.add(s.uuid);
+      try {
+        await turn(this, fresh);
+      } catch (e) {
+        this.options.stderr?.(`stub turn failed: ${(e as Error).message ?? e}`);
+      }
+    }
+    this.finish();
+  }
+
+  /** End the running turn. Claude Code echoes the uuids of people's lines; a note (scheduled run) is not echoed. */
+  finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success') {
+    if (!this.turn) return;
+    const read = this.turnRead.splice(0);
+    this.turn = false;
+    this.total += this.ctl.costPerTurn;
+    savedTotals.set(this.sessionId, this.total);
+    const echoed = read.filter(s => s.origin?.kind === 'human' && !this.unechoed.has(s.uuid)).map(s => s.uuid);
+    this.emit({
+      type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
+      is_error: isError, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
+      ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}),
+    });
+    this.startTurn();
+  }
+
+  /** The turn fails at the provider (rate limit, overload): a result with is_error, nobody answered. */
+  apiError() { this.finish('success', true); }
+
+  /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
+  emptyResume(opts: { consume?: boolean } = {}) {
+    const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    // consume: Claude Code counts them as delivered and the real turn's result does not echo them again.
+    if (opts.consume) this.unechoed = new Set([...this.unechoed, ...echoed]);
+    this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,
+      duration_ms: 28, is_error: false, queued_turn_count: 0, result: '',
+      ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}) });
+  }
+
+  /** A zeroed result (a failed start), then the process exits. */
+  zeroed() {
+    this.emit({ type: 'result', subtype: 'error_during_execution', session_id: this.sessionId, total_cost_usd: 0,
+      num_turns: 0, duration_ms: 0, is_error: true, startup_failure_reason: 'config_file_invalid', errors: ['bad'] });
+    this.fail('startup failure');
+  }
+
+  setTasks(tasks: { task_id: string; description: string }[]) {
+    this.tasks = tasks;
+    this.emit({ type: 'system', subtype: 'background_tasks_changed', session_id: this.sessionId, tasks });
+  }
+
+  rateLimited(resetsAt?: number) {
+    this.emit({ type: 'rate_limit_event', session_id: this.sessionId, rate_limit_info: { status: 'rejected', resetsAt } });
+  }
+
+  crash() { this.fail('process exited with code 1'); }
+
+  // Query surface the host uses
+  async interrupt() {
+    this.interrupts++;
+    if (this.ctl.hangControl) return new Promise<never>(() => {});
+    if (this.ctl.lateInterrupt) return { still_queued: this.unread.map(s => s.uuid) };   // the turn ends later
+    const still = this.unread.map(s => s.uuid);
+    if (this.turn) this.finish('error_during_execution');
+    return { still_queued: still };
+  }
+  async stopTask(id: string) {
+    if (this.ctl.hangControl) return new Promise<never>(() => {});
+    this.stopped.push(id);
+    this.setTasks(this.tasks.filter(t => t.task_id !== id));
+  }
+  close() { this.closed = true; this.out.end(); }
+
+  async *[Symbol.asyncIterator]() {
+    for await (const m of this.out) {
+      if (m.__error) throw new Error(m.__error);
+      yield m;
+    }
+  }
+}
+
+export class StubClaude {
+  queries: StubQuery[] = [];
+  /** Turns end only when the test says so (`finish()`). */
+  manual = false;
+  /** interrupt() and stopTask() never answer. */
+  hangControl = false;
+  /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */
+  lateInterrupt = false;
+  costPerTurn = 0.01;
+  /** What a turn does before it ends (none: it ends after 5 ms, having done nothing). */
+  turn?: TurnFn;
+
+  fn = (p: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => {
+    const q = new StubQuery(p.options, p.prompt, this);
+    this.queries.push(q);
+    return q as any;
+  };
+
+  /** The queries started for a mind (by its working directory). */
+  of(mind: string) { return this.queries.filter(q => q.options.cwd?.endsWith(`/minds/${mind}`)); }
+  last(mind: string) { const qs = this.of(mind); return qs[qs.length - 1]; }
+  live() { return this.queries.filter(q => !q.closed && !q.out.done); }
+}
+
+/** What a stub turn says: the deliveries it read, those handed over again after a restart apart. The load gate's
+ * scorer reads this back (tools/live/gate.py) to count a delivery answered twice. */
+export function stubReply(read: { delivery: string; redelivered: boolean }[]): string {
+  return 'stub ' + JSON.stringify({ read: read.map(r => r.delivery), redelivered: read.filter(r => r.redelivered).map(r => r.delivery) });
+}
+
+/** POST one MCP request, as Claude Code's HTTP client does (no session: the mod's endpoint is stateless). */
+export type McpPost = (url: string, headers: Record<string, string>, body: unknown) => Promise<{ status: number; json: any }>;
+
+const fetchPost: McpPost = async (url, headers, body) => {
+  const r = await fetch(url, {
+    method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(30_000),
+    headers: { ...headers, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  });
+  return { status: r.status, json: await r.json().catch(() => null) };
+};
+
+/**
+ * The load gate's turn: after `delayMs` (the model's think time, fixed so the gate measures everything but the
+ * model), one `say` through the mind's own MCP server (`almighty`, the mind's token) with one line to each person
+ * whose line the turn read. Notes and stop lines get no answer. A call is sent again only when it certainly did not
+ * run (the bridge was busy: 503 or 429 before any work, or the connection was refused): a second `say` of one
+ * delivery would read as a double answer. Any other failure is told on the process's stderr (the host's log) and
+ * the turn ends: that line counts as lost.
+ */
+export function sayTurn(delayMs: number, post: McpPost = fetchPost): TurnFn {
+  let id = 0;
+  return async (q, read) => {
+    await new Promise(r => setTimeout(r, delayMs));
+    const by = new Map<string, { delivery: string; redelivered: boolean }[]>();
+    for (const s of read) {
+      if (s.origin?.kind !== 'human') continue;
+      const h = readHead(s.text);
+      if (!h || h.kind !== 'player' || !h.name) continue;
+      by.set(h.name, [...(by.get(h.name) ?? []), { delivery: h.delivery, redelivered: h.redelivered }]);
+    }
+    if (!by.size) return;
+    const server = q.options.mcpServers?.almighty as { url: string; headers?: Record<string, string> } | undefined;
+    if (!server?.url) throw new Error('no almighty MCP server in the session options');
+    const deliveries = [...by].map(([name, rs]) => ({ to: `to/${name}`, text: stubReply(rs) }));
+    let last = '';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise(r => setTimeout(r, 500 * attempt));
+      try {
+        const r = await post(server.url, server.headers ?? {}, {
+          jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name: 'say', arguments: { deliveries } },
+        });
+        if (r.status === 200 && r.json?.result && !r.json.result.isError) return;
+        last = `HTTP ${r.status}: ${JSON.stringify(r.json?.error ?? r.json?.result ?? null).slice(0, 300)}`;
+        if (r.status !== 503 && r.status !== 429) break;   // it may have run, or it was refused: never twice
+      } catch (e) {
+        last = String((e as Error).message ?? e);
+        const code = ((e as { cause?: { code?: string } }).cause?.code) ?? (e as { code?: string }).code;
+        if (code !== 'ECONNREFUSED') break;   // a timeout or a cut connection may have run the call
+      }
+    }
+    throw new Error(`say failed: ${last}`);
+  };
+}
+
+/** The stub every mind runs on with `stub_claude` set: no cost, `sayTurn` after that many milliseconds. */
+export function stubClaude(delayMs: number): StubClaude {
+  const c = new StubClaude();
+  c.costPerTurn = 0;
+  c.turn = sayTurn(delayMs);
+  return c;
+}

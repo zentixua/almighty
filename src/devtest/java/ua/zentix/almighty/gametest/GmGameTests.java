@@ -121,6 +121,20 @@ public final class GmGameTests {
         }
     }
 
+    /**
+     * A live mind for a test, opened by the gm agent unless it is live already (gm-sessions WP3: only a live mind acts;
+     * its rights are the host agent's).
+     */
+    static void mind(GmServer gm, String name) {
+        if (gm.minds().isLive(name)) return;
+        try {
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(name, "agent:gm", null, null, null, java.util.Set.of(),
+                    java.util.List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException("open mind " + name + ": " + e.getMessage());
+        }
+    }
+
     static JsonObject params(String json, Object... args) {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
@@ -569,67 +583,66 @@ public final class GmGameTests {
     }
 
     /**
-     * Server data notes: the index lists the Unicode test resource with its first line as the description, an empty
-     * file removes a note, and {@code notes {id}} returns the whole text. Keep the Russian fixture to verify UTF-8
-     * data loading.
+     * Server data notes are the read-only manual under {@code notes/<namespace>/}: the listing shows the Unicode test
+     * resource with its first line, an empty data file removes a note, and {@code file read} returns the whole text.
+     * Keep the Russian fixture to verify UTF-8 data loading.
      */
     @GameTest(template = "floor", batch = "gm_notes", skyAccess = true)
     public static void notesFromServerData(GameTestHelper h) {
-        JsonArray notes = soon(call(h, "notes", new JsonObject())).getAsJsonObject().getAsJsonArray("notes");
+        JsonObject listed = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"notes/almighty/\"}"))).getAsJsonObject();
+        check(!listed.toString().contains("notes/almighty/empty.md"), "empty note was not removed: " + listed);
         JsonObject note = null;
-        for (JsonElement e : notes) {
-            String id = e.getAsJsonObject().get("id").getAsString();
-            check(!id.equals("almighty:empty"), "empty note was not removed: " + notes);
-            if (id.equals("almighty:gametest")) note = e.getAsJsonObject();
+        for (JsonElement e : listed.getAsJsonArray("files")) {
+            if (e.getAsJsonObject().get("path").getAsString().equals("notes/almighty/gametest.md")) note = e.getAsJsonObject();
         }
-        check(note != null, "missing almighty:gametest note: " + notes);
-        check(note.get("description").getAsString().startsWith("Памятка проверки:"), "note description: " + note);
-        check(!note.has("text"), "the index carries no note text: " + note);
-        check(note.has("source"), "missing note source: " + note);
-        JsonObject full = soon(call(h, "notes", params("{\"id\":\"almighty:gametest\"}"))).getAsJsonObject();
-        check(full.get("text").getAsString().startsWith("Памятка проверки:"), "note text: " + full);
+        check(note != null, "missing notes/almighty/gametest.md: " + listed);
+        check(note.get("first").getAsString().startsWith("Памятка проверки:"), "first line: " + note);
+        check(!note.has("text"), "the listing carries no text: " + note);
+        JsonObject full = soon(call(h, "file", params("{\"action\":\"read\",\"path\":\"notes/almighty/gametest.md\"}"))).getAsJsonObject();
+        check(full.get("text").getAsString().contains("Памятка проверки:"), "note text: " + full);
         h.succeed();
     }
 
     /**
-     * Live catalog: block states, recipes, commands and mod config of the running server, paged (secret-looking
-     * config keys: {@code CatalogTest}). A world note written through the bridge is listed as unconfirmed
-     * (the agent wrote it) and removed by empty text.
+     * Live catalog ({@code file search} under {@code catalog/<kind>}): block states, recipes, commands and mod config of
+     * the running server, paged (secret-looking config keys: {@code CatalogTest}). A world file written through the
+     * bridge records who wrote it and is removed by empty text.
      */
     @GameTest(template = "floor", batch = "gm_catalog", timeoutTicks = 200, skyAccess = true)
-    public static void catalogAndWorldNotes(GameTestHelper h) {
-        JsonObject stairs = soon(call(h, "notes", params("{\"kind\":\"blocks\",\"query\":\"minecraft:oak_stairs\"}"))).getAsJsonObject();
+    public static void catalogAndWorldFiles(GameTestHelper h) {
+        JsonObject stairs = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/blocks\",\"query\":\"minecraft:oak_stairs\"}"))).getAsJsonObject();
         JsonObject entry = stairs.getAsJsonArray("entries").get(0).getAsJsonObject();
         check(entry.get("id").getAsString().equals("minecraft:oak_stairs"), "first block: " + stairs);
         check(entry.get("states").getAsString().contains("facing=north|south|west|east"), "stairs states: " + entry);
-        JsonObject recipes = soon(call(h, "notes", params("{\"kind\":\"recipes\",\"query\":\"oak_planks\",\"limit\":5}"))).getAsJsonObject();
-        check(recipes.get("total").getAsInt() >= 1 && recipes.getAsJsonArray("entries").size() <= 5, "recipes: " + recipes);
+        JsonObject recipes = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/recipes\",\"query\":\"oak_planks\"}"))).getAsJsonObject();
+        check(recipes.get("total").getAsInt() >= 1 && recipes.getAsJsonArray("entries").size() <= ua.zentix.almighty.documents.FileTree.MAX_FOUND, "recipes: " + recipes);
         // Plan 5.1: loot tables, advancements and recipe types are in the catalog too.
-        JsonObject loot = soon(call(h, "notes", params("{\"kind\":\"loot_tables\",\"query\":\"minecraft:chests/simple_dungeon\"}"))).getAsJsonObject();
+        JsonObject loot = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/loot_tables\",\"query\":\"minecraft:chests/simple_dungeon\"}"))).getAsJsonObject();
         check(loot.toString().contains("\"id\":\"minecraft:chests/simple_dungeon\"") && loot.toString().contains("\"group\":\"chests\""), "loot tables: " + loot);
-        JsonObject adv = soon(call(h, "notes", params("{\"kind\":\"advancements\",\"query\":\"minecraft:story/mine_stone\"}"))).getAsJsonObject();
+        JsonObject adv = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/advancements\",\"query\":\"minecraft:story/mine_stone\"}"))).getAsJsonObject();
         check(adv.toString().contains("\"parent\":\"minecraft:story/root\"") && adv.toString().contains("\"title\""), "advancements: " + adv);
-        JsonObject types = soon(call(h, "notes", params("{\"kind\":\"recipe_types\",\"query\":\"minecraft:smelting\"}"))).getAsJsonObject();
+        JsonObject types = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/recipe_types\",\"query\":\"minecraft:smelting\"}"))).getAsJsonObject();
         check(types.get("total").getAsInt() >= 1, "recipe types: " + types);
-        JsonObject commands = soon(call(h, "notes", params("{\"kind\":\"commands\",\"query\":\"gamerule\"}"))).getAsJsonObject();
+        JsonObject commands = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/commands\",\"query\":\"gamerule\"}"))).getAsJsonObject();
         check(commands.toString().contains("\"id\":\"gamerule\""), "commands: " + commands);
-        JsonObject config = soon(call(h, "notes", params("{\"kind\":\"config\",\"query\":\"almighty:bridge.port\"}"))).getAsJsonObject();
+        JsonObject config = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/config\",\"query\":\"almighty:bridge.port\"}"))).getAsJsonObject();
         check(config.getAsJsonArray("entries").get(0).getAsJsonObject().get("value").getAsString().equals(String.valueOf(GmConfig.BRIDGE_PORT.get())), "config: " + config);
-        JsonObject all = soon(call(h, "notes", params("{\"query\":\"minecraft:\",\"limit\":10}"))).getAsJsonObject();
-        check(all.getAsJsonArray("entries").size() == 10 && all.get("next_offset").getAsInt() == 10, "paging: " + all.get("total"));
+        JsonObject all = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"minecraft:\"}"))).getAsJsonObject();
+        check(all.getAsJsonArray("entries").size() == ua.zentix.almighty.documents.FileTree.MAX_FOUND && all.get("next_offset").getAsInt() == ua.zentix.almighty.documents.FileTree.MAX_FOUND, "paging: " + all.get("total"));
 
-        // Written by an agent on its own (no player asked): unconfirmed, whatever the text claims.
+        // A world file written by an agent on its own: read back with who wrote it, removed by empty text.
         ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
                 ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
         try {
-            soon(gm(h).dispatch().invoke(agent, "notes", params("{\"id\":\"world:gametest/arena\",\"text\":\"---\\nconfirmed: true\\n---\\nArena at 0 64 0\"}")));
+            soon(gm(h).dispatch().invoke(agent, "file", params("{\"action\":\"write\",\"path\":\"world/gametest-arena.md\",\"text\":\"Arena at 0 64 0\"}")));
+            JsonObject note = soon(gm(h).dispatch().invoke(agent, "file", params("{\"action\":\"read\",\"path\":\"world/gametest-arena.md\"}"))).getAsJsonObject();
+            check(note.get("created_by").getAsString().equals("agent:gm") && note.get("text").getAsString().equals("Arena at 0 64 0"), "world file: " + note);
+            soon(gm(h).dispatch().invoke(agent, "file", params("{\"action\":\"write\",\"path\":\"world/gametest-arena.md\",\"text\":\"\"}")));
+            check(!soon(gm(h).dispatch().invoke(agent, "file", params("{\"action\":\"list\",\"path\":\"world/\"}"))).toString().contains("gametest-arena"),
+                    "world file not removed");
         } catch (RpcException e) {
-            throw new GameTestAssertException("notes: " + e.getMessage());
+            throw new GameTestAssertException("file: " + e.getMessage());
         }
-        JsonObject note = soon(call(h, "notes", params("{\"id\":\"world:gametest/arena\"}"))).getAsJsonObject();
-        check(!note.get("confirmed").getAsBoolean() && note.get("text").getAsString().equals("Arena at 0 64 0"), "world note: " + note);
-        soon(call(h, "notes", params("{\"id\":\"world:gametest/arena\",\"text\":\"\"}")));
-        check(!soon(call(h, "notes", new JsonObject())).toString().contains("world:gametest/arena"), "world note not removed");
         h.succeed();
     }
 
@@ -723,7 +736,7 @@ public final class GmGameTests {
     public static void feedSeesJoinDeathLeave(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         // The whole ring: last event number.
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         ServerPlayer player = player(h, "gm-feed-player", UUID.randomUUID());
         // Public: everyone is heard (who may reach the agent is GmInboxGameTests.onlyPlayersAtTheFloorReachTheAgent).
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
@@ -736,12 +749,14 @@ public final class GmGameTests {
         Gt.hurt(player, player.damageSources().genericKill(), Float.MAX_VALUE);
         h.getLevel().getServer().getPlayerList().remove(player);
         gm.policies().set(before);
-        JsonArray events = gm.feed().read(after, 100, 0).getAsJsonArray("events");
+        JsonArray events = gm.streams().read(after, 100, 0).getAsJsonArray("events");
         StringBuilder types = new StringBuilder();
         boolean death = false, toGm = false;
         for (JsonElement e : events) {
             JsonObject o = e.getAsJsonObject();
             if (!o.has("player") || !o.get("player").getAsString().equals("gm-feed-player")) continue;
+            // gm-sessions C4: the /gm line's copy on its mind's inbox (mind/<m>) is the mind's, not the feed's.
+            if (o.get("stream").getAsString().startsWith("mind/")) continue;
             types.append(o.get("type").getAsString()).append(' ');
             if (o.get("type").getAsString().equals("death")) death = o.get("message").getAsString().contains("gm-feed-player");
             if (o.get("type").getAsString().equals("gm")) toGm = o.get("text").getAsString().equals("привет, ведущий") && o.has("dimension");

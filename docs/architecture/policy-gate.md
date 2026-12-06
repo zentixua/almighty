@@ -1,6 +1,6 @@
 # Permission gate and rights table
 
-Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants and the rights table.
+Who may do what: the gate, origins and confirmations, presets, zones, roles, quotas, claims, the owner's answer, grants, the rights table and consent grants.
 
 - `policy/` gate (step 5): `config/almighty/policy.toml` (`Policy`, `Policies`: written with comments on first start,
   `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
@@ -12,7 +12,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
   and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
-  script, creative bots, payloads, `notes` with text); none → refused. Rights: no `for` → the agent's trust floor
+  script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
@@ -43,7 +43,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
-  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `notes`, `pending`, `events`, `cancel` never
+  agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `file`, `pending`, `events`, `cancel` never
   makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`ReceiptSender.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
@@ -94,8 +94,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   function continuation lines are joined and lines trimmed as the game trims them
   (`FunctionLines.logical`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
-  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. The agent
-  polls `pending {id, wait?}`; every state change is a `confirmation` feed event. Refusals never shut a player
+  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. A mind hears
+  the outcome as a note on its inbox `mind/<m>` when the question ends (`Decisions.watch`); another agent polls `pending
+  {id, wait?}` on `/rpc`; every state change is a `confirmation` event on `system`. Refusals never shut a player
   out: they count as friction only (E2.8 deleted the `/gm` cool-down; `GmInboxGameTests.refusalsNeverCoolGmDown`).
 
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
@@ -154,7 +155,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   policy; larger ones are a grant in `PolicyEdits`): `script_ms_below_owner` 50, `rule_budget_ms_below_owner` 2.5,
   `rule_ttl_days_below_owner` 7, `max_rules` 100, `max_areas_per_agent` 16, `conversation_seconds` 180,
   `admin_asks_per_hour` 20, `admin_ask_minutes` 10, `direct_asks_per_admin` 3, `owner_asks_per_hour` 6,
-  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_world_notes` 500 (G56; the budget cut
+  `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_files` 2000 (G56; the budget cut
   stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
   docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
@@ -174,7 +175,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   console, an in-process call or the owner's own request it applies at once and the owner always gets a server-rendered
   receipt of the row with [Undo] (`almighty.grant.receipt`; the call's journal change restores the file); from any
   other origin it waits for the owner's click on the server's summary (`almighty.policy.approve`)
-  (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`).
+  (`GmGrantGameTests.ownersWordsProposeATimeBoundRow`). This is the owner's policy (a row for a whole role) and stays
+  apart from a person's consent ([consent grants](#consent-grants)): a role row is the owner's table, a consent grant only ever narrows to what
+  one person may do to themselves.
 
 - The owner's one-line answer (feedback F10, `OwnerAsks.ownerAsk`): on a profile whose `above_rights` is `ask_owner_now`
   (never public profiles or a public preset, single-player), a verified player's request beyond their rights
@@ -191,9 +194,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   unverified names never get them); `Effects.allowance` adds effect grants. Limits: the admin asks' (1 per player per
   10 minutes, 20 an hour, merged) and 6 lines per decider an hour (`[defaults] owner_asks_per_hour`). The agent gets
   the 403 with `asked`, `asking`, `id`. With nobody online who could allow it (E2.7, ADR-2) the ask is no wait for
-  nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id`, `request_closed` and `plain` saying so; the ask waits
-  in the inbox and digest; the server tells the player (`almighty.ask.not_online`), ends their status line and closes
-  their request unless a worker holds it (`OwnerAsks.NotOnline`, `Requests.closeQueued`). The ask column (E2.7): `[safety]
+  nobody: the 403 has `asked: false`, `not_online`, `inbox`, `id` and `plain` saying so; the ask waits
+  in the inbox and digest; the server tells the player (`almighty.ask.not_online`), and ends their status line
+  (`OwnerAsks.NotOnline`). The ask column (E2.7): `[safety]
   confirm_first` (`requester`, on allow), `ask_admin` (`admin`, on refuse) and the profile's `above_rights =
   "ask_owner_now"` (`owner_now`, `*`, on refuse) are rows of the rights table, and their readers take them from it
   (`OwnerAsks.confirmFirst`, `askAdmin`, `asksOwnerNow`, `RightsTable.askKeys`). Tests: `RolesTest`, GameTest
@@ -230,7 +233,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   One decision path (#590): what was a direct role check is a row or reads the table. A rule that cancels an event with
   no place (chat, a command) everywhere needs `almighty.rules.everywhere` (owner by default; `rule.add` and each fire,
   `RuleActions.cancel`). An undo of a change that wrote files checks every document it wrote
-  (`ConfigFiles.walksBack`): norms, roles, the owner's notes and scripts by the area's `file.<area>` row at a request;
+  (`ConfigFiles.walksBack`): norms, roles and scripts by the area's `file.<area>` row at a request;
   anything else, a path the list does not name included, only the owner (a step back may grant). Whether the agent's ceiling allows a node
   (an ask can be offered; "beyond what this game master may ever do") is the compiled table's answer for the ceiling's
   role through that agent (`Gate.ceilingHolds`: its own `grant`/`deny` rows count; `GateTest.theCeilingIsReadFromTheTable`),
@@ -244,3 +247,47 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   who, where, how much, `source` and `until`; `status {rows: true[, kind]}` returns the same rows in `rights.rows`.
   A permission plugin's per-player values are read at evaluation, not compiled, so `/almighty check` shows decisions
   with them (`RightsViewTest`, `GmGateGameTests.rightsViewMatchesCheck`).
+
+## Consent grants
+
+A person lets a mind, or every mind of a scope, do to them what they may do to themselves, so a game acts on its
+participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL example 3, the build battle).
+
+- **The file** (`policy/Grants`; storage in [documents](documents.md#the-file-tree)): `rights/grants/<person>/<name>.json`,
+  text `{grantor, grantor_id, grantee, kinds, zone?, until, grantee_since?}`. The writer gives `grantee` (a mind's name, which is its
+  tree `mind:<name>`, or a scope path), `kinds` (only `self.*` kinds: `Grants.KINDS`), `zone` (a policy zone's name or
+  `{dim, from, to}`) and `until` (ISO) or `minutes` (default 60, PLAN decision 6; at most 30 days, `Grants.MAX_MS`);
+  the server writes the grantor from the request, an absolute `until` and, for a grantee in a mind's tree,
+  `grantee_since`: when that mind was opened (`Minds.openedAt`, through `FileTree.minds`; 400 when no such mind is open),
+  so a mind closed and opened again under the name is another mind and the grant does not reach it (`Grant.sameMind`)
+  (`Grants.normalize`; a text naming another grantor is 403). Only the person's own act writes, changes or removes it (`FileAccess.mayWriteGrant`: their click on
+  a button, whose ticket `ChatActions.request` marks `Tickets.own` for exactly the clicked call: the mind that sent
+  the button and its parameters, so another call or mind reusing the ticket is not their act; or the console, or an owner): a mind serving
+  their words never can ("words never grant rights"). A join button is a `say` button whose call is that `file`
+  write; the binder lets a mind's own button's click ticket through (`GmServer.wireMinds`). The grantor reads the
+  server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
+- **Live index.** `Grants` keeps the files read in memory: the file tree's announcement of a write, undo or purge of a
+  grant reloads it at once (`GmServer.granted`), a journal undo that puts one back marks it stale (the document
+  listener), so a deleted grant refuses the very next decision. Expiry is read at each decision.
+- **The gate** (`EffectDecisions.consented`, in `decide` and `decideRule`): an effect that acts on other players and is
+  classified as its table entry's plain `others` kind (never one the reader raised for what undo cannot bring back: a
+  deadly move, a burial, a harmful effect, a shrinking border) is decided as that entry's `self` kind with target
+  self when every player it acts on (a) has a live grant of that kind whose grantee the caller acts in (the call's
+  scope, and for a mind its tree and the scope it was opened in, so a game's minds and the minds they open inherit
+  it), (b) stands inside its zone (online; a removed zone holds nobody), and (c) holds that kind themselves (their own
+  allowance under the agent's ceiling), and (d) the original kind is not explicitly refused to the caller (an agent's
+  or a zone's deny, `RightsTable.deniedBy`: the owner's word stands above a player's consent). Entries the effect tables
+  mark `"consent": false` (`kill`, `damage`, `attribute`) are never consented to. An effect consented to is the
+  person's own act: one undo cannot bring back is decided as the self kind would be for them. The decision then runs on the caller's own allowance: never beyond the person's
+  rights nor the mind's (intersection). A refusal of an act on people who could allow it names them: `grant_from`,
+  first in `who_can_allow`, and the `plain` line (`EffectDecisions.grantors`). Cost: nothing unless an effect targets
+  other players and a live grant reaches the caller (`Grants.anyFor`).
+- **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
+  is the target, lies below it or reaches it (a mind's name also covers the scope it plays in) is removed; with no
+  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (WP4 removes the person's claim
+  rules there).
+- Tests: `GrantsTest` (who writes, filing, reach, zone, end, leave), GameTest
+  `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join
+  button; the judge at a member floor, where another player's mode is the admin's, sets adventure and teleports all
+  three; a non-participant, an owner's deny of the kind, a participant who left and a grant past its end are refused),
+  `TicketsTest.aClickTicketIsOwnOnlyForTheCallClicked`.

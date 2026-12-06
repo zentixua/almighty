@@ -50,9 +50,9 @@ public final class GmGrantGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -204,8 +204,7 @@ public final class GmGrantGameTests {
 
     /**
      * E2.7, ADR-2: with nobody online who could allow it, the ask is not a wait for nobody. The agent gets a 403 that
-     * names who can allow it and says they are not online, the ask waits in their inbox, and the player's request is
-     * closed with that line.
+     * names who can allow it and says they are not online, the ask waits in their inbox, and the player is told.
      */
     @GameTest(template = "floor", batch = "gm_grant_not_online", timeoutTicks = 200)
     public static void noDeciderOnlineSaysSoAndWaitsInTheInbox(GameTestHelper h) throws Exception {
@@ -221,7 +220,6 @@ public final class GmGrantGameTests {
         java.util.Set<Long> held = leases(gm);
         try {
             String t = ticket(h, gm, friend, "keep this area loaded");
-            check(gm.requests().openFor(friend.getUUID(), "gm") != null, "the message opened a request");
             RpcException e = refused(gm, "area.prepare", params(area(h, t)));
             check(e.status() == 403 && e.details().get("not_online").getAsBoolean() && !e.details().get("asked").getAsBoolean(),
                     "refused, nobody online: " + e.details());
@@ -230,8 +228,7 @@ public final class GmGrantGameTests {
             Confirmations.Pending p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
             check(p != null && p.kind == Confirmations.Kind.ADMIN, "the ask waits in the inbox");
             check(gm.decisions().promptedFor(p.id).isEmpty(), "nobody was prompted");
-            check(e.details().get("request_closed").getAsBoolean() && gm.requests().openFor(friend.getUUID(), "gm") == null,
-                    "the request is closed: " + e.details());
+            check(!e.details().has("request_closed"), "no requests: nothing to close: " + e.details());
             // After a restart nobody has seen the owner yet: still said, as "the server owner" (review of E2.7).
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
             Nodes.refresh(h.getLevel().getServer());

@@ -35,3 +35,13 @@ Details: [scripts-and-rules.md](../../docs/architecture/scripts-and-rules.md).
   null. Without a null check, every `rule.add` crashes (absent in the cloud with only the GM mod, present on a modpack server).
 - Rules attach to the loader's static bus (`NeoForge.EVENT_BUS` through `GameEvents`): remove them in `GmServer.stop` (the bus outlives singleplayer
   worlds). Reentry into the same rule (its script triggers the same event) does not run it again.
+- A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `Rules.take`), in the tick it was
+  said: the status line and "nobody is listening" depend on it. Only copies to non-claiming rules go through the
+  stream queue (next tick). Do not move claims onto the queue.
+- Exactly one taker: every path that hands a person's line to a mind goes through `Rules.take`; the default route is
+  a rule file (`data/almighty/almighty/rules/default-route.json`), not code. Rule files are the owner's, re-read on
+  change, never written to `rules.json`.
+- A `Rules` copy (tests) keeps its clock state in `rules.state.json` beside its store: give it its own folder, not
+  `<world>/almighty/`, and `stop()` it (it unlistens from the streams).
+- A rule's `file` action never writes `rights/grants/` (WP8: a rule writing as the server could forge consent):
+  checked on the given path at add and on the filled path at each fire.

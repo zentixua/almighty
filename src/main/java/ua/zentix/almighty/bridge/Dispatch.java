@@ -129,102 +129,41 @@ public final class Dispatch {
     }
 
     /**
-     * What a lease ({@code requests.take}) binds a call to (scaling X2): the request's player and their newest live
-     * ticket (null when it expired). Throws 409 when the lease has ended, 403 when it is another agent's.
+     * C4: the delivery a call serves ({@code d<seq>}, the person's line on {@code mind/<m>} that {@code for} resolves
+     * to), or null. The hook the mind registry (WP3) sets once {@code for} names a person; until then nothing is
+     * delivered to a mind and every call answers null. Read with {@link #deliveryOf}; the audit row and journal change
+     * carry it there.
      */
     @FunctionalInterface
-    public interface Leases {
-        Binding bind(Caller caller, String lease) throws RpcException;
+    public interface Delivery {
+        String of(Caller caller, JsonObject params);
     }
 
-    /** {@code system}: a wake of the agent's own (or the owner's) rule, which acts unasked (E5.3). */
-    public record Binding(java.util.UUID player, String name, String ticket, boolean system) {
-        public Binding(java.util.UUID player, String name, String ticket) {
-            this(player, name, ticket, false);
-        }
+    private volatile Delivery delivery = (c, p) -> null;
+
+    public void delivery(Delivery d) {
+        this.delivery = d;
     }
 
-    private volatile Leases leases;
-
-    /**
-     * G129: a call with effects ran under this lease and succeeded ({@code (lease, method)}): its request's work may
-     * stand half done if the holder fails, so the server keeps that with the request (a restarted runner learns it from
-     * {@code requests.take}).
-     */
-    private volatile java.util.function.BiConsumer<String, String> leaseActed = (lease, method) -> { };
-
-    public void leaseActed(java.util.function.BiConsumer<String, String> c) {
-        this.leaseActed = c;
-    }
-
-    public void leases(Leases l) {
-        this.leases = l;
+    /** The delivery this call serves ({@link Delivery}), or null. */
+    public String deliveryOf(Caller caller, JsonObject params) {
+        return delivery.of(caller, params);
     }
 
     /**
-     * The lease holding the open request one of whose messages carries a ticket (G39), or null: queued, closed, or
-     * not a request's ticket (a chat button's), or a call the server runs again after a player's confirmation.
+     * C4: what a call's {@code for} names, bound before anything else reads it. A mind names a person; the mind registry
+     * turns that into the ticket of that person's newest line delivered to the mind, or refuses (403 {@code for}): naming
+     * a person never widens rights. Other callers' {@code for} is a ticket as it is. Returns the parameters to run with.
      */
     @FunctionalInterface
-    public interface Held {
-        String lease(String ticket);
+    public interface Binder {
+        JsonObject bind(Caller caller, String method, JsonObject params) throws RpcException;
     }
 
-    private volatile Held held = t -> null;
+    private volatile Binder binder = (c, m, p) -> p;
 
-    public void held(Held h) {
-        this.held = h;
-    }
-
-    /** Methods that act on the lease itself: the lease is their subject, not a binding. */
-    static final Set<String> LEASE_SUBJECT = Set.of("requests.take", "requests.heartbeat", "requests.handoff", "requests.done");
-
-    /**
-     * A call carrying {@code lease} acts only as that request's player (scaling X2): {@code for} is derived from the
-     * lease (the request's newest ticket); a {@code for} naming another player's message is 400
-     * {@code wrong_requester}; an ended lease is refused, so a worker whose lease ran out cannot answer twice, and an old
-     * lease beside a ticket of the request another lease holds now is 409 {@code lease} too (G39). A call with no lease
-     * answers by ticket as before: a harness that works by ticket (the chat channel takes and answers in one session)
-     * is its own single worker, and the runner's turns always carry their lease and never see the ticket.
-     */
-    private JsonObject bindLease(Caller caller, String method, JsonObject p) throws RpcException {
-        if (caller.agent() == null || LEASE_SUBJECT.contains(method)) return p;
-        if (!p.has("lease") || p.get("lease").isJsonNull()) return p;
-        if (!p.get("lease").isJsonPrimitive() || !p.get("lease").getAsJsonPrimitive().isString()) {
-            throw RpcException.badRequest("lease: the lease string requests.take gave");
-        }
-        Leases l = leases;
-        if (l == null) throw RpcException.unavailable("Requests are not running");
-        Binding b = l.bind(caller, p.get("lease").getAsString());
-        JsonObject bound = p.deepCopy();
-        // Bound: for carries the request from here on. A call kept for a player's confirmation runs again after the
-        // worker closed the request, when the lease no longer exists (ADR-6).
-        bound.remove("lease");
-        if (p.has("for") && !p.get("for").isJsonNull()) {
-            java.util.UUID named = p.get("for").isJsonPrimitive() ? requester.of(caller, p) : null;
-            if (!b.player().equals(named)) {
-                throw new RpcException(400, "wrong_requester", "for is not a message of " + b.name()
-                        + ", whose request this lease holds: a lease acts only for its own player");
-            }
-            heldElsewhere(p, p.get("lease").getAsString());
-            return bound;
-        }
-        if (b.ticket() == null && b.system()) return bound;   // a wake of the agent's own rule: the agent acts unasked
-        if (b.ticket() == null) {
-            throw new RpcException(403, "ticket", "The request has no live ticket: ask " + b.name() + " to repeat");
-        }
-        bound.addProperty("for", b.ticket());
-        return bound;
-    }
-
-    /** G39: {@code for} names a message of a request a lease other than {@code own} holds now → 409 {@code lease}. */
-    private void heldElsewhere(JsonObject p, String own) throws RpcException {
-        if (!p.has("for") || !p.get("for").isJsonPrimitive() || !p.get("for").getAsJsonPrimitive().isString()) return;
-        String holder = held.lease(p.get("for").getAsString());
-        if (holder != null && !holder.equals(own)) {
-            throw new RpcException(409, "lease", "Another worker holds this player's request now (this turn's lease ended"
-                    + " or it never held it): it answers them; stop here");
-        }
+    public void binder(Binder b) {
+        this.binder = b;
     }
 
     /** A check on every call before it runs; throws to refuse. */
@@ -235,6 +174,27 @@ public final class Dispatch {
 
     static final long KEY_TTL_MS = 10 * 60_000;
     public static final int MAX_PARAMS_TEXT = 4096;
+
+    /**
+     * Parameters whose value never reaches a listener (the audit, its files, receipts): a file's text may be a person's
+     * private memory or a secret role, and a purge must leave no copy behind (WP5). Listeners see its length instead.
+     */
+    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"));
+
+    /** {@code params} as listeners see them: {@link #UNHEARD} values replaced by their length. */
+    static JsonObject heard(String method, JsonObject params) {
+        java.util.Set<String> hidden = UNHEARD.get(method);
+        if (hidden == null || params == null || hidden.stream().noneMatch(params::has)) return params;
+        JsonObject out = params.deepCopy();
+        for (String k : hidden) {
+            if (out.get(k) instanceof com.google.gson.JsonPrimitive v && v.isString()) {
+                out.addProperty(k, "(" + v.getAsString().length() + " characters, not kept)");
+            } else if (out.has(k)) {
+                out.addProperty(k, "(not kept)");
+            }
+        }
+        return out;
+    }
     private static final com.google.gson.Gson GSON = new com.google.gson.GsonBuilder().disableHtmlEscaping().create();
 
     /** JSON text of {@code e}, stopping after {@code max} characters: a 16 MB build costs no more than 4 KB here. */
@@ -336,16 +296,17 @@ public final class Dispatch {
         JsonObject given = params == null ? new JsonObject() : params;
         JsonObject p;
         try {
-            p = bindLease(agentCaller, name, given);
+            p = binder.bind(agentCaller, name, given);
         } catch (RpcException e) {
-            // A refused lease is a refusal like any other: audited.
-            tell(agentCaller, name, given, listeners.isEmpty() ? "" : clipped(given, MAX_PARAMS_TEXT), null, e, start, 0);
+            // A refused for is a refusal like any other: audited.
+            tell(agentCaller, name, heard(name, given), listeners.isEmpty() ? "" : clipped(heard(name, given), MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
         }
         Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
-        String text = listeners.isEmpty() ? "" : clipped(p, MAX_PARAMS_TEXT);
+        JsonObject shown = heard(name, p);
+        String text = listeners.isEmpty() ? "" : clipped(shown, MAX_PARAMS_TEXT);
         Around a = around;
         Object token = a != null && !readOnly.test(name, p) ? a.begin(caller, name, p) : null;
         long change = token == null ? 0 : a.id(token);
@@ -355,18 +316,15 @@ public final class Dispatch {
         } catch (RpcException | RuntimeException e) {
             explained(caller, e);
             if (token != null) a.end(token);
-            tell(caller, name, p, text, null, e, start, change);
+            tell(caller, name, shown, text, null, e, start, change);
             throw e;
         }
         out = out.whenComplete((v, e) -> {
             if (e != null) explained(caller, e);
         });
-        String acting = given.get("lease") instanceof com.google.gson.JsonPrimitive l && !LEASE_SUBJECT.contains(name) && !readOnly.test(name, p)
-                ? l.getAsString() : null;
         out.whenComplete((v, e) -> {
             if (token != null) a.end(token);
-            if (e == null && acting != null) leaseActed.accept(acting, name);
-            tell(caller, name, p, text, v, e, start, change);
+            tell(caller, name, shown, text, v, e, start, change);
         });
         if (token == null) return out;
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
@@ -403,7 +361,7 @@ public final class Dispatch {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }
         if (key == null || readOnly.test(name, p)) return method.call(new Args(p, caller));
-        String slot = caller.name() + "\u0000" + key;
+        String slot = caller.principal() + "\u0000" + key;
         // A digest, not the call itself (stability audit M1): 1024 remembered 16 MB builds would fill the heap.
         // The agent's summary is words about the call, not the call: a retry may word it differently.
         JsonObject same = p;
@@ -423,7 +381,7 @@ public final class Dispatch {
             }
             while (keys.size() >= MAX_KEYS) keys.remove(keys.keySet().iterator().next());
             // Each agent keeps at most its share: one agent's keys never push out another's retry protection.
-            String prefix = caller.name() + "\u0000";
+            String prefix = caller.principal() + "\u0000";
             int own = 0;
             for (String k : keys.keySet()) if (k.startsWith(prefix)) own++;
             if (own >= MAX_KEYS_PER_AGENT) {

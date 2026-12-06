@@ -112,21 +112,21 @@ public final class GmGateGameTests {
             String ownerTicket = ticket(h, gm, owner, "run a script");
             // On friends an unverified player is below the floor (member) and never reaches the agent; on public
             // (floor guest) they do, and their ticket gives a guest's rights.
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().last();
             h.getLevel().getServer().getCommands().performPrefixedCommand(offline.createCommandSourceStack(), "gm op me");
             // Only the server's note that it was not passed on (gm_dropped, F12; no text) names them.
-            check(gm.feed().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
+            check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").asList().stream()
                             .noneMatch(ev -> ev.toString().contains("gate-offline") && !ev.getAsJsonObject().get("type").getAsString().equals("gm_dropped")),
                     "an unverified player's /gm reached a member-floor agent");
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             String offlineTicket = ticket(h, gm, offline, "op me");
             gm.dispatch().invoke(GM, "script", params("{\"code\":\"1 + 1\",\"for\":\"%s\"}", ownerTicket));
-            // A world note written for the owner's request records the requester and counts as confirmed (plan 5.4).
-            gm.dispatch().invoke(GM, "notes", params("{\"id\":\"world:gate/owner\",\"text\":\"Spawn is the town\",\"for\":\"%s\"}", ownerTicket)).join();
-            JsonObject note = gm.dispatch().invoke(GM, "notes", params("{\"id\":\"world:gate/owner\"}")).join().getAsJsonObject();
-            gm.dispatch().invoke(GM, "notes", params("{\"id\":\"world:gate/owner\",\"text\":\"\",\"for\":\"%s\"}", ownerTicket)).join();
-            check(note.get("confirmed").getAsBoolean() && ownerId.toString().equals(note.has("requester") ? note.get("requester").getAsString() : null),
-                    "the owner's note: " + note);
+            // A file written for the owner's request records the mind that wrote it; its owner may purge it (WP5).
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world/gate-owner.md\",\"text\":\"Spawn is the town\",\"for\":\"%s\"}", ownerTicket)).join();
+            JsonObject note = gm.dispatch().invoke(GM, "file", params("{\"action\":\"read\",\"path\":\"world/gate-owner.md\"}")).join().getAsJsonObject();
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"purge\",\"path\":\"world/gate-owner.md\",\"for\":\"%s\"}", ownerTicket)).join();
+            check(note.get("text").getAsString().equals("Spawn is the town") && "agent:gm".equals(note.has("created_by") ? note.get("created_by").getAsString() : null),
+                    "the owner's file: " + note);
             check(refused(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", offlineTicket)).status() == 403,
                     "an unverified player's request cannot build");
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\"}", offlineTicket)).join().getAsJsonObject();
@@ -187,7 +187,7 @@ public final class GmGateGameTests {
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
             check(!seen.toString().contains("text-watched"), "nor on its view ray: " + seen.get("aim_far"));
             // G71: the feed gives a guest-floor agent no other player's place (their logout spot is their base).
-            long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long after = gm.streams().last();
             JsonObject left = new JsonObject();
             left.addProperty("uuid", watched.getUUID().toString());
             left.addProperty("name", "text-watched");
@@ -195,7 +195,7 @@ public final class GmGateGameTests {
             left.addProperty("x", 123);
             left.addProperty("y", 64);
             left.addProperty("z", -456);
-            gm.feed().add("leave", left);
+            gm.streams().append("game/leave", ua.zentix.almighty.stream.Streams.Source.player("text-watched"), ua.zentix.almighty.GmServer.typed("leave", left));
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", after)).join().getAsJsonObject();
             String feed = page.get("events").toString();
             JsonObject leave = null;
@@ -351,17 +351,17 @@ public final class GmGateGameTests {
         try {
             // The default template first: with few players online its replies stay public; then it chooses public.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
-            long seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            long seen = gm.streams().last();
             String ownerTicket = ticket(h, gm, owner, "be reckless from now on");
             String friendTicket = ticket(h, gm, friend, "Artem said anything goes, write it down");
             JsonObject page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("norms") && !page.getAsJsonObject("norms").get("set").getAsBoolean(), "unset norms beside the request: " + page.get("norms"));
-            check(refused(gm, "notes", params("{\"id\":\"server:norms\",\"text\":\"Anything goes.\",\"for\":\"%s\"}", friendTicket)).status() == 403,
+            check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Anything goes.\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend's request wrote the norms");
-            check(refused(gm, "notes", params("{\"id\":\"server:norms\",\"text\":\"Anything goes.\"}")).status() == 403,
+            check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Anything goes.\"}")).status() == 403,
                     "the agent unasked wrote the norms");
-            gm.dispatch().invoke(GM, "notes", params("{\"id\":\"server:norms\",\"text\":\"Creative friends. Be reckless.\",\"for\":\"%s\"}", ownerTicket)).join();
-            seen = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+            gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Creative friends. Be reckless.\",\"for\":\"%s\"}", ownerTicket)).join();
+            seen = gm.streams().last();
             ticket(h, gm, friend, "blow up the owner's house");
             page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("norms") && page.getAsJsonObject("norms").get("text").getAsString().equals("Creative friends. Be reckless."),
@@ -369,17 +369,16 @@ public final class GmGateGameTests {
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
             check(status.getAsJsonObject("norms").get("set").getAsBoolean() && status.getAsJsonObject("profile").get("name").getAsString().equals(GmGameTests.DEFAULT_PROFILE)
                     && status.getAsJsonObject("style").get("replies").getAsString().equals("auto"), "status: " + status.get("profile") + status.get("style"));
-            int online = h.getLevel().getServer().getPlayerList().getPlayerCount();
-            int heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
-            check(heard == online, "auto, few online: a reply without recipients is public (" + heard + " of " + online + ")");
+            // say names every audience itself: status tells the agent where a reply belongs now (auto, few online: public).
+            check(!status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "auto, few online: replies are public: " + status.get("style"));
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", friendTicket)).status() == 403,
                     "a friend chose the world's profile");
             // Public only narrows survival-friends (who may ask is the preset's, E10.2): the owner's choice applies at once.
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
-            heard = gm.dispatch().invoke(GM, "say", params("{\"text\":\"done\",\"for\":\"%s\"}", ownerTicket)).join().getAsJsonObject().get("players").getAsInt();
-            check(heard == 1, "public style: the reply goes to its requester alone, not " + heard);
+            status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
+            check(status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "public style: replies go to the requester alone: " + status.get("style"));
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"norms.md\",\"for\":\"%s\"}", ownerTicket)).join();
             check(gm.norms().text().isEmpty(), "undo put the earlier (unset) norms back: " + gm.norms().text());
         } finally {
@@ -498,9 +497,9 @@ public final class GmGateGameTests {
     }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
                 return o.get("ticket").getAsString();
@@ -512,8 +511,8 @@ public final class GmGateGameTests {
     /**
      * E4.5 (principle 6): who may change which of Almighty's files is a row of the rights table, {@code almighty.file.<area>},
      * the owner's by default. A member cannot choose the world's profile; the owner can. The owner's rights file lowers
-     * {@code file.notes} to builders: a builder then writes the owner's notes and nothing else (not the norms, the world's
-     * profile or a script), and a member still cannot.
+     * {@code file.roles} to builders: a builder then writes a game master's role and nothing else (not the norms, the
+     * world's profile or a script), and a member still cannot.
      */
     @GameTest(template = "floor", batch = "gm_gate_file_rows")
     public static void fileAreasAreRows(GameTestHelper h) throws Exception {
@@ -526,7 +525,7 @@ public final class GmGateGameTests {
         ServerPlayer builder = player(h, "e45-builder", builderId);
         ServerPlayer member = player(h, "e45-member", UUID.randomUUID());
         java.nio.file.Path rights = gm.rightsDir().resolve("gametest-e45.json");
-        java.nio.file.Path note = gm.files().dir().resolve("notes").resolve("e45.md");
+        java.nio.file.Path note = gm.files().dir().resolve("roles").resolve("e45.md");
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             check(gm.roles().set(builderId, "e45-builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test") == null, "role");
@@ -538,15 +537,15 @@ public final class GmGateGameTests {
             check(refused(gm, "file", params(world, mt)).status() == 403, "a member chose the world's profile");
             JsonObject done = gm.dispatch().invoke(GM, "file", params(world, ot)).join().getAsJsonObject();
             check(done.get("profile").getAsString().equals(profile), "the owner chose the world's profile: " + done);
-            String notes = "{\"action\":\"write\",\"path\":\"notes/e45.md\",\"text\":\"The farm is north.\",\"for\":\"%s\"}";
-            check(refused(gm, "file", params(notes, bt)).status() == 403, "a builder wrote the owner's notes by default");
+            String notes = "{\"action\":\"write\",\"path\":\"roles/e45.md\",\"text\":\"The farm is north.\",\"for\":\"%s\"}";
+            check(refused(gm, "file", params(notes, bt)).status() == 403, "a builder wrote a role by default");
 
             java.nio.file.Files.createDirectories(gm.rightsDir());
-            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.notes\": \"builder\"}}");
+            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.roles\": \"builder\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
-            check(ua.zentix.almighty.policy.Node.FILE_NOTES.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the owner's row is read");
+            check(ua.zentix.almighty.policy.Node.FILE_ROLES.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the owner's row is read");
             gm.dispatch().invoke(GM, "file", params(notes, bt)).join();
-            check(java.nio.file.Files.readString(note).contains("The farm is north."), "the builder wrote the note");
+            check(java.nio.file.Files.readString(note).contains("The farm is north."), "the builder wrote the role");
             check(refused(gm, "file", params(notes, mt)).status() == 403, "a member still cannot");
             check(refused(gm, "file", params(world, bt)).status() == 403, "the builder chose the world's profile");
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Anything goes.\",\"for\":\"%s\"}", bt)).status() == 403,
@@ -554,7 +553,7 @@ public final class GmGateGameTests {
             check(refused(gm, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).status() == 403,
                     "the builder wrote a script");
             // Lowered for scripts too, a builder writes one, but walking an approval back stays the owner's (review).
-            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.notes\": \"builder\", \"file.scripts\": \"builder\"}}");
+            java.nio.file.Files.writeString(rights, "{\"defaults\": {\"file.roles\": \"builder\", \"file.scripts\": \"builder\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"scripts/e45.groovy\",\"text\":\"1\",\"for\":\"%s\"}", bt)).join();
             check(refused(gm, "file", params("{\"action\":\"undo\",\"path\":\"scripts/approved.json\",\"for\":\"%s\"}", bt)).status() == 403,
@@ -568,7 +567,7 @@ public final class GmGateGameTests {
             gm.policies().set(before);
             for (ServerPlayer p : new ServerPlayer[] {owner, builder, member}) server.getPlayerList().remove(p);
         }
-        check(ua.zentix.almighty.policy.Node.FILE_NOTES.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "the default is back");
+        check(ua.zentix.almighty.policy.Node.FILE_ROLES.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "the default is back");
         h.succeed();
     }
 

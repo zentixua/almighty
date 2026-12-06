@@ -24,12 +24,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * as an owner's default (the settings key that overrides it, its default equal to the constant) or as a named
  * protection with its reason. A new hard-coded cap fails until it is one or the other; a cap removed fails until its
  * line goes. That a reached limit is told, never silent, is pinned per limit elsewhere ({@code StatusTest},
- * {@code RequestsTest.theCapDropIsTold}).
+ * {@code MindsTest}).
  */
 class CeilingsTest {
     /** Caps the owner sets: constant → {@code section.key} in the settings file. */
     static final Map<String, String> OWNERS = Map.of(
-            "feed/Requests.MAX_OPEN", "feed.max_open_requests",
+            "stream/Streams.MAX_EVENTS", "streams.max_events",
             "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
             "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
 
@@ -42,7 +42,9 @@ class CeilingsTest {
     /** Protections: not the owner's to raise, each with why. */
     static final Map<String, String> PROTECTION = Map.ofEntries(
             Map.entry("act/ChatActions.MAX", HEAP + " (chat buttons waiting for a click)"),
-            Map.entry("act/ChatActions.MAX_RUN", INPUT + " (a run button's command)"),
+            Map.entry("act/Deliveries.MAX_BUTTONS", INPUT + " (buttons on one line)"),
+            Map.entry("act/Deliveries.MAX_DELIVERIES", INPUT + " (deliveries in one say)"),
+            Map.entry("act/Deliveries.MAX_LABEL", INPUT + " (a button's label, a character's name)"),
             Map.entry("act/CommandRunner.MAX_COMMANDS", INPUT + " (commands in one call)"),
             Map.entry("act/CommandRunner.MAX_LINES", TICK + " (function lines one call expands to)"),
             Map.entry("act/CommandVolume.MAX_PER_CALL", TICK + " (blocks one call's commands change)"),
@@ -77,16 +79,24 @@ class CeilingsTest {
             Map.entry("building/BuildPlan.MAX_OPS", INPUT + " (operations in one build call)"),
             Map.entry("client/voice/VoiceSession.MAX_TEXT", INPUT + " (one spoken line)"),
             Map.entry("compat/sable/SableShips.MAX_CHUNKS", TICK + " (chunks one ship lookup visits)"),
-            Map.entry("feed/Feed.CAPACITY", HEAP + " (the event ring; readers past it are told they missed events)"),
             Map.entry("feed/Friction.MAX_EVENTS", HEAP + " (friction events kept)"),
             Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
-            Map.entry("feed/Requests.MAX_MESSAGES", HEAP + " (messages one request keeps; a trimmed unanswered line is told)"),
-            Map.entry("feed/Requests.MAX_WAKE_KEYS", HEAP + " (names merged into one wake)"),
+            Map.entry("mind/Host.LIMIT_MS", "a guard: how long a host's limit holds a mind's lines without an ack or report"),
+            Map.entry("mind/MindMethods.MAX_WAIT_S", "a guard: one host.poll waits at most this long (the poll lane's timeout)"),
+            Map.entry("mind/Minds.MAX_LIVE", HEAP + " (live minds; the owner's minds.open rows bound each person first)"),
+            Map.entry("mind/Minds.MAX_CLOSED", HEAP + " (closed minds kept for list)"),
+            Map.entry("mind/Minds.MAX_INBOX", HEAP + " (unacked deliveries one mind keeps; past it the person is told)"),
+            Map.entry("mind/Minds.MAX_EFFECTS", HEAP + " (effects one delivery carries for a redelivery)"),
+            Map.entry("mind/Minds.MAX_BRIEF", INPUT + " (a mind's brief)"),
+            Map.entry("mind/Minds.MAX_DROP", INPUT + " (rights one mind drops)"),
             Map.entry("audit/Undo.BUILT_READ_MAX", TICK + " (positions read for one victim's restore)"),
             Map.entry("audit/Undo.UNDO_SINCE_MAX", HEAP + " (the journal's index, as MAX_CHANGES)"),
             Map.entry("knowledge/Catalog.MAX_TEXT", OUTPUT + " (one catalog entry)"),
-            Map.entry("knowledge/Notes.MAX_NOTE_CHARS", INPUT + " (one note)"),
+            Map.entry("documents/FileAccess.MAX_NAMES", INPUT + " (names in one file's readers or writers)"),
+            Map.entry("documents/FileTree.MAX_CHARS", INPUT + " (one file's text)"),
+            Map.entry("documents/FileTree.MAX_FOUND", OUTPUT + " (files one search answers with)"),
+            Map.entry("documents/FileTree.MAX_LISTED", OUTPUT + " (files one list answers with)"),
             Map.entry("mcp/McpEndpoint.MAX_BODY", INPUT + " (an MCP body)"),
             Map.entry("mcp/McpEndpoint.MAX_INSTRUCTIONS", OUTPUT + " (the MCP instructions)"),
             Map.entry("mcp/signin/ClientMetadata.MAX_BYTES", INPUT + " (a client's metadata document)"),
@@ -107,6 +117,7 @@ class CeilingsTest {
             Map.entry("packs/Packs.MAX_PROMPT", GAME + " (a pack prompt's length)"),
             Map.entry("policy/CommandWalk.MAX_FORKS", TICK + " (execute forks one command is read across)"),
             Map.entry("policy/ComponentCheck.MAX_DEPTH", INPUT + " (a text component's nesting)"),
+            Map.entry("policy/Grants.MAX_MS", "consent bound: a person's grant ends within 30 days, so one old click never stands unrenewed"),
             Map.entry("policy/Confirmations.MAX", HEAP + " (questions waiting server-wide; refused 429, said, beyond it)"),
             Map.entry("policy/Confirmations.MAX_SHOWN", OUTPUT + " (questions one listing shows)"),
             Map.entry("policy/effect/EffectReader.MAX_TARGET_PLACES", TICK + " (entity places one effect records)"),
@@ -118,11 +129,21 @@ class CeilingsTest {
             Map.entry("policy/Facts.MAX_NAMES", OUTPUT + " (players one target names in a question)"),
             Map.entry("policy/OfflineAnswers.MAX", HEAP + " (permission answers cached)"),
             Map.entry("policy/Summary.MAX", OUTPUT + " (a GM's summary in a question)"),
-            Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; raised with the owner's max_open_requests)"),
+            Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; held tickets are dropped last)"),
             Map.entry("rules/Declarative.MAX_ACTIONS", INPUT + " (actions in one rule)"),
             Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
             Map.entry("rules/Rules.MAX_SCRIPT", INPUT + " (a rule's script)"),
+            Map.entry("mind/Touching.MAX", OUTPUT + " (what touches a person, on each of their lines; the rest counted)"),
+            Map.entry("mind/Touching.MAX_CHARS", OUTPUT + " (a scope or rule name in a line's touching)"),
+            Map.entry("rules/Declarative.MAX_NOTE", INPUT + " (a rule's note to a mind)"),
+            Map.entry("rules/Rules.MAX_PRIORITY", INPUT + " (a rule's priority, either way)"),
+            Map.entry("rules/Rules.MAX_PENDING", HEAP + " (stream events kept for rules within one tick; logged beyond it)"),
+            Map.entry("rules/RuleActions.MAX_EVENT_CHARS", OUTPUT + " (an event's fields on a rule's note; a brief past it)"),
+            Map.entry("rules/Schedule.MAX_CATCH_UP", TICK + " (missed clock times one fire catches up with missed: all)"),
+            Map.entry("rules/Schedule.MAX_WALK", TICK + " (due clock times walked one by one before the rest are counted)"),
+            Map.entry("scope/ScopePaths.MAX_DEPTH", INPUT + " (levels of one scope path)"),
+            Map.entry("scope/Scopes.MAX", HEAP + " (scopes the tree keeps; the oldest stopped leaf goes first)"),
             Map.entry("script/Json.MAX_DEPTH", OUTPUT + " (nesting a script's result shows)"),
             Map.entry("script/Json.MAX_ITEMS", OUTPUT + " (items a script's result shows)"),
             Map.entry("script/Json.MAX_TEXT", OUTPUT + " (text a script's result shows)"),

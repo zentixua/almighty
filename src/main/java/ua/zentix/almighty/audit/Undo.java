@@ -34,13 +34,11 @@ public final class Undo {
     private final Gate gate;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
-    private final ChangeLists memoryUndo;
     private final ua.zentix.almighty.rules.Rules rules;
-    private final ua.zentix.almighty.memory.Memory memory;
 
     public Undo(GmServer gm, MinecraftServer server, Journal journal, Jobs jobs, Areas areas, Gate gate,
                 ua.zentix.almighty.documents.DocumentChanges documents, ua.zentix.almighty.rules.RuleUndo ruleUndo,
-                ChangeLists memoryUndo, ua.zentix.almighty.rules.Rules rules, ua.zentix.almighty.memory.Memory memory) {
+                ua.zentix.almighty.rules.Rules rules) {
         this.gm = gm;
         this.server = server;
         this.journal = journal;
@@ -49,9 +47,7 @@ public final class Undo {
         this.gate = gate;
         this.documents = documents;
         this.ruleUndo = ruleUndo;
-        this.memoryUndo = memoryUndo;
         this.rules = rules;
-        this.memory = memory;
     }
 
     /** {@code /almighty undo since} reaches every change the journal keeps (G79: never only the newest part of them). */
@@ -93,19 +89,57 @@ public final class Undo {
         for (JsonElement e : found) ids.add(e.getAsJsonObject().get("id").getAsLong());
         JsonObject summary = new JsonObject();
         if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
-        JsonArray reverted = new JsonArray(), failed = new JsonArray();
-        JsonObject missing = new JsonObject();
-        long[] conflicts = {0};
         JsonArray listed = new JsonArray();
         ids.forEach(listed::add);
         summary.add("changes", listed);
         JsonObject params = new JsonObject();
         if (force) params.addProperty("force", true);
+        return chain(ids, null, params, summary);
+    }
+
+    /**
+     * {@code scope undo} (gm-sessions C2): every change acting in {@code scope} or below it that {@code select} accepts,
+     * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
+     * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
+     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
+     * the scope close first; changes still being written are named in {@code open}. Server thread.
+     */
+    public CompletableFuture<JsonObject> undoScope(String scope, ua.zentix.almighty.bridge.Caller caller,
+                                                   java.util.function.Predicate<JsonObject> select) {
+        java.util.function.Predicate<String> in = p -> ua.zentix.almighty.scope.ScopePaths.within(p, scope);
+        gm.closeRuleChanges(in);
+        java.util.function.Predicate<JsonObject> concerned = e -> e.get("scope") instanceof com.google.gson.JsonPrimitive sp
+                && in.test(sp.getAsString()) && !e.has("undone_by") && !REDOES.contains(e.get("method").getAsString()) && select.test(e);
+        List<Long> ids = new ArrayList<>();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"))) ids.add(e.getAsJsonObject().get("id").getAsLong());
+        JsonArray stillOpen = new JsonArray();
+        for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && e.has("open"))) stillOpen.add(e.getAsJsonObject().get("id"));
+        JsonObject summary = new JsonObject();
+        summary.addProperty("scope", scope);
+        if (!stillOpen.isEmpty()) summary.add("open", stillOpen);
+        JsonArray listed = new JsonArray();
+        ids.forEach(listed::add);
+        summary.add("changes", listed);
+        return chain(ids, caller, new JsonObject(), summary);
+    }
+
+    /** Changes a scope undo leaves: undoing an undo is a redo, which needs the owner ({@link #revert}). */
+    static final java.util.Set<String> REDOES = java.util.Set.of("undo", "scope.undo");
+
+    /**
+     * Revert {@code ids} newest first, each after the one before has finished; a change that cannot be reverted is
+     * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
+     * {@code reverted}, {@code conflicts} (kept: changed since), {@code missing_mod} and {@code failed}.
+     */
+    private CompletableFuture<JsonObject> chain(List<Long> ids, ua.zentix.almighty.bridge.Caller caller, JsonObject params, JsonObject summary) {
+        JsonArray reverted = new JsonArray(), failed = new JsonArray();
+        JsonObject missing = new JsonObject();
+        long[] conflicts = {0};
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
                 try {
-                    return revert(id, null, params, 0);
+                    return revert(id, caller, params, 0);
                 } catch (RpcException e) {
                     throw new java.util.concurrent.CompletionException(e);
                 }
@@ -287,6 +321,15 @@ public final class Undo {
                 }
                 throw e;
             }
+            // World files (WP5) come back only for a caller who may change each now: an undo never widens a file's
+            // readers, nor reverts a private file, for someone outside its writers (a mind included).
+            java.util.Set<String> tree;
+            try {
+                tree = documents.treeFiles(id);
+            } catch (java.io.IOException e) {
+                throw RpcException.notFound("Change " + id + "'s documents cannot be read: " + e.getMessage());
+            }
+            if (!tree.isEmpty()) gm.fileTree().mayRevert(id, tree, gm.who(new ua.zentix.almighty.bridge.Args(params == null ? new JsonObject() : params, caller)));
             // A rule of the owner's would come back with the owner's rights (E5.2 review): the owner's to restore. Not a
             // row: what it would hand back is the owner's identity, which no right gives.
             String ownerRule;
@@ -320,7 +363,7 @@ public final class Undo {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
             // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
-            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id) && !memoryUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -466,14 +509,6 @@ public final class Undo {
                     JsonObject ruled = new JsonObject();
                     ruled.addProperty("error", e.getMessage());
                     others.add("rules", ruled);
-                }
-                // Memory it wrote (agreements, observations, projects): the inverse of each, newest first (G7).
-                try {
-                    if (memoryUndo.has(id)) others.add("memory", memory.revert(memoryUndo.read(id)));
-                } catch (java.io.IOException | RuntimeException e) {
-                    JsonObject mem = new JsonObject();
-                    mem.addProperty("error", e.getMessage());
-                    others.add("memory", mem);
                 }
             }
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;

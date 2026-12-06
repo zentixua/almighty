@@ -36,14 +36,13 @@ public final class OwnerAsks {
 
     /**
      * Told when an ask finds nobody online who could allow it (E2.7): the server tells the player in their language
-     * that {@code names} can allow it and are not online, ends their status line, and closes their request if no
-     * worker holds it; returns whether it closed one. A worker's held request is closed by its own {@code done}.
+     * that {@code names} can allow it and are not online, and ends their status line.
      */
     public interface NotOnline {
-        boolean tell(Tickets.Ticket ticket, String names);
+        void tell(Tickets.Ticket ticket, String names);
     }
 
-    private NotOnline notOnline = (t, names) -> false;
+    private NotOnline notOnline = (t, names) -> {};
 
     public void notOnline(NotOnline n) {
         this.notOnline = n;
@@ -145,12 +144,11 @@ public final class OwnerAsks {
         if (nobodyOnline) {
             String names = String.join(" or ", offline);
             // A merged repeat (the agent asking again) neither tells the player again nor closes anything.
-            boolean closed = p.count == 1 && notOnline.tell(r.ticket(), names);
+            if (p.count == 1) notOnline.tell(r.ticket(), names);
             e.detail("asked", new com.google.gson.JsonPrimitive(false));
             e.detail("not_online", new com.google.gson.JsonPrimitive(true));
             e.detail("inbox", new com.google.gson.JsonPrimitive(true));
             e.detail("id", p.id);
-            e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
             e.detail("plain", plain + " " + (offline.size() == 1 ? "They are not" : "None of them is") + " online now; the request waits in "
                     + (offline.size() == 1 ? "their" : "the") + " inbox, and " + r.ticket().name() + " was told so.");
             return;
@@ -222,7 +220,7 @@ public final class OwnerAsks {
         e.detail("who_can_allow", who);
         e.detail("asked", new com.google.gson.JsonPrimitive(false));
         e.detail("not_online", new com.google.gson.JsonPrimitive(true));
-        boolean closed = false, kept = false;
+        boolean kept = false;
         if (r.ticket() != null && gate.confirmations() != null) {
             try {
                 Confirmations.Pending p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, Node.COMMAND,
@@ -233,14 +231,13 @@ public final class OwnerAsks {
                     p.needed = Role.OWNER;
                     p.what = what;
                     gate.prompter().prompt(p);
-                    closed = notOnline.tell(r.ticket(), names);
+                    notOnline.tell(r.ticket(), names);
                 }
             } catch (RpcException limit) {
                 // The ask limits (per player, per hour) were reached: the refusal alone.
             }
         }
         e.detail("inbox", new com.google.gson.JsonPrimitive(kept));
-        e.detail("request_closed", new com.google.gson.JsonPrimitive(closed));
         e.detail("plain", "Undo cannot bring this back (" + what + "), so " + names + " decides first, and "
                 + (named.size() > 1 ? "none of them is" : "they are not") + " online now"
                 + (kept ? "; the request waits in " + (named.size() > 1 ? "the" : "their") + " inbox, and " + r.ticket().name() + " was told so." : "."));

@@ -32,7 +32,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
   of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`, `web.read`)
-  and parked polls (128: `events`, `requests.take`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
+  and parked polls (128: `events`, `host.poll`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
   busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
   (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
@@ -49,10 +49,10 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 ## Methods
 
 `status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
-`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {text | component, to?, style}`,
+`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
 `map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
-`area.release {id}`, `areas`, `events {after?, wait? ≤25, limit?}`,
+`area.release {id}`, `areas`, `events {streams?, after?, wait? ≤60, limit? ≤1000}`,
 `script {code | name, args?, timeout_ms? ≤10000}` → `{ok, value | error+line, output, ms}`,
 `rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
 `rules`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
@@ -60,24 +60,29 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
-`notes {id? | query?+kind?+offset?+limit? | id: "world:<name>"+text}` → index `{notes: [{id, source, description}], catalog}`,
-one note, or `{entries, total, next_offset?, notes}`; `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change}`, `file {action: list|read|write|undo, path?, text?}`,
+`audit {limit?, agent?, method?}`, `pending {id, wait?}`,
+`changes {limit?}`, `undo {change}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
-`requests.take {lane?, worker?, wait?}`, `requests.heartbeat {lease, seen?}`, `requests.done {lease, seen?}`, `requests.handoff {lease, lane, note?}`,
-`requests.limit {reached?, reason (workers|budget|model_limit|tps|capacity), lane?, spend? {last_hour_usd, budget_per_hour_usd?}}`
-(G19: the runner says the model's last-hour cost each minute; `status.requests.spend` per agent, summed over live workers,
-so the GM quotes it, never guesses), `requests.done {…, failed?}`,
-`memory.search {query, limit?}`, `memory.keep_private {kind}`, `memory.project {name, text}`,
-`memory.share {text, players? | everyone?}`, `memory.consolidate {player, observations?, agreements?, drop?, upto?}`,
-`memory.backlog {player?}`, `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (the ticket of the
-player's message it answers) or `lease` (the request a worker holds) and, on `/rpc`, a top-level idempotency `key`.
+`mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
+`mind.close {name}`, `minds`, and the host protocol for the host agent only ([minds](minds.md)): `host.poll {after?, wait? ≤55}`,
+`host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery}`, `host.report {mind, tasks?, spend_usd?}`,
+`host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed), mind?, detail?}`,
+`pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
+whose line it serves; another agent passes the ticket of the person's line) and, on `/rpc`, a top-level idempotency
+`key`. A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
 has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);
-the job then releases it. The 14 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`) follow Artem's principle, "few levers, each reaching
-all the way down": `status` (+ player), `entities`, `command` (commands or function lines), `say`, `script`, `rule`
-(add/remove/list/types), `events`, `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
-(spawn/remove/list/state/act), `notes`, `call` (any method). Before adding something, consider a script or rule;
+the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, routed by `mcp/Tools`; the gm-sessions S6 surface) follow Artem's principle, "few levers, each reaching
+all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
+`view` (map/look/blocks/eye, and `web` for a public page: `web.read`), `build` (+ undo), `area`, `job` (+ cancel), `bot`
+(spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
+(read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
+friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
+JSON text); `changes`, `undo {change}`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI). A
+mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
+`mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
+effects only, as S6 (a read passes a given `for` through). Before adding something, consider a script or rule;
 add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.

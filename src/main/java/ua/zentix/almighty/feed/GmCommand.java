@@ -22,10 +22,12 @@ public final class GmCommand {
     private GmCommand() {}
 
     /**
-     * The player's own controls: {@code /gm stop|undo|restore|mute|unmute}, each the whole text (a longer text is a
+     * The player's own controls: {@code /gm stop|undo|restore|mute|unmute|who|leave}, each the whole text (a longer text is a
      * message). {@code restore}: what was done to them, with [Restore] ({@link Restore}).
      */
-    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute");
+    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute", "who", "leave");
+    /** {@code /gm who release <rule>}: the person takes their lines back from a claiming rule (the [Take back] button). */
+    private static final java.util.regex.Pattern RELEASE = java.util.regex.Pattern.compile("who release ([A-Za-z0-9_.:#-]{1,64})");
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         // One greedy argument, as before: a literal "stop" child would make "/gm stop the music" unparsable (brigadier
@@ -53,16 +55,26 @@ public final class GmCommand {
         ServerPlayer player = typing(source);
         if (player == null) return 0;
         String control = text.strip().toLowerCase(java.util.Locale.ROOT);
-        if (CONTROLS.contains(control)) {
+        // "/gm leave <game or mind>": a control only when it names something to leave; otherwise it is a message.
+        GmServer leaving = control.startsWith("leave ") ? GmServer.of(source.getServer()) : null;
+        if (leaving != null) {
+            java.util.List<String> targets = leaveTargets(leaving, player, text.strip().substring(6).strip());
+            if (targets != null) return leave(leaving, player, text.strip().substring(6).strip(), targets);
+        }
+        java.util.regex.Matcher release = RELEASE.matcher(text.strip());
+        if (CONTROLS.contains(control) || release.matches()) {
             GmServer gm = GmServer.of(source.getServer());
             if (gm == null) {
                 source.sendFailure(GmMessages.unavailable(GmMessages.language(player)));
                 return 0;
             }
+            if (release.matches()) return release(gm, player, release.group(1));
             return switch (control) {
                 case "stop" -> stop(gm, player);
+                case "who" -> who(gm, player);
                 case "undo" -> undo(gm, source, player);
                 case "restore" -> Restore.list(gm, player);
+                case "leave" -> leave(gm, player, null, null);
                 default -> mute(gm, player, control.equals("mute"));
             };
         }
@@ -142,28 +154,72 @@ public final class GmCommand {
     }
 
     /**
-     * {@code /gm stop}: cancel the builds and undos waiting or running for this player's requests and the bot
-     * programs given for them; nothing of other players or of the agent's own. The agent learns it from the feed
-     * ({@code gm_stop}). Returns 1 if anything stopped.
+     * {@code /gm stop}: stop every scope that serves this player (gm-sessions C2: the hard off of everything the GM does
+     * for them, its rules too), and nothing of other players or of the agents' own; the fence stays up until this
+     * player speaks again (or the mind's host confirms it read the stop). The agent learns it from the player's stream
+     * ({@code player/<p>}, type {@code gm_stop}); each scope it stopped is a {@code stop} event on {@code system}.
+     * Returns 1 if anything stopped.
      */
     static int stop(GmServer gm, ServerPlayer player) {
         java.util.UUID me = player.getUUID();
-        var jobs = gm.jobs().cancelFor(me);
-        int programs = 0;
-        for (var bot : gm.bots().all()) programs += bot.stopFor(me, "stopped by " + Mc.name(player.getGameProfile()));
+        String who = Mc.name(player.getGameProfile());
+        com.google.gson.JsonArray stopped = new com.google.gson.JsonArray();
+        com.google.gson.JsonObject removed = new com.google.gson.JsonObject();
+        for (String path : gm.scopes().serving(me)) {
+            try {
+                com.google.gson.JsonObject r = gm.scopes().stop(path, me, who, true);
+                stopped.add(path);
+                for (var e : r.getAsJsonObject("removed").entrySet()) {
+                    com.google.gson.JsonArray all = removed.has(e.getKey()) ? removed.getAsJsonArray(e.getKey()) : new com.google.gson.JsonArray();
+                    all.addAll(e.getValue().getAsJsonArray());
+                    removed.add(e.getKey(), all);
+                }
+            } catch (ua.zentix.almighty.bridge.RpcException gone) {
+                // Stopped meanwhile by its own mind: nothing left to stop.
+            }
+        }
         gm.status().end(me, true);
         // Work that finished before the stop sends no "Done" after it.
         gm.receipts().forget(me);
-        boolean any = !jobs.isEmpty() || programs > 0;
+        boolean any = !stopped.isEmpty();
         com.google.gson.JsonObject d = FeedListeners.where(player);
-        com.google.gson.JsonArray ids = new com.google.gson.JsonArray();
-        jobs.forEach(j -> ids.add(j.id()));
-        d.add("jobs", ids);
-        d.addProperty("programs", programs);
-        gm.feed().add("gm_stop", d);
+        d.add("scopes", stopped);
+        d.add("removed", removed);
+        // The person's own control, a line of theirs (C3): player/<p>, type gm_stop.
+        gm.streams().append("player/" + who, ua.zentix.almighty.stream.Streams.Source.player(who), GmServer.typed("gm_stop", d));
         player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
                 .copy().withStyle(ChatFormatting.GRAY));
         return any ? 1 : 0;
+    }
+
+    /**
+     * {@code /gm who}: the rules that take this player's lines to the game master (claiming rules, the owner's default
+     * route among them), the first that matches taking each line, each but the owner's with [Take back]: a person may always take their
+     * own lines back from a rule (their consent), which leaves everyone else's as they were.
+     */
+    static int who(GmServer gm, ServerPlayer player) {
+        java.util.List<String[]> claims = gm.rules().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
+        if (claims.isEmpty()) {
+            player.sendSystemMessage(t("almighty.gm.who.none", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        player.sendSystemMessage(t("almighty.gm.who.head", player).copy().withStyle(ChatFormatting.GRAY));
+        for (String[] c : claims) {
+            net.minecraft.network.chat.MutableComponent line = t("almighty.gm.who.rule", player, c[0], c[3], c[2]).copy().withStyle(ChatFormatting.GRAY);
+            // The owner's default route has no [Take back]: without it nobody would hear the person, with no way back.
+            if (c[4].isEmpty()) {
+                line.append(button(t("almighty.gm.who.release", player), t("almighty.gm.who.release_hint", player), Mc.runCommand("/gm who release " + c[0])));
+            }
+            player.sendSystemMessage(line);
+        }
+        return claims.size();
+    }
+
+    /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */
+    static int release(GmServer gm, ServerPlayer player, String rule) {
+        boolean done = gm.rules().release(rule, player.getUUID(), Mc.name(player.getGameProfile()));
+        player.sendSystemMessage(t(done ? "almighty.gm.who.released" : "almighty.gm.who.not_found", player, rule).copy().withStyle(ChatFormatting.GRAY));
+        return done ? 1 : 0;
     }
 
     /**
@@ -181,6 +237,63 @@ public final class GmCommand {
             return 0;
         }
         return ua.zentix.almighty.command.UndoCommands.undo(source, (int) c.get("id").getAsLong(), GmMessages.language(player));
+    }
+
+    /**
+     * What {@code /gm leave <what>} leaves (WP8): {@code what} a mind's name (its tree and the scope it plays in) or a
+     * scope path; null when {@code what} names nothing this player could leave (no grant of theirs reaches it, no live
+     * mind, no scope), so the text is a message to the game master instead.
+     */
+    static java.util.List<String> leaveTargets(GmServer gm, ServerPlayer player, String what) {
+        if (what.isEmpty() || what.contains(" ")) return null;
+        String path;
+        try {
+            path = ua.zentix.almighty.policy.Grants.grantee(what);
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            return null;
+        }
+        java.util.List<String> targets = new java.util.ArrayList<>(java.util.List.of(path));
+        String mind = path.startsWith("mind:") && path.indexOf('/') < 0 ? path.substring(5) : null;
+        if (mind != null && gm.minds().scoped().get(mind) instanceof String in) targets.add(in);
+        boolean known = mind != null && gm.minds().isLive(mind) || gm.scopes().exists(path);
+        for (String t : targets) if (!gm.grants().leaving(player.getUUID(), t).isEmpty()) known = true;
+        return known ? targets : null;
+    }
+
+    /**
+     * {@code /gm leave [game or mind]} (WP8, X12): this player's consent ends at once: every grant of theirs that reaches
+     * it (all of them without a name) is removed from the file tree, so the gate refuses the next act on them; the leave
+     * listeners ({@code Grants.onLeave}: claims on their lines for it, WP4) hear it even when nothing was granted. The
+     * game goes on for everyone else. Returns 1 if any grant ended.
+     */
+    static int leave(GmServer gm, ServerPlayer player, String what, java.util.List<String> targets) {
+        java.util.UUID me = player.getUUID();
+        String name = Mc.name(player.getGameProfile());
+        java.util.Set<String> paths = new java.util.LinkedHashSet<>();
+        if (targets == null) paths.addAll(gm.grants().leaving(me, null));
+        else for (String t : targets) paths.addAll(gm.grants().leaving(me, t));
+        for (String path : paths) {
+            com.google.gson.JsonObject p = new com.google.gson.JsonObject();
+            p.addProperty("action", "write");
+            p.addProperty("path", path);
+            p.addProperty("text", "");
+            try {
+                gm.fileTree().call(new ua.zentix.almighty.bridge.Args(p), ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
+            } catch (ua.zentix.almighty.bridge.RpcException | RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(GmCommand.class).warn("Almighty: {}'s grant {} not removed: {}", name, path, e.toString());
+            }
+        }
+        if (targets != null) for (String t : targets) gm.grants().left(me, name, t);
+        com.google.gson.JsonObject d = FeedListeners.where(player);
+        if (what != null) d.addProperty("left", what);
+        com.google.gson.JsonArray ended = new com.google.gson.JsonArray();
+        paths.forEach(ended::add);
+        d.add("grants", ended);
+        // The person's own control, a line of theirs (C3): player/<p>, type gm_leave.
+        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("gm_leave", d));
+        String key = what == null ? "almighty.gm.left_all" : paths.isEmpty() ? "almighty.gm.left_none" : "almighty.gm.left";
+        player.sendSystemMessage(t(key, player, what == null ? "" : what).copy().withStyle(ChatFormatting.GRAY));
+        return paths.isEmpty() ? 0 : 1;
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */

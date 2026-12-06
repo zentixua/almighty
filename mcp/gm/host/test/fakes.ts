@@ -1,0 +1,95 @@
+// Test doubles: a fake bridge (a real HTTP server speaking the host protocol, so the real Bridge client is exercised)
+// and the fake Claude Code (the host's stub, src/stub.ts: a Query that answers turns, reports background tasks and
+// honours interrupt and stopTask).
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Item, MindInfo } from '../src/protocol.js';
+
+export interface Call { method: string; params: any }
+
+export class FakeBridge {
+  url = '';
+  calls: Call[] = [];
+  minds: MindInfo[] = [];
+  base = 'BASE INSTRUCTION';
+  /** Every item ever queued, with its seq; host.poll returns those after `after`. */
+  log: { seq: number; item: Item }[] = [];
+  /** Items the mod hands out again after `host.minds` (unacked deliveries, unconfirmed stops). */
+  redeliver: Item[] = [];
+  down = false;
+  /** Methods answered with an error (recorded all the same). */
+  refuse = new Set<string>();
+  private seq = 0;
+  private waiters: (() => void)[] = [];
+  private server = http.createServer((req, res) => this.serve(req, res));
+
+  async start() {
+    await new Promise<void>(r => this.server.listen(0, '127.0.0.1', r));
+    this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
+    return this;
+  }
+
+  async close() {
+    for (const w of this.waiters.splice(0)) w();
+    this.server.closeAllConnections();
+    await new Promise<void>(r => this.server.close(() => r()));
+  }
+
+  push(...items: Item[]) {
+    for (const item of items) this.log.push({ seq: ++this.seq, item });
+    for (const w of this.waiters.splice(0)) w();
+  }
+
+  of(method: string) { return this.calls.filter(c => c.method === method).map(c => c.params); }
+
+  private async serve(req: http.IncomingMessage, res: http.ServerResponse) {
+    let body = '';
+    for await (const c of req) body += c;
+    if (this.down) { res.destroy(); return; }
+    const { method, params } = JSON.parse(body);
+    if (req.headers.authorization !== 'Bearer host-token') return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
+    this.calls.push({ method, params });
+    if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
+    const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
+    switch (method) {
+      case 'host.poll': {
+        const after = params.after ?? 0;
+        const ready = () => this.log.some(e => e.seq > after);
+        if (!ready()) {
+          await new Promise<void>(r => {
+            const t = setTimeout(r, (params.wait ?? 0) * 1000);
+            this.waiters.push(() => { clearTimeout(t); r(); });
+          });
+        }
+        const items = this.log.filter(e => e.seq > after);
+        return ok({ next: items.length ? items[items.length - 1].seq : after, items: items.map(e => e.item) });
+      }
+      case 'host.minds': {
+        const again = this.redeliver.splice(0);
+        if (again.length) setTimeout(() => this.push(...again), 10);
+        return ok(this.minds);
+      }
+      case 'file':
+        return ok({ text: this.base, version: 'v1' });
+      default:
+        return ok({});
+    }
+  }
+
+  private reply(res: http.ServerResponse, status: number, body: unknown) {
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  }
+}
+
+/** The fake Claude Code is the host's own stub (src/stub.ts), driven by hand (`manual`, `finish()`, `crash()` …). */
+export { StubClaude as FakeClaude, StubQuery as FakeQuery, lostSessions, savedTotals, type Seen } from '../src/stub.js';
+
+export async function waitFor(cond: () => unknown, what = 'condition', ms = 3000) {
+  const t0 = Date.now();
+  for (;;) {
+    if (cond()) return;
+    if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
+    await new Promise(r => setTimeout(r, 5));
+  }
+}

@@ -28,7 +28,7 @@ public final class Addressing {
 
     public enum Via { GM, NAME, CONVERSATION, ALONE }
 
-    /** The words that call each agent (E7.3), the default agent first; key "" in tests built with one list. */
+    /** The words that call the game master, by agent (E7.3: any agent's names address the GM; the rules route the line). */
     private record Book(List<String> names, List<String> typoNames) {}
 
     private volatile Map<String, Book> book;
@@ -56,20 +56,16 @@ public final class Addressing {
         return new Book(java.util.stream.Stream.concat(names.stream().map(Addressing::fold).filter(n -> !n.isBlank()), typo.stream()).toList(), typo);
     }
 
-    /**
-     * The agent a chat line calls by name (E7.3: "Chaos, …" is chaos's), or null: an exact name of any agent first, then
-     * a typo, in the book's order (the default agent first).
-     */
-    public String named(String text) {
+    /** Whether a chat line calls the game master by name (any agent's words in the book: a word, or a long one with one typo). */
+    public boolean called(String text) {
         Map<String, Book> b = book;
-        for (var e : b.entrySet()) if (addressed(text, e.getValue().names(), List.of())) return e.getKey();
-        for (var e : b.entrySet()) if (addressed(text, List.of(), e.getValue().typoNames())) return e.getKey();
-        return null;
+        for (Book words : b.values()) if (addressed(text, words.names(), words.typoNames())) return true;
+        return false;
     }
 
     /** How a chat line reaches the GM, or null if it does not. */
     public Via chat(UUID player, String text, boolean alone) {
-        if (named(text) != null) return Via.NAME;
+        if (called(text)) return Via.NAME;
         Long since = talked.get(player);
         if (since != null && clockMillis.getAsLong() - since < conversationMs()) return Via.CONVERSATION;
         return alone ? Via.ALONE : null;

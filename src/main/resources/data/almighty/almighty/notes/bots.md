@@ -22,7 +22,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   the rule is turned off the controls return to neutral instead of staying held.
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
-  A mod's own keys and quirks are in its note when the mod is installed (`notes {query: "<mod id>"}`).
+  A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

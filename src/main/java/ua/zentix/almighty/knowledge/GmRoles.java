@@ -16,9 +16,8 @@ import java.util.regex.Pattern;
  * below the base and the house norms. Templates ship in the jar ({@code data/almighty/almighty/roles/<name>.md}:
  * companion, chaos, helper, story, host); the owner's copy for one GM is {@code config/almighty/roles/<agent>.md}
  * (written by the owner through {@code file}, a document with history and undo, E4.2); a GM without one is the
- * Companion. In the runner the role is never in the system prompt (only the base is, {@code almighty:base}: one cached
- * prefix for every GM): {@code requests.take} returns it as {@code role}, sent first in a new session. A harness without
- * the runner reads it after the base in note {@code almighty:game_master}, resolved for the agent that asks.
+ * Companion. A mind's role is its brief (the GM host puts it after the base); an agent that is not a mind reads the
+ * role after the base in note {@code almighty:game_master}.
  */
 public final class GmRoles {
     public static final List<String> TEMPLATES = List.of("companion", "chaos", "helper", "story", "host");
@@ -72,7 +71,7 @@ public final class GmRoles {
                 + "Who a game master is on this server comes from its role: the owner's own copy `roles/<agent>.md` in the config folder"
                 + " (`<agent>` is your own agent name, `status` gives it as `rights.agent`),"
                 + " else the Companion. When the owner picks one of these (\"be Chaos\", \"be a calm helper\"), write that template's"
-                + " text, or the owner's edit of it, with `call file {action: \"write\", path: \"roles/<agent>.md\", text}` and their `for`"
+                + " text, or the owner's edit of it, with `file {action: \"write\", path: \"roles/<agent>.md\", text}` and their `for`"
                 + " (the owner's file: history, and `file {action: \"undo\"}` walks it back; an empty text returns to the Companion)."
                 + " It applies from the next new session.\n");
         for (String t : TEMPLATES) body.append("\n<!-- template: ").append(t).append(" -->\n").append(SHIPPED.get(t).strip()).append('\n');

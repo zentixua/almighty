@@ -143,7 +143,7 @@ public final class GmBotGameTests {
     private static JsonObject events(GameTestHelper h, long after) {
         try {
             com.google.gson.JsonArray all = new com.google.gson.JsonArray();
-            JsonObject page = gm(h).feed().read(after, 1000, 0);
+            JsonObject page = gm(h).streams().read(after, 1000, 0);
             while (true) {
                 com.google.gson.JsonArray got = page.getAsJsonArray("events");
                 all.addAll(got);
@@ -151,7 +151,7 @@ public final class GmBotGameTests {
                 // A short page is the last (read at the end, the feed starts over from its oldest event).
                 if (got.size() < 1000 || next <= after) break;
                 after = next;
-                page = gm(h).feed().read(after, 1000, 0);
+                page = gm(h).streams().read(after, 1000, 0);
             }
             page.add("events", all);
             return page;
@@ -243,7 +243,7 @@ public final class GmBotGameTests {
                     check(d.getAsJsonArray("keys").isEmpty() && !d.has("keys_ticks_left"), "timed keys did not release: " + d.get("keys"));
                     check(bot.player().position().x - start.get().x > 0.1, "bot did not walk with a timed key: " + start.get() + " → " + bot.player().position());
                     // The rule holds a control indefinitely and a long program; from the second run it exceeds budget and disables itself.
-                    now(call(h, "rule.add", params("{\"event\":\"tick\",\"name\":\"gm-test-autopilot\",\"budget_ms\":0.5,\"script\":"
+                    now(call(h, "rule.add", params("{\"on\":\"tick\",\"name\":\"gm-test-autopilot\",\"budget_ms\":0.5,\"script\":"
                             + "\"gm.bot('GmTestPilot').act([[hold: 'forward'], [wait: 100]], true); long t = System.nanoTime(); "
                             + "while (System.nanoTime() - t < 15_000_000L) {}\"}")));
                 })

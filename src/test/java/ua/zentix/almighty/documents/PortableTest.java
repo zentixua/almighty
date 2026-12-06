@@ -47,12 +47,13 @@ class PortableTest {
         put(config, "voice.key", "sk_secret");
         put(config, "oauth/clients.json", "{}");
         put(config, "policy.history/000000000000001.toml", "old");
-        put(config, "notes/arena.md", "The arena.");
         put(config, "scripts/hello.groovy", "return 1");
         put(config, "scripts/approved.json", "{\"hello\": \"abc\"}");
         put(world, "norms.md", "Be kind.\n");
         put(world, "rules.json", RULES);
-        put(world, "memory/players/x.json", "{}");
+        put(world, "files/memory/ann/likes.md", "Ann likes boats.");
+        put(world, "files/memory/ann/likes.history/000000000000001.md", "old");
+        put(world, "files.meta/memory/ann/likes.md.json", "{\"subject\":\"ann\"}");
         put(world, "changes/1.bin", "journal");
         put(world, "requests.json", "{}");
         return tmp.resolve("a");
@@ -66,8 +67,8 @@ class PortableTest {
         for (String n : names) {
             assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
         }
-        assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/notes/arena.md", "world/norms.md",
-                "world/rules.json", "world/memory/players/x.json", "manifest.json")), names.toString());
+        assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "world/norms.md",
+                "world/rules.json", "world/files/memory/ann/likes.md", "world/files.meta/memory/ann/likes.md.json", "manifest.json")), names.toString());
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         var out = Portable.importFrom(zip, config, world, "online", Set.of("gm"));
         assertTrue(Files.readString(config.resolve("policy.toml")).contains(OWNER), "owners by UUID");
@@ -181,9 +182,9 @@ class PortableTest {
             boolean stays = ua.zentix.almighty.policy.ConfigFiles.STAYS.contains(w);
             assertEquals(!stays, Portable.travels("config", w), "config/almighty/" + w + (stays ? " stays" : " must travel"));
         }
-        // The world's documents: norms, the profile choice, world notes, rules, mutes, memory, the GM's datapacks and packs.
-        for (String w : java.util.List.of("norms.md", "world.toml", "notes/x.md", "rules.json", "mutes.json", "memory/shared.json",
-                "memory/players/" + java.util.UUID.randomUUID() + ".json", "datapacks/almighty-x.json", "packs.json",
+        // The world's documents: norms, the profile choice, the file tree and its metadata, rules, mutes, the GM's datapacks and packs.
+        for (String w : java.util.List.of("norms.md", "world.toml", "files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "rules.json", "mutes.json",
+                "files.meta/games/raid/state.json.json", "datapacks/almighty-x.json", "packs.json",
                 "packs/" + "a".repeat(40) + ".zip")) {
             assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
         }

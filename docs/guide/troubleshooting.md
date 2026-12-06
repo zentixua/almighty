@@ -28,7 +28,7 @@ English · [Русский](troubleshooting.ru.md)
 | Your own app cannot run operator commands or scripts | Approve it with `owner`, then either ask in game with `/gm` as an owner or give it `floor = "owner"` ([Your own app](permissions.md#your-own-app)). |
 | A player's `/gm` gets "The game master here takes requests only from players trusted with what it can do." | The player is below the agent's floor: on `private` only owners are heard, on `friends` only verified players ([Who an agent hears](permissions.md#who-an-agent-hears)). On `private`, switch to `friends` or add the player as an owner; on `friends`, the player must be verified (`/almighty whoami`). |
 | Your `/gm` requests do not carry owner rights | `/almighty whoami` must say owner and verified. Approve a sign-in in game as the first level-4 operator (only while `policy.toml` lists no owner), or type `/almighty owner add <name>` in the console. On an offline-mode server behind Velocity set `identity = "proxy"`. |
-| Players' `/gm` reaches a different agent than your app | Messages go to the agent in `feed.default_agent` (`gm`) while it runs, else to your own app approved with `owner`. Stop the other agent, or players pick one with `/gm @<agent> <text>`. |
+| Players' `/gm` reaches a different agent than your app | Messages go to the agent in `feed.default_agent` (`gm`) while it runs, else to your own app approved with `owner`. Stop the other agent; with the GM host running, players' lines go to minds, and `/gm who` shows a player who takes theirs. |
 | A call is refused with `denied` | It is on the list refused for every agent because it crashes or freezes servers ([Safety](security.md#what-protects-the-server)). Run it yourself in the console if you mean it. |
 | A call answers `423` | The agent is paused: `/almighty resume [agent]`. |
 | A call answers `429` | A player's hourly quota is used up, the agent made more than `calls_per_minute` calls, too many confirmations or admin requests wait, or the address is locked out after wrong tokens. |
@@ -40,9 +40,9 @@ English · [Русский](troubleshooting.ru.md)
 | What you see | What to do |
 |---|---|
 | The server lags while the agent works | Lower `work.ms_per_tick`; ask the agent to stop its jobs (`job` with `cancel`) and rules (`rule` remove). `/almighty pause` stops builds, bots, script rules and rules made below the owner at once. |
-| A rule stopped working | It turned itself off: `rules` lists it with the reason (time budget, 10 errors in a row, flooding the feed). |
+| A rule stopped working | It turned itself off: `rule {action: "list"}` shows it with the reason (time budget, 10 errors in a row, too many emits). |
 | A build waits and never starts | Its chunks are not loaded yet; it waits up to 2 minutes. A place on a Sable ship plot is refused. |
-| Players get "The game master is away right now; your message is kept." | The agent has not read their message within `feed.away_seconds`. Keep it running in [game master mode](game-master.md). |
+| Players get "The game master is away right now; your message is kept." | The agent has not read their message within `feed.away_seconds`. Start the GM host ([Getting started](getting-started.md#4-start-the-game-master)), or keep your app running ([Game master mode](game-master.md)). |
 | Players get "The game master is paused by the server owner; your message is kept." | The agent is paused: `/almighty resume [agent]`. |
 
 Still stuck: `/almighty agents` shows whether the agent's calls arrive, `/almighty log` shows its latest actions and

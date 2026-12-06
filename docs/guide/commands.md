@@ -10,7 +10,12 @@ player's game language.
 | Command | What it does |
 |---|---|
 | `/gm <text>` | A private message to the game master. Other players and operators do not see it; you see it echoed as "You → Almighty: <text>" in your game language. |
-| `/gm @<agent> <text>` | The same, to one agent when several are connected. |
+| `/gm` | A one-line menu: `[Ask]`, `[Stop]`, `[Undo last]`, `[Done to me]`, `[Mute]`. |
+| `/gm stop` | Stop everything the game master runs for you (its rules, jobs, bots and the minds opened for you); the minds working for you are interrupted. Nothing of it acts again until you write to the game master. Other players' games go on. |
+| `/gm undo` | Undo your latest change, made at your request. |
+| `/gm who` | Which rules take your lines to the game master (your companion mind by default, a game while you play it), each but the owner's with `[Take back]`: your lines go past that rule from then on. |
+| `/gm leave [game]` | End your consent to that game (a mind's name or a scope) and its hold on your lines; without a name, your consent to every game. The game goes on for the others. |
+| `/gm mute`, `/gm unmute` | Hide the game master's messages to everyone, or show them again; messages to you still arrive. |
 | `/almighty whoami` | Your UUID, whether the server counts it as verified, and your role. |
 | `/almighty confirm <id>`, `/almighty deny <id>` | Answer a confirmation the server asked you for. Clicking `[Allow]` or `[Deny]` in chat types these for you; only the player asked can answer. The id is 8 hex characters; five unknown ids (with `confirm`, `deny` or `show`) in 10 minutes block your lookups until 10 minutes after the first. |
 | `/almighty show <id>` | The exact call behind a question you were asked (the same as `[Details]`). Admins who may decide it and the console can use it too. |
@@ -42,6 +47,8 @@ Players can also address the game master in public chat by its name (`names` in 
 | `/almighty reload` | Reread `policy.toml` and the agent token files. A file with a mistake is refused and the previous policy stays. |
 | `/almighty pause [agent]` | The red button: that agent, or every agent, may only look and clean up (cancel jobs, release areas, remove rules and bots). Its builds wait and its bots stop. With a name every rule that agent made stops too; without a name every rule with a script and every rule made below the owner. |
 | `/almighty resume [agent]` | Undo the pause. |
+| `/almighty stop [agent]` | The pause, then everything that agent (or every agent) runs is stopped at once: its minds' work too, rules removed, jobs cancelled, bots removed, areas released. What it changed stays until undone. `/almighty resume` lifts the pause. |
+| `/almighty minds` | The game master's minds: whether the host is connected, and for each mind who opened it, its model, what waits in its inbox and what it spent. |
 | `/almighty log [agent \| player] [count]` | The latest audit entries (10 by default, up to 100): all, one agent's calls, or the calls made for one player's requests, at the server's local time (`timezone` in `policy.toml`). |
 | `/almighty undo <change>` | Undo any change by its number, shown in receipts and the audit log. Positions changed since are left as they are. |
 

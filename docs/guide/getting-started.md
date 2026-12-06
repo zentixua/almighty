@@ -2,8 +2,9 @@
 
 English · [Русский](getting-started.ru.md)
 
-From a jar to an AI agent acting as game master on your server, in three steps. You need a Minecraft server you can
-restart and an AI agent app on a computer you control.
+From a jar to an AI game master on your server, in four steps. You need a Minecraft server you can restart, an AI
+agent app on a computer you control and, for the game master to answer players on its own, Node.js and Claude
+credentials for the GM host.
 
 ## 1. Install the mod
 
@@ -62,7 +63,7 @@ On a new server, one whose `policy.toml` lists no owner and no app of the owner'
 everything up: you become the server's owner (your UUID is written to `owners`), and the app becomes your own, with
 your rights as the most it may do (`[agents.<name>] ceiling = "owner"` in `policy.toml`). Players' `/gm` messages and
 chat lines addressed to the game master then go to it while it runs, unless the agent named in `feed.default_agent`
-(`gm` by default) is running too. The server's reply says so. If the app was not yours, end it with
+(`gm` by default, the agent the GM host runs as) is running too. The server's reply says so. If the app was not yours, end it with
 `/almighty agent remove <name>`.
 
 To become the owner in game you must be verified ([verified players](permissions.md#verified-players)). On an
@@ -94,13 +95,33 @@ Operators are admins to Almighty, not owners: owners are listed by UUID in `poli
 taken by anyone on an offline-mode server. To add another owner later, type `/almighty owner add <player>` in the
 console or in game as an owner.
 
+## 4. Start the game master
+
+The GM host runs the game master's minds: one Claude Code session for each player who talks to it, and one for each
+game. Run it on the server machine or one that reaches the bridge, as the user that may read the server's
+`config/almighty/token` (the `gm` agent's token, written at first start). It needs [Node.js](https://nodejs.org) 20
+or newer and Claude credentials: an API key, or your Claude subscription ([who pays](many-players.md#who-pays-api-credits-or-a-subscription)).
+
+```sh
+git clone https://github.com/zentixua/almighty && cd almighty/mcp/gm/host
+npm ci && npm run build
+cp host.example.toml host.toml                     # set token_file to the server's config/almighty/token
+export ANTHROPIC_API_KEY=…                          # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`, or `claude login`
+node dist/src/main.js --config host.toml --check   # checks the bridge and credentials; no model call
+node dist/src/main.js --config host.toml
+```
+
+`/almighty minds` in the console then says the host is connected. A player's first `/gm` line opens their companion
+mind. To keep the host running, set a budget (`budget_usd_per_hour`) and size the machine, see
+[Many players at once](many-players.md).
+
 ## What next
 
 - Ask the agent to look around: "show me a map of spawn", "who is online", "what mods does this server have".
-- Players talk to the game master with `/gm <text>` or by its name in chat. To have the agent answer them as they
-  write, see [Game master mode](game-master.md).
-- Teach it your server: "remember that the arena is at 5000 70 5000" goes into a world note that any agent on this
-  server reads next time.
+- Players talk to the game master with `/gm <text>` or by its name in chat. How their lines reach minds, and how they
+  stop or leave a game: [Game master mode](game-master.md).
+- Teach it your server: "remember that the arena is at 5000 70 5000" goes into a file under `world/` that every mind
+  and agent on this server reads next time.
 - Install the [Almighty plugin](../../plugin/almighty/README.md) for the game master skills in your app (optional).
 - Set who may do what before you open the server to people you do not know: [Permissions](permissions.md),
   [Safety](security.md).

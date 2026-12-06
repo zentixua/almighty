@@ -81,13 +81,14 @@ public final class JournalFiles {
     // ---- Writing a change file (server thread, through the change's own stream) ----
 
     /** A change file opened for appending, with its header first (type 4): after a crash the change is known even if the index never saw it end. */
-    static DataOutputStream append(Path file, long id, String agent, String method, UUID requester, long time) throws IOException {
+    static DataOutputStream append(Path file, long id, String agent, String method, UUID requester, String scope, long time) throws IOException {
         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(new FileOutputStream(file.toFile(), true), 1 << 16));
         JsonObject head = new JsonObject();
         head.addProperty("id", id);
         head.addProperty("agent", agent);
         head.addProperty("method", method);
         if (requester != null) head.addProperty("requester", requester.toString());
+        if (scope != null) head.addProperty("scope", scope);
         head.addProperty("time", time);
         out.writeByte(4);
         out.writeUTF(head.toString());

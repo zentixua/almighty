@@ -27,9 +27,12 @@ public final class Receipts {
     static final long MAX_MS = 30 * 60_000;
 
     /** Calls that only look, prepare or tidy up: the player never asked for them, so they never make a receipt. */
-    static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "notes", "pending", "events",
+    static final Set<String> BOOKKEEPING = Set.of("say", "area.prepare", "area.release", "pending", "events",
             "cancel", "job", "jobs", "areas", "audit", "changes", "rules", "event.types", "bots", "bot",
-            "memory.keep_private", "memory.project", "memory.share", "memory.consolidate", "memory.backlog");
+            "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop",
+            // WP5: the game masters' files (memory, game state, notes) are their notebook, not an act for the player; a
+            // grant through the owner's tables has its own receipt (Decisions.grantReceipt).
+            "file");
 
     public static boolean bookkeeping(String method) {
         return BOOKKEEPING.contains(method);
@@ -133,29 +136,6 @@ public final class Receipts {
             if (ok) kept.add(c);
         }
         return going ? null : kept;
-    }
-
-    /** What the agent's closing reply ({@code say {done: true}}) found. */
-    public enum Close { CLOSED, WORKING, NONE }
-
-    /**
-     * The agent's own reply closes its request (feedback F1, design 4.3: one line per request): when every job of the
-     * request has finished, the request leaves the waiting ones and {@code closed} gets what it did (empty when
-     * nothing), so the agent's line carries the [Undo] instead of the server's "Done for you". While work still runs the
-     * server's receipt stays (it tells the player when the work ends): the agent cannot close what is not done.
-     */
-    public Close closeByReply(String ticket, LongFunction<JobState> jobs, java.util.function.LongPredicate open,
-                              java.util.function.Consumer<Done> closed) {
-        Request r = requests.get(ticket);
-        if (r == null) return Close.NONE;
-        List<Call> kept = settled(r, jobs, open);
-        if (kept == null) {
-            r.replied = true;
-            return Close.WORKING;
-        }
-        requests.remove(ticket);
-        closed.accept(new Done(r.player, ticket, kept));
-        return Close.CLOSED;
     }
 
     /** The player left or stopped their requests: what waited for them gives no receipt. */

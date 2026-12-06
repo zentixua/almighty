@@ -43,13 +43,10 @@ public final class MethodNodes {
                 yield (name != null && !isBot.test(name)) || a.has("uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
             }
             case "players", "player" -> Node.OBSERVE_PLAYERS;
-            case "notes" -> a.has("text") ? Node.NOTES_WRITE : Node.KNOWLEDGE;
             case "events", "event.types" -> Node.KNOWLEDGE;
-            // Scaling X1: taking requests reads the messages (as events); the memory is read with the requester's
-            // rights; writing it (a project, the consolidator's observations and agreements) is a note's write.
-            case "requests.take", "requests.heartbeat", "requests.handoff", "requests.done", "requests.limit", "memory.search", "memory.keep_private" -> Node.KNOWLEDGE;
-            // The consolidator's read (memory.backlog) holds every player's words: as strong as its write.
-            case "memory.project", "memory.share", "memory.consolidate", "memory.backlog" -> Node.NOTES_WRITE;
+            // gm-sessions C5: the host protocol (the host agent only, checked by the method) moves deliveries, not the world.
+            case "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit", "minds" -> Node.KNOWLEDGE;
+            case "mind.open", "mind.set", "mind.close" -> Node.MINDS;
             case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;
@@ -68,7 +65,23 @@ public final class MethodNodes {
             case "bot.act" -> payload(p) ? Node.BOTS_ADMIN : Node.BOTS;
             case "bot.remove" -> Node.BOTS;
             case "audit" -> Node.AUDIT;
-            case "file", "role", "grant" -> Node.POLICY;
+            // One's own scopes: opening, using, listing, pausing and stopping them only orders or reduces what one does;
+            // undoing them reverts changes, as undo does (each change still with the caller's own right to revert it).
+            case "scopes", "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop" -> Node.KNOWLEDGE;
+            case "scope.undo" -> Node.BUILD;
+            case "file" -> {
+                // WP5: the owner's tables keep their own rows and friction (ConfigFiles, under policy); the world's tree
+                // is read with knowledge and changed with files.write, each file's readers and writers deciding the rest.
+                String path;
+                try {
+                    path = ua.zentix.almighty.documents.FileTree.clean(a.string("path", ""), true);
+                } catch (RpcException e) {
+                    path = "";
+                }
+                if (!path.isEmpty() && ua.zentix.almighty.documents.FileTree.table(path)) yield Node.POLICY;
+                yield Set.of("write", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
+            }
+            case "role", "grant" -> Node.POLICY;
             // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = a.string("action", null);
@@ -96,20 +109,25 @@ public final class MethodNodes {
     }
 
     /**
-     * A private reply to the requester alone (chat or actionbar): the only {@code say} below {@code speak.all}. A rule's
-     * say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
+     * A private reply to the requester alone: every delivery of the {@code say} is a chat or actionbar line to
+     * {@code to/<requester>}, or a note to a mind ({@code mind/<name>}: no person reads it). The only {@code say}
+     * below {@code speak.all}; any other audience (another player, a selector, everyone, a connector) needs it. A
+     * rule's say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
      */
-    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) throws RpcException {
-        Args a = new Args(p);
-        if (t == null || !a.has("to")) return false;
-        String style = a.string("style", null);
-        if (style != null && !Set.of("chat", "actionbar").contains(style.toLowerCase(java.util.Locale.ROOT))) return false;
-        JsonElement to = p.get("to");
-        if (to.isJsonPrimitive()) return Nodes.isSelf(t.player(), t.name(), to.getAsString());
-        if (to.isJsonArray() && to.getAsJsonArray().size() == 1 && to.getAsJsonArray().get(0).isJsonPrimitive()) {
-            return Nodes.isSelf(t.player(), t.name(), to.getAsJsonArray().get(0).getAsString());
+    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
+        if (t == null || !(p.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
+        for (JsonElement e : list) {
+            if (!(e instanceof JsonObject d) || !(d.get("to") instanceof com.google.gson.JsonPrimitive to) || !to.isString()) return false;
+            String address = to.getAsString();
+            if (address.startsWith("mind/")) continue;
+            String style = d.get("style") instanceof com.google.gson.JsonPrimitive s && s.isString() ? s.getAsString().toLowerCase(java.util.Locale.ROOT) : "chat";
+            if (!Set.of("chat", "actionbar").contains(style)) return false;
+            // The parsed audience first: only a to/<player> address can be the requester (to/@all, selectors and @near
+            // never are, whatever a player is named).
+            String person = ua.zentix.almighty.act.Deliveries.personName(address);
+            if (person == null || !Nodes.isSelf(t.player(), t.name(), person)) return false;
         }
-        return false;
+        return true;
     }
 
     static boolean payload(JsonObject p) {

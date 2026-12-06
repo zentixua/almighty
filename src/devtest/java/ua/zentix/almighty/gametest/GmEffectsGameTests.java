@@ -88,11 +88,6 @@ public final class GmEffectsGameTests {
             }
             String all = facts.apply("kill @a");
             check(all.contains("other player"), "counted: " + all);
-            check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give @s diamond 1"))), "a gift to the requester is personal");
-            check(ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "effect give fx-facts-a speed"))), "named by their own name");
-            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "give fx-facts-b diamond 1"))), "a gift to another");
-            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "execute as @a run clear"))), "an execute over everyone");
-            check(!ua.zentix.almighty.memory.Personal.personal(List.of(read(gm, alex, "time set day"))), "the world's time");
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);

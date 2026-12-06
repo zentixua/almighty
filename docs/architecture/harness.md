@@ -1,33 +1,64 @@
-# Plugin, GM kit, runner and load test
+# Plugin, GM host and live measurement
 
-What ships beside the mod for agents and owners: the plugin, the Claude Code GM kit, the runner for many players and the load-test rig.
+What ships beside the mod for agents and owners: the plugin and the GM host; and for us, the live measurement.
 
 Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`):
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
-(`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/` (README): the GM as one Claude Code session, with the `almighty-chat/` chat channel (Node
-plugin; E5.6: it only wakes the session on what the server addressed to the agent (`events {mine: true}`: `gm`,
-addressed `chat`), a rule's `wake` (a feed event beside the system request, `rules/RuleActions`), a rule turned off,
-a stall; the server decides addressing, rights, the deny list and the thinking line for every harness, so the hook
-`crash_guard.py`, `recipes.py` and the channel's own router and permission relay are deleted). Tests: `node --test`
-in `mcp/gm/almighty-chat/`.
-`mcp/gm/runner/` (README, scaling X6): the shipped runner for many players, the memory study's E″ on the mod's own
-methods (Python, Claude Agent SDK, uv-runnable): one dispatcher holds the only `requests.take` loop and renews every
-lease; one kept SDK session per active conversation (front lane, Sonnet 5.5 low; suspended after 90 s idle, resumed by
-id; new from the request's `context` after 10 minutes, a kill or the context cap; `max_live` 24 with LRU suspension,
-a hard bound in bursts too, counting masters and consolidations; `session_mode = "stateless"` (E8.2, ADR-10; the default since E8.3, after E8.1's recall gate; `kept` stays an option) runs each request on one of `pool` warm processes
-(`auto`: from free memory within `max_live`; while every process is spoken for, held requests not yet on one counted, the
-dispatcher takes nothing and reports `capacity`, G48), `/clear`ed between requests, the mod's `context` the only memory (a new conversation waits for a turn to end); 4 process starts at once, 180 s each; a
-resumed session's earlier cost never charged again; any exception a failed attempt retried on a fresh process, a request that keeps failing
-requeued twice then told; a provider's rate limit or overload releases the request uncounted and is reported as
-`model_limit`, never retried at once (G68); a master task taken after a lost lease, and a front turn retried after an attempt that acted or re-taken after one, is told to check what is done first (G70, G80); text without `say` is sent); `handoff` → `requests.handoff` lane `master` (Opus 5.5 medium,
-a fresh session that tells the player); the consolidator (Haiku 5.5 low, 3 at once plus 2 urgent; routine ones wait
-while a reply waits for a slot) through `memory.backlog`/`memory.consolidate`; budget per hour (the agent's, shared by its runners through the server's spend sums, G20) and max workers → `requests.limit`, no model turn; only
-Almighty's MCP tools (`tools=[]`, `ENABLE_TOOL_SEARCH=false`), the `almighty:base` note as the byte-stable prefix (re-read when it changes; `system_prompt` preset or plain), the mod's `almighty:requests` note and the GM's role first in each new session (E7.2, E7.4), the budget window read back from the ledger on restart;
-`oom_score_adj` 1000; settings `runner.toml` (`ledger`: one JSON line per model call, with the first reply's parts, and
-per budget crossing);
-a hardened systemd example (its own user, the server's files out of reach, the token as a credential). Tests (no model, no server): `python3 -m unittest discover -s mcp/gm/runner/tests`.
-`tools/loadtest/` (README, scaling X7): the runner on a real dedicated server with mineflayer players (a fresh flat
-world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
-a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the
-audit and the client, done, silent, lost, recall, $ by request type from the ledger, host figures). Tests:
-`python3 -m unittest discover -s tools/loadtest/tests`.
+(`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/host/` (README, contract C5 of the GM-session plan): the GM host, TypeScript on the official
+Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned with a lock file). One stock Claude Code session (`query()` with
+streaming input) per mind the mod opens; the mod owns routing, rights, scopes, files, the fence and every inbox, the
+host only keeps processes. It is the mod's host agent on `/rpc` (`host.minds`, then a long poll `host.poll {after,
+wait}` with `open|set|close|line|note|stop` items; the cursor is the mod's, the last one also in the host's state
+file). Each mind connects the bridge's `/mcp` with its own token from the mod; its system prompt is the `claude_code`
+preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped) and the mind's brief appended (not recorded, so a new
+brief or base applies at the next start); `settingSources: []`, `permissionMode: dontAsk`, built-ins only `Agent`,
+`TaskStop`, `TaskOutput`, `SendMessage`, `Skill`, with shell, file, web, cron, wake-up, remote trigger, push and
+monitor denied; the plugin loaded by path without its own MCP server (`skipMcpDiscovery`), its skills only, and its
+`worker` subagent (Sonnet, background). A person's line is human input (`priority: next`, `origin: human`); a note
+(rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
+`priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
+10:02:15 · delivery d7] text`). `host.ack` when the result naming the message's uuid arrives (`user_message_uuids`;
+a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result or a
+turn that failed at the provider acks nothing and the delivery goes in again after a backoff);
+`host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
+each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
+every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +
+`host.stopped` once that turn ended and everything handed over before it was read; pending stops live in the state
+file and `host.stopped` is retried until accepted.
+Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, a host
+note naming the background tasks the restart ended; a dead process is resumed with backoff (`host.limit failed` after
+three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
+no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
+file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
+(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`). An optional local
+control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
+that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
+check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
+records `compact_request` and each `compact_boundary`. Stub minds (`stub_claude` > 0, test runs only): every mind
+is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
+waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
+`stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick
+as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
+`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server).
+`tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
+a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
+every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
+button clicks as `/almighty act <id>`, a name spawned twice keeps one client), the real host (`mcp/gm/host`, started
+as `node dist/src/main.js` in its own process group: a SIGKILL of the group ends it with its
+minds, as the systemd unit's control group would) and the drivers (`drive.py` smoke and checks 2-5, `replay.py` check 1,
+`raid.py` and `modes.py` check 6). Each run starts by closing every live mind and purging GM-written files (another
+run's lines would be redelivered and its notes would reach new sessions). Scores read only what the run recorded
+(`records.py`): the GM's replies are the mod's `to/<p>` events from a mind (the tap of `events` as `driver`, who holds
+`observe.lines`), effects the audit's calls by minds plus the measurer's observer rules, answered lines the host's
+results naming the delivery (`result.read`), background work the host's task sets, tool calls and reads Claude Code's
+transcripts. `score.py` and `modes_score.py` turn them into the checks' numbers and the judge's facts. Tests:
+`python3 -m unittest discover -s tools/live/tests` (the scores on made-up runs; CI).
+The release load gate (VISION's scale axis; CI job "Нагрузочный тест" on a release) is the same rig without a model:
+`drive.py gate` runs the host with stub minds and N players `lt_NN` (each line within a second of the start, then
+after the answer plus 3-8 s; optionally the host SIGKILLed and restarted mid-run), and `gate.py` scores it: first
+answer p50/p90/p95 (a player's k-th line is the k-th line delivery to its companion in `host.jsonl`, answered only by
+a stub `to/<p>` line naming that delivery), late and lost lines, deliveries answered twice in one host life (answered
+again after a restart is counted apart), replies not from the stub, MSPT and the lowest TPS. It fails a run on a lost,
+unsent or missing line, a double answer, a foreign reply, a host not on the stub, a mind failure the host told, a
+kicked bot, a killed host not started again, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
+answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.

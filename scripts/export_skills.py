@@ -18,15 +18,17 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTES = ROOT / "src/main/resources/data/almighty/almighty/notes"
-# The base (ADR-9) is not a note: a jar resource the mod serves as the first note, almighty:game_master (knowledge/Base),
-# followed by the asking GM's own role (E7.2). The skill carries the base alone and points there for the role (G26): a
-# role baked in here would be the same for every GM, whatever its owner picked.
+# The base (ADR-9) is not a note: a jar resource every mind gets in its system prompt (the GM host appends
+# notes/almighty/base.md), also served as the first note, notes/almighty/game_master.md, followed by the owner's role
+# for an agent that is not a mind (E7.2). The skill carries the base alone and says where a brief or role comes from (G26).
 GM = ROOT / "src/main/resources/data/almighty/almighty/gm"
-BASE_DESCRIPTION = ("The base every Almighty game master follows: doing what is asked within the "
-                    "server's rights, its answers and undo, a serious stop, honesty, who speaks, house norms, the loop, "
-                    "chat buttons, memory, settings. Read first in every GM session.")
-ROLE_POINTER = ("## Your role\nYour own role, the one the owner picked for you, is not in this skill: read "
-                "`notes {id: \"almighty:game_master\"}`, where it follows the base (the shipped runner sends it itself).")
+BASE_DESCRIPTION = ("The base every Almighty game master mind follows: its situation (one mind among many, a turn only "
+                    "when something reaches it, files outlive it), hearing and answering with say, looking before answering, "
+                    "one owner for shared things, rights and words, not yet, stop and undo, what happens without a model, "
+                    "honesty, secrets, the world levers. Read first in every GM session.")
+ROLE_POINTER = ("## Your brief\nA mind's own brief (its role, its game) comes with its session, after this base. An agent "
+                "that is not a mind reads the owner's role for the game master after the base in "
+                "`file {action: \"read\", path: \"notes/almighty/game_master.md\"}`.")
 SKILLS = ROOT / "plugin/almighty/skills"
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 

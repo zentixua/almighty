@@ -43,7 +43,8 @@ public final class Observe {
     public static JsonElement status(GmServer gm) {
         MinecraftServer server = gm.server();
         JsonObject out = new JsonObject();
-        out.addProperty("boot", gm.feed().boot());
+        // The streams' newest seq (C3): one numbering across restarts, a reader's cursor stays valid.
+        out.addProperty("seq", gm.streams().last());
         out.addProperty("version", server.getServerVersion());
         out.addProperty("tick", server.getTickCount());
         double mspt = server.getAverageTickTimeNanos() / 1e6;

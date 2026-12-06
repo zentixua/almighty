@@ -43,6 +43,22 @@ class DispatchTest {
         assertEquals(0, runs.get(), "a refused call never runs");
     }
 
+    /**
+     * WP5 (file: purge leaves no copy; a private file's text is not the audit's): listeners (the audit, receipts) never
+     * see a file write's text, only its length; the method itself gets it whole.
+     */
+    @Test
+    void aFilesTextNeverReachesTheListeners() throws Exception {
+        Dispatch d = new Dispatch(Map.of("file", a -> CompletableFuture.completedFuture(a.raw())));
+        List<String> heard = new java.util.ArrayList<>();
+        d.listen((caller, method, params, text, result, error, nanos, change) -> heard.add(params + " " + text));
+        var got = d.invoke(gm, "file", json("{\"action\":\"write\",\"path\":\"games/x/roles.md\",\"text\":\"Bob is the traitor\"}")).get();
+        assertTrue(got.toString().contains("Bob is the traitor"), "the method gets the text");
+        assertEquals(1, heard.size());
+        assertFalse(heard.getFirst().contains("traitor"), "listeners do not: " + heard);
+        assertTrue(heard.getFirst().contains("18 characters"), heard.getFirst());
+    }
+
     @Test
     void retryWithKeyRunsOnce() throws Exception {
         assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());
@@ -99,154 +115,37 @@ class DispatchTest {
         assertEquals(before, runs.get(), "the builder's retry still gets its first result");
     }
     /**
-     * Scaling X2: a call carrying a lease acts only as that request's player: for is derived from the lease, a for of
-     * another player is 400 wrong_requester, an ended lease is refused before the method runs.
+     * gm-sessions C4: a mind's {@code for} names a person; the binder turns it into the ticket of their line delivered
+     * to that mind before the requester is resolved, so the call acts as that person; a refused for is refused before
+     * the method runs. Other callers' params pass unchanged.
      */
     @Test
-    void aLeaseBindsTheRequester() throws Exception {
-        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
-        Map<String, java.util.UUID> tickets = Map.of("t-ann", ann, "t-bob", bob);
+    void theBinderResolvesAMindsForBeforeTheRequester() throws Exception {
+        java.util.UUID ann = java.util.UUID.randomUUID();
         java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger ran = new java.util.concurrent.atomic.AtomicInteger();
         Dispatch d = new Dispatch(Map.of("echo", a -> {
+            ran.incrementAndGet();
             seen.set(a.caller());
             return CompletableFuture.completedFuture(a.raw());
-        }, "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> false, clock::get);
-        d.requester((caller, params) -> tickets.get(params.get("for").getAsString()));
-        d.leases((caller, lease) -> {
-            if (!lease.equals("live")) throw new RpcException(409, "lease", "ended");
-            return new Dispatch.Binding(ann, "Ann", "t-ann");
+        }), List.of(), (m, p) -> false, clock::get);
+        d.requester((caller, params) -> params.get("for").getAsString().equals("t-ann") ? ann : null);
+        d.binder((caller, method, params) -> {
+            if (caller.mind() == null || !params.has("for")) return params;
+            if (!params.get("for").getAsString().equals("Ann")) throw new RpcException(403, "for", "no line from them");
+            JsonObject bound = params.deepCopy();
+            bound.addProperty("for", "t-ann");
+            return bound;
         });
-        JsonObject out = d.invoke(gm, "echo", json("{\"lease\":\"live\"}")).get().getAsJsonObject();
-        assertEquals("t-ann", out.get("for").getAsString(), "for derived from the lease");
-        assertEquals(false, out.has("lease"), "bound: a call kept for a confirmation runs again after the lease ended");
+        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, null, "judge");
+        JsonObject out = d.invoke(judge, "echo", json("{\"for\":\"Ann\"}")).get().getAsJsonObject();
+        assertEquals("t-ann", out.get("for").getAsString(), "the name became the delivered line's ticket");
         assertEquals(ann, seen.get().requester());
-        d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"t-ann\"}")).get();
-        assertEquals(ann, seen.get().requester(), "the same player's own ticket is fine");
-        RpcException wrong = assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"t-bob\"}")));
-        assertEquals(400, wrong.status());
-        assertEquals("wrong_requester", wrong.code());
-        assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"live\",\"for\":\"forged\"}")));
-        RpcException ended = assertThrows(RpcException.class, () -> d.invoke(gm, "echo", json("{\"lease\":\"dead\"}")));
-        assertEquals(409, ended.status());
-        assertEquals(json("{\"lease\":\"dead\"}"), d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"dead\"}")).get(),
-                "the requests methods take the lease as their subject");
-    }
-
-    /**
-     * G129: a call with effects that succeeds under a lease tells the server its request was acted on; a read-only call,
-     * a refused call and the lease's own methods do not.
-     */
-    @Test
-    void aCallWithEffectsUnderALeaseMarksItsRequest() throws Exception {
-        Dispatch d = new Dispatch(Map.of("build", a -> CompletableFuture.completedFuture(a.raw()),
-                "look", a -> CompletableFuture.completedFuture(a.raw()),
-                "fail", a -> { throw RpcException.badRequest("no"); },
-                "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> m.equals("look"), clock::get);
-        d.leases((caller, lease) -> new Dispatch.Binding(java.util.UUID.randomUUID(), "Ann", "t-ann"));
-        List<String> acted = new java.util.ArrayList<>();
-        d.leaseActed((lease, method) -> acted.add(lease + " " + method));
-        d.invoke(gm, "look", json("{\"lease\":\"l1\"}")).get();
-        d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"l1\"}")).get();
-        assertThrows(RpcException.class, () -> d.invoke(gm, "fail", json("{\"lease\":\"l1\"}")));
-        assertEquals(List.of(), acted, "reads, the lease's own methods and refusals change nothing");
-        d.invoke(gm, "build", json("{\"lease\":\"l1\"}")).get();
-        d.invoke(gm, "build", json("{}")).get();
-        assertEquals(List.of("l1 build"), acted);
-    }
-
-    /**
-     * ADR-6 (spike Q0): a request taken 11 or 59 minutes after its message, longer than a ticket's own life, can still
-     * answer its player with that player's live rights. Wires the real Requests and Tickets as GmServer does.
-     */
-    @Test
-    void aLeaseOnARequestOlderThanItsTicketStillAnswers() throws Exception {
-        for (long minutes : new long[] {11, 59}) {
-            AtomicLong now = new AtomicLong(1_000_000);
-            ua.zentix.almighty.policy.Tickets tickets = new ua.zentix.almighty.policy.Tickets(now::get);
-            ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
-            rq.tickets(tickets);
-            java.util.UUID ann = java.util.UUID.randomUUID();
-            String id = ua.zentix.almighty.policy.Tickets.newId();
-            tickets.mint(id, ann, "Ann", "gm", 1, true);
-            rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "hi, build me a hut", now.get(), "gm", null,
-                    "minecraft:overworld", new int[] {0, 64, 0}), true, false);
-            java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
-            Dispatch d = new Dispatch(Map.of("say", a -> {
-                seen.set(a.caller());
-                return CompletableFuture.completedFuture(a.raw());
-            }), List.of(), (m, p) -> false, now::get);
-            d.requester((caller, params) -> {
-                try {
-                    return tickets.check(params.get("for").getAsString(), caller.name()).player();
-                } catch (RpcException e) {
-                    return null;
-                }
-            });
-            d.leases((caller, lease) -> {
-                var b = rq.bound(lease, caller.name());
-                return new Dispatch.Binding(b.player(), b.name(), b.ticket() != null && tickets.peek(b.ticket()) != null ? b.ticket() : null);
-            });
-            now.addAndGet(minutes * 60_000);
-            JsonObject taken = rq.take("gm", null, "w1", 0, (a, p) -> true);
-            String lease = taken.get("lease").getAsString();
-            JsonObject out = d.invoke(gm, "say", json("{\"text\":\"sorry for the wait\",\"lease\":\"" + lease + "\"}")).get().getAsJsonObject();
-            assertEquals(id, out.get("for").getAsString(), minutes + " min: the lease carries the request's ticket");
-            assertEquals(ann, seen.get().requester(), minutes + " min: the call acts as Ann (rights evaluated live)");
-            rq.done(lease, "gm");
-            assertEquals(null, tickets.peek(id), "the ticket ends with its request");
-        }
-    }
-
-    /**
-     * G39, never two answers: a turn whose lease ended cannot answer, even with the ticket ({@code for}) beside it, once
-     * another worker holds the request; a ticket alone still answers (harnesses that work by ticket), and the
-     * holder's own lease and the requests methods are untouched. Wires the real Requests as GmServer does.
-     */
-    @Test
-    void aTicketOfARequestAnotherLeaseHoldsIsRefused() throws Exception {
-        AtomicLong now = new AtomicLong(1_000_000);
-        ua.zentix.almighty.policy.Tickets tickets = new ua.zentix.almighty.policy.Tickets(now::get);
-        ua.zentix.almighty.feed.Requests rq = new ua.zentix.almighty.feed.Requests(now::get, null);
-        rq.tickets(tickets);
-        java.util.UUID ann = java.util.UUID.randomUUID();
-        String id = ua.zentix.almighty.policy.Tickets.newId();
-        tickets.mint(id, ann, "Ann", "gm", 1, true);
-        rq.message(ann, "Ann", "gm", new ua.zentix.almighty.feed.Requests.Message(id, "build me a hut", now.get(), "gm", null,
-                "minecraft:overworld", new int[] {0, 64, 0}), true, false);
-        Dispatch d = new Dispatch(Map.of("say", a -> CompletableFuture.completedFuture(a.raw()),
-                "requests.heartbeat", a -> CompletableFuture.completedFuture(a.raw())), List.of(), (m, p) -> false, now::get);
-        d.requester((caller, params) -> {
-            try {
-                return tickets.check(params.get("for").getAsString(), caller.name()).player();
-            } catch (RpcException e) {
-                return null;
-            }
-        });
-        d.leases((caller, lease) -> {
-            var b = rq.bound(lease, caller.name());
-            return new Dispatch.Binding(b.player(), b.name(), b.ticket());
-        });
-        d.held(rq::leaseHolding);
-        String say = "{\"text\":\"done\",\"for\":\"" + id + "\"}";
-        // Queued: nobody holds it, the ticket answers.
-        d.invoke(gm, "say", json(say)).get();
-        String first = rq.take("gm", null, "w1", 0, (a, p) -> true).get("lease").getAsString();
-        d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + first + "\"}")).get();
-        // w1's turn stalls past its lease; w2 takes the request again.
-        now.addAndGet(ua.zentix.almighty.feed.Requests.LEASE_MS + 1);
-        String second = rq.take("gm", null, "w2", 0, (a, p) -> true).get("lease").getAsString();
-        RpcException stale = assertThrows(RpcException.class,
-                () -> d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + first + "\"}")));
-        assertEquals(409, stale.status(), "the lost turn's old lease beside the ticket");
-        assertEquals("lease", stale.code());
-        // A harness that works by ticket alone (no lease) answers as before: it is its own single worker.
-        d.invoke(gm, "say", json(say)).get();
-        d.invoke(gm, "say", json("{\"text\":\"done\",\"for\":\"" + id + "\",\"lease\":\"" + second + "\"}")).get();
-        d.invoke(gm, "say", json("{\"text\":\"done\",\"lease\":\"" + second + "\"}")).get();
-        d.invoke(Caller.INTERNAL, "say", json(say)).get();
-        d.invoke(gm, "requests.heartbeat", json("{\"lease\":\"" + first + "\",\"for\":\"" + id + "\"}")).get();
-        rq.done(second, "gm");
-        d.invoke(gm, "say", json(say)).get();
+        RpcException refused = assertThrows(RpcException.class, () -> d.invoke(judge, "echo", json("{\"for\":\"Bob\"}")));
+        assertEquals(403, refused.status());
+        assertEquals(1, ran.get(), "a refused for never runs the method");
+        d.invoke(gm, "echo", json("{\"for\":\"t-ann\"}")).get();
+        assertEquals(ann, seen.get().requester(), "an agent that is not a mind passes a ticket as before");
     }
 
     /** E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). */

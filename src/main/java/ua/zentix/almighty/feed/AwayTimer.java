@@ -9,9 +9,8 @@ import java.util.function.ToLongFunction;
 
 /**
  * Messages waiting to be picked up by their agent, for the "{name} is away right now" notice: a message counts as
- * picked up when its agent reads the feed past it ({@code events}) or when a worker takes or renews the player's
- * request ({@code requests.take}, {@code requests.heartbeat}: {@link #taken}), so a harness that works through
- * requests and never reads {@code events} is not reported away. Plain Java for unit tests; the caller keeps it on one
+ * picked up when its agent reads the streams past it ({@code events}) or when the GM host takes the player's line to a
+ * mind ({@code host.poll}: {@link #taken}), so the host, which never reads {@code events}, is not reported away. Plain Java for unit tests; the caller keeps it on one
  * thread (the server thread).
  */
 final class AwayTimer {
@@ -23,7 +22,7 @@ final class AwayTimer {
         waiting.add(new Waiting(seq, agent, player, deadline));
     }
 
-    /** A worker of {@code agent} took or renewed {@code player}'s request: every message of it so far reached it. */
+    /** The host of {@code agent} took {@code player}'s line: every line of theirs so far reached it. */
     void taken(String agent, UUID player) {
         waiting.removeIf(w -> w.player.equals(player) && w.agent.equals(agent));
     }
@@ -40,7 +39,7 @@ final class AwayTimer {
     /**
      * The players to tell their agent is away now: messages past their deadline that the agent has not read
      * ({@code readUpTo}: the feed position the agent read up to, {@code Long.MIN_VALUE} when unknown), unless the
-     * agent works through requests ({@code serving}: its queue is then its owner's limits, told by the status line).
+     * agent is the GM host's while it polls ({@code serving}: a line it holds waits behind a limit, told by the status line).
      * Read ones are forgotten too.
      */
     List<UUID> due(long now, ToLongFunction<String> readUpTo, Predicate<String> serving) {

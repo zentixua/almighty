@@ -68,9 +68,9 @@ public final class GmDecideGameTests {
     }
 
     static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.feed().read(after, 100, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
             if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
         }
         throw new GameTestAssertException("no ticket for " + text);
@@ -161,10 +161,6 @@ public final class GmDecideGameTests {
             check(described != null, "facts kept by the change " + change);
             String facts = ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of("command", p, described));
             check(facts.equals("give 2 × minecraft:nautilus_shell to dc-facts1"), "the receipt's facts: " + facts);
-            check(gm.effectDecisions().decided().personal(change), "a gift to oneself is personal");
-            String own = gm.memory().context(alex.getUUID(), "dc-facts1", null, null, null);
-            String other = gm.memory().context(UUID.randomUUID(), "someone", null, null, null);
-            check(own.contains("nautilus_shell") && !other.contains("nautilus_shell"), "the memory's log shows it to them alone: " + own + " | " + other);
         } finally {
             restore(h, gm, before);
             remove(h, alex);

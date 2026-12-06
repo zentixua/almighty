@@ -27,12 +27,18 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Audit and pause: `AuditTest` (effects and refusals recorded, reads not, JSON lines, pruning, bounds);
   GameTest `GmAuditGameTests` (a paused agent reads but cannot act, its build freezes and finishes after resume,
   another agent goes on, the build is audited with its job).
-- Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`, `FeedTest.agentSeesOnlyItsOwnMessages`;
+- Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
+- Streams and deliveries (C3, C6): `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
+  a reader's view, retention by count and age, restart keeps seq and events, old segments deleted, a lost tail),
+  `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
+  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
+  game event on `game/<type>`, the events ACL), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
   failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
-  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, `/gm stop` cancels only that player's
-  build, the echo before the paused notice).
+  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, the echo before the paused notice).
+- Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
+  pause and resume, a scope's undo, `/gm stop` of one player's scopes).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
   idempotency), `LagGuardTest`; GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
@@ -40,7 +46,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,
-  provenance; `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
+  provenance, the base's pin, promises and host path), the MCP tools (`ToolsTest`: the 15 S6 tools, routing, the
+  levers under `file` paths and `view web`, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   nested execution), bot movement packets (`MovePacketsTest`).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
   without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
@@ -85,3 +92,16 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.
+- Live measurement (`tools/live`, README): CRITERIA §2b checks 1-6 with real models through the real host on a trial
+  server, run by hand (it costs money). Its scores are unit-tested on made-up runs: `tests/test_score.py` (check 2's
+  probes, check 3's reply before the work ended, check 4's lost lines, wrong player and leaks, check 5's every pending
+  line answered and none twice, cost, void runs) and `tests/test_records.py` (what counts as a GM reply, Russian, the
+  host log's deliveries and reads, the audit's effects, transcripts, the trial server's policy).
+- Release load gate (`tools/live` `drive.py gate` + `gate.py`, CI job "Нагрузочный тест" on a release only): stub
+  minds on the real host, 10/50/100 bot players and 10 with the host killed, on the release's 1.21.1 jar (VISION: a
+  load test on every release, no lost request, TPS, against the last release). `tests/test_gate.py` checks every rule
+  of the verdict on made-up runs (latency per window, late and lost, answered twice vs. again after a restart, foreign
+  replies, a host not on the stub, TPS, void and kill runs, the baseline comparison, the CLI's exit codes);
+  `mcp/gm/host/test/stub.test.ts` checks the stub's half (one say per person through the mind's MCP, folded lines
+  answered before the turn ends, redelivered named, notes unanswered, a refused say told in the host log, off by
+  default).

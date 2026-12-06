@@ -43,12 +43,13 @@ public final class RightsView {
             ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE);
 
     /**
-     * Method nodes that protect players (G55, G83): seeing where they are and what they see, undoing what was made for
+     * Method nodes that protect players (G55, G83): seeing where they are and what they see, reading their lines to the
+     * game master beyond those delivered to the reader (C3), undoing what was made for
      * them, and bots looking like them. Lowered below the mod's own default (the owner's rights files, a click grant, a
      * permission plugin's value: {@code Nodes.pluginLifts} reads this same list), they concern every player.
      */
     public static final List<ua.zentix.almighty.policy.Node> PROTECTING = List.of(ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-            ua.zentix.almighty.policy.Node.UNDO_ANY, ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
+            ua.zentix.almighty.policy.Node.OBSERVE_LINES, ua.zentix.almighty.policy.Node.UNDO_ANY, ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
 
     /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of

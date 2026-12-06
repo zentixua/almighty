@@ -389,7 +389,7 @@ public final class Consistency {
             over.add(o);
         }
         if (!over.isEmpty()) event.add("overrides", over);
-        gm.feed().add("global", event);
+        gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("global", event));
         for (GlobalLane.Entry before : tell) notice(before);
     }
 

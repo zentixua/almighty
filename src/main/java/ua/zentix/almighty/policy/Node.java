@@ -8,10 +8,13 @@ import java.util.Locale;
  * at its default role, which is data (E2.3, {@link #defaultRole}).
  */
 public enum Node {
-    KNOWLEDGE("knowledge", "read notes, the catalog and the event feed"),
-    NOTES_WRITE("notes.write", "write world notes"),
+    KNOWLEDGE("knowledge", "read files (the manual, the catalog, the world's files) and the event feed"),
+    // WP5: the world's file tree (memory, games, skills, notes, world facts); who reads and writes one file is its own list.
+    FILES_WRITE("files.write", "write, undo and purge the world's files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
+    // C3: people's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
+    OBSERVE_LINES("observe.lines", "read people's lines to the game master and what they were shown, beyond the lines delivered to you"),
     // F3: the requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // F20: the server reads public HTTPS pages for the GM (web.read): friends' members yes, a public server's guests no.
@@ -29,6 +32,9 @@ public enum Node {
     // #590: an event with no place in the world (chat, a command) canceled by a rule is canceled server-wide.
     RULES_EVERYWHERE("rules.everywhere", "rules that cancel an event with no place in the world (chat, commands) for everyone"),
     SCRIPTS_RUN("scripts.run", "run scripts the owner approved (script {name})"),
+    // gm-sessions WP3: a mind acts with its opener's rights minus what the opener drops; how many each may have open is
+    // the minds.open row (RightsCompiler).
+    MINDS("minds", "open, change and close minds: separate game master sessions with the opener's rights minus what it drops"),
     UNDO_ANY("undo.any", "undo other agents' changes and remove rules made for others"),
     AUDIT("audit", "read the audit log"),
     APPROVE("approve", "approve players' commands above their rights (ask_admin)"),
@@ -48,7 +54,6 @@ public enum Node {
     FILE_POLICY("file.policy", "ask for policy.toml changes (one that grants still waits for the owner's approval)"),
     FILE_WORLD("file.world", "choose the world's profile, world.toml (one that grants still waits for the owner's click)"),
     FILE_NORMS("file.norms", "write the house norms, norms.md"),
-    FILE_NOTES("file.notes", "write the owner's server notes, notes/<name>.md"),
     FILE_ROLES("file.roles", "write a game master's role, roles/<agent>.md"),
     FILE_SETTINGS("file.settings", "change the mod's settings file, settings.toml (the owner's defaults)"),
     FILE_SCRIPTS("file.scripts", "read and write scripts (they run only after the owner approves them)"),

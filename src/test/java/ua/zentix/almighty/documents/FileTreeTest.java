@@ -1,0 +1,237 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The file tree's promises (the {@code file} tool's description, S6): versions and compare-and-set, readers hide a file
+ * from everyone outside them (a mind included; list and search never show its name), the subject and the owner purge it
+ * with every text kept of it, history and undo walk back one version, skills carry their front matter, the manual is
+ * read-only, and every change is announced on {@code file/<path>}.
+ */
+class FileTreeTest {
+    @TempDir
+    Path root;
+
+    private static final FileAccess.Who HOST = new FileAccess.Who(false, "raid-host", "gm", null, false);
+    private static final FileAccess.Who OTHER = new FileAccess.Who(false, "companion-bob", "gm", null, false);
+    private static final FileAccess.Who BOB = new FileAccess.Who(false, "companion-bob", "gm", "Bob", false);
+    private static final FileAccess.Who OWNER = new FileAccess.Who(false, "companion-ann", "gm", "Ann", true);
+
+    private FileTree tree() {
+        return new FileTree(root).maxFiles(() -> 100);
+    }
+
+    private static JsonObject call(FileTree t, FileAccess.Who who, String json) throws RpcException {
+        try {
+            return t.call(new Args(JsonParser.parseString(json).getAsJsonObject(), Caller.INTERNAL), who).join().getAsJsonObject();
+        } catch (CompletionException e) {
+            throw (RpcException) e.getCause();
+        }
+    }
+
+    private static RpcException refused(FileTree t, FileAccess.Who who, String json) {
+        return assertThrows(RpcException.class, () -> call(t, who, json));
+    }
+
+    @Test
+    void aWriteWithAStaleBaseIsAConflictWithTheCurrentText() throws Exception {
+        FileTree t = tree();
+        JsonObject one = call(t, HOST, "{\"action\":\"write\",\"path\":\"games/raid/state.json\",\"text\":\"{\\\"round\\\":1}\",\"base\":\"new\"}");
+        String v1 = one.get("version").getAsString();
+        assertEquals(FileTree.version("{\"round\":1}"), v1);
+        assertEquals(409, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"games/raid/state.json\",\"text\":\"x\",\"base\":\"new\"}").status(),
+                "new: only while it does not exist");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/raid/state.json\",\"text\":\"{\\\"round\\\":2}\",\"base\":\"" + v1 + "\"}");
+        RpcException late = refused(t, HOST, "{\"action\":\"write\",\"path\":\"games/raid/state.json\",\"text\":\"{\\\"round\\\":9}\",\"base\":\"" + v1 + "\"}");
+        assertEquals(409, late.status(), "two minds never overwrite each other");
+        assertEquals("{\"round\":2}", late.details().get("text").getAsString(), "the conflict carries the current text");
+        assertEquals(FileTree.version("{\"round\":2}"), late.details().get("version").getAsString());
+        assertEquals("{\"round\":2}", call(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\"}").get("text").getAsString(),
+                "nothing was written");
+    }
+
+    @Test
+    void readersHideAFileFromEveryoneElseEvenItsName() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/raid/roles/bob.md\",\"text\":\"Bob is the traitor.\",\"readers\":[\"raid-host\"]}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/raid/rules.md\",\"text\":\"Raid rules: the traitor wins alone.\"}");
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "a mind outside readers");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"games/raid/roles/bob.md\",\"text\":\"mine\"}").status());
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"history\",\"path\":\"games/raid/roles/bob.md\"}").status());
+        String listed = call(t, OTHER, "{\"action\":\"list\",\"path\":\"games/\"}").toString();
+        assertTrue(listed.contains("games/raid/rules.md") && !listed.contains("roles/bob"), "list never names it: " + listed);
+        String found = call(t, OTHER, "{\"action\":\"search\",\"query\":\"traitor\"}").toString();
+        assertTrue(found.contains("rules.md") && !found.contains("bob.md"), "search never names it: " + found);
+        assertTrue(call(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").get("text").getAsString().contains("traitor"),
+                "its reader reads it");
+        assertTrue(call(t, HOST, "{\"action\":\"list\",\"path\":\"games/\"}").toString().contains("roles/bob.md"));
+        // A person named in readers lets the mind serving them (for) in; the owner keyword is the owner's.
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/raid/roles/bob.md\",\"text\":\"Bob is the traitor.\",\"readers\":[\"raid-host\",\"bob\"]}");
+        assertEquals("Bob is the traitor.", call(t, BOB, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").get("text").getAsString());
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "the same mind without that person");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"world/vault.md\",\"text\":\"The vault is at 0 0 0.\",\"readers\":[\"owner\"]}");
+        assertTrue(call(t, OWNER, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").has("text"));
+        assertEquals(404, refused(t, BOB, "{\"action\":\"read\",\"path\":\"world/vault.md\"}").status());
+        // WP3's drop (file:<path>) hides a path beyond its readers.
+        t.hide((who, path) -> "raid-host".equals(who.mind()) && path.startsWith("games/raid/roles/"));
+        assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "dropped: hidden from its own reader");
+    }
+
+    @Test
+    void writersMustBeReadersAndTheCreatorKeepsBoth() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/score.json\",\"text\":\"0\",\"writers\":[\"raid-host\"]}");
+        assertEquals("0", call(t, OTHER, "{\"action\":\"read\",\"path\":\"games/score.json\"}").get("text").getAsString(), "readers unset: all read");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"games/score.json\",\"text\":\"99\"}").status(), "only its writers write");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"undo\",\"path\":\"games/score.json\"}").status());
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/score.json\",\"text\":\"1\",\"readers\":[\"nobody\"]}");
+        assertEquals("1", call(t, HOST, "{\"action\":\"read\",\"path\":\"games/score.json\"}").get("text").getAsString(), "its creator still reads it");
+    }
+
+    @Test
+    void theSubjectAndTheOwnerPurgeAFileWithEveryTextKeptOfIt() throws Exception {
+        FileTree t = tree();
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"memory/bob/likes.md\",\"text\":\"Bob likes boats.\"}");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"memory/bob/likes.md\",\"text\":\"Bob likes boats and bridges.\"}");
+        assertEquals("bob", call(t, OTHER, "{\"action\":\"read\",\"path\":\"memory/bob/likes.md\"}").get("subject").getAsString(),
+                "memory/<person>/ is about that person unless said otherwise");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"purge\",\"path\":\"memory/bob/likes.md\"}").status(), "a mind alone does not purge");
+        assertEquals("purged", call(t, BOB, "{\"action\":\"purge\",\"path\":\"memory/bob/likes.md\"}").get("done").getAsString(), "for its subject");
+        assertFalse(Files.exists(root.resolve("files/memory/bob/likes.md")));
+        assertFalse(Files.exists(root.resolve("files/memory/bob/likes.history")), "no history left");
+        assertFalse(Files.exists(root.resolve("files.meta/memory/bob/likes.md.json")), "no metadata left");
+        assertEquals(404, refused(t, BOB, "{\"action\":\"history\",\"path\":\"memory/bob/likes.md\"}").status());
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/old.md\",\"text\":\"old\"}");
+        assertEquals("purged", call(t, OWNER, "{\"action\":\"purge\",\"path\":\"games/old.md\"}").get("done").getAsString(), "the owner purges anything");
+    }
+
+    @Test
+    void historyAndUndoWalkBackOneVersion() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"notes/farm.md\",\"text\":\"The farm is at 10 64 10.\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"notes/farm.md\",\"text\":\"The farm moved to 50 64 50.\"}");
+        JsonObject h = call(t, HOST, "{\"action\":\"history\",\"path\":\"notes/farm.md\"}");
+        assertEquals(FileTree.version("The farm moved to 50 64 50."), h.get("version").getAsString());
+        assertEquals(FileTree.version("The farm is at 10 64 10."), h.getAsJsonArray("earlier").get(0).getAsJsonObject().get("version").getAsString());
+        JsonObject u = call(t, HOST, "{\"action\":\"undo\",\"path\":\"notes/farm.md\"}");
+        assertEquals(FileTree.version("The farm is at 10 64 10."), u.get("version").getAsString());
+        assertEquals("The farm is at 10 64 10.", call(t, HOST, "{\"action\":\"read\",\"path\":\"notes/farm.md\"}").get("text").getAsString());
+        // An empty text removes the file; its history brings it back.
+        assertEquals("removed", call(t, HOST, "{\"action\":\"write\",\"path\":\"notes/farm.md\",\"text\":\"\"}").get("done").getAsString());
+        assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"notes/farm.md\"}").status());
+        call(t, HOST, "{\"action\":\"undo\",\"path\":\"notes/farm.md\"}");
+        assertEquals("The farm is at 10 64 10.", call(t, HOST, "{\"action\":\"read\",\"path\":\"notes/farm.md\"}").get("text").getAsString());
+    }
+
+    @Test
+    void aSkillCarriesItsFrontMatterAndIsFoundBySearch() throws Exception {
+        FileTree t = tree();
+        assertEquals(400, refused(t, HOST, "{\"action\":\"write\",\"path\":\"skills/raid.md\",\"text\":\"Just steps.\"}").status());
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"skills/raid.md\",\"text\":\"---\\nname: raid\\ndescription: A traitor raid for 4 to 8 players\\n"
+                + "parameters: players, arena\\n---\\n1. Pick a traitor.\"}");
+        JsonObject found = call(t, OTHER, "{\"action\":\"search\",\"query\":\"traitor raid\"}");
+        assertEquals("skills/raid.md", found.getAsJsonArray("files").get(0).getAsJsonObject().get("path").getAsString());
+        JsonObject listed = call(t, OTHER, "{\"action\":\"list\",\"path\":\"skills/\"}");
+        assertEquals("A traitor raid for 4 to 8 players", listed.getAsJsonArray("files").get(0).getAsJsonObject().get("first").getAsString(),
+                "a list shows each file's description");
+    }
+
+    @Test
+    void theManualIsReadOnlyAndListedBesideTheTree() throws Exception {
+        FileTree t = tree().manual(() -> CompletableFuture.completedFuture(List.of(
+                new FileTree.Manual("notes/almighty/building.md", "---\ndescription: How to build\n---\nUse build."),
+                new FileTree.Manual("notes/create/trains.md", "Trains: the Create mod's."))));
+        assertEquals("Use build.", call(t, OTHER, "{\"action\":\"read\",\"path\":\"notes/almighty/building.md\"}").get("text").getAsString()
+                .substring("---\ndescription: How to build\n---\n".length()));
+        call(t, OTHER, "{\"action\":\"list\",\"path\":\"notes/\"}");
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"notes/almighty/building.md\",\"text\":\"x\"}").status());
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"notes/almighty/new.md\",\"text\":\"x\"}").status());
+        assertEquals(403, refused(t, OTHER, "{\"action\":\"write\",\"path\":\"notes/create/trains.md\",\"text\":\"x\"}").status());
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"notes/portals.md\",\"text\":\"Portals: link them in pairs.\"}");
+        String listed = call(t, OTHER, "{\"action\":\"list\",\"path\":\"notes/\"}").toString();
+        assertTrue(listed.contains("notes/almighty/building.md") && listed.contains("notes/create/trains.md") && listed.contains("notes/portals.md"), listed);
+        assertTrue(call(t, OTHER, "{\"action\":\"search\",\"query\":\"build\"}").toString().contains("notes/almighty/building.md"));
+    }
+
+    @Test
+    void pathsStayInsideTheTree() {
+        for (String bad : List.of("../x.md", "a/../../x", "a//b", "con", "x/nul.md", "a/b.history/c", ".hidden", "a/" + "b/".repeat(8) + "c", ""))
+            assertThrows(RpcException.class, () -> FileTree.clean(bad, false), bad);
+        assertThrows(RpcException.class, () -> FileTree.clean("games/", false), "a folder is not a file");
+    }
+
+    /**
+     * Review of WP5: {@code plan} and {@code plan.txt} would share one history folder (a bare name is {@code .txt} to the
+     * store), so one's undo or purge would reach the other's text. A file needs an extension; twins by extension
+     * ({@code plan.md}, {@code plan.json}) keep their own history and purge leaves the other whole.
+     */
+    @Test
+    void aFileNeedsAnExtensionSoTwinsNeverShareAHistory() throws Exception {
+        FileTree t = tree();
+        assertEquals(400, refused(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan\",\"text\":\"x\"}").status());
+        assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/plan.\"}").status());
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan.txt\",\"text\":\"secret one\",\"readers\":[\"raid-host\"]}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/plan.txt\",\"text\":\"secret two\"}");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/plan.md\",\"text\":\"open one\"}");
+        call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/plan.md\",\"text\":\"open two\"}");
+        assertFalse(call(t, OTHER, "{\"action\":\"history\",\"path\":\"games/plan.md\"}").toString().contains("secret"), "plan.md's history is its own");
+        call(t, OWNER, "{\"action\":\"purge\",\"path\":\"games/plan.txt\"}");
+        call(t, OTHER, "{\"action\":\"undo\",\"path\":\"games/plan.md\"}");
+        assertEquals("open one", call(t, OTHER, "{\"action\":\"read\",\"path\":\"games/plan.md\"}").get("text").getAsString(), "its twin's purge left it whole");
+    }
+
+    @Test
+    void pathsAreLowercaseAndTablesGoToTheirOwnWriter() throws RpcException {
+        assertEquals("memory/steve/likes.md", FileTree.clean("/Memory/Steve/likes.md", false));
+        assertEquals("games/", FileTree.clean("games/", true));
+        for (String table : List.of("policy.toml", "settings.toml", "norms.md", "world.toml", "rights/x.json",
+                "effects/x.json", "profiles/x.toml", "scripts/x.groovy", "roles/gm.md", "datapacks/arena")) {
+            assertTrue(FileTree.table(table), table);
+        }
+        for (String file : List.of("notes/x.md", "memory/a/b.md", "games/x/state.json", "skills/x.md", "world/spawn.md", "norms.md.bak", "rights/grants/alex/a.json")) {
+            assertFalse(FileTree.table(file), file);
+        }
+    }
+
+    @Test
+    void everyChangeIsAnnouncedWithItsReaders() throws Exception {
+        List<String> heard = new ArrayList<>();
+        FileTree t = tree().listen((path, action, version, by, meta) ->
+                heard.add(action + " " + path + " " + by.principal() + (meta != null && meta.restricted() ? " " + meta.readers() : "")));
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"one\",\"readers\":[\"raid-host\"]}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"one\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"two\"}");
+        call(t, HOST, "{\"action\":\"undo\",\"path\":\"games/a.md\"}");
+        assertEquals(403, refused(t, HOST, "{\"action\":\"purge\",\"path\":\"games/a.md\"}").status(), "its creator is not its subject");
+        call(t, OWNER, "{\"action\":\"purge\",\"path\":\"games/a.md\"}");
+        assertEquals(List.of("write games/a.md mind:raid-host [raid-host]", "write games/a.md mind:raid-host [raid-host]",
+                "undo games/a.md mind:raid-host [raid-host]", "purge games/a.md mind:companion-ann [raid-host]"), heard, "an unchanged write is not news");
+    }
+
+    @Test
+    void theOwnersCountBoundsTheTree() throws Exception {
+        FileTree t = new FileTree(root).maxFiles(() -> 2);
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a\"}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"b\"}");
+        assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}").status());
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a2\"}");
+    }
+}

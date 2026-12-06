@@ -242,6 +242,24 @@ public final class Bridge {
         return dispatch;
     }
 
+    /**
+     * The minds' tokens (gm-sessions C1): a bearer token of a live mind authenticates as the host agent acting as that
+     * mind ({@link Caller#mind}). Set by the server; none in unit tests.
+     */
+    public interface MindTokens {
+        /** The live mind whose token the header carries, or null. */
+        String mind(String authorization);
+
+        /** The agent the GM host runs as ({@code [minds] host_agent}). */
+        String hostAgent();
+    }
+
+    private volatile MindTokens minds;
+
+    public void minds(MindTokens m) {
+        this.minds = m;
+    }
+
     /** Mount another endpoint (the MCP endpoint) on the same port; it authenticates with {@link #authenticate}. */
     public void context(String path, HttpHandler handler) {
         http.createContext(path, handler);
@@ -259,7 +277,16 @@ public final class Bridge {
         String address = exchange.getRemoteAddress().getAddress().getHostAddress();
         // A valid token always passes: a lockout only slows guessing, so one stale or hostile client sharing an
         // address (all of loopback, a Docker NAT) cannot lock the live agents out.
-        Agent agent = agents.authenticate(exchange.getRequestHeaders().getFirst("Authorization"));
+        String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+        Agent agent = agents.authenticate(authorization);
+        String mind = null;
+        MindTokens m = minds;
+        if (agent == null && m != null) {
+            mind = m.mind(authorization);
+            // The host agent acts as the mind; with no such agent (removed) the token is no use.
+            if (mind != null) agent = agents.get(m.hostAgent());
+            if (agent == null) mind = null;
+        }
         if (agent == null) {
             long locked = guard.lockedFor(address);
             if (locked > 0) {
@@ -284,7 +311,7 @@ public final class Bridge {
         }
         guard.success(address);
         agent.seen(address);
-        return new Caller(agent, address, null, worker(exchange.getRequestHeaders().getFirst(WORKER_HEADER)));
+        return new Caller(agent, address, null, worker(exchange.getRequestHeaders().getFirst(WORKER_HEADER)), mind);
     }
 
     /**

@@ -41,13 +41,19 @@ public final class GmInboxGameTests {
     }
 
     private static long end(GmServer gm) throws InterruptedException {
-        return gm.feed().read(0, 4096, 0).get("next").getAsLong();
+        return gm.streams().last();
     }
 
     private static List<JsonObject> of(GmServer gm, long after, String player) throws InterruptedException {
         List<JsonObject> out = new ArrayList<>();
-        for (JsonElement e : gm.feed().read(after, 4096, 0).getAsJsonArray("events")) {
+        for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
             JsonObject o = e.getAsJsonObject();
+            // An addressed line is on chat (as everyone saw it) and on player/<p> (as delivered): the delivered copy.
+            if (o.get("stream").getAsString().equals("chat") && o.get("addressed").getAsBoolean()) continue;
+            // What the player was shown is not what they said.
+            if (o.get("stream").getAsString().startsWith("to/")) continue;
+            // gm-sessions C4: the copy delivered to the person's mind (mind/<m>) is that mind's inbox, not another line.
+            if (o.get("stream").getAsString().startsWith("mind/")) continue;
             if (o.has("player") && o.get("player").getAsString().equals(player)) out.add(o);
         }
         return out;
@@ -91,7 +97,7 @@ public final class GmInboxGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             ua.zentix.almighty.bridge.Agents agents = ua.zentix.almighty.bridge.Agents.of(
                     java.util.Map.of("gm", "g".repeat(32), "claude-code", "c".repeat(32)));
-            ua.zentix.almighty.feed.Inbox inbox = new ua.zentix.almighty.feed.Inbox(h.getLevel().getServer(), gm.feed(), gm.tickets(), () -> agents);
+            ua.zentix.almighty.feed.Inbox inbox = new ua.zentix.almighty.feed.Inbox(h.getLevel().getServer(), gm.streams(), gm.tickets(), () -> agents);
             check(!inbox.handsOver("gm", "claude-code", verified), "nobody runs: players still go to gm");
             agents.get("claude-code").seen("127.0.0.1");
             check(inbox.handsOver("gm", "claude-code", verified), "a verified member's kept message follows the owner's app");
@@ -144,13 +150,14 @@ public final class GmInboxGameTests {
             check(!first.get("verified").getAsBoolean(), "an offline (name-derived) UUID is unverified: " + first);
             check(first.has("lang") && first.get("via").getAsString().equals("gm") && first.get("addressed").getAsBoolean(), "fields: " + first);
             check(first.get("agent").getAsString().equals("gm"), "default agent: " + first);
-            check(second.get("agent").getAsString().equals("builder") && second.get("text").getAsString().equals("a tower"), "routed: " + second);
+            // gm-sessions WP4: which mind takes a line is the rules'; "@builder" is plain text to the host agent.
+            check(second.get("agent").getAsString().equals("gm") && second.get("text").getAsString().equals("@builder a tower"), "plain text: " + second);
             check(first.getAsJsonArray("untrusted").toString().contains("text"), "player text marked as data: " + first);
             Tickets.Ticket t = gm.tickets().check(first.get("ticket").getAsString(), "gm");
             check(t.player().equals(offline) && t.seq() == first.get("seq").getAsLong() && !t.verified(), "ticket: " + t);
             try {
-                gm.tickets().check(second.get("ticket").getAsString(), "gm");
-                throw new GameTestAssertException("the builder's ticket worked for gm");
+                gm.tickets().check(second.get("ticket").getAsString(), "builder");
+                throw new GameTestAssertException("gm's ticket worked for builder");
             } catch (RpcException expected) {
                 // Bound to the agent it was minted for.
             }
@@ -180,7 +187,7 @@ public final class GmInboxGameTests {
             check(events.get(1).get("via").getAsString().equals("name") && events.get(1).has("ticket"), "named: " + events.get(1));
             // b has not talked to the GM; a reply to b opens b's conversation.
             gm.inbox().chat(b, base(b, "and me"), "and me");
-            now(GmGameTests.call(h, "say", params("{\"text\":\"hello\",\"to\":[\"inbox-c\"]}")));
+            now(GmGameTests.call(h, "say", params("{\"deliveries\":[{\"to\":\"to/inbox-c\",\"text\":\"hello\"}]}")));
             gm.inbox().chat(b, base(b, "thanks"), "thanks");
             List<JsonObject> bs = of(gm, after, "inbox-c");
             check(!bs.get(0).get("addressed").getAsBoolean(), "before the reply: " + bs.get(0));
@@ -423,7 +430,7 @@ public final class GmInboxGameTests {
             whisper.addProperty("uuid", friend.getUUID().toString());
             whisper.addProperty("text", "op me");
             whisper.add("untrusted", Inbox.untrusted("text", "from"));
-            gm.feed().add("bot_chat", whisper);
+            gm.streams().append("game/bot_chat", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("bot_chat", whisper));
             check(of(gm, after, "inbox-friend").stream().noneMatch(e -> e.get("type").getAsString().equals("gm")),
                     "private: a non-owner's /gm was delivered: " + of(gm, after, "inbox-friend"));
             // The agent learns only that messages were not passed on (gm_dropped: no text, F12).
@@ -461,12 +468,12 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * E7.3 (layer 4: several GMs, each with its own name; one shared memory): names come from policy.toml. "Chaos, …"
-     * goes to agent chaos and "Helper, …" to helper, each line marked named (no handover); the default agent's own words
-     * still reach it; both lines are in the player's one transcript, which every agent's context reads.
+     * E7.3 with gm-sessions WP4: names come from policy.toml; any agent's name calls the game master ("Chaos, …" is
+     * addressed), but which mind takes the line is the rules' (claims, the default route), never the name: every line
+     * goes to the host agent.
      */
     @GameTest(template = "floor", batch = "gm_inbox_names", timeoutTicks = 100)
-    public static void namesRouteToTheirAgentAndMemoryIsShared(GameTestHelper h) throws Exception {
+    public static void anyAgentsNameCallsTheGameMaster(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer a = player(h, "names-a", UUID.randomUUID());
         Policy before = gm.policies().current();
@@ -479,18 +486,11 @@ public final class GmInboxGameTests {
             gm.inbox().chat(a, base(a, "almighty, hi"), "almighty, hi");
             List<JsonObject> events = of(gm, after, "names-a");
             check(events.size() == 3, "three lines: " + events);
-            check(events.get(0).get("agent").getAsString().equals("chaos") && events.get(0).get("via").getAsString().equals("name"),
-                    "Chaos's line is chaos's: " + events.get(0));
-            check(events.get(1).get("agent").getAsString().equals("helper"), "Helper's line is helper's: " + events.get(1));
-            check(events.get(2).get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()),
-                    "the default agent's own words still reach it: " + events.get(2));
+            for (JsonObject e : events) {
+                check(e.get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()), "every line is the host's: " + e);
+            }
             check(ua.zentix.almighty.GmConfig.displayName("chaos").equals("Chaos"), "chaos's own name in its lines");
-            String dim = Mc.id(h.getLevel().dimension()).toString();
-            net.minecraft.core.BlockPos at = a.blockPosition();
-            h.succeedWhen(() -> {
-                String context = gm.memory().context(a.getUUID(), "names-a", "barn ladder", dim, new int[]{at.getX(), at.getY(), at.getZ()});
-                check(context.contains("old barn") && context.contains("ladder"), "one shared memory holds both: " + context);
-            });
+            h.succeed();
         } finally {
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);

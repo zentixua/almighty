@@ -540,6 +540,7 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
+  assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
   assert.ok(full.cwd!.endsWith('/minds/full/work'));
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });

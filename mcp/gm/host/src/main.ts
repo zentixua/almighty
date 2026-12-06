@@ -63,6 +63,9 @@ async function main() {
     const b = await boxes();
     if (cfg.isolation === 'none') console.log('     isolation = "none": no boxes; minds holding engine get the full toolset unboxed');
     for (const s of b.steps) say(s.ok, `box: ${s.what}${s.ok ? '' : ` (fix: ${s.fix})`}`);
+    if (cfg.isolation === 'box' && !/[/\\]config[/\\]almighty[/\\][^/\\]+$/.test(cfg.token_file) && !cfg.workspace.deny_read.length)
+      console.log('     note: the server\'s folder is not known (the token is not read from its config/almighty/): name it ' +
+        'in [workspace] deny_read so no box can read it');
     process.exitCode = ok ? 0 : 1;
     return;
   }

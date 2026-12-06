@@ -15,7 +15,8 @@ export function weight(u: Usage): number {
 
 export class Meter {
   private rates = new Map<string, number>();
-  private waiting = 0;
+  /** Weight that waits for a rate, per mind (charged to the mind whose call it was). */
+  private waiting = new Map<string, number>();
 
   /** Learns each model's USD per weighted token from a result's `modelUsage`. */
   learn(usage: Record<string, ModelUsage> | undefined) {
@@ -29,21 +30,21 @@ export class Meter {
     return this.rates.get(model) ?? (this.rates.size ? Math.max(...this.rates.values()) : undefined);
   }
 
-  /** The USD of one response, plus whatever waited for a rate; 0 while no rate is known (the weight waits). */
-  cost(model: string, u: Usage): number {
+  /** The USD of one response of `mind`'s box, plus what of its own waited for a rate; 0 while no rate is known. */
+  cost(mind: string, model: string, u: Usage): number {
     const r = this.rate(model);
-    if (r === undefined) { this.waiting += weight(u); return 0; }
-    const usd = (weight(u) + this.waiting) * r;
-    this.waiting = 0;
-    return usd;
+    const w = this.waiting.get(mind) ?? 0;
+    if (r === undefined) { this.waiting.set(mind, w + weight(u)); return 0; }
+    this.waiting.delete(mind);
+    return (weight(u) + w) * r;
   }
 
-  /** What waited, once a rate is known (after `learn`). */
-  flush(): number {
+  /** What of `mind`'s waited, once a rate is known (after `learn`). */
+  flush(mind: string): number {
     const r = this.rate('');
-    if (r === undefined || !this.waiting) return 0;
-    const usd = this.waiting * r;
-    this.waiting = 0;
-    return usd;
+    const w = this.waiting.get(mind);
+    if (r === undefined || !w) return 0;
+    this.waiting.delete(mind);
+    return w * r;
   }
 }

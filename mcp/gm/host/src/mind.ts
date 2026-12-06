@@ -102,8 +102,9 @@ export function shapeText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call it as yourself: curl -s "$ALMIGHTY_URL/rpc" -H "content-type: application/json" -d ' +
-      '\'{"method":"status","params":{}}\' (no token needed). ' + `${web} ${lacks}`;
+      'the shell, call it as yourself: curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" ' +
+      '-H "content-type: application/json" -d \'{"method":"status","params":{}}\' (the token in your box is a stand-in ' +
+      'that the door swaps for your own). ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +

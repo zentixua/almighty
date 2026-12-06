@@ -128,7 +128,7 @@ unattended runs.
   go there with the host's credential added; anything else, an absolute target or a call without the box's key is
   refused. The box holds neither secret: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are the relay's random key,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
-  a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -d '{"method":"status","params":{}}'`, so a 5 MB build
+  a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" -d '{"method":"status","params":{}}'`, so a 5 MB build
   plan never passes through the model, and every call goes through the gate, the journal and undo as any other.
 - **Network:** the box has no network of its own; everything leaves through the runtime's proxy. The relay is the
   only listed destination. With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
@@ -142,7 +142,8 @@ unattended runs.
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.
 - **Resources:** the box runs at nice 19, so the server wins the CPU. Memory (`[workspace] mem_mb`, 1 GiB): over it,
-  the largest work process (never Claude Code or the box itself) is ended and the mind told. Disk (`disk_mb`,
+  the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
+  over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
   a note to free space first. Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when

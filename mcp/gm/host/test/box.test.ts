@@ -10,7 +10,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { boxDenyRead, boxEnv, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
+import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
 import { allowedBy, buildSpec, mindDirs, quote } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
@@ -37,6 +37,8 @@ test('web policy: nothing without web, any public host with an empty list, else 
   assert.equal(allowedBy(narrow, 'cdn.modrinth.com'), true);
   assert.equal(allowedBy(narrow, 'modrinth.com'), true, '*.modrinth.com covers modrinth.com itself');
   assert.equal(allowedBy(narrow, 'evilmodrinth.com'), false);
+  for (const h of ['127.0.0.1', '[::ffff:127.0.0.1]', '::1', '169.254.169.254', '10.0.0.5', 'localhost', 'a.localhost', 'LOCALHOST.'])
+    assert.equal(allowedBy({ open: true, domains: [] }, h), false, `${h}: an address or localhost, never`);
   assert.equal(allowedBy(narrow, 'modrinth.com.evil.net'), false);
   assert.equal(allowedBy(narrow, 'api.anthropic.com'), true, 'the WebFetch preflight host stays');
   assert.equal(allowedBy(narrow, 'example.com'), false);
@@ -131,8 +133,19 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   assert.equal(await raw(relay.port, '/v1/messages', {}), 401, 'another local process without the key');
   assert.equal(await raw(relay.port, '/mcp', { authorization: 'Bearer wrong' }), 401);
   assert.equal(hits, 0);
+  assert.equal(await raw(relay.port, '/v1/messages', key), 405, 'each path takes only its own methods');
+  assert.equal(await raw(relay.port, '/constructor', key), 404);
+  // A bodyless method with a body (how a smuggled second request would ride along) is refused.
+  assert.equal(await raw(relay.port, '/v1/models', { ...key, 'transfer-encoding': 'chunked' }), 400);
+  assert.equal(hits, 0);
+  // Each request upstream gets a connection of its own: nothing the box sends can start another request.
+  let conns = 0;
+  up.on('connection', () => conns++);
+  assert.equal(await raw(relay.port, '/v1/models', key), 200);
+  assert.equal(await raw(relay.port, '/v1/models', key), 200);
+  assert.equal(conns, 2);
   allow = false;
-  assert.equal(await raw(relay.port, '/v1/messages', key), 429, 'the hourly budget is spent');
+  assert.equal(await raw(relay.port, '/v1/models', key), 429, 'the hourly budget is spent');
   assert.equal(await raw(relay.port, '/mcp', key), 200, 'the bridge stays reachable');
   await relay.close();
   up.close();
@@ -164,10 +177,10 @@ test('the relay meters every model response from the box (JSON and stream), pric
   await relay.close();
   up.close();
   const meter = new Meter();
-  assert.equal(meter.cost('m-1', got[0][1]), 0, 'no rate yet: the count waits');
+  assert.equal(meter.cost('alex', 'm-1', got[0][1]), 0, 'no rate yet: the count waits');
   meter.learn({ 'm-1': { inputTokens: 1000, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.004, webSearchRequests: 0, contextWindow: 0, maxOutputTokens: 0 } as never });
-  assert.ok(Math.abs(meter.flush() - weight(got[0][1]) * 0.004 / 1000) < 1e-12, 'what waited is paid at the learnt rate');
-  assert.ok(Math.abs(meter.cost('m-2', got[1][1]) - weight(got[1][1]) * 0.004 / 1000) < 1e-12, 'an unpriced model: the highest rate seen');
+  assert.ok(Math.abs(meter.flush('alex') - weight(got[0][1]) * 0.004 / 1000) < 1e-12, 'what waited is paid at the learnt rate');
+  assert.ok(Math.abs(meter.cost('alex', 'm-2', got[1][1]) - weight(got[1][1]) * 0.004 / 1000) < 1e-12, 'an unpriced model: the highest rate seen');
 });
 
 test('over the memory cap the largest work process is chosen, never Claude Code or the box itself', () => {
@@ -207,7 +220,7 @@ test('a real box, where this machine can build one: the canary holds, and ending
     assert.ok(p.ok, JSON.stringify(p.steps));
     const d = prepareDirs(cfg.state_dir, 'm');
     const spec = buildSpec({ dirs: d, stateDir: cfg.state_dir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh',
-      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: '/usr/bin:/bin' }, denyRead: [], readOnly: [] });
+      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: '/usr/bin:/bin' }, denyRead: [], readOnly: boxReadOnly(cfg) });
     const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec));
     const child = startRunner(file, spec.cwd, () => {});

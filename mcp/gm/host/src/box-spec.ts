@@ -1,6 +1,7 @@
 // What one mind's box holds (FINAL §3.2), as plain data: the host builds it (box.ts), the runner applies it
 // (box-run.ts). Pure functions only, so the boundary can be checked without starting a box.
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -46,11 +47,14 @@ export const PRIVATE_RANGES = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 
 /** The WebFetch preflight asks api.anthropic.com about a domain before fetching it: a narrowed list keeps it. */
 export const PREFLIGHT_HOST = 'api.anthropic.com';
 
-/** Whether the web policy lets the box reach `host` (the runtime still refuses private and local addresses). */
+/** Whether the web policy lets the box reach `host`. The runtime refuses a name that resolves to a local, private or
+ * metadata address, but it checks neither an address written as the host nor `localhost` (it resolves to loopback):
+ * those are refused here, whatever the policy (the relay, the one local destination, is listed beside this ask). */
 export function allowedBy(web: WebPolicy, host: string): boolean {
   if (!web.open) return false;
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (net.isIP(h) || h === 'localhost' || h.endsWith('.localhost')) return false;
   if (!web.domains.length) return true;
-  const h = host.toLowerCase().replace(/\.$/, '');
   return h === PREFLIGHT_HOST || web.domains.some(d => {
     const p = d.toLowerCase();
     // `*.example.com` covers example.com itself and every subdomain.

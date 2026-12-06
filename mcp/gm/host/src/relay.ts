@@ -38,9 +38,16 @@ export function modelAuth(env: NodeJS.ProcessEnv = process.env): ModelAuth | und
 const DROP = new Set(['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
   'transfer-encoding', 'upgrade', 'authorization', 'x-api-key']);
 
-/** The model API paths a box may call (Claude Code's own): nothing else of the owner's account is reachable. */
-const MODEL_PATHS = new Set(['/v1/messages', '/v1/messages/count_tokens', '/v1/models']);
-const BRIDGE_PATHS = new Set(['/mcp', '/rpc']);
+/** The paths a box may call and each one's methods: the model API's that Claude Code uses (nothing else of the
+ * owner's account is reachable) and the bridge's MCP endpoint and `/rpc`. */
+const MODEL_PATHS: Record<string, string[]> = { '/v1/messages': ['POST'], '/v1/messages/count_tokens': ['POST'], '/v1/models': ['GET'] };
+const BRIDGE_PATHS: Record<string, string[]> = { '/mcp': ['GET', 'POST', 'DELETE'], '/rpc': ['POST'] };
+/** Methods that carry no body: one that arrives with a body is refused, so no bytes follow a request upstream. */
+const BODYLESS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
+/** No connection reuse upstream: each box request gets a connection of its own, so nothing it sends can be read
+ * as the start of another request. */
+const httpAgent = new http.Agent({ keepAlive: false });
+const httpsAgent = new https.Agent({ keepAlive: false });
 
 /** Token counts of one model response, as the Messages API reports them. */
 export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number }
@@ -100,9 +107,14 @@ export class Relay {
     if (!url.startsWith('/') || url.startsWith('//')) return this.refuse(res, 400, 'origin-form request targets only');
     const q = url.indexOf('?');
     const pathname = q < 0 ? url : url.slice(0, q);
-    const bridge = BRIDGE_PATHS.has(pathname);
-    if (!bridge && !MODEL_PATHS.has(pathname)) return this.refuse(res, 404, `no such path: ${pathname.slice(0, 100)}`);
+    const bridge = Object.hasOwn(BRIDGE_PATHS, pathname);
+    if (!bridge && !Object.hasOwn(MODEL_PATHS, pathname)) return this.refuse(res, 404, `no such path: ${pathname.slice(0, 100)}`);
+    const methods = bridge ? BRIDGE_PATHS[pathname] : MODEL_PATHS[pathname];
     if (!this.keyed(req)) return this.refuse(res, 401, 'the box key is missing');
+    const method = req.method ?? 'GET';
+    if (!methods.includes(method)) return this.refuse(res, 405, `${method} is not allowed on ${pathname}`);
+    const body = req.headers['transfer-encoding'] !== undefined || Number(req.headers['content-length'] ?? 0) > 0;
+    if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
     if (!bridge && this.o.allowModel && !this.o.allowModel()) return this.refuse(res, 429, "the owner's hourly budget is spent");
     const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
     const target = new URL(base.href.replace(/\/+$/, '') + url);
@@ -118,9 +130,11 @@ export class Relay {
         headers['anthropic-beta'] = had.join(',');
       }
     }
-    const metered = pathname === '/v1/messages' && req.method === 'POST' && this.o.meter;
+    const metered = pathname === '/v1/messages' && method === 'POST' && this.o.meter;
+    // Only encodings the meter can read.
+    if (metered) headers['accept-encoding'] = 'gzip, deflate, br';
     const lib = target.protocol === 'https:' ? https : http;
-    const up = lib.request(target, { method: req.method, headers }, r => {
+    const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
       if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
       r.pipe(res);
@@ -168,10 +182,18 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
     let i;
     while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i).trimEnd()); buf = buf.slice(i + 1); }
   });
-  src.on('error', () => {});
-  src.on('end', () => {
-    if (sse) line(buf.trimEnd());
-    else try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { return; }
+  // Metered once, at the end or when the stream is cut (a stop, or a box that hangs up): what the API reported so far
+  // was billed all the same.
+  let done = false;
+  const finish = (whole: boolean) => {
+    if (done) return;
+    done = true;
+    if (sse) { if (whole) line(buf.trimEnd()); }
+    else if (whole) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
     if (u.input + u.output + u.cacheWrite + u.cacheRead > 0) meter(model, u);
-  });
+  };
+  src.on('end', () => finish(true));
+  src.on('error', () => finish(false));
+  // A response cut before it was whole (the box hung up, a stop): count what was seen.
+  r.on('close', () => { if (!(r as { complete?: boolean }).complete) finish(false); });
 }

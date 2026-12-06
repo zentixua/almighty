@@ -80,7 +80,7 @@ export class Host implements MindEvents {
   async run() {
     await this.recover();
     if (this.stopping) return;
-    if (this.cfg.isolation === 'box' && !this.boxes.ok) this.tell('workspace', undefined, this.boxes.reason);
+    this.tellNoBoxes();
     if (this.boxes.ok) {
       this.intervals.push(setInterval(() => this.watchMemory(), MEM_EVERY_MS));
       this.intervals.push(setInterval(() => this.watchDisk(), DISK_EVERY_MS));
@@ -170,8 +170,17 @@ export class Host implements MindEvents {
 
   /** The bridge was unreachable (often a server restart): read the minds again and give every live process a fresh
    * start once it is idle, so its MCP connection is new. */
+  /** "No boxes" stays on the mod's side only while the mod is up: told at start and again after every gap (the
+   * server may have restarted). */
+  private tellNoBoxes() {
+    if (this.cfg.isolation !== 'box' || this.boxes.ok) return;
+    this.told.delete('workspace:');
+    this.tell('workspace', undefined, this.boxes.reason);
+  }
+
   private async afterGap() {
     this.reconcile(await this.api.minds());
+    this.tellNoBoxes();
     for (const m of this.minds.values()) {
       if (m.state === 'down') continue;
       m.needsRestart = true;
@@ -213,7 +222,7 @@ export class Host implements MindEvents {
     // Workspaces of minds that closed while the host was away go with them.
     let dirs: string[] = [];
     try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
-    for (const name of dirs) if (!live.has(name)) this.removeWorkspace(name);
+    for (const name of dirs) if (!live.has(name)) this.removeWorkspaceLater(name, 0);
     for (const info of infos) this.register(info);
   }
 
@@ -465,7 +474,11 @@ export class Host implements MindEvents {
   // ---- boxes: egress, memory, disk ------------------------------------------------------------------------------
 
   private countEgress(mind: string, e: Egress) {
-    this.mergeEgress(mind, [{ host: e.host, allowed: e.allowed ? 1 : 0, denied: e.allowed ? 0 : 1 }]);
+    // A box still dying after its mind closed counts nothing (a later mind of that name would inherit it).
+    if (!this.minds.has(mind)) return;
+    // The destination is whatever the box asked for: anything but a plain host name or address is counted as `other`.
+    const host = /^[A-Za-z0-9._:[\]-]{1,255}$/.test(e.host) ? e.host : 'other';
+    this.mergeEgress(mind, [{ host, allowed: e.allowed ? 1 : 0, denied: e.allowed ? 0 : 1 }]);
   }
 
   private mergeEgress(mind: string, counts: EgressCount[]) {
@@ -494,6 +507,19 @@ export class Host implements MindEvents {
     for (const m of this.minds.values()) {
       if (m.state === 'down' || !m.shape?.boxed) continue;
       const procs = boxProcesses(mindDirs(this.store.dir, m.name).root);
+      // The box's own /dev/shm is memory no process holds: seen through a box process's root. Over the cap, ending a
+      // process frees none of it, so the box stops (and the mind resumes with the notice).
+      const inBox = procs.find(p => !p.runner);
+      const shmMb = inBox ? Math.round(diskBytes(`/proc/${inBox.pid}/root/dev/shm`) / 1024 / 1024) : 0;
+      if (shmMb > cap) {
+        this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
+        m.kill();
+        m.backlog.push({ kind: 'notice', id: 'memory', msg: noteMessage(hostText(
+          `Your box was stopped: /dev/shm held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`,
+          this.now(), this.at), 'memory') });
+        this.pump(m);
+        continue;
+      }
       const victim = overMemory(procs, cap);
       if (!victim) continue;
       const total = procs.reduce((s, p) => s + p.rssKb, 0);
@@ -664,7 +690,7 @@ export class Host implements MindEvents {
     // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
     // the models' rates, and pays for what waited for one.
     this.meter.learn(r.modelUsage);
-    if (m.shape?.boxed) spendUsd = this.meter.flush();
+    if (m.shape?.boxed) spendUsd = this.meter.flush(m.name);
     if (spendUsd > 0) {
       st.unreported_usd += spendUsd;
       this.budget.add(this.now(), spendUsd);
@@ -680,10 +706,11 @@ export class Host implements MindEvents {
 
   /** One model response through a box's relay: charged to the mind's spend and the owner's hourly budget. */
   private metered(m: Mind, model: string, u: Usage) {
-    const usd = this.meter.cost(model, u);
+    const usd = this.meter.cost(m.name, model, u);
     if (usd <= 0) return;
     const wasOver = this.budget.exceeded(this.now());
-    this.store.mind(m.name).unreported_usd += usd;
+    // A response that ends after its mind closed still counts toward the hourly budget, not toward a mind record.
+    if (this.minds.get(m.name) === m) this.store.mind(m.name).unreported_usd += usd;
     this.budget.add(this.now(), usd);
     this.store.save();
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();

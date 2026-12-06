@@ -775,7 +775,7 @@
        "xhigh",
        "max"
       ],
-      "description": "How long it thinks before acting (default: the host's, low)"
+      "description": "How long it thinks before acting (default: the host's)"
      },
      "drop": {
       "type": "array",

@@ -198,7 +198,7 @@ Open another mind: a separate Claude Code session with its own brief, model and 
 | `name` | string | 1-48 lowercase letters, digits, - and _; unique among live minds (a person's companion is companion-<their name in lowercase>) |
 | `brief` | string | open/set: who it is, what it does, how it talks, the files it keeps, what is agreed: all it will know |
 | `model` | string | one of `opus`, `sonnet`, `haiku`; opus, sonnet or haiku (default: yours) |
-| `effort` | string | one of `low`, `medium`, `high`, `xhigh`, `max`; How long it thinks before acting (default: the host's, low) |
+| `effort` | string | one of `low`, `medium`, `high`, `xhigh`, `max`; How long it thinks before acting (default: the host's) |
 | `drop` | array | Rights removed from the mind: node names (observe.players) and file:<path> |
 | `budget_usd` | number | What it may spend (USD); past it its lines wait |
 | `ttl_hours` | number | It closes by itself after this long (0: never) |

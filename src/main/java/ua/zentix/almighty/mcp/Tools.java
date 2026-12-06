@@ -463,8 +463,8 @@ public final class Tools {
 
     /** {@code mind}: open, set, close or list minds (gm-sessions WP3); each action takes only its own arguments. */
     private static Call mind(A a) throws ToolError {
-        List<String> all = List.of("name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
-        a.allow("action", "name", "brief", "model", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        List<String> all = List.of("name", "brief", "model", "effort", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
+        a.allow("action", "name", "brief", "model", "effort", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
         String action = a.string("action", "list");
         Map<String, List<String>> takes = Map.of("open", all, "set", all, "close", List.of("name"), "list", List.of());
         if (!takes.containsKey(action)) throw new ToolError("mind: action is open, set, close or list, not '" + action + "'");

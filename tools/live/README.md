@@ -26,7 +26,7 @@ python3 tools/live/server.py stop                             # SIGTERM to the r
 ```
 
 Needs Python 3.11+, Node 20+, Java 21+, and model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`,
-`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`; the host refuses to start real minds without one of them; `mcp/gm/host/README.md`,
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or the user's `claude login`; `mcp/gm/host/README.md`,
 "Credentials").
 
 `prepare` writes a flat offline-mode world (game port 25665, bridge 25690), `policy.toml` and `world.toml`:

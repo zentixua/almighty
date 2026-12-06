@@ -11,7 +11,7 @@ no scope or file records and reads no words.
 cd mcp/gm/host
 npm ci && npm run build
 cp host.example.toml host.toml                 # set token_file (the host agent's token, config/almighty/token)
-export ANTHROPIC_API_KEY=…                     # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (required: no login fallback)
+export ANTHROPIC_API_KEY=…                     # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`, or `claude login`
 node dist/src/main.js --config host.toml --check   # bridge, host protocol, base instruction, plugin; no model call
 node dist/src/main.js --config host.toml
 ```
@@ -128,9 +128,7 @@ model. Never set it on a server people play on: nobody would answer them.
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as; the host
 never asks for a login of its own. In Claude Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway
 token (`ANTHROPIC_AUTH_TOKEN`), an API key (`ANTHROPIC_API_KEY`, Claude Console credits), a subscription token
-(`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`). One of them must be set: the host refuses to start real minds
-when Claude Code would fall back to that user's `claude login`, which spends whichever account happens to be signed in
-on the machine (an owner's personal one), against its own limits. Use an account kept for the server. `--check` and the first log
+(`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`), then that user's `claude login`. `--check` and the first log
 line say which one applies (never the secret). Check Anthropic's terms for what a subscription may serve: API credits
 are the safe choice for a server whose players are not the owner's friends.
 
@@ -139,7 +137,7 @@ are the safe choice for a server whose players are not the owner's friends.
 `almighty-gm-host.service` is an example systemd unit, hardened like the server's own: a user of its own, the system
 read-only, the server's files out of reach (the token comes in as a credential), memory and tasks bounded, first for
 the out-of-memory killer, cores apart from the server. Model credentials go in its `EnvironmentFile` (mode 600). With
-Model credentials: an API key or a `claude setup-token` token. On SIGTERM the host ends every
+`DynamicUser` there is no `claude login`: use an API key or `claude setup-token`. On SIGTERM the host ends every
 process at once; the mod redelivers what was not acked and the next start tells each mind which tasks ended.
 
 ## State

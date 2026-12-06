@@ -34,12 +34,10 @@ test('the shipped example file is valid', () => {
   assert.doesNotThrow(() => loadConfig(example, {}));
 });
 
-test('credentials are Claude Code\'s: the API key wins over a subscription token; a login is never one', () => {
-  assert.match(authMode({ ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' })!, /API credits/);
-  assert.match(authMode({ CLAUDE_CODE_OAUTH_TOKEN: 't' })!, /subscription/);
-  // No explicit credential: the host refuses to start real minds (main.ts), never spending a machine's `claude login`.
-  assert.equal(authMode({}), undefined);
-  assert.equal(authMode({ ANTHROPIC_BASE_URL: 'https://example.invalid' }), undefined);
+test('credentials are Claude Code\'s: the API key wins over a subscription token', () => {
+  assert.match(authMode({ ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' }), /API credits/);
+  assert.match(authMode({ CLAUDE_CODE_OAUTH_TOKEN: 't' }), /subscription/);
+  assert.match(authMode({}), /claude login/);
 });
 
 test('envelopes: player, rule, mind, other sources as events; redelivery names what was already done', () => {
@@ -76,19 +74,4 @@ test('the base note is read without its front matter', async () => {
   const { stripFrontMatter } = await import('../src/bridge.js');
   assert.equal(stripFrontMatter('---\nname: base\ndescription: x\n---\n\nAlmighty is…\n'), 'Almighty is…\n');
   assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
-});
-
-test('the host refuses to start real minds without an explicit credential (fail closed, INSTALL.md)', async () => {
-  // A separate process: main.ts refuses before any mind exists, so no Claude Code starts and no model is called.
-  const { spawnSync } = await import('node:child_process');
-  const main = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'src', 'main.js');
-  const env: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(process.env))
-    if (!/^(ANTHROPIC_|CLAUDE_CODE_)/.test(k)) env[k] = v;
-  const r = spawnSync(process.execPath, [main], {
-    env: { ...env, ALMIGHTY_TOKEN: 't', ALMIGHTY_URL: 'http://127.0.0.1:9', ALMIGHTY_HOST_STATE_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'alm-')) },
-    encoding: 'utf8', timeout: 20000,
-  });
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /no model credential/);
 });

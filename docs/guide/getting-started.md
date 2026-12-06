@@ -106,7 +106,7 @@ or newer and Claude credentials: an API key, or your Claude subscription ([who p
 git clone https://github.com/zentixua/almighty && cd almighty/mcp/gm/host
 npm ci && npm run build
 cp host.example.toml host.toml                     # set token_file to the server's config/almighty/token
-export ANTHROPIC_API_KEY=…                          # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (the host refuses to start without one)
+export ANTHROPIC_API_KEY=…                          # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`, or `claude login`
 node dist/src/main.js --config host.toml --check   # checks the bridge and credentials; no model call
 node dist/src/main.js --config host.toml
 ```

@@ -108,7 +108,7 @@ Connect to my Minecraft server (Almighty) at http://127.0.0.1:25650/mcp
 git clone https://github.com/zentixua/almighty && cd almighty/mcp/gm/host
 npm ci && npm run build
 cp host.example.toml host.toml                     # укажите в token_file config/almighty/token сервера
-export ANTHROPIC_API_KEY=…                          # или CLAUDE_CODE_OAUTH_TOKEN=… из `claude setup-token` (без них хост не запустится)
+export ANTHROPIC_API_KEY=…                          # или CLAUDE_CODE_OAUTH_TOKEN=… из `claude setup-token`, или `claude login`
 node dist/src/main.js --config host.toml --check   # проверяет мост и доступ; без вызова модели
 node dist/src/main.js --config host.toml
 ```

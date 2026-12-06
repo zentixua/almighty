@@ -49,7 +49,7 @@ You choose:
 | Pay with | Do this |
 |---|---|
 | API credits ([Claude Console](https://platform.claude.com)) | Create a key; set `ANTHROPIC_API_KEY` |
-| Your Claude subscription (Pro, Max, Team, Enterprise) | `claude setup-token` once from an account kept for the server (it prints a one-year token) and set `CLAUDE_CODE_OAUTH_TOKEN`; without an explicit key or token the host does not start (it never uses a `claude login`) |
+| Your Claude subscription (Pro, Max, Team, Enterprise) | `claude login` as the user the host runs as, or `claude setup-token` once (it prints a one-year token) and set `CLAUDE_CODE_OAUTH_TOKEN` (needed for the systemd unit, which has no login of its own) |
 | Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Claude Code's own variables, such as `CLAUDE_CODE_USE_BEDROCK=1` |
 
 An API key in the environment wins over a subscription. `--check` and the host's first log line say which credential

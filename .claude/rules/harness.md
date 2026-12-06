@@ -25,3 +25,6 @@ Read the folder's README first; the overview is [harness.md](../../docs/architec
   shell). Score from what the run recorded (the mod's streams and audit, the host's log, the transcripts); a driver
   that needs a control the host lacks uses the mod's own lever first (`mind.close`, `events`), else the smallest host
   control with a test (the control socket).
+- Every model run spends the running agent's own account: a launcher that starts `claude` (directly or through the
+  host) takes `CLAUDE_CODE_OAUTH_TOKEN` from its nearest ancestor process that has it (`tools/live/common.py`
+  `executor_token`), passes it to its children, and refuses to start without it. Never print or store the token.

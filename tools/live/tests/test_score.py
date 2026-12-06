@@ -180,7 +180,8 @@ class Cost(unittest.TestCase):
         steps = [{"player": "rs_1", "text": "x", "t": 1}]
         with Run(steps, botlog=[{"player": "rs_1", "kind": "kicked"}, {"player": "other", "kind": "kicked"}]) as run:
             self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1},
-                                                    "observers_not_armed": [], "provider_limits": [], "valid": False})
+                                                    "observers_not_armed": [], "provider_limits": [],
+                                                    "minds_without_token": 0, "valid": False})
 
     def test_the_providers_limit_voids_the_run(self):
         host = [{"t": 1, "kind": "limit", "reason": "limit", "mind": "a"}, {"t": 2, "kind": "limit", "reason": "model_limit", "mind": "a"}]

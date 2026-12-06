@@ -16,6 +16,16 @@ class Auth(unittest.TestCase):
     def spawn(self, env):
         p = subprocess.Popen(["sleep", "30"], env=env)
         self.addCleanup(p.kill)
+        # Until exec the child's /proc environ is still the parent's copy: wait for it to be sleep.
+        import time
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                if open(f"/proc/{p.pid}/cmdline", "rb").read().startswith(b"sleep"):
+                    break
+            except OSError:
+                pass
+            time.sleep(0.01)
         return p.pid
 
     def test_a_process_with_the_token_passes_and_others_fail(self):

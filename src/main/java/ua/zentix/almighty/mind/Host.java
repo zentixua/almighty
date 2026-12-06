@@ -169,6 +169,7 @@ public final class Host {
         if (e != null) {
             o.add("source", e.get("source").deepCopy());
             if (e.has("via")) o.add("via", e.get("via"));
+            if (e.has("touching")) o.add("touching", e.get("touching"));
             o.addProperty("time", e.get("time").getAsLong());
             String text = e.get("text") instanceof JsonPrimitive t ? t.getAsString()
                     : e.has("component") ? e.get("component").toString() : "";

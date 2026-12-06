@@ -1005,6 +1005,26 @@ public final class GmServer {
         return scopes;
     }
 
+    /**
+     * What touches {@code person} now, carried on each of their lines handed to mind {@code to} (gm-sessions WP4,
+     * {@link ua.zentix.almighty.mind.Touching}): the claiming rules on their lines (not the owner's default route), the
+     * live scopes serving them and those their live grants reach. Server thread.
+     */
+    public com.google.gson.JsonArray touching(java.util.UUID person, String name, String to) {
+        List<ua.zentix.almighty.mind.Touching.Claim> claims = new java.util.ArrayList<>();
+        for (String[] c : rules.claiming(person, name)) {
+            if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
+        }
+        List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
+        for (String p : scopes.serving(person)) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        if (grants != null) {
+            for (ua.zentix.almighty.policy.Grants.Grant g : grants.of(person)) {
+                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(g.grantee(), scopes.paused(g.grantee())));
+            }
+        }
+        return ua.zentix.almighty.mind.Touching.of(claims, at, to);
+    }
+
     public Areas areas() {
         return areas;
     }

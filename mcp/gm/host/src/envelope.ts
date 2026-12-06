@@ -5,7 +5,7 @@
 // scheduled-trigger`, `priority: "later"`), which Claude Code frames as a task, never as the user's words.
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { Delivery, Stop } from './protocol.js';
+import type { Delivery, Stop, Touch } from './protocol.js';
 
 /** An SDK user message with the uuid the host matches results by. */
 export type Msg = SDKUserMessage & { uuid: string };
@@ -30,11 +30,24 @@ function head(d: Delivery): string {
   return KINDS.has(kind) && kind !== 'player' ? `${kind}${name}` : `event ${kind}${name}`;
 }
 
+/** `in: scope mind:raid-host/raid (paused), claim raid-join→raid-host`: what touches the line's person, or ''. */
+export function touchingText(touching: Touch[] | undefined): string {
+  const parts: string[] = [];
+  for (const t of touching ?? []) {
+    if (t.more) parts.push(`${t.more} more`);
+    else if (t.kind === 'scope' && t.path) parts.push(`scope ${t.path}${t.state === 'paused' ? ' (paused)' : ''}`);
+    else if (t.kind === 'claim' && t.rule) parts.push(`claim ${t.rule}${t.mind ? `→${t.mind}` : ''}`);
+  }
+  return parts.length ? `in: ${parts.join(', ')}` : '';
+}
+
 export function deliveryText(d: Delivery, at: Clock): string {
   let tail = '';
+  const touching = d.kind === 'line' ? touchingText(d.touching) : '';
+  if (touching) tail += ` · ${touching}`;
   if (d.redelivered) {
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
-    tail = ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
+    tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
   }
   return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text}`;
 }
@@ -50,7 +63,7 @@ export function readHead(text: string): { kind: string; name?: string; delivery:
   const [kind, ...name] = parts[0].split(' ');
   const delivery = parts[at].slice('delivery '.length).split(/[\] ]/)[0];
   if (!delivery) return null;
-  return { kind, name: name.join(' ') || undefined, delivery, redelivered: !!parts[at + 1]?.startsWith('redelivered after a restart') };
+  return { kind, name: name.join(' ') || undefined, delivery, redelivered: parts.slice(at + 1).some(p => p.startsWith('redelivered after a restart')) };
 }
 
 export function stopText(s: Stop, tasks: string[], at: Clock): string {

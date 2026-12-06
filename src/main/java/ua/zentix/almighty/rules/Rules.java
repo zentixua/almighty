@@ -690,14 +690,15 @@ public final class Rules {
     }
 
     /**
-     * The rules that claim a person's lines ({@code /gm who}), each {@code [rule, on, creator, priority]}, highest first;
+     * The rules that claim a person's lines ({@code /gm who}, a line's {@code touching}), each {@code [rule, on, creator,
+     * priority, "owner" for the owner's rule files else "", the creator's mind or ""]}, highest first;
      * those the person took their lines back from are left out.
      */
     public List<String[]> claiming(UUID person, String name) {
         List<String[]> out = new ArrayList<>();
         for (Rule r : claimers("player/" + name, person)) {
             out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe(), String.valueOf(r.spec.priority()),
-                    r.spec.file() != null ? "owner" : ""});
+                    r.spec.file() != null ? "owner" : "", r.spec.creator().mind() != null ? r.spec.creator().mind() : ""});
         }
         return out;
     }

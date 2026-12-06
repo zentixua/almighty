@@ -45,7 +45,12 @@ keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from i
   root, its root serving the person so their `/gm stop` stops it). The line is appended to `mind/<m>` as `type: line,
   origin: human` (its delivery id is `d<seq>`), its ticket held for `[minds] ticket_minutes` (30), and the
   `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox;
-  a note from a rule a person's request made carries that person's ticket (`Minds.noted`).
+  a note from a rule a person's request made carries that person's ticket only when the fire was that person's own
+  line (`Minds.noted`; a timer's never renews it). Each line also carries `touching` (`mind/Touching`,
+  `GmServer.touching`): the claiming rules on the person's lines (not the owner's route) and the live scopes serving
+  them or reached by their live grants (path, owner mind, paused), the receiving mind's own root left out, at most 6
+  entries then `{more}`; the host renders it as `in: …` in the envelope, so a mind sees which games run for the
+  person without asking (`TouchingTest`, `GmClaimGameTests`, the host's `config.test`).
 - `for` on a mind's call names a person: `Dispatch.Binder` resolves it to the ticket of that person's newest line
   delivered to the mind while its hold lives (`Minds.resolveFor`), else 403 `for`, naming who can allow more. Other
   agents still pass the ticket. The delivery id is stamped on the call's audit and journal entry (`Dispatch.Delivery`,

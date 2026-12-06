@@ -37,7 +37,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * claiming rule of the highest priority whose {@code when} holds, else the owner's default route to their companion,
  * else the person is told nobody is listening and why); a person sees and takes back the claims on their lines
  * ({@code /gm who}); clock rules fire and catch up on times the server was down as {@code missed} says; a rule fires on
- * a file's change; a say reaches several audiences at once.
+ * a file's change; a say reaches several audiences at once; a line handed to a mind says what touches its person.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -136,6 +136,10 @@ public final class GmClaimGameTests {
             // Its when does not hold: the next claimer takes it.
             check(gm.inbox().gm(alex, "hello", "gm", () -> {}), "accepted");
             check(lines(gm, "cl-arena").size() == 2 && lines(gm, "cl-judge").size() == 1, "a claim whose when fails passes it on");
+            // The line says what touches Alex now (the claims on their lines), so the mind need not guess what runs.
+            String touching = String.valueOf(lines(gm, "cl-arena").get(1).get("touching"));
+            check(touching.contains("\"rule\":\"cl-judge\"") && touching.contains("\"rule\":\"cl-arena\"") && !touching.contains("default-route"),
+                    "the line carries the claims on Alex's lines: " + touching);
             // A claimer that handed the line on and then failed (a file it may not write) has still taken it: nobody else gets it.
             call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-half\",\"claim\":true,\"priority\":70,"
                     + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"set\":\"x\"}}]}");
@@ -147,6 +151,7 @@ public final class GmClaimGameTests {
             remove(gm, "cl-arena", "cl-judge");
             check(gm.inbox().gm(alex, "anyone?", "gm", () -> {}), "accepted");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the default route reached the companion");
+            check(!lines(gm, companion).getFirst().has("touching"), "nothing touches Alex but their companion: no touching");
         } finally {
             remove(gm, "cl-arena", "cl-judge", "cl-half");
             for (String m : List.of("cl-arena", "cl-judge", companion)) close(gm, m);

@@ -86,7 +86,8 @@ public final class RuleActions implements Guard {
                     throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
                 }
             }
-            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), line.where());
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), line.where(),
+                    gm.touching(line.person(), line.name(), mind));
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
         }

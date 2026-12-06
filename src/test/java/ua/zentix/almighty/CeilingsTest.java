@@ -134,6 +134,8 @@ class CeilingsTest {
             Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
             Map.entry("rules/Rules.MAX_SCRIPT", INPUT + " (a rule's script)"),
+            Map.entry("mind/Touching.MAX", OUTPUT + " (what touches a person, on each of their lines; the rest counted)"),
+            Map.entry("mind/Touching.MAX_CHARS", OUTPUT + " (a scope or rule name in a line's touching)"),
             Map.entry("rules/Declarative.MAX_NOTE", INPUT + " (a rule's note to a mind)"),
             Map.entry("rules/Rules.MAX_PRIORITY", INPUT + " (a rule's priority, either way)"),
             Map.entry("rules/Rules.MAX_PENDING", HEAP + " (stream events kept for rules within one tick; logged beyond it)"),

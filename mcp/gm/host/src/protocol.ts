@@ -49,7 +49,21 @@ export interface Delivery {
   text: string;
   /** Delivered before a host or server restart and not acked then. */
   redelivered?: boolean;
+  /** On a person's line: what touches them now (the mod's, bounded): live scopes serving them or holding their
+   * grant, and the rules claiming their lines. Absent when nothing does. */
+  touching?: Touch[];
   effects?: Effect[];
+}
+
+/** One thing touching a person ({@link Delivery.touching}); `more` alone: how many more were left out. */
+export interface Touch {
+  kind?: 'scope' | 'claim';
+  path?: string;
+  rule?: string;
+  mind?: string;
+  state?: string;
+  priority?: number;
+  more?: number;
 }
 
 /** A person's `/gm stop` (or a scope stop) reaching this mind. The mod has already fenced it and turned its work off. */

@@ -427,6 +427,12 @@ public final class Minds {
      * or null when the mind is not live. Server thread.
      */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where) {
+        return line(mind, person, name, lineSeq, ticket, text, via, where, null);
+    }
+
+    /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */
+    public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where,
+                       JsonArray touching) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return null;
@@ -439,6 +445,7 @@ public final class Minds {
             e.addProperty("text", text);
             e.addProperty("line", lineSeq);
             if (where != null) for (String k : new String[]{"dimension", "x", "y", "z"}) if (where.has(k)) e.add(k, where.get(k));
+            if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);

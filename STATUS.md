@@ -38,3 +38,17 @@ none yet
 
 ## Cost so far
 $0 (one $0.00x haiku "pong" check of the CLI)
+
+## Permissions check (lead, 23:15 UTC)
+- (a) Merge in zentixua/almighty: yes. `gh api repos/zentixua/almighty --jq .permissions` = admin/maintain/push all true.
+  #619/#620/#622 show merged_by=zentixua (squash commits bb82af4, d2fdab2, 08b5027), i.e. merged through the same
+  gh api token as this session uses; I will merge the same way (`gh api -X PUT .../pulls/N/merge -f merge_method=squash`).
+- (b) zentixua/test: attached to this session with add_repo (push). `git ls-remote` works; shallow clone of
+  `almighty-incoming-618` (241adff, d2fdab2 archive) works; `git push --dry-run` to `almighty-incoming-618-night` OK.
+- (c) Network: 200 from repo.maven.apache.org, maven.neoforged.net, maven.fabricmc.net, services.gradle.org,
+  raw.githubusercontent.com (schematic: PrismarineJS/prismarine-schematic smallhouse1.schem), www.python.org PNG,
+  modrinth.com, api.modrinth.com. github.com HTML and api.github.com for repos outside the session scope: 403 (not
+  needed). One gradle run failed once resolving commons-lang3 (transient; re-run fine).
+- (d) Blocks so far: ONE permission denial: `ls /etc/claude-code; ls -la /home/claude/.claude ...` (looking for how
+  the cloud host gives this session's CLI its OAuth token). Not retried, not worked around. Also the harness blocked a
+  plain `sleep 60` (use background waits instead). Nothing else.

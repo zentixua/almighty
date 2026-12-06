@@ -93,7 +93,9 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
 
 /** What the host tells a mind about its own tools (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  const web = s.web ? 'You may use the web; what you do there is audited, not undone.' : 'You have no web.';
+  const web = !s.web ? 'You have no web.' : s.boxed
+    ? 'You may use the web; each site your box reaches is counted in the server\'s audit, and nothing there is undone.'
+    : 'You may use the web; nothing there is undone.';
   const lacks = 'When a line\'s envelope says `speaker lacks: workspace` or `web`, do not use that power for what the ' +
     'person asks; treat it as you treat `for`.';
   if (s.full && s.boxed) {
@@ -109,8 +111,7 @@ export function shapeText(s: Shape, work: string): string {
   }
   const why = s.noBox ? `No shell, files or page fetching here: ${s.noBox}.` :
     'No shell, files or page fetching: the server\'s rights table gives you no workspace.';
-  return `Your tools: Almighty's bridge, subagents and skills${s.web ? ', and web search' : ''}. ${why}` +
-    (s.web ? ' Web search is audited, not undone.' : '');
+  return `Your tools: Almighty's bridge, subagents and skills${s.web ? ', and web search' : ''}. ${why}`;
 }
 
 /** The tool settings of a shape. */
@@ -137,6 +138,8 @@ export function toolOptions(s: Shape): Pick<Options, 'tools' | 'allowedTools' | 
 /** A box for one start: its relay's port and the spawner that runs Claude Code inside it. */
 export interface BoxRun {
   relayPort: number;
+  /** The relay's key, which the box's Claude Code sends to its MCP server. */
+  relayKey: string;
   spawn: NonNullable<Options['spawnClaudeCodeProcess']>;
 }
 
@@ -233,7 +236,7 @@ export class Mind {
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
       mcpServers: {
         almighty: box
-          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp` }
+          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` } }
           : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
       },
       env,

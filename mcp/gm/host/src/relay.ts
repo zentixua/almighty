@@ -1,13 +1,15 @@
 // A mind's relay: the box's only door (FINAL §3.1, §6.2). One HTTP listener per mind on 127.0.0.1, so the port is the
 // mind's identity (a shared listener could not tell boxes apart: V7). `/mcp` and `/rpc` go to the bridge with the
-// mind's own token added; everything else goes to the model API with the host's credential added. Neither secret
+// mind's own token added; the model API's paths go there with the host's credential added; nothing else passes. Neither secret
 // enters the box: whatever runs there (Claude Code, its shell, a script) holds only dummy values, and the relay
 // replaces them. This is the credential proxy the Agent SDK documents for hosted agents ("run a proxy outside the
 // agent's security boundary that injects credentials", secure-deployment § The proxy pattern); no library offers it
 // for these two upstreams, so it is ours (about 100 lines, Node's own http).
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import zlib from 'node:zlib';
 
 /** The credential the relay adds to model calls, read from the host's own environment (Claude Code's order). */
 export interface ModelAuth {
@@ -36,12 +38,32 @@ export function modelAuth(env: NodeJS.ProcessEnv = process.env): ModelAuth | und
 const DROP = new Set(['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
   'transfer-encoding', 'upgrade', 'authorization', 'x-api-key']);
 
+/** The model API paths a box may call (Claude Code's own): nothing else of the owner's account is reachable. */
+const MODEL_PATHS = new Set(['/v1/messages', '/v1/messages/count_tokens', '/v1/models']);
+const BRIDGE_PATHS = new Set(['/mcp', '/rpc']);
+
+/** Token counts of one model response, as the Messages API reports them. */
+export interface Usage { input: number; output: number; cacheWrite: number; cacheRead: number }
+
+export interface RelayOptions {
+  bridgeUrl: string;
+  /** Read on every request, so a new token from the mod (`set`) applies at once. */
+  token: () => string;
+  auth: ModelAuth;
+  /** Each model response's usage, for the host's meter (every call from the box, Claude Code's or a script's). */
+  meter?: (model: string, u: Usage) => void;
+  /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
+  allowModel?: () => boolean;
+}
+
 export class Relay {
   port = 0;
+  /** The box's only key: Claude Code and anything else in the box send it, the relay checks and replaces it. Without
+   * it another process on the host machine could use the relay's credentials through its loopback port. */
+  readonly key = randomBytes(24).toString('base64url');
   private server: http.Server;
 
-  /** `token` is read on every request, so a new token from the mod (`set`) applies at once. */
-  constructor(private bridgeUrl: string, private token: () => string, private auth: ModelAuth) {
+  constructor(private o: RelayOptions) {
     this.server = http.createServer((req, res) => this.forward(req, res));
   }
 
@@ -59,25 +81,48 @@ export class Relay {
     await new Promise<void>(r => this.server.close(() => r()));
   }
 
+  private refuse(res: http.ServerResponse, code: number, why: string) {
+    res.writeHead(code, { 'content-type': 'text/plain' });
+    res.end(`relay: ${why}`);
+  }
+
+  private keyed(req: http.IncomingMessage): boolean {
+    const a = req.headers.authorization;
+    const sent = req.headers['x-api-key'] ?? (typeof a === 'string' && a.startsWith('Bearer ') ? a.slice(7) : undefined);
+    if (typeof sent !== 'string') return false;
+    const x = Buffer.from(sent), y = Buffer.from(this.key);
+    return x.length === y.length && timingSafeEqual(x, y);
+  }
+
   private forward(req: http.IncomingMessage, res: http.ServerResponse) {
-    const url = req.url ?? '/';
-    const bridge = url === '/mcp' || url.startsWith('/mcp?') || url === '/rpc' || url.startsWith('/rpc?');
-    const base = new URL(bridge ? this.bridgeUrl : this.auth.upstream);
-    const target = new URL(base.pathname.replace(/\/$/, '') + url, base);
+    const url = req.url ?? '';
+    // Origin-form only: an absolute URL or `//host` would make the relay send its credentials elsewhere.
+    if (!url.startsWith('/') || url.startsWith('//')) return this.refuse(res, 400, 'origin-form request targets only');
+    const q = url.indexOf('?');
+    const pathname = q < 0 ? url : url.slice(0, q);
+    const bridge = BRIDGE_PATHS.has(pathname);
+    if (!bridge && !MODEL_PATHS.has(pathname)) return this.refuse(res, 404, `no such path: ${pathname.slice(0, 100)}`);
+    if (!this.keyed(req)) return this.refuse(res, 401, 'the box key is missing');
+    if (!bridge && this.o.allowModel && !this.o.allowModel()) return this.refuse(res, 429, "the owner's hourly budget is spent");
+    const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
+    const target = new URL(base.href.replace(/\/+$/, '') + url);
+    if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
     const headers: http.OutgoingHttpHeaders = {};
     for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
-    if (bridge) headers.authorization = `Bearer ${this.token()}`;
+    if (bridge) headers.authorization = `Bearer ${this.o.token()}`;
     else {
-      Object.assign(headers, this.auth.headers);
-      if (this.auth.beta) {
+      Object.assign(headers, this.o.auth.headers);
+      if (this.o.auth.beta) {
         const had = String(headers['anthropic-beta'] ?? '').split(',').map(s => s.trim()).filter(Boolean);
-        if (!had.includes(this.auth.beta)) had.push(this.auth.beta);
+        if (!had.includes(this.o.auth.beta)) had.push(this.o.auth.beta);
         headers['anthropic-beta'] = had.join(',');
       }
     }
+    const metered = pathname === '/v1/messages' && req.method === 'POST' && this.o.meter;
     const lib = target.protocol === 'https:' ? https : http;
     const up = lib.request(target, { method: req.method, headers }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
+      if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
       r.pipe(res);
     });
     up.on('error', e => {
@@ -87,4 +132,46 @@ export class Relay {
     res.on('close', () => up.destroy());
     req.pipe(up);
   }
+}
+
+/** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and
+ * `message_delta` events (the API's own fields; no tokenizer of ours). A compressed body is decompressed for reading. */
+export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void) {
+  let src: NodeJS.ReadableStream = r;
+  if (encoding === 'gzip') src = r.pipe(zlib.createGunzip());
+  else if (encoding === 'br') src = r.pipe(zlib.createBrotliDecompress());
+  else if (encoding === 'deflate') src = r.pipe(zlib.createInflate());
+  else if (encoding && encoding !== 'identity') return;
+  const u: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
+  let model = '';
+  const take = (x: Record<string, unknown> | undefined) => {
+    if (!x) return;
+    const n = (k: string) => (typeof x[k] === 'number' ? (x[k] as number) : undefined);
+    u.input = n('input_tokens') ?? u.input;
+    u.output = n('output_tokens') ?? u.output;
+    u.cacheWrite = n('cache_creation_input_tokens') ?? u.cacheWrite;
+    u.cacheRead = n('cache_read_input_tokens') ?? u.cacheRead;
+  };
+  const sse = type.includes('text/event-stream');
+  let buf = '';
+  const line = (l: string) => {
+    if (!l.startsWith('data:')) return;
+    try {
+      const ev = JSON.parse(l.slice(5));
+      if (ev.type === 'message_start') { model = ev.message?.model ?? model; take(ev.message?.usage); }
+      else if (ev.type === 'message_delta') take(ev.usage);
+    } catch { /* not JSON: skip */ }
+  };
+  src.on('data', (c: Buffer) => {
+    buf += c.toString('utf8');
+    if (!sse) { if (buf.length > 64 << 20) buf = ''; return; }
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) { line(buf.slice(0, i).trimEnd()); buf = buf.slice(i + 1); }
+  });
+  src.on('error', () => {});
+  src.on('end', () => {
+    if (sse) line(buf.trimEnd());
+    else try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { return; }
+    if (u.input + u.output + u.cacheWrite + u.cacheRead > 0) meter(model, u);
+  });
 }

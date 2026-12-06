@@ -534,7 +534,9 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
   const s = starts.find(b => b.mind === 'full')!;
   assert.deepEqual(s.web, { open: true, domains: [] });
-  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp` } }, 'no token in the box');
+  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` } } },
+    'the box holds only its relay\'s key, never the mind\'s token');
+  assert.notEqual(s.relayKey, 'tok-full');
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);

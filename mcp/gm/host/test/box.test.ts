@@ -9,10 +9,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { boxEnv, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
+import { boxDenyRead, boxEnv, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
 import { allowedBy, buildSpec, mindDirs, quote } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
-import { modelAuth, Relay } from '../src/relay.js';
+import { Meter, weight } from '../src/meter.js';
+import { modelAuth, Relay, type Usage } from '../src/relay.js';
 
 test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', () => {
   const d = mindDirs('/state', 'alex');
@@ -33,21 +34,23 @@ test('web policy: nothing without web, any public host with an empty list, else 
   const narrow = { open: true, domains: ['minecraft.wiki', '*.modrinth.com'] };
   assert.equal(allowedBy(narrow, 'minecraft.wiki'), true);
   assert.equal(allowedBy(narrow, 'cdn.modrinth.com'), true);
+  assert.equal(allowedBy(narrow, 'modrinth.com'), true, '*.modrinth.com covers modrinth.com itself');
+  assert.equal(allowedBy(narrow, 'evilmodrinth.com'), false);
   assert.equal(allowedBy(narrow, 'modrinth.com.evil.net'), false);
   assert.equal(allowedBy(narrow, 'api.anthropic.com'), true, 'the WebFetch preflight host stays');
   assert.equal(allowedBy(narrow, 'example.com'), false);
   assert.equal(quote("it's"), `'it'\\''s'`);
 });
 
-test('a box\'s environment holds no host secret: dummy keys, the relay, its own folders', () => {
+test('a box\'s environment holds no host secret: the relay\'s key, the relay, its own folders', () => {
   process.env.ALMIGHTY_TOKEN = 'host-secret';
   process.env.ANTHROPIC_API_KEY = 'real-key';
   const d = mindDirs('/state', 'alex');
-  const env = boxEnv(defaults(), d, 4100, { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ANTHROPIC_API_KEY: 'real-key', GH_TOKEN: 'x', HOME: '/home/mc' });
+  const env = boxEnv(d, 4100, 'box-key', { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts', ANTHROPIC_API_KEY: 'real-key', GH_TOKEN: 'x', HOME: '/home/mc' });
   delete process.env.ALMIGHTY_TOKEN;
   delete process.env.ANTHROPIC_API_KEY;
-  assert.equal(env.ANTHROPIC_API_KEY, 'relay');
-  assert.equal(env.ALMIGHTY_TOKEN, 'relay');
+  assert.equal(env.ANTHROPIC_API_KEY, 'box-key');
+  assert.equal(env.ALMIGHTY_TOKEN, 'box-key');
   assert.equal(env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:4100');
   assert.equal(env.ALMIGHTY_URL, 'http://127.0.0.1:4100');
   assert.equal(env.GH_TOKEN, undefined);
@@ -56,6 +59,14 @@ test('a box\'s environment holds no host secret: dummy keys, the relay, its own 
   assert.equal(env.CLAUDE_CONFIG_DIR, d.claude);
   assert.equal(env.TMPDIR, d.tmp);
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
+});
+
+test('no box reads the host\'s secrets or the server it serves, wherever they live; the probe checks this same list', () => {
+  const cfg = { ...defaults(), token_file: '/srv/minecraft/config/almighty/token', workspace: { ...defaults().workspace, deny_read: ['/opt/keys'] } };
+  const deny = boxDenyRead(cfg, ['/run/credentials/h/token', '/etc/almighty/host.toml']);
+  for (const p of ['/srv/minecraft', '/run/credentials/h/token', '/etc/almighty/host.toml', '/opt/keys']) assert.ok(deny.includes(p), p);
+  const odd = boxDenyRead({ ...defaults(), token_file: '/run/credentials/h/token' }, []);
+  assert.ok(odd.includes('/run/credentials/h/token'), 'a token file outside a server: the file itself');
 });
 
 test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credential to model calls, dropping the box\'s', async () => {
@@ -70,22 +81,23 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let token = 'tok-1';
-  const relay = await new Relay(upUrl, () => token, modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/` })!).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/` })! }).start();
   const call = async (p: string, headers: Record<string, string>) => {
     const r = await fetch(`http://127.0.0.1:${relay.port}${p}`, { method: 'POST', headers, body: '{"x":1}' });
     return r.text();
   };
-  assert.equal(await call('/mcp', { authorization: 'Bearer forged', 'content-type': 'application/json' }), 'up');
+  const key = relay.key;
+  assert.equal(await call('/mcp', { authorization: `Bearer ${key}`, 'content-type': 'application/json' }), 'up');
   token = 'tok-2';
-  assert.equal(await call('/rpc', {}), 'up');
-  assert.equal(await call('/v1/messages?beta=true', { 'x-api-key': 'relay', authorization: 'Bearer relay', 'anthropic-beta': 'a-1' }), 'up');
+  assert.equal(await call('/rpc', { authorization: `Bearer ${key}` }), 'up');
+  assert.equal(await call('/v1/messages?beta=true', { 'x-api-key': key, 'anthropic-beta': 'a-1' }), 'up');
   assert.equal(seen[0].url, '/mcp');
-  assert.equal(seen[0].headers.authorization, 'Bearer tok-1', 'the forged header is replaced');
+  assert.equal(seen[0].headers.authorization, 'Bearer tok-1', 'the box\'s key is replaced');
   assert.equal(seen[0].body, '{"x":1}');
   assert.equal(seen[1].headers.authorization, 'Bearer tok-2', 'a new token from the mod applies at once');
   assert.equal(seen[2].url, '/v1/messages?beta=true');
   assert.equal(seen[2].headers.authorization, 'Bearer oauth-secret');
-  assert.equal(seen[2].headers['x-api-key'], undefined, 'the box\'s dummy key is dropped');
+  assert.equal(seen[2].headers['x-api-key'], undefined, 'the box\'s key is dropped');
   assert.equal(seen[2].headers['anthropic-beta'], 'a-1,oauth-2025-04-20');
   await relay.close();
   up.close();
@@ -94,19 +106,88 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   assert.deepEqual(modelAuth({ ANTHROPIC_API_KEY: 'k' })!.headers, { 'x-api-key': 'k' });
 });
 
+/** One raw request through the relay: the request line as given (absolute-form included). */
+function raw(port: number, target: string, headers: Record<string, string>): Promise<number> {
+  return new Promise((res, rej) => {
+    const q = http.request({ host: '127.0.0.1', port, method: 'GET', path: target, headers }, r => { r.resume(); res(r.statusCode ?? 0); });
+    q.on('error', rej);
+    q.end();
+  });
+}
+
+test('the relay sends nothing elsewhere: absolute or // targets, other paths, no key, or a spent budget are refused', async () => {
+  let hits = 0;
+  const up = http.createServer((_q, r) => { hits++; r.end('up'); });
+  await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
+  const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
+  let allow = true;
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, allowModel: () => allow }).start();
+  const key = { 'x-api-key': relay.key };
+  assert.equal(await raw(relay.port, `//127.0.0.1:${(up.address() as AddressInfo).port}/v1/messages`, key), 400);
+  assert.equal(await raw(relay.port, `${upUrl}/v1/messages`, key), 400);
+  assert.equal(await raw(relay.port, '/v1/organizations/me', key), 404, 'only the model paths Claude Code uses');
+  assert.equal(await raw(relay.port, '/mcp/../v1/x', key), 404);
+  assert.equal(await raw(relay.port, '/v1/messages', {}), 401, 'another local process without the key');
+  assert.equal(await raw(relay.port, '/mcp', { authorization: 'Bearer wrong' }), 401);
+  assert.equal(hits, 0);
+  allow = false;
+  assert.equal(await raw(relay.port, '/v1/messages', key), 429, 'the hourly budget is spent');
+  assert.equal(await raw(relay.port, '/mcp', key), 200, 'the bridge stays reachable');
+  await relay.close();
+  up.close();
+});
+
+test('the relay meters every model response from the box (JSON and stream), priced at the rates Claude Code reports', async () => {
+  const up = http.createServer(async (q, r) => {
+    for await (const _ of q) { /* drain */ }
+    if (q.headers.accept === 'text/event-stream') {
+      r.writeHead(200, { 'content-type': 'text/event-stream' });
+      r.write('event: message_start\ndata: {"type":"message_start","message":{"model":"m-1","usage":{"input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":1}}}\n\n');
+      r.end('event: message_delta\ndata: {"type":"message_delta","usage":{"output_tokens":20}}\n\n');
+    } else {
+      r.writeHead(200, { 'content-type': 'application/json' });
+      r.end('{"model":"m-2","usage":{"input_tokens":10,"output_tokens":2,"cache_creation_input_tokens":8}}');
+    }
+  });
+  await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
+  const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
+  const got: [string, Usage][] = [];
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
+  for (const accept of ['text/event-stream', 'application/json'])
+    await (await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' })).text();
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(got, [
+    ['m-1', { input: 100, output: 20, cacheWrite: 0, cacheRead: 1000 }],
+    ['m-2', { input: 10, output: 2, cacheWrite: 8, cacheRead: 0 }],
+  ]);
+  await relay.close();
+  up.close();
+  const meter = new Meter();
+  assert.equal(meter.cost('m-1', got[0][1]), 0, 'no rate yet: the count waits');
+  meter.learn({ 'm-1': { inputTokens: 1000, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.004, webSearchRequests: 0, contextWindow: 0, maxOutputTokens: 0 } as never });
+  assert.ok(Math.abs(meter.flush() - weight(got[0][1]) * 0.004 / 1000) < 1e-12, 'what waited is paid at the learnt rate');
+  assert.ok(Math.abs(meter.cost('m-2', got[1][1]) - weight(got[1][1]) * 0.004 / 1000) < 1e-12, 'an unpriced model: the highest rate seen');
+});
+
 test('over the memory cap the largest work process is chosen, never Claude Code or the box itself', () => {
   const procs = [
-    { pid: 1, comm: 'claude', rssKb: 300_000 }, { pid: 2, comm: 'bwrap', rssKb: 2_000 }, { pid: 3, comm: 'node', rssKb: 50_000, runner: true },
-    { pid: 4, comm: 'python3', rssKb: 900_000 }, { pid: 5, comm: 'node', rssKb: 950_000 },
+    { pid: 1, comm: 'claude', rssKb: 300_000, machinery: true }, { pid: 2, comm: 'bwrap', rssKb: 2_000, machinery: true },
+    { pid: 3, comm: 'node', rssKb: 50_000, runner: true }, { pid: 4, comm: 'python3', rssKb: 900_000 }, { pid: 5, comm: 'node', rssKb: 950_000 },
   ];
   assert.equal(overMemory(procs, 4096), undefined);
   assert.equal(overMemory(procs, 1024)?.pid, 4, 'a work process before a shell or node');
   assert.equal(overMemory(procs.filter(p => p.pid !== 4), 1024)?.pid, 5, 'then node, never the runner');
   assert.equal(overMemory(procs.slice(0, 3), 100), undefined, 'nothing of the mind\'s own to end');
+  assert.equal(overMemory([...procs.slice(0, 3), { pid: 6, comm: 'claude', rssKb: 5_000_000 }], 1024)?.pid, 6,
+    'a process that only names itself claude is the mind\'s work');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-disk-'));
   fs.mkdirSync(path.join(dir, 'a'));
-  fs.writeFileSync(path.join(dir, 'a', 'f'), Buffer.alloc(10_000));
+  fs.writeFileSync(path.join(dir, 'a', 'f'), Buffer.alloc(10_000, 1));
   assert.ok(diskBytes(dir) >= 10_000);
+  fs.truncateSync(path.join(dir, 'a', 'f'), 0);
+  fs.writeFileSync(path.join(dir, 'sparse'), '');
+  fs.truncateSync(path.join(dir, 'sparse'), 1 << 30);
+  assert.ok(diskBytes(dir) < 1 << 20, 'a sparse file counts what it holds, not its length');
   fs.rmSync(dir, { recursive: true });
 });
 
@@ -130,12 +211,14 @@ test('a real box, where this machine can build one: the canary holds, and ending
     fs.writeFileSync(file, JSON.stringify(spec));
     const child = startRunner(file, spec.cwd, () => {});
     const until = Date.now() + 15_000;
-    while (!boxProcesses(d.work).some(x => x.comm === 'sleep') && Date.now() < until) await new Promise(r => setTimeout(r, 100));
-    assert.ok(boxProcesses(d.work).some(x => x.comm === 'sleep'), 'the box runs');
+    while (!boxProcesses(d.root).some(x => x.comm === 'sleep') && Date.now() < until) await new Promise(r => setTimeout(r, 100));
+    const procs = boxProcesses(d.root);
+    assert.ok(procs.some(x => x.comm === 'sleep'), 'the box runs');
+    assert.ok(procs.some(x => x.runner) && procs.some(x => x.machinery), 'the runner and bubblewrap are known as such');
     child.kill('SIGKILL');
     const gone = Date.now() + 5000;
-    while (boxProcesses(d.work).length && Date.now() < gone) await new Promise(r => setTimeout(r, 100));
-    assert.deepEqual(boxProcesses(d.work), [], 'nothing survives the mind\'s end');
+    while (boxProcesses(d.root).length && Date.now() < gone) await new Promise(r => setTimeout(r, 100));
+    assert.deepEqual(boxProcesses(d.root), [], 'nothing survives the mind\'s end');
   } finally {
     fs.rmSync(secret, { force: true });
     fs.rmSync(cfg.state_dir, { recursive: true, force: true });

@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { Budget } from './budget.js';
+import { Meter } from './meter.js';
+import type { Usage } from './relay.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
@@ -35,6 +37,8 @@ export interface Boxes {
   reason?: string;
   /** The credential the relays add to model calls. */
   auth?: ModelAuth;
+  /** What no box may read (`boxDenyRead`), the list the probe checked. */
+  denyRead?: string[];
   /** Starts Claude Code in a box (tests replace it). */
   spawner?: (b: BoxStart) => NonNullable<import('@anthropic-ai/claude-agent-sdk').Options['spawnClaudeCodeProcess']>;
 }
@@ -59,6 +63,8 @@ export class Host implements MindEvents {
   private at: Clock;
   /** Each boxed mind's relay (its box's only door), for as long as the mind lives. */
   private relays = new Map<string, Relay>();
+  /** Model spend of the boxes, read at their relays (meter.ts). */
+  private meter = new Meter();
   /** Destinations each box asked for since the last report. */
   private egress = new Map<string, Map<string, EgressCount>>();
   private intervals: NodeJS.Timeout[] = [];
@@ -250,9 +256,8 @@ export class Host implements MindEvents {
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
     void relay?.close();
-    // The workspace lives as long as the mind (FINAL §3.4); its processes end with the process group first.
-    const t = setTimeout(() => { this.timers.delete(t); if (!this.minds.has(name)) this.removeWorkspace(name); }, 3000);
-    this.timers.add(t);
+    // The workspace lives as long as the mind (FINAL §3.4); it goes once the box's last process has ended.
+    this.removeWorkspaceLater(name, 0);
     // A closed mind has nothing left to fence.
     for (const rec of Object.values(this.store.s.stops)) if (rec.stop.mind === name) this.confirmStop(name, rec.stop.stop);
     this.dropWaiting(name);
@@ -432,7 +437,11 @@ export class Host implements MindEvents {
     let relay = this.relays.get(m.name);
     if (!relay) {
       try {
-        relay = await new Relay(this.cfg.url, () => m.info.token, this.boxes.auth!).start();
+        relay = await new Relay({
+          bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
+          meter: (model, u) => this.metered(m, model, u),
+          allowModel: () => !this.budget.exceeded(this.now()),
+        }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
         return;
@@ -444,8 +453,9 @@ export class Host implements MindEvents {
     const spawner = this.boxes.spawner ?? boxSpawner;
     m.start(base, shape, {
       relayPort: relay.port,
+      relayKey: relay.key,
       spawn: spawner({
-        cfg: this.cfg, mind: m.name, relayPort: relay.port,
+        cfg: this.cfg, mind: m.name, relayPort: relay.port, relayKey: relay.key, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
         web: { open: shape.web, domains: this.cfg.workspace.domains },
         onEgress: e => this.countEgress(m.name, e),
       }),
@@ -456,7 +466,6 @@ export class Host implements MindEvents {
 
   private countEgress(mind: string, e: Egress) {
     this.mergeEgress(mind, [{ host: e.host, allowed: e.allowed ? 1 : 0, denied: e.allowed ? 0 : 1 }]);
-    this.store.ev('egress', { mind, host: e.host, port: e.port, allowed: e.allowed });
   }
 
   private mergeEgress(mind: string, counts: EgressCount[]) {
@@ -472,10 +481,11 @@ export class Host implements MindEvents {
   }
 
   /** A closing mind's last destinations, reported before its record goes. */
+  /** A closed mind's last counts (under a minute's worth): the mod has dropped the mind, so they go to the host's log. */
   private flushEgressOnClose(name: string) {
     const counts = [...(this.egress.get(name)?.values() ?? [])];
     this.egress.delete(name);
-    if (counts.length) this.call('report', () => this.api.report(name, [], 0, counts));
+    if (counts.length) this.store.ev('egress', { mind: name, counts, closed: true });
   }
 
   private watchMemory() {
@@ -483,7 +493,7 @@ export class Host implements MindEvents {
     if (cap <= 0) return;
     for (const m of this.minds.values()) {
       if (m.state === 'down' || !m.shape?.boxed) continue;
-      const procs = boxProcesses(mindDirs(this.store.dir, m.name).work);
+      const procs = boxProcesses(mindDirs(this.store.dir, m.name).root);
       const victim = overMemory(procs, cap);
       if (!victim) continue;
       const total = procs.reduce((s, p) => s + p.rssKb, 0);
@@ -514,6 +524,18 @@ export class Host implements MindEvents {
         'from your workspace before anything else.', this.now(), this.at), 'disk') });
       this.pump(m);
     }
+  }
+
+  /** Removes a closed mind's folder once nothing of its box runs (the runner ends the box within 3 s); tries for
+   * a minute, then leaves it to the next start's reconcile. */
+  private removeWorkspaceLater(name: string, tries: number) {
+    const t = setTimeout(() => {
+      this.timers.delete(t);
+      if (this.minds.has(name)) return;
+      if (boxProcesses(mindDirs(this.store.dir, name).root).length && tries < 60) return this.removeWorkspaceLater(name, tries + 1);
+      this.removeWorkspace(name);
+    }, 1000);
+    this.timers.add(t);
   }
 
   private removeWorkspace(name: string) {
@@ -639,6 +661,10 @@ export class Host implements MindEvents {
   private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     const wasOver = this.budget.exceeded(this.now());
+    // A boxed mind's spend is counted at its relay (every call from the box); its result only teaches the meter
+    // the models' rates, and pays for what waited for one.
+    this.meter.learn(r.modelUsage);
+    if (m.shape?.boxed) spendUsd = this.meter.flush();
     if (spendUsd > 0) {
       st.unreported_usd += spendUsd;
       this.budget.add(this.now(), spendUsd);
@@ -649,6 +675,17 @@ export class Host implements MindEvents {
       spend_usd: spendUsd, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
     this.report(m);
+    if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
+  }
+
+  /** One model response through a box's relay: charged to the mind's spend and the owner's hourly budget. */
+  private metered(m: Mind, model: string, u: Usage) {
+    const usd = this.meter.cost(model, u);
+    if (usd <= 0) return;
+    const wasOver = this.budget.exceeded(this.now());
+    this.store.mind(m.name).unreported_usd += usd;
+    this.budget.add(this.now(), usd);
+    this.store.save();
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
   }
 
@@ -715,6 +752,7 @@ export class Host implements MindEvents {
       this.egress.delete(name);
       try {
         await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, egress ? [...egress.values()] : undefined);
+        if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);
         this.store.save();
       } catch (e) {

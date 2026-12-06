@@ -117,19 +117,30 @@ unattended runs.
 
 - **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
   `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. The system
-  is read-only; the host user's home, `state_dir` (every other mind), `[workspace] deny_read` and whatever lies under
-  them are unreadable, except the host's packages, Node, the plugin and `~/.local/bin` (read-only).
+  is read-only; the host user's home, `state_dir` (every other mind), the host's secrets wherever they live (the token
+  file, the host config, systemd's credentials folder), the server the token file belongs to (the folder holding
+  `config/almighty/token`), `[workspace] deny_read` and whatever lies under them are unreadable, except the host's
+  packages, Node, the plugin and `~/.local/bin` (read-only). Name any other secret folder in `deny_read`.
+- **Processes:** the memory watch follows the runner's whole process tree; a box has no process-count limit of its own
+  (the kernel counts processes per user, and every box shares the host's), so the unit's `TasksMax` bounds them all.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
-  to the bridge with the mind's token added; everything else goes to the model API with the host's credential added.
-  The box holds neither: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are dummies the relay replaces. From the shell
+  to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
+  go there with the host's credential added; anything else, an absolute target or a call without the box's key is
+  refused. The box holds neither secret: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are the relay's random key,
+  which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -d '{"method":"status","params":{}}'`, so a 5 MB build
   plan never passes through the model, and every call goes through the gate, the journal and undo as any other.
 - **Network:** the box has no network of its own; everything leaves through the runtime's proxy. The relay is the
   only listed destination. With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
   WebSearch are denied (WebSearch runs at the provider, so only the tool list can stop it).
-- **Egress audit:** each destination a box asks for (allowed or refused) is counted per mind and sent with
-  `host.report {egress: [{host, allowed, denied}]}`; the mod writes it to the audit. Visible, not undone.
+- **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
+  what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
+  report per model (no price table in the host). It counts toward `budget_usd_per_hour`; while that is spent the relay
+  answers model calls with 429.
+- **Egress audit:** each destination a box asks for through the proxy (allowed or refused) is counted per mind and
+  sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
+  mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.
 - **Resources:** the box runs at nice 19, so the server wins the CPU. Memory (`[workspace] mem_mb`, 1 GiB): over it,
   the largest work process (never Claude Code or the box itself) is ended and the mind told. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
@@ -137,16 +148,19 @@ unattended runs.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, `unshare -Ur true`, bubblewrap, socat,
-  ripgrep, a canary box (it must not read the token file, the config or the state file, must not reach another local
-  port, must reach its relay and write its workspace), and a credential the relays can add (an API key, a gateway
+  ripgrep, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
+  state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its
+  workspace), and a credential the relays can add (an API key, a gateway
   token or a `claude setup-token` token; a cloud provider or a bare `claude login` cannot be relayed). Any failure: no
   boxes (table above), with the failed step and its fix.
 
 **Prerequisites without root.** Debian and Ubuntu: `apt-get download bubblewrap socat ripgrep`, then
 `dpkg -x <file>.deb ~/.local/pkg` for each and link `~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin`
 (bubblewrap must not be setuid; the host finds `~/.local/bin` itself). Unprivileged user namespaces are the kernel's
-and the admin's: on Ubuntu 23.10 and later an AppArmor profile for bwrap
-([Claude Code docs](https://code.claude.com/docs/en/sandboxing)), elsewhere `kernel.unprivileged_userns_clone=1`. Where
+and the admin's: on Ubuntu 23.10 and later `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and where the
+`bwrap-userns-restrict` AppArmor profile is loaded, unloading it (`apparmor_parser -R
+/etc/apparmor.d/bwrap-userns-restrict`): it strips the capabilities the runtime's seccomp helper needs inside the box
+([Claude Code docs](https://code.claude.com/docs/en/sandboxing)); elsewhere `kernel.unprivileged_userns_clone=1`. Where
 that cannot be had, run the host on another machine (a VPS or a home PC) and point it at the bridge over TLS.
 
 ## Settings

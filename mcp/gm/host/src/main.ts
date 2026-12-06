@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import os from 'node:os';
-import { probe } from './box.js';
+import { boxDenyRead, probe } from './box.js';
 import { Bridge } from './bridge.js';
 import { authMode, loadConfig, readToken } from './config.js';
 import { serveControl } from './control.js';
@@ -41,7 +41,7 @@ async function main() {
       fix: 'give the host ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token); a box never holds it',
     }];
     const bad = steps.find(s => !s.ok);
-    return { ok: !bad, reason: bad ? `${bad.what}: ${bad.fix}` : undefined, auth: relayAuth, steps };
+    return { ok: !bad, reason: bad ? `${bad.what}: ${bad.fix}` : undefined, auth: relayAuth, steps, denyRead: boxDenyRead(cfg, secrets) };
   };
 
   if (values.check) {

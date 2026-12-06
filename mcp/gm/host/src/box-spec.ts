@@ -53,7 +53,8 @@ export function allowedBy(web: WebPolicy, host: string): boolean {
   const h = host.toLowerCase().replace(/\.$/, '');
   return h === PREFLIGHT_HOST || web.domains.some(d => {
     const p = d.toLowerCase();
-    return p.startsWith('*.') ? h.endsWith(p.slice(1)) : h === p;
+    // `*.example.com` covers example.com itself and every subdomain.
+    return p.startsWith('*.') ? h === p.slice(2) || h.endsWith(p.slice(1)) : h === p;
   });
 }
 

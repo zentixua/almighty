@@ -54,7 +54,9 @@ public final class ScopePaths {
 
     /**
      * {@code name} as an absolute path: absolute when its first part is a root ({@code mind:x/war}), else below
-     * {@code root}. 400 for anything that is not a path of plain names.
+     * {@code root}. 400 for anything that is not a path of plain names. A mind's root is lowercased: mind names are
+     * lowercase ({@code Minds.companionName}), so {@code mind:companion-Pete} names Pete's companion instead of a tree
+     * nobody has.
      */
     public static String resolve(String root, String name) throws RpcException {
         if (name == null || name.isBlank()) throw RpcException.badRequest("name: a scope path (\"war\", \"war/battle\") or an absolute one (\"" + root + "/war\")");
@@ -70,6 +72,8 @@ public final class ScopePaths {
                 throw RpcException.badRequest("name: each part 1 to 32 letters, digits, _ or - (\"war/battle\"), not '" + parts[i] + "'");
             }
         }
-        return absolute ? name : root + "/" + name;
+        if (!absolute) return root + "/" + name;
+        if (parts[0].startsWith("mind:")) parts[0] = parts[0].toLowerCase(java.util.Locale.ROOT);
+        return String.join("/", parts);
     }
 }

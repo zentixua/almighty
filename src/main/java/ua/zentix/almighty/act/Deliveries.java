@@ -191,7 +191,8 @@ public final class Deliveries {
 
     /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/@all}, {@code mind/<n>}, {@code out/<n>}. */
     static Audience audience(String to) throws RpcException {
-        if (to.startsWith("mind/") && NAME.matcher(to.substring(5)).matches()) return new ToMind(to.substring(5));
+        // Mind names are lowercase (Minds.companionName, a rule's deliver): mind/companion-Alex is Alex's companion.
+        if (to.startsWith("mind/") && NAME.matcher(to.substring(5)).matches()) return new ToMind(to.substring(5).toLowerCase(java.util.Locale.ROOT));
         if (to.startsWith("out/") && NAME.matcher(to.substring(4)).matches()) return new ToOut(to.substring(4));
         if (!to.startsWith("to/")) throw RpcException.badRequest("to: to/<player>, to/@a[...], to/@near(x,y,z,r), to/@all, mind/<name> or out/<name>, not " + to);
         String who = to.substring(3);

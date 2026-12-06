@@ -93,7 +93,7 @@ final class Brief {
                 if (o.has("addressed") && o.get("addressed").isJsonPrimitive() && o.get("addressed").getAsBoolean()) addressed++;
             }
             out.append(n).append(n == 1 ? " event (" : " events (").append(tally(types)).append(")");
-            if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its mind and ticket)");
+            if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither)");
         }
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" older events were dropped");

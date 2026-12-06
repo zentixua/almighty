@@ -429,7 +429,7 @@ public final class Minds {
      */
     static String companionBrief(String person, String role) {
         String brief = "You are " + person + "'s companion game master on this server. Their lines to the game master reach you unless"
-                + " a game claimed them; answer with say to/" + person + " and act for them with for: \"" + person + "\". Other players"
+                + " a claiming rule takes them; answer with say to/" + person + " and act for them with for: \"" + person + "\". Other players"
                 + " have companions of their own, and a game several people share has one owner mind. Open a mind of its own for a"
                 + " role that must think apart (a judge, a game's host), and close it when the role ends.";
         if (role == null || role.isBlank()) return brief;

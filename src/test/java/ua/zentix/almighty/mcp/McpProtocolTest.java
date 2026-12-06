@@ -266,7 +266,7 @@ class McpProtocolTest {
         assertEquals(b.answer, JsonParser.parseString(content.get(1).getAsJsonObject().get("text").getAsString()), "the JSON block is the whole result");
         assertFalse(r.has("structuredContent"), "Codex would show only structuredContent and drop the summary and images");
 
-        assertEquals("2 events (1 chat, 1 gm); 1 addressed to the game master (on player/<p> each names its mind and ticket); next after = 8.",
+        assertEquals("2 events (1 chat, 1 gm); 1 addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither); next after = 8.",
                 Brief.of("events", JsonParser.parseString("{\"boot\":\"b\",\"next\":8,\"dropped\":0,\"events\":[{\"type\":\"chat\",\"addressed\":false},"
                         + "{\"type\":\"gm\",\"addressed\":true}]}")));
         assertEquals("No new events; next after = 3.", Brief.of("events", JsonParser.parseString("{\"next\":3,\"events\":[]}")));

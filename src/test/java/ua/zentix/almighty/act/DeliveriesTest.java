@@ -35,6 +35,8 @@ class DeliveriesTest {
             assertEquals(null, Deliveries.personName(notPerson), notPerson);
         }
         assertEquals(new Deliveries.ToMind("scout"), Deliveries.audience("mind/scout"));
+        // Mind names are lowercase, as a rule's deliver and the companion's name are: a capital still reaches the mind.
+        assertEquals(new Deliveries.ToMind("companion-alex"), Deliveries.audience("mind/companion-Alex"));
         assertEquals(new Deliveries.ToOut("log"), Deliveries.audience("out/log"));
         assertEquals(new Deliveries.ToNear(1, 64, -3.5, 16, "minecraft:overworld"), Deliveries.audience("to/@near(1, 64, -3.5, 16)"));
         assertEquals("minecraft:the_nether", ((Deliveries.ToNear) Deliveries.audience("to/@near(0,0,0,8,the_nether)")).dimension());

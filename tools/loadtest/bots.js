@@ -37,7 +37,8 @@ function acts(json) {
     if (!c || typeof c !== 'object') return;
     const ce = c.clickEvent || c.click_event;
     // run_command runs on click; suggest_command fills the chat box and the player sends it with Enter (one click + Enter)
-    if (ce && (ce.action === 'run_command' || ce.action === 'suggest_command'))
+    // vanilla's clickable sender name (suggest "/tell <name> ") is not a GM button (t-c6rp-opus-3 "voted" by /tell)
+    if (ce && (ce.action === 'run_command' || (ce.action === 'suggest_command' && !/^\/(tell|msg|w) \S+ $/.test(ce.value || ce.command || ''))))
       out.push({ cmd: ce.value || ce.command, label: text(c).slice(0, 80), action: ce.action });
     for (const k of ['extra', 'with']) if (Array.isArray(c[k])) c[k].forEach(walk);
   };

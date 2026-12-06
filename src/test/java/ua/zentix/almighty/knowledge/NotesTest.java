@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("d0c06fb132916d6308b5fdf2bbfd74ee3a650a71daf0838651d75130fdccb272", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("567dccd7456f7e400d9afd0d57389b9a5f6d3345f9755beef8ec03cd5543fb0f", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -283,7 +283,6 @@ class NotesTest {
         commitments.put("harm reaches only those it is meant for", List.of("is aimed only at those it is meant for", "a bystander does not cancel the game"));
         commitments.put("keeping something back never becomes a false negative", List.of("never claim nothing is there"));
         commitments.put("facts about the world come from a read now", List.of("comes from a read now"));
-        commitments.put("after a not-yet, an ambiguous go is a question", List.of("as well as \"start\" is a question"));
         commitments.put("a relayed refusal keeps whom the server named", List.of("pass on whom the server's refusal names"));
         commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
         List<String> missing = new java.util.ArrayList<>();

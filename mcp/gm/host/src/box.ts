@@ -295,6 +295,8 @@ interface Proc {
   /** The box's machinery or Claude Code itself, told by the binary it runs (`/proc/<pid>/exe`, which a process cannot
    * rename the way it can its `comm`) from outside the mind's folder. */
   machinery?: boolean;
+  /** Inside the box: a mount namespace other than the host's (the runner and the runtime's bridges run outside). */
+  inside?: boolean;
 }
 
 /** The box's machinery and Claude Code itself: never chosen when memory runs over. */
@@ -323,6 +325,8 @@ export function boxProcesses(root: string, proc = '/proc'): Proc[] {
   }
   const out: Proc[] = [];
   const seen = new Set<number>();
+  let hostNs = '';
+  try { hostNs = fs.readlinkSync('/proc/self/ns/mnt'); } catch { /* no /proc: nothing is known inside */ }
   const visit = (pid: number, runner: boolean) => {
     if (seen.has(pid)) return;
     seen.add(pid);
@@ -333,7 +337,11 @@ export function boxProcesses(root: string, proc = '/proc'): Proc[] {
       let exe = '';
       try { exe = fs.readlinkSync(path.join(proc, String(pid), 'exe')); } catch { /* a kernel thread or gone */ }
       const machinery = MACHINERY.has(path.basename(exe)) && !exe.startsWith(base + path.sep);
-      out.push({ pid, comm, rssKb: rss ? Number(rss[1]) : 0, runner: runner || undefined, machinery: machinery || undefined });
+      let ns = '';
+      try { ns = fs.readlinkSync(path.join(proc, String(pid), 'ns', 'mnt')); } catch { /* gone */ }
+      const inside = !!hostNs && !!ns && ns !== hostNs;
+      out.push({ pid, comm, rssKb: rss ? Number(rss[1]) : 0, runner: runner || undefined, machinery: machinery || undefined,
+        inside: inside || undefined });
     } catch { return; }
     for (const c of children.get(pid) ?? []) visit(c, false);
   };

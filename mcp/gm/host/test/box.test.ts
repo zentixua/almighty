@@ -232,6 +232,8 @@ test('a real box, where this machine can build one: the canary holds, and ending
     const ps = (() => { try { return execFileSync('ps', ['-eo', 'pid,ppid,comm,args'], { encoding: 'utf8' }); } catch { return ''; } })();
     assert.ok(procs.some(x => x.comm === 'sleep'), `the box runs: ${JSON.stringify(procs)} | stderr: ${err.slice(-800)} | ps: ${ps.split('\n').filter(l => /sleep|bwrap|box-run|sh -c/.test(l)).join(' / ').slice(0, 1500)}`);
     assert.ok(procs.some(x => x.runner) && procs.some(x => x.machinery), 'the runner and bubblewrap are known as such');
+    assert.ok(procs.some(x => x.comm === 'sleep' && x.inside) && !procs.some(x => x.runner && x.inside),
+      'what runs in the box is told from the runner and the bridges outside it (its /dev/shm is read through it)');
     child.kill('SIGKILL');
     const gone = Date.now() + 5000;
     while (boxProcesses(d.root).length && Date.now() < gone) await new Promise(r => setTimeout(r, 100));

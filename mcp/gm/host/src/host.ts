@@ -50,6 +50,8 @@ export class Host implements MindEvents {
   private budget: Budget;
   private modelLimitUntil = 0;
   private told = new Set<string>();
+  /** Minds whose box the disk cap stopped: the mod shows it until the box starts again (an empty `host.limit`). */
+  private diskStopped = new Set<string>();
   private recent = new Set<string>();
   private baseText?: string;
   private stopping = false;
@@ -460,6 +462,7 @@ export class Host implements MindEvents {
     }
     if (m.state !== 'starting' || m.closed) return;
     const spawner = this.boxes.spawner ?? boxSpawner;
+    if (this.diskStopped.delete(m.name)) this.call('limit', () => this.api.limit('workspace', m.name));
     m.start(base, shape, {
       relayPort: relay.port,
       relayKey: relay.key,
@@ -509,7 +512,7 @@ export class Host implements MindEvents {
       const procs = boxProcesses(mindDirs(this.store.dir, m.name).root);
       // The box's own /dev/shm is memory no process holds: seen through a box process's root. Over the cap, ending a
       // process frees none of it, so the box stops (and the mind resumes with the notice).
-      const inBox = procs.find(p => !p.runner);
+      const inBox = procs.find(p => p.inside);
       const shmMb = inBox ? Math.round(diskBytes(`/proc/${inBox.pid}/root/dev/shm`) / 1024 / 1024) : 0;
       if (shmMb > cap) {
         this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
@@ -545,6 +548,7 @@ export class Host implements MindEvents {
       m.kill();
       this.tell('workspace', m, `the workspace holds ${mb} MiB, over its cap of ${cap} MiB; the box was stopped`);
       this.told.delete(`workspace:${m.name}`);
+      this.diskStopped.add(m.name);
       m.backlog.push({ kind: 'notice', id: 'disk', msg: noteMessage(hostText(
         `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what you no longer need ` +
         'from your workspace before anything else.', this.now(), this.at), 'disk') });

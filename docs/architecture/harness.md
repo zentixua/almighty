@@ -14,7 +14,7 @@ preset with the base instruction (`file` `notes/almighty/base.md`, front matter 
 brief or base applies at the next start); `settingSources: []`, `permissionMode: dontAsk`, built-ins only `Agent`,
 `TaskStop`, `TaskOutput`, `SendMessage`, `Skill`, with shell, file, web, cron, wake-up, remote trigger, push and
 monitor denied; the plugin loaded by path without its own MCP server (`skipMcpDiscovery`), its skills only, and its
-`worker` subagent (Sonnet, background). A person's line is human input (`priority: next`, `origin: human`); a note
+`worker` subagent (Sonnet at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). `host.ack` when the result naming the message's uuid arrives (`user_message_uuids`;

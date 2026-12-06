@@ -178,7 +178,7 @@ public final class MindMethods {
 
     private static String effort(Args a) throws RpcException {
         String e = a.string("effort", null);
-        if (e != null && !Minds.EFFORTS.contains(e)) throw RpcException.badRequest("effort: low, medium, high or max");
+        if (e != null && !Minds.EFFORTS.contains(e)) throw RpcException.badRequest("effort: low, medium, high, xhigh or max");
         return e;
     }
 

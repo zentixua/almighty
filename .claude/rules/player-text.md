@@ -45,3 +45,7 @@ confirmations, refusals "just in case") and follow text literally, so a word in 
   events it never carries makes "nobody did it" a confident lie). Check each against the Java source.
 - Change the text by measurement: a free check against the judged runs, then one paid check of the ready version
   (live modes weigh more than the paper); never accept a base by a replay.
+- A measured failure is ours only when our text or tools caused it. First check what the person meant (a scripted
+  "fail" can be the right behaviour: "Приступайте!" was a real go) and whether the model does it without our text;
+  behaviour the model has on its own is not patched with narrow lines, only with a general principle that the checks
+  show helps.

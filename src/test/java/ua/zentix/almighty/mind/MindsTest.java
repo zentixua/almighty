@@ -231,4 +231,27 @@ class MindsTest {
         assertTrue(again.get("redelivered").getAsBoolean());
         assertEquals(alex, after.resolveFor("judge", "Alex").person(), "the line still lets it act for Alex");
     }
+
+    /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */
+    @Test
+    void toolOffersWhatTheModAccepts() throws Exception {
+        JsonObject props = null;
+        try (var in = MindsTest.class.getResourceAsStream("/assets/almighty/mcp/tools.json")) {
+            var root = com.google.gson.JsonParser.parseString(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            JsonArray tools = root.isJsonArray() ? root.getAsJsonArray() : root.getAsJsonObject().getAsJsonArray("tools");
+            for (var t : tools) {
+                if (t.getAsJsonObject().get("name").getAsString().equals("mind")) {
+                    props = t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties");
+                }
+            }
+        }
+        assertEquals(Minds.MODELS, set(props.getAsJsonObject("model").getAsJsonArray("enum")));
+        assertEquals(Minds.EFFORTS, set(props.getAsJsonObject("effort").getAsJsonArray("enum")));
+    }
+
+    private static Set<String> set(JsonArray a) {
+        Set<String> out = new java.util.HashSet<>();
+        for (var v : a) out.add(v.getAsString());
+        return out;
+    }
 }

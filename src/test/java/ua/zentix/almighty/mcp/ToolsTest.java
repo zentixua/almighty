@@ -230,6 +230,9 @@ class ToolsTest {
         call("mind", "{\"action\":\"open\",\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}",
                 "mind.open", "{\"name\":\"judge\",\"brief\":\"b\",\"model\":\"sonnet\",\"drop\":[\"file:games/bb\"]}");
         call("mind", "{\"action\":\"set\",\"name\":\"judge\",\"budget_usd\":2}", "mind.set", "{\"name\":\"judge\",\"budget_usd\":2}");
+        call("mind", "{\"action\":\"open\",\"name\":\"judge\",\"brief\":\"b\",\"model\":\"opus\",\"effort\":\"medium\"}",
+                "mind.open", "{\"name\":\"judge\",\"brief\":\"b\",\"model\":\"opus\",\"effort\":\"medium\"}");
+        call("mind", "{\"action\":\"set\",\"name\":\"judge\",\"effort\":\"high\"}", "mind.set", "{\"name\":\"judge\",\"effort\":\"high\"}");
         call("mind", "{\"action\":\"close\",\"name\":\"judge\"}", "mind.close", "{\"name\":\"judge\"}");
         assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"open\",\"name\":\"judge\"}"), "open needs a brief");
         assertThrows(Tools.ToolError.class, () -> route("mind", "{\"action\":\"close\",\"name\":\"judge\",\"brief\":\"b\"}"), "close takes only name");
@@ -251,5 +254,26 @@ class ToolsTest {
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));
         assertTrue(ua.zentix.almighty.Api.readOnly("scopes", new com.google.gson.JsonObject()));
         assertFalse(ua.zentix.almighty.Api.readOnly("scope.use", new com.google.gson.JsonObject()));
+    }
+
+    /** Every parameter a tool's schema offers is one its route takes: an offered parameter is never refused as unknown. */
+    @Test
+    void everyOfferedParameterIsTaken() {
+        for (var t : Tools.list(Profile.FULL)) {
+            JsonObject tool = t.getAsJsonObject();
+            String name = tool.get("name").getAsString();
+            for (String p : tool.getAsJsonObject("inputSchema").getAsJsonObject("properties").keySet()) {
+                JsonObject args = new JsonObject();
+                args.addProperty(p, "x");
+                try {
+                    Tools.route(name, args);
+                } catch (Tools.ToolError | RuntimeException e) {
+                    // A wrong value ("x" for a number) may fail otherwise; only an unknown-parameter refusal counts.
+                    // The tool-wide check (A.allow) says "<tool>: does not take"; an action taking only its own
+                    // arguments ("rule list: does not take name") is a per-action rule, not an unknown parameter.
+                    assertFalse(String.valueOf(e.getMessage()).startsWith(name + ": does not take"), name + " offers " + p + " but refuses it: " + e.getMessage());
+                }
+            }
+        }
     }
 }

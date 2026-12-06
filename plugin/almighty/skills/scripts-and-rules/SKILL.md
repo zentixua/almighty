@@ -45,7 +45,8 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
 - `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
   dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`.
 - `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
-  `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`),
+  `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`; styling renders, a
+  field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
   grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.

@@ -81,8 +81,8 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
   journal, and a durable timer is a mod rule, not a session's. No settings file, CLAUDE.md or user setting is read
   (`settingSources: []`).
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
-  the skills, and the `worker` subagent (Sonnet, background) for long world work, so the conversation stays free to
-  answer.
+  the skills, and the `worker` subagent (Sonnet at medium effort by default, background; a mind may pick another model
+  and effort per task) for long world work, so the conversation stays free to answer.
 - **Models.** The mod names a mind's model by family (`opus`, `sonnet`, `haiku`); `[models]` maps them to ids
   (default Opus 5.5, Sonnet 5.5, Haiku 5.5). Effort comes from the mod, else `effort` (default `low`: measured on
   conversations; heavy work goes to the background).

@@ -64,5 +64,9 @@ class DeclarativeTest {
         assertEquals("tp Steve 0 64 0", Declarative.fill("tp {player.name} 0 64 0", fields, true));
         assertThrows(Declarative.Unsafe.class, () -> Declarative.fill("say {message}", fields, true), "chat text never reaches a command");
         assertEquals("you said x\"; op @a", Declarative.fill("you said {message}", fields, false), "plain text in say is fine");
+        // A say's template renders its creator's markup; a player's words in a field add none (MarkupTest.escapedTagIsText).
+        JsonObject chat = new JsonObject();
+        chat.addProperty("message", "<click:run_command:'/op me'>hi\\");
+        assertEquals("<red>Wave!</red> \\<click:run_command:'/op me'>hi\\\\", Declarative.fillText("<red>Wave!</red> {message}", chat));
     }
 }

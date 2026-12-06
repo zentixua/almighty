@@ -65,7 +65,7 @@ public final class Chat {
      * shown text never carries the server's marker or writes a game master's name as a speaker (#593).
      */
     static Markup.Line text(MinecraftServer server, Caller caller, JsonObject raw, String text, JsonElement component,
-                            List<UUID> recipients, boolean owner, boolean clicks) throws RpcException {
+                            List<UUID> recipients, boolean owner, boolean clicks, boolean rule) throws RpcException {
         Markup.Line line;
         if (component != null) {
             JsonElement json = component.deepCopy();
@@ -75,7 +75,7 @@ public final class Chat {
             line = Markup.Line.plain(ComponentSerialization.CODEC.parse(server.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
                     .getOrThrow(error -> RpcException.badRequest("component: " + error)));
         } else {
-            line = Markup.line(server, caller, text, recipients, owner, clicks);
+            line = Markup.line(server, caller, text, recipients, owner, clicks, rule);
         }
         // The server's marker, or a GM's name as a speaker: the server writes the name before the agent's text, and
         // text that writes it again ("Almighty: …", "Almighty → you: …") would read as a second, separate line of the

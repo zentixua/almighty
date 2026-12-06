@@ -82,10 +82,12 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
 
 test('the mind is started with the protocol\'s token, the base appended, the plugin and the permissions', async () => {
   process.env.ALMIGHTY_TOKEN = 'secret-host-token';
+  process.env.CLAUDE_CODE_EFFORT_LEVEL = 'max';
   const { bridge, claude, stopAll } = await setup({ minds: [info('judge', { model: 'sonnet', effort: 'medium' })] });
   bridge.push(note('judge', 'd1', 'Judge round 1.', { kind: 'mind', name: 'companion-alex' }));
   await waitFor(() => claude.last('judge')?.seen.length === 1, 'note');
   delete process.env.ALMIGHTY_TOKEN;
+  delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
   const o = claude.last('judge').options;
   assert.equal(o.model, 'claude-sonnet-5-5');
   assert.equal(o.effort, 'medium');
@@ -100,6 +102,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.ok(o.allowedTools!.includes('mcp__almighty__*'));
   assert.equal(o.env!.CLAUDE_CODE_HOST_SCHEDULED_RUN, '1');
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
+  assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
   await stopAll();
 });

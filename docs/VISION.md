@@ -1,6 +1,7 @@
 # Almighty product vision
 
-Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
+Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026; wording updated for the session architecture
+(six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged. It replaces the 25-item checklist of 30.11.2026, which is kept in
 [archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
 as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
 
@@ -11,10 +12,19 @@ should do.
 
 ## Design: four layers
 
-1. **Core.** A few levers that reach all the way down: a player's body (a real player at the packet level, works with
-   any mod), commands, code inside the server, reactions to any event ("when X, do Y or wake me to think"), datapacks
-   and resource packs. Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle,
-   reading its state). It never encodes a behaviour or a scenario.
+1. **Core.** Six mechanisms that reach all the way down, every call passing one gate (rights, deny list, pause,
+   journal, audit):
+   - **World**: seeing and changing the game: views, entities, commands, builds, code inside the server, a player's
+     body (a real player at the packet level, works with any mod), datapacks and resource packs.
+   - **Stream**: everything that happens and everything said, as durable streams; who hears what, buttons.
+   - **Rule**: reactions to any event or time ("when X, do Y or wake me to think"), and which conversation a
+     person's line goes to.
+   - **Mind**: a conversation of its own, one per person or activity, opened and closed by the agent.
+   - **File**: settings, rights, roles, memory, agreements, saved games and everything the GM creates, versioned and
+     readable only by whom it concerns.
+   - **Scope**: who owns running work: pause, stop, undo and budget of everything that belongs together.
+   Code written for a specific mod only opens a lever onto that mod's content (driving its vehicle, reading its
+   state). It never encodes a behaviour or a scenario.
 2. **Boundaries.** One rights table: who asks, what, over whom, where, how much, and whether it can be undone. Plus
    undo of the GM's own work. This is code, enforced on the server; no text can get around it.
 3. **Base.** One instruction for every GM and every world: within rights, act at once; do not nag, re-ask or invent
@@ -27,7 +37,7 @@ should do.
 ## Principles
 
 1. **Mechanism, not policy.** Almighty gives the agent a minimal, complete (expressive), orthogonal set of
-   general-purpose primitives (mechanisms: the core levers of layer 1); every game mode and communication mode (a
+   general-purpose primitives (the six mechanisms of layer 1); every game mode and communication mode (a
    nightly omen, help for one player, a war, a build battle, a team chat, an escort squadron) is policy the agent
    composes from them on people's words, the way Claude Code composes any program from Read/Write/Edit/Bash/Grep/Agent and has no "write a website"
    tool. So no tool, setting or architecture part exists for one mode or scenario. Code exists only for what the model
@@ -57,16 +67,18 @@ should do.
 **Goal.** The GM feels like one and the same being and answers equally well however many people play: one, five or a
 hundred.
 
-1. **One being: shared state.** Everything that makes the GM itself (the base, its role, memory, agreements, what was
-   done, where and for whom) lives in the mod. No worker keeps it to itself.
-2. **Many hands: parallel workers.** Each conversation is carried by its own worker with that conversation's full
-   context and the shared state. How many run at once is decided only by budget and hardware.
+1. **One being: shared state.** Everything the GM's conversations share (the base, roles, memory, agreements, files,
+   rights, what was done, where and for whom, running work and who owns it) lives in the mod. A conversation's own
+   history lives in its session; whatever must outlive it goes into the shared state.
+2. **Many hands: parallel conversations.** Each conversation is its own session with that conversation's full context
+   and the shared state, run by a host beside the server. How many run at once is decided only by budget and
+   hardware.
 3. **One world: the mod settles conflicts.** Parallel actions do not break each other: the mod orders what overlaps and
    tells each person what really happened.
-4. **Nothing is lost.** A request lives in the mod until it is answered. If a worker fails, another picks it up and
-   continues from what was already said, so nothing is lost or repeated.
+4. **Nothing is lost.** A request lives in the mod until it is answered. If a session or its host fails, the
+   conversation resumes and continues from what was already said, so nothing is lost or repeated.
 
-There is no ceiling on players from our side: any number in the mod or the runner is either an owner's default or
+There is no ceiling on players from our side: any number in the mod or the host is either an owner's default or
 protection of the server from crashing. The real limits are the owner's budget, the model API's limits, hardware and the
 server's TPS; when one is reached, the player sees which and their place in line, never silence. A load test with bot
 players on every release measures the scale axis of the radar (time to first answer, no lost request, TPS) against the last
@@ -77,7 +89,7 @@ release; "handles N" is a measured figure in the README, not a promise.
 - What Minecraft itself sets: new block, item and entity types exist only from startup, and code on a player's
   computer is reachable only through the optional client part.
 - The mod guarantees rights for actions through its own bridge. A harness's built-in tools (shell, files, web) are
-  isolated by the environment it runs in: our runner does this by default; whoever runs another harness owns that
+  isolated by the environment it runs in: our host gives its sessions none of them by default; whoever runs another harness owns that
   choice, and the docs say so. The right to run code inside the server equals access to the host as the server's user,
   so by default only the owner holds it.
 - Actions in the outside world through the harness are not in the journal.

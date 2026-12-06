@@ -1,6 +1,6 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-07 00:10 UTC
+Updated: 2026-12-07 00:30 UTC
 
 READY-FOR-REAL-RUN: e35f11c48d72e61d75fffb2e2af579fb17d7326a
 
@@ -30,6 +30,9 @@ MISSING for the real-model box run: a claude3 credential the relay can inject, i
 env credentials (relay.ts modelAuth).
 
 ## PRs
+- #624 GM host: the box reaches its proxy whatever the host's TMPDIR (gm-real-run's finding: TMPDIR under home ->
+  every box ECONNRESET to its relay). Real-box test reproduces it without the fix. Review + CI running. Not needed
+  for the real run if it keeps TMPDIR=/tmp/...; a new READY line follows after merge.
 - #623 GM minds: a withheld power says who can allow it (case 5). Reviewer: 1 blocker (dropped power said the owner can allow it) fixed; green CI; MERGED as e35f11c.
 
 ## Blockers

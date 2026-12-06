@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -149,6 +150,22 @@ class ConfirmationsTest {
         // Holding the call's own node is not enough: deciding for others needs almighty.approve (final audit m2).
         assertTrue(c.decide(first, verifiedAdmin, "Member", true, n -> n == Node.BUILD).contains("do not hold"));
         assertNull(c.decide(first, verifiedAdmin, "Admin", true, n -> true));
+    }
+
+    /**
+     * gm-sessions WP7: identical admin asks merge per principal, so two minds of one host agent never share a question
+     * (each hears its own outcome note, Decisions), while the same mind's repeat still merges.
+     */
+    @Test
+    void asksMergePerMind() throws Exception {
+        var a = c.ask(Confirmations.Kind.ADMIN, gm.withMind("companion-alex"), "build", JsonParser.parseString("{\"ops\":[1]}").getAsJsonObject(),
+                null, Node.BUILD, alex, "Alex");
+        var b = c.ask(Confirmations.Kind.ADMIN, gm.withMind("companion-sam"), "build", JsonParser.parseString("{\"ops\":[1]}").getAsJsonObject(),
+                null, Node.BUILD, UUID.randomUUID(), "Sam");
+        assertNotSame(a, b, "another mind's identical call is its own question");
+        var again = c.ask(Confirmations.Kind.ADMIN, gm.withMind("companion-alex"), "build", JsonParser.parseString("{\"ops\":[1]}").getAsJsonObject(),
+                null, Node.BUILD, UUID.randomUUID(), "Bob");
+        assertSame(a, again, "the same mind's repeat merges");
     }
 
     /** G47: an allowed call whose run only opens the next question (a 202, even wrapped) is not told as failed. */

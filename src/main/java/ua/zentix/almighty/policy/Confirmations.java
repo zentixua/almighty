@@ -304,7 +304,7 @@ public final class Confirmations {
         if (kind == Kind.ADMIN) {
             for (Pending p : byId.values()) {
                 if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.shown.equals(shown) && p.method.equals(method)
-                        && p.caller.name().equals(caller.name())) {
+                        && p.caller.principal().equals(caller.principal())) {
                     p.count++;
                     return p;
                 }
@@ -455,12 +455,14 @@ public final class Confirmations {
 
     /**
      * 202 for the agent: the call waits for a person. A mind hears the outcome as a note on its inbox ({@code
-     * Decisions}); another agent polls {@code pending {id}} on {@code /rpc}.
+     * Decisions}); another agent reads the {@code confirmation} event on {@code system}, or polls {@code pending {id}}
+     * on {@code /rpc}. Admin asks merge per principal ({@link Caller#principal}), so two minds of one host agent never
+     * share one question and its note.
      */
     public static RpcException waiting(Pending p, String who) {
         RpcException e = new RpcException(202, "pending", "Waiting for " + who + " to confirm in game: " + p.text
                 + (p.caller.mind() != null ? " (the outcome arrives as a note on mind/" + p.caller.mind() + ")"
-                : " (poll pending {id: \"" + p.id + "\"})"));
+                : " (its outcome: a confirmation event on the stream system; pending {id: \"" + p.id + "\"} on /rpc)"));
         e.detail("id", p.id);
         // Who the agent waits for, in plain words (a player's name, or "an admin"): what it tells the requester.
         e.detail("asking", who);

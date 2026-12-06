@@ -368,7 +368,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     /**
      * {@code file} on {@code settings.toml} (G63, principle 6): the mod's settings in words, with history and undo through
      * the document store beside the file. Read by any agent; written and walked back only when the owner asks (a
-     * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as rule wakes, the
+     * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as the journal's size, the
      * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
      * keep their current values. Both loaders read the file again when it changes.
      */

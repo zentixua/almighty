@@ -161,7 +161,7 @@ public final class GmAuditGameTests {
         try {
             GmGameTests.now(as(gm, STOPPER, "bot.spawn", params("{\"name\":\"%s\",\"pos\":[%d.5,%d,%d.5]}", bot, botAt.getX(), botAt.getY(), botAt.getZ())));
             program = as(gm, STOPPER, "bot.act", params("{\"name\":\"%s\",\"actions\":[{\"wait\":300}],\"wait\":50}", bot));
-            as(gm, STOPPER, "rule.add", params("{\"event\":\"%s\",\"name\":\"stop-rule\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            as(gm, STOPPER, "rule.add", params("{\"on\":\"%s\",\"name\":\"stop-rule\",\"then\":[" + Gt.EMIT + "]}", Gt.BREAK_EVENT)).get(1, java.util.concurrent.TimeUnit.SECONDS);
             as(gm, STOPPER, "build", params("{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0}",
                     from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()));
             for (JsonElement j : gm.jobs().describe()) {

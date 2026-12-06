@@ -109,7 +109,7 @@ public final class GmScopeGameTests {
         String peaceRule = "scope-peace-rule", battleRule = "scope-battle-rule";
         long battleArea = 0, peaceArea = 0;
         try {
-            now(as(gm, a, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT, battleRule));
+            now(as(gm, a, "rule.add", "{\"on\":\"%s\",\"name\":\"%s\",\"then\":[" + Gt.EMIT + "]}", Gt.BREAK_EVENT, battleRule));
             as(gm, a, "build", fill(h, 8, 8, ""));
             Job battleJob = lastBuild(gm, "scope-a");
             check("agent:scope-a/war/battle".equals(battleJob.scope()), "the job joined the current scope: " + battleJob.describe());
@@ -117,7 +117,7 @@ public final class GmScopeGameTests {
             battleArea = now(as(gm, a, "area.prepare", "{\"from\":[%d,%d],\"to\":[%d,%d]}", area.getX(), area.getZ(), area.getX(), area.getZ()))
                     .get("id").getAsLong();
             now(as(gm, a, "scope.open", "{\"name\":\"peace\"}"));
-            now(as(gm, a, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.BREAK_EVENT, peaceRule));
+            now(as(gm, a, "rule.add", "{\"on\":\"%s\",\"name\":\"%s\",\"then\":[" + Gt.EMIT + "]}", Gt.BREAK_EVENT, peaceRule));
             peaceArea = now(as(gm, a, "area.prepare", "{\"from\":[%d,%d],\"to\":[%d,%d]}", area.getX(), area.getZ(), area.getX(), area.getZ()))
                     .get("id").getAsLong();
             JsonObject list = now(as(gm, a, "scopes", "{}"));
@@ -183,7 +183,7 @@ public final class GmScopeGameTests {
         BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
         String name = "scope-pause-rule";
         now(as(gm, p, "scope.open", "{\"name\":\"game\"}"));
-        now(as(gm, p, "rule.add", "{\"event\":\"%s\",\"name\":\"%s\",\"then\":[\"emit\"]}", Gt.JOIN_EVENT, name));
+        now(as(gm, p, "rule.add", "{\"on\":\"%s\",\"name\":\"%s\",\"then\":[" + Gt.EMIT + "]}", Gt.JOIN_EVENT, name));
         now(as(gm, p, "scope.pause", "{\"name\":\"game\"}"));
         as(gm, p, "build", "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0}", at(h, 2, 2, 2));
         Job job = lastBuild(gm, "scope-p");

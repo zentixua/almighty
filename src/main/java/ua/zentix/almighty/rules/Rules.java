@@ -7,15 +7,12 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import net.minecraft.server.MinecraftServer;
-import ua.zentix.almighty.platform.GameEvents;
-import ua.zentix.almighty.platform.GameEvents.Priority;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
-import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.script.Json;
-import ua.zentix.almighty.script.ScriptApi;
+import ua.zentix.almighty.platform.GameEvents;
+import ua.zentix.almighty.platform.GameEvents.Priority;
 import ua.zentix.almighty.script.Scripts;
 
 import java.io.IOException;
@@ -24,55 +21,76 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.UUID;
 
 /**
- * GM rules: reactions to any game-bus event directly on the server, in the same tick. Without a script, event
- * properties enter the feed ({@code emit}); with a script, Groovy receives {@code event}, {@code gm.emit} writes
- * to the feed, and {@code event.canceled = true} cancels cancelable events. A rule disables itself and emits
- * {@code rule.off} on: average time above {@code budget_ms} per tick over the last 20 ticks; one run longer than
- * {@link #runLimitMs} (aborted by the script deadline; the first such abort is only an error);
- * {@value #ERRORS_OFF} consecutive errors; more than {@value #EMITS_PER_SECOND} feed entries in 20 ticks;
- * an event off the server thread. Disabling stops bots controlled by its script ({@code bot.act},
- * {@code bot.send}): programs removed, keys released. Exclude the first run from timing: Groovy links calls then
- * (up to tens of ms). Time is wall-clock: a GC pause during a run counts, so average rather than judging one tick.
- * Everything runs on the server thread except parsing and compilation, which use the bridge thread
- * ({@link #parse}); the rest uses {@code GmServer.onMain}.
+ * GM rules (gm-sessions WP4): the one reactive mechanism. A rule reacts to a stream event (C3), a loader event, a time
+ * or every n ticks ({@link Trigger}), tests {@code when} on the event's fields and runs {@code then} in order
+ * ({@link Declarative}) as its creator, re-checked at every fire ({@link Guard}). Loader events fire in their own
+ * tick; stream events fire on the server thread in the tick after their append ({@link #tick}); times and tick
+ * counts are checked every tick.
+ *
+ * <p>Rules are also the one router of people's lines ({@link #take}): for a line on {@code player/<p>} the claiming
+ * rules that match ({@code claim}, ordered by {@code priority}, ties to the newest) are tried in turn, and the first
+ * whose {@code when} holds and whose actions succeed takes it; non-claiming rules get a copy (as any stream event).
+ * The owner's default route is a claiming rule shipped as a file ({@link RuleFiles}: {@code default-route.json},
+ * priority -1000). Nobody taking a line is the caller's to tell the person (never silent, never double).
+ *
+ * <p>A rule disables itself and appends {@code rule.off} to {@code system} on: average time above {@code budget_ms} per
+ * tick over the last 20 ticks; one script run longer than {@link #runLimitMs}; {@value #ERRORS_OFF} errors in a row; more
+ * than {@value #EMITS_PER_SECOND} script emits in 20 ticks; a loader event off the server thread; its creator's rights
+ * gone. Everything runs on the server thread except parsing and compilation ({@link #parse}, bridge thread).
  */
 public final class Rules {
     private static final Logger LOG = LogUtils.getLogger();
     public static final int ERRORS_OFF = 10;
     static final int EMITS_PER_SECOND = 200;
-    /** Timing and feed-entry counting window, in ticks. */
+    /** Timing and emit counting window, in ticks. */
     static final int WINDOW = 20;
     /** Maximum script text size (one-shot and rule). */
     public static final int MAX_SCRIPT = 64 * 1024;
+    /** Stream events waiting for the next tick beyond this many are dropped (logged): a flood never grows memory. */
+    static final int MAX_PENDING = 20_000;
+    /** Priorities a rule may give itself; the owner's default route is -1000. */
+    static final int MAX_PRIORITY = 100_000;
 
-    private final MinecraftServer server;
-    private final GameEvents bus;
-    private final ua.zentix.almighty.stream.Streams streams;
-    private final Map<String, Object> state;
+    final MinecraftServer server;
+    final GameEvents bus;
+    final ua.zentix.almighty.stream.Streams streams;
+    final Map<String, Object> state;
     private final Path store;
     private final Map<Long, Rule> rules = new LinkedHashMap<>();
+    /** The live rules, highest priority first (ties: newest first); rebuilt when the set changes. */
+    private List<Rule> ordered = List.of();
     /** Saved rules that could not load at startup (scripts disabled, missing event): remain in the file until removed. */
     private final List<JsonObject> unloaded = new ArrayList<>();
     private long next = 1;
     private boolean loading;
     private RuleUndo undoLog;
+    final RuleState ruleState;
+    private final RuleFiles files = new RuleFiles();
+    /** Stream events appended since the last tick, for the rules on streams; any thread adds, the server thread drains. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<JsonObject> pending = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicInteger pendingSize = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean onStreams;
+    private volatile boolean droppedLogged;
 
     /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
-    private java.util.function.BooleanSupplier paused = () -> false;
-
-    private Guard guard = Guard.OPEN;
-    /** Wake histories by rule name and creator (E5.4), kept across a rule's replacement; server thread. */
-    private final Map<String, WakeBudget> wakeBudgets = new java.util.HashMap<>();
-    private java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
+    java.util.function.BooleanSupplier paused = () -> false;
+    Guard guard = Guard.OPEN;
+    java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
+    /** Whether an agent is paused (one agent, or all): its rules do not run meanwhile. */
+    java.util.function.Predicate<String> agentPaused = agent -> false;
+    /** F9 (design 3.5): while the lag guard is on, rules made below the owner pause (the owner's own go on). */
+    java.util.function.BooleanSupplier lagging = () -> false;
+    /** Whether a scope is paused ({@code scope pause}): its rules skip their fires meanwhile. */
+    java.util.function.Predicate<String> scopePaused = s -> false;
+    /** Told the server tick time each fire used, by its rule's scope. */
+    java.util.function.ObjLongConsumer<String> spent = (s, n) -> { };
 
     /** Who rules act for, asked at every fire (GmServer: the gate, zones and claims). */
     public void guard(Guard guard, java.util.function.LongSupplier clockMillis) {
@@ -89,18 +107,44 @@ public final class Rules {
         this.paused = paused;
     }
 
-    /** Whether an agent is paused (one agent, or all): its rules do not run meanwhile. */
-    private java.util.function.Predicate<String> agentPaused = agent -> false;
-
     public void agentPaused(java.util.function.Predicate<String> agentPaused) {
         this.agentPaused = agentPaused;
     }
 
-    /** F9 (design 3.5): while the lag guard is on, rules made below the owner pause (the owner's own go on). */
-    private java.util.function.BooleanSupplier lagging = () -> false;
-
     public void lagging(java.util.function.BooleanSupplier lagging) {
         this.lagging = lagging;
+    }
+
+    public void scopes(java.util.function.Predicate<String> paused, java.util.function.ObjLongConsumer<String> spent) {
+        this.scopePaused = paused;
+        this.spent = spent;
+    }
+
+    public Rules(MinecraftServer server, GameEvents bus, ua.zentix.almighty.stream.Streams streams, Map<String, Object> state, Path store) {
+        this.server = server;
+        this.bus = bus;
+        this.streams = streams;
+        this.state = state;
+        this.store = store;
+        this.ruleState = new RuleState(store == null ? null : store.resolveSibling("rules.state.json"));
+        streams.listen(listener);
+    }
+
+    /** Kept to stop listening at {@link #stop} (a test's copy goes; the streams stay). */
+    private final java.util.function.Consumer<JsonObject> listener = this::appended;
+
+    /** A stream event was appended (any thread): kept for the next tick when a rule listens to streams. */
+    private void appended(JsonObject e) {
+        if (!onStreams) return;
+        if (pendingSize.incrementAndGet() > MAX_PENDING) {
+            pendingSize.decrementAndGet();
+            if (!droppedLogged) {
+                droppedLogged = true;
+                LOG.warn("Almighty rules: more than {} stream events in one tick; the rest are not seen by rules", MAX_PENDING);
+            }
+            return;
+        }
+        pending.add(e);
     }
 
     /**
@@ -112,7 +156,7 @@ public final class Rules {
         JsonArray names = new JsonArray(), bots = new JsonArray();
         for (Rule r : rules.values()) {
             if (r.off != null || r.ownerMade()) continue;
-            names.add(r.spec.name() != null ? r.spec.name() : "#" + r.id);
+            names.add(r.label());
             r.stopDriven("paused while the server lags").forEach(bots::add);
         }
         JsonObject out = new JsonObject();
@@ -127,7 +171,7 @@ public final class Rules {
      * {@code scope undo}). Returns the names (or {@code #id}) removed. Server thread.
      */
     public List<String> removeIn(java.util.function.Predicate<String> in, String reason) {
-        List<String> names = new java.util.ArrayList<>();
+        List<String> names = new ArrayList<>();
         for (Rule r : List.copyOf(rules.values())) {
             if (!in.test(r.spec.creator().scope())) continue;
             r.stopDriven(reason);
@@ -139,27 +183,9 @@ public final class Rules {
 
     /** Live rules by name (or {@code #id}), with the scope each joined (a scope's list). Server thread. */
     public Map<String, String> scoped() {
-        Map<String, String> out = new java.util.LinkedHashMap<>();
+        Map<String, String> out = new LinkedHashMap<>();
         for (Rule r : rules.values()) if (r.off == null && r.spec.creator().scope() != null) out.put(r.label(), r.spec.creator().scope());
         return out;
-    }
-
-    /** Whether a scope is paused ({@code scope pause}): its rules skip their fires meanwhile. */
-    private java.util.function.Predicate<String> scopePaused = s -> false;
-    /** Told the server tick time each fire used, by its rule's scope. */
-    private java.util.function.ObjLongConsumer<String> spent = (s, n) -> { };
-
-    public void scopes(java.util.function.Predicate<String> paused, java.util.function.ObjLongConsumer<String> spent) {
-        this.scopePaused = paused;
-        this.spent = spent;
-    }
-
-    public Rules(MinecraftServer server, GameEvents bus, ua.zentix.almighty.stream.Streams streams, Map<String, Object> state, Path store) {
-        this.server = server;
-        this.bus = bus;
-        this.streams = streams;
-        this.state = state;
-        this.store = store;
     }
 
     /**
@@ -180,20 +206,54 @@ public final class Rules {
     /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
     void reloadPersisted() {
         for (Rule r : List.copyOf(rules.values())) {
-            if (r.spec.persist()) drop(r);
+            if (r.spec.persist() && r.spec.file() == null) drop(r);
         }
         unloaded.clear();
         load();
     }
 
-    /** Parsed rule: original parameters (for persistence), event and script. */
-    public record Spec(JsonObject params, GameEvents.Found event, String code, Scripts.Compiled script, String name, int every,
-                       long limit, Priority priority, boolean canceled, double budgetMs, boolean persist,
-                       Declarative.Decl decl, Declarative.Creator creator, long expires) {
-        /** Whether fires write the event's fields to the feed: no script, and no then or a then with emit. */
+    /**
+     * A parsed rule: its parameters as kept (for persistence and undo), its trigger, actions and limits, who made it and
+     * when it expires; {@code file} names the owner's rule file it came from (null: made by a call).
+     */
+    public record Spec(JsonObject params, Trigger trigger, String name, int every, long limit, int priority, double budgetMs,
+                       boolean persist, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
+        /** {@code on} as kept. */
+        public String on() {
+            return params.get("on").getAsString();
+        }
+
+        /**
+         * Whether fires hand on where players are (G78: a deliver, or a filled say, command or file beyond who): only for
+         * events that carry other players' places (a loader event, {@code game/*}, {@code chat}); people's own lines
+         * and the other streams are filtered by who may read them ({@link Guard#reads}).
+         */
         public boolean writesFields() {
-            // A wake hands the agent who and where (names, UUIDs, places), as emit does.
-            return decl == null ? code == null : decl.emits() || !decl.actions("wake").isEmpty() || decl.fillsFields();
+            return places(trigger, creator) && decl.fillsFields();
+        }
+
+        public boolean scripts() {
+            return decl.scripts();
+        }
+
+        /**
+         * Whether a trigger's events may carry other players' places: a loader event, or a stream pattern whose kind
+         * is a glob or {@code game}, {@code chat} or {@code player} (a glob such as {@code g*} reaches {@code game/...};
+         * a person's own lines, {@code player/<their name>}, are theirs).
+         */
+        static boolean places(Trigger trigger, Declarative.Creator creator) {
+            if (trigger instanceof Trigger.Bus) return true;
+            if (!(trigger instanceof Trigger.Stream s)) return false;
+            String p = s.pattern();
+            int slash = p.indexOf('/');
+            String kind = slash < 0 ? p : p.substring(0, slash);
+            if (kind.indexOf('*') >= 0 || kind.equals("game") || kind.equals("chat")) return true;
+            if (!kind.equals("player")) return false;
+            return creator == null || creator.name() == null || !creator.name().equalsIgnoreCase(s.person() == null ? "" : s.person());
+        }
+
+        void close() {
+            for (Declarative.Action a : decl.then()) if (a.script() != null) a.script().close();
         }
     }
 
@@ -209,15 +269,14 @@ public final class Rules {
 
     /** A saved rule: its creator and expiry come from the file (written by this server). */
     static Spec saved(JsonObject params, long now) throws RpcException {
-        Args a = new Args(params);
         Declarative.Creator creator = Declarative.Creator.from(params.get("creator"));
         // Parsed as the owner would (no TTL computed, no TTL limit): the expiry is the file's, verbatim.
-        Spec s = parse(a, creator, true, now);
+        Spec s = parse(new Args(params), creator, true, now, true);
         long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
-        return new Spec(s.params(), s.event(), s.code(), s.script(), s.name(), s.every(), s.limit(), s.priority(), s.canceled(),
-                s.budgetMs(), s.persist(), s.decl(), creator, expires);
+        return new Spec(s.params(), s.trigger(), s.name(), s.every(), s.limit(), s.priority(), s.budgetMs(), s.persist(), s.claim(), s.decl(),
+                creator, expires, s.file());
     }
 
     /**
@@ -225,65 +284,116 @@ public final class Rules {
      * the server ({@code owner}: no TTL unless {@code ttl_hours}; below owner at most 7 days), never by parameters.
      */
     public static Spec parse(Args a, Declarative.Creator creator, boolean owner, long now) throws RpcException {
+        return parse(a, creator, owner, now, false);
+    }
+
+    private static Spec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
         JsonObject params = new JsonObject();
-        for (String key : List.of("event", "script", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "when", "then", "ttl_hours", "wakes_per_hour")) {
+        for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
+                "claim", "missed", "file")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
-        // One rule lever (E5.1, ADR-5): a script is an action of the declarative rule ("script" in then; alone, or last
-        // when then names no place for it), with when beside it and every action run as the creator in the rule's change.
-        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), a.has("script") && !a.has("then") ? scriptOnly() : a.raw().get("then"));
-        if (a.has("script") && !decl.scripts()) {
-            List<Declarative.Action> then = new java.util.ArrayList<>(decl.then());
-            then.add(new Declarative.Action("script", null, null, null));
-            decl = new Declarative.Decl(decl.when(), List.copyOf(then));
+        Trigger trigger;
+        try {
+            trigger = Trigger.parse(a.string("on"), a.string("missed", null), now,
+                    n -> unchecked(() -> ua.zentix.almighty.platform.Platform.get().events().resolve(n)));
+        } catch (Bad b) {
+            throw b.e;
         }
-        if (decl != null && decl.scripts() && !a.has("script")) throw RpcException.badRequest("then: \"script\" needs the rule's script (script: code)");
+        params.addProperty("on", Trigger.text(trigger, a.string("on")));
+        if (!saved && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
+            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
+        }
+        // One rule lever (E5.1, ADR-5): a script is an action of the declarative rule ({"script": code} in then); the
+        // top-level script runs alone, or last after then.
+        JsonElement then = a.raw().get("then");
+        if (a.has("script")) {
+            JsonArray list = new JsonArray();
+            if (then != null && then.isJsonArray()) list.addAll(then.getAsJsonArray().deepCopy());
+            else if (then != null) list.add(then.deepCopy());
+            JsonObject s = new JsonObject();
+            s.addProperty("script", a.string("script"));
+            list.add(s);
+            then = list;
+        }
+        Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then);
+        if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel stops a loader event; " + params.get("on").getAsString() + " is not one");
+        boolean claim = a.bool("claim", false);
+        if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
+            throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
+        }
         double maxHours = ttlMaxMs() / 3_600_000.0;
         double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
         if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
         if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);
-        GameEvents.Found event = ua.zentix.almighty.platform.Platform.get().events().resolve(a.string("event"));
         String name = a.string("name", null);
-        // A plain token (G22 review): the name reaches players inside the server's own lines (a cancel, whoami), so it may
-        // never carry a line break, a format code or anything that could pose as the server's voice.
+        // A plain token (G22 review): the name reaches players inside the server's own lines (a cancel, whoami, /gm who),
+        // so it may never carry a line break, a format code or anything that could pose as the server's voice.
         if (name != null && !name.matches("[A-Za-z0-9_.:-]{1,64}")) throw RpcException.badRequest("name: 1 to 64 letters, digits, _ . : -");
         int every = a.integer("every", 0, 0, 72_000);
         long limit = a.longValue("limit", 0, 0, 1_000_000_000L);
-        Priority priority;
-        try {
-            priority = Priority.valueOf(a.string("priority", "lowest").toUpperCase(Locale.ROOT));
-        } catch (IllegalArgumentException e) {
-            throw RpcException.badRequest("priority: highest, high, normal, low or lowest");
-        }
-        boolean canceled = a.bool("canceled", false);
+        int priority = a.integer("priority", 0, -MAX_PRIORITY, MAX_PRIORITY);
         // Below owner (plan 4.11) a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
         double budget = a.number("budget_ms", 5, 0.1, 1000);
         if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
-        boolean persist = a.bool("persist", false);
-        // A rule may ask for fewer wakes an hour than the owner allows, never more (E5.4): bounded here, capped by the
-        // owner's value at every fire, so a saved rule still loads after the owner lowers it.
-        if (a.has("wakes_per_hour")) a.integer("wakes_per_hour", 0, 0, 3600);
-        String code = a.string("script", null);
-        Scripts.Compiled script = null;
-        if (code != null) {
-            if (!GmConfig.SCRIPTS_ENABLED.get()) throw scriptsOff();
-            if (code.length() > MAX_SCRIPT) throw RpcException.badRequest("script: at most " + MAX_SCRIPT / 1024 + " KB");
-            try {
-                script = Scripts.compile("rule", code, runLimitMs(budget));
-            } catch (Scripts.CompileError e) {
-                throw RpcException.badRequest("Rule script failed to compile: " + e.getMessage());
+        boolean persist = a.bool("persist", true);
+        String file = a.string("file", null);
+        List<Declarative.Action> actions = new ArrayList<>();
+        try {
+            for (Declarative.Action act : decl.then()) {
+                if (!act.kind().equals("script")) {
+                    actions.add(act);
+                    continue;
+                }
+                if (!GmConfig.SCRIPTS_ENABLED.get()) throw scriptsOff();
+                if (act.text().length() > MAX_SCRIPT) throw RpcException.badRequest("script: at most " + MAX_SCRIPT / 1024 + " KB");
+                try {
+                    actions.add(act.compiled(Scripts.compile("rule", act.text(), runLimitMs(budget))));
+                } catch (Scripts.CompileError e) {
+                    throw RpcException.badRequest("Rule script failed to compile: " + e.getMessage());
+                }
             }
+        } catch (RpcException e) {
+            for (Declarative.Action done : actions) if (done.script() != null) done.script().close();
+            throw e;
         }
-        return new Spec(params, event, code, script, name, every, limit, priority, canceled, budget, persist, decl, creator, expires);
+        if (claim && decl.actions("deliver").size() > 1) {
+            throw RpcException.badRequest("claim: one deliver hands the line on (a person's line has one taker)");
+        }
+        return new Spec(params, trigger, name, every, limit, priority, budget, persist && file == null, claim,
+                new Declarative.Decl(decl.when(), List.copyOf(actions)), creator, expires, file);
     }
 
-    private static com.google.gson.JsonArray scriptOnly() {
-        com.google.gson.JsonArray then = new com.google.gson.JsonArray();
-        then.add("script");
-        return then;
+    private interface Io<T> {
+        T get() throws RpcException;
+    }
+
+    private static <T> T unchecked(Io<T> io) {
+        try {
+            return io.get();
+        } catch (RpcException e) {
+            throw new Bad(e);
+        }
+    }
+
+    private static final class Bad extends RuntimeException {
+        final RpcException e;
+
+        Bad(RpcException e) {
+            super(e.getMessage());
+            this.e = e;
+        }
+    }
+
+    /** The loader's bus priority for a rule's priority: higher runs earlier among the bus's listeners too. */
+    static Priority busPriority(int priority) {
+        if (priority >= 100) return Priority.HIGHEST;
+        if (priority >= 50) return Priority.HIGH;
+        if (priority >= 10) return Priority.NORMAL;
+        if (priority >= 1) return Priority.LOW;
+        return Priority.LOWEST;
     }
 
     /** One-run deadline: the whole window's budget, at least 50 ms and at most 10 s. */
@@ -305,32 +415,39 @@ public final class Rules {
         Rule old = spec.name() == null ? null : byName(spec.name());
         if (old != null && !may.test(old.spec.creator())
                 || old == null && spec.name() != null && !may.test(Declarative.Creator.OWNER) && unloaded.stream().anyMatch(u -> spec.name().equals(savedName(u)))) {
-            if (spec.script() != null) spec.script().close();
+            spec.close();
             throw new RpcException(403, "policy", "A rule named " + spec.name() + " was made for "
                     + (old != null ? old.spec.creator().describe() : "the owner") + ": choose another name");
         }
         int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
         if (old == null && rules.size() >= maxRules) {
-            if (spec.script() != null) spec.script().close();
+            spec.close();
             // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it (G56).
-            throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule.remove)")
+            throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")
                     .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
                     .detail("used", new com.google.gson.JsonPrimitive(rules.size()));
         }
-        Rule rule = new Rule(next, spec);
+        Rule rule = new Rule(this, next, spec);
         try {
             rule.listen();
         } catch (IllegalArgumentException e) {
-            if (spec.script() != null) spec.script().close();
-            throw RpcException.badRequest("The event bus does not accept " + spec.event().name() + ": " + e.getMessage());
+            spec.close();
+            throw RpcException.badRequest("The event bus does not accept " + spec.on() + ": " + e.getMessage());
         }
         next++;
         if (old != null) drop(old);
+        if (spec.trigger() instanceof Trigger.Clock c) {
+            // A rule read back at a restart keeps its next fire time (a time that fell meanwhile is missed); a new one starts now.
+            Long kept = loading || spec.file() != null ? ruleState.next(rule.label()) : null;
+            rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
+            ruleState.next(rule.label(), rule.nextFire);
+        }
         JsonObject savedBefore = spec.name() == null ? null : unloaded.stream().filter(u -> spec.name().equals(savedName(u))).findFirst().orElse(null);
         boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
-        LOG.info("GM: rule #{} on {}{}", rule.id, spec.event().name(), spec.code() == null ? "" : ", script:\n" + spec.code());
-        if (undoLog != null && !loading) {
+        reorder();
+        LOG.info("GM: rule {} on {}", rule.label(), spec.on());
+        if (undoLog != null && !loading && spec.file() == null) {
             undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
@@ -348,7 +465,7 @@ public final class Rules {
         String name = a.has("id") ? null : a.string("name", null);
         if (a.has("id")) rule = rules.get(a.longValue("id", 0, 1, Long.MAX_VALUE));
         else if (name != null) rule = byName(name);
-        else throw RpcException.badRequest("rule.remove: id or name");
+        else throw RpcException.badRequest("rule remove: id or name");
         if (rule == null && name != null && !may.test(Declarative.Creator.OWNER)
                 && unloaded.stream().anyMatch(u -> name.equals(savedName(u)))) {
             throw new RpcException(403, "policy", "A saved rule that did not load is removed by the owner or an admin");
@@ -365,12 +482,15 @@ public final class Rules {
             out.addProperty("removed", name);
             return out;
         }
-        if (rule == null) throw RpcException.notFound("No such rule; the list is in rules");
+        if (rule == null) throw RpcException.notFound("No such rule; rule {action: \"list\"} shows them");
         drop(rule);
-        if (undoLog != null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
+        // An owner's file rule comes back at the next read: people's releases of it stay.
+        if (rule.spec.file() == null) ruleState.forget(rule.label());
+        if (undoLog != null && rule.spec.file() == null) undoLog.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
+        if (rule.spec.file() != null) out.addProperty("note", "an owner's rule file (" + rule.spec.file() + "): it is back when the file changes or the server starts");
         return out;
     }
 
@@ -407,7 +527,7 @@ public final class Rules {
             return null;
         } catch (RpcException | RuntimeException e) {
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
-            if (spec.has("persist") && spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
+            if (!spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
                 JsonObject d = new JsonObject();
                 d.add("spec", spec.deepCopy());
                 d.addProperty("error", e.getMessage());
@@ -437,7 +557,6 @@ public final class Rules {
         return live(spec) != null;
     }
 
-    /** The live rule holding exactly {@code spec}, or null. */
     private Rule live(JsonObject spec) {
         for (Rule r : rules.values()) {
             if (r.spec.params().equals(spec)) return r;
@@ -450,31 +569,242 @@ public final class Rules {
      * player here, for {@code /almighty whoami}. A script rule that cancels by its own code is not known here. Server thread.
      */
     public List<String[]> cancelling() {
-        List<String[]> out = new java.util.ArrayList<>();
+        List<String[]> out = new ArrayList<>();
         for (Rule r : rules.values()) {
-            if (r.off != null || r.spec.decl() == null || !r.spec.decl().cancels()) continue;
-            out.add(new String[] {r.spec.name() != null ? r.spec.name() : "#" + r.id, r.spec.event().name(), r.spec.creator().describe()});
+            if (r.off != null || !r.spec.decl().cancels()) continue;
+            out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe()});
         }
         return out;
     }
 
+    /** Every rule (the owner's view: {@code /almighty}, tests). */
     public JsonArray describe() {
+        return describe(c -> true);
+    }
+
+    /**
+     * The rules a caller sees ({@code rule list}): those {@code mine} accepts (made for them; every rule for an admin),
+     * and every rule that claims people's lines, so a mind can see who routes whose lines. Server thread.
+     */
+    public JsonArray describe(java.util.function.Predicate<Declarative.Creator> mine) {
         JsonArray out = new JsonArray();
-        for (Rule r : rules.values()) out.add(r.describe());
-        for (JsonObject u : unloaded) {
-            JsonObject d = new JsonObject();
-            if (savedName(u) != null) d.addProperty("name", savedName(u));
-            d.addProperty("state", "unloaded");
-            d.add("error", u.get("error"));
-            d.add("spec", u.get("spec"));
-            out.add(d);
+        for (Rule r : ordered) {
+            if (mine.test(r.spec.creator())) out.add(r.describe());
+            else if (r.spec.claim()) out.add(r.brief());
+        }
+        for (Rule r : rules.values()) if (r.off != null && mine.test(r.spec.creator())) out.add(r.describe());
+        if (mine.test(Declarative.Creator.OWNER)) {
+            for (JsonObject u : unloaded) {
+                JsonObject d = new JsonObject();
+                if (savedName(u) != null) d.addProperty("name", savedName(u));
+                d.addProperty("state", "unloaded");
+                d.add("error", u.get("error"));
+                d.add("spec", u.get("spec"));
+                out.add(d);
+            }
         }
         return out;
     }
 
-    /** Saved rules for this world (server startup, server thread): failures go to feed and log; other rules still load. */
+    // ---- people's lines ----------------------------------------------------------------------------------------
+
+    /**
+     * A person's line as a claiming rule hands it on (C4): who, the line's seq on {@code player/<p>}, its ticket, text,
+     * how it came ({@code via}) and where they stood.
+     */
+    public record Line(UUID person, String name, long seq, String ticket, String text, String via, JsonObject where) {}
+
+    /**
+     * Who took a line: the rule (its name or {@code #id}) and the delivery its deliver made (null: it took the line
+     * without handing it to a mind); or nobody ({@code rule} null), with why ({@code nobody}: {@code route} when no
+     * claiming rule matched, {@code host}, {@code mind}, else {@code error}) and the last error.
+     */
+    public record Taken(String rule, String delivery, String mind, String nobody, String error) {}
+
+    /** The claiming rules that may take a line on {@code stream}, in order: highest priority first, ties to the newest. */
+    private List<Rule> claimers(String stream, UUID person) {
+        List<Rule> out = new ArrayList<>();
+        String lower = stream.toLowerCase(java.util.Locale.ROOT);
+        for (Rule r : ordered) {
+            if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (Trigger.bind(s.pattern(), lower) == null) continue;
+            // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
+            if (person != null && r.spec.file() == null && ruleState.released(r.label()).contains(person)) continue;
+            out.add(r);
+        }
+        return out;
+    }
+
+    /** The fields a rule on a stream sees: the event (a copy), the pattern's bindings, and {@code from} on a person's line. */
+    static JsonObject fields(JsonObject event, Map<String, String> bindings) {
+        JsonObject f = event.deepCopy();
+        bindings.forEach((k, v) -> {
+            if (!f.has(k)) f.addProperty(k, v);
+        });
+        String stream = event.get("stream").getAsString();
+        if (stream.startsWith("player/") && !f.has("from") && f.get("player") instanceof com.google.gson.JsonPrimitive p) f.add("from", p);
+        return f;
+    }
+
+    /**
+     * The mind the line on {@code stream} would go to (the first claiming rule whose {@code when} holds: its first
+     * deliver, filled), or null: named on the line before it is appended, so the stream's reader knows whose it is.
+     * {@code event}: the line's fields with {@code stream}. Server thread.
+     */
+    public String target(String stream, JsonObject event, UUID person) {
+        for (Rule r : claimers(stream, person)) {
+            Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
+            JsonObject f = fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(java.util.Locale.ROOT)));
+            if (!Declarative.matches(r.spec.decl().when(), f)) continue;
+            for (Declarative.Action a : r.spec.decl().actions("deliver")) {
+                try {
+                    return Declarative.fill(a.target(), f, true).substring(5).toLowerCase(java.util.Locale.ROOT);
+                } catch (Declarative.Unsafe e) {
+                    return null;
+                }
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /**
+     * The one taker of a person's line (exactly-one-taker invariant, gm-sessions WP4): the claiming rules matching
+     * {@code stream} in order ({@link #claimers}); the first whose {@code when} holds and whose actions all succeed
+     * takes it, its deliver handing the line on with the person's ticket. A claimer whose actions fail passes it to the
+     * next. Nobody: {@link Taken#rule} null, and the caller tells the person. {@code event}: the line as appended.
+     * Server thread.
+     */
+    public Taken take(String stream, JsonObject event, Line line) {
+        String nobody = "route", error = null;
+        for (Rule r : claimers(stream, line.person())) {
+            Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
+            JsonObject f = fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(java.util.Locale.ROOT)));
+            Rule.Fired fired = r.fire(null, f, line);
+            if (fired.done()) return new Taken(r.label(), fired.delivery(), fired.mind(), null, null);
+            if (fired.matched()) {
+                nobody = fired.nobody() != null ? fired.nobody() : "error";
+                error = fired.error();
+            }
+        }
+        return new Taken(null, null, null, nobody, error);
+    }
+
+    /**
+     * The rules that claim a person's lines ({@code /gm who}, a line's {@code touching}), each {@code [rule, on, creator,
+     * priority, "owner" for the owner's rule files else "", the creator's mind or ""]}, highest first;
+     * those the person took their lines back from are left out.
+     */
+    public List<String[]> claiming(UUID person, String name) {
+        List<String[]> out = new ArrayList<>();
+        for (Rule r : claimers("player/" + name, person)) {
+            out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe(), String.valueOf(r.spec.priority()),
+                    r.spec.file() != null ? "owner" : "", r.spec.creator().mind() != null ? r.spec.creator().mind() : ""});
+        }
+        return out;
+    }
+
+    /**
+     * A person takes their lines back from a claiming rule (their consent: always allowed, {@code /gm who}): the rule
+     * no longer claims this person's lines; others' stay as they were. False when no such rule claims them, or it is
+     * the owner's own rule file (the default route): taking a line away from every mind would leave the person unheard,
+     * with nothing to give it back.
+     */
+    public boolean release(String rule, UUID person, String name) {
+        for (Rule r : claimers("player/" + name, person)) {
+            if (!r.label().equals(rule) || r.spec.file() != null) continue;
+            ruleState.release(r.label(), person);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * A person left a game or mind ({@code /gm leave}, WP8's {@code Grants.onLeave}): every claiming rule made in
+     * {@code target} (a scope path) or below it no longer takes their lines, as if they had taken them back
+     * ({@link #release}); rules made elsewhere and other people's lines stay. Repeated calls change nothing more.
+     * Returns how many rules let go. Server thread.
+     */
+    public int left(UUID person, String name, String target) {
+        if (person == null || name == null || target == null) return 0;
+        int n = 0;
+        for (Rule r : claimers("player/" + name, person)) {
+            String scope = r.spec.creator().scope();
+            if (scope == null || !(scope.equals(target) || scope.startsWith(target + "/"))) continue;
+            ruleState.release(r.label(), person);
+            n++;
+        }
+        return n;
+    }
+
+    // ---- the tick ----------------------------------------------------------------------------------------------
+
+    /**
+     * Each server tick: the stream events appended since the last tick to the rules on streams (a person's line only to
+     * rules that do not claim: claims took it at once), times that fell due, and the rules every n ticks. Server thread.
+     */
+    public void tick() {
+        long tick = server.getTickCount();
+        if (pendingSize.get() > 0) {
+            List<JsonObject> events = new ArrayList<>();
+            for (JsonObject e; (e = pending.poll()) != null; ) {
+                pendingSize.decrementAndGet();
+                events.add(e);
+            }
+            droppedLogged = false;
+            events.sort(Comparator.comparingLong(e -> e.get("seq").getAsLong()));
+            for (JsonObject e : events) streamEvent(e);
+        }
+        long now = clockMillis.getAsLong();
+        for (Rule r : List.copyOf(ordered)) {
+            if (r.off != null || !rules.containsKey(r.id)) continue;
+            if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
+            else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
+                JsonObject f = new JsonObject();
+                f.addProperty("type", "tick");
+                f.addProperty("tick", tick);
+                r.fire(null, f, null);
+            }
+        }
+    }
+
+    private void streamEvent(JsonObject e) {
+        String stream = e.get("stream").getAsString();
+        boolean line = stream.startsWith("player/");
+        JsonObject source = e.getAsJsonObject("source");
+        String rule = "rule".equals(source.get("kind").getAsString()) ? source.get("name").getAsString() : null;
+        for (Rule r : List.copyOf(ordered)) {
+            if (r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s) || line && r.spec.claim()) continue;
+            // A rule never hears what it said itself (its rule.error, its line): no loop through its own output.
+            if (r.label().equals(rule) || !rules.containsKey(r.id)) continue;
+            Map<String, String> b = s.match(e);
+            if (b == null) continue;
+            r.fire(null, fields(e, b), null);
+        }
+    }
+
+    private void clock(Rule r, Trigger.Clock c, long now) {
+        Schedule.Due due = c.schedule().due(r.nextFire, now, c.missed());
+        if (due.next() == r.nextFire) return;
+        long scheduled = r.nextFire;
+        r.nextFire = due.next();
+        if (due.next() >= 0) ruleState.next(r.label(), due.next());
+        for (int i = 0; i < due.fires() && r.off == null && rules.containsKey(r.id); i++) {
+            JsonObject f = new JsonObject();
+            f.addProperty("type", "clock");
+            f.addProperty("time", now);
+            f.addProperty("scheduled", java.time.Instant.ofEpochMilli(scheduled).toString());
+            if (due.missed() > 0) f.addProperty("missed", due.missed());
+            r.fire(null, f, null);
+        }
+        if (due.next() < 0 && rules.containsKey(r.id)) r.end("its time has come (" + r.spec.on() + ")");
+    }
+
+    // ---- loading and saving ------------------------------------------------------------------------------------
+
+    /** Saved rules for this world (server startup, server thread): failures go to the stream and log; other rules still load. */
     public void load() {
-        if (!Files.isRegularFile(store)) return;
+        if (store == null || !Files.isRegularFile(store)) return;
         JsonArray saved;
         try {
             saved = JsonParser.parseString(Files.readString(store, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("rules");
@@ -498,8 +828,7 @@ public final class Rules {
                     if (e.isJsonObject() && e.getAsJsonObject().get("unloaded") instanceof com.google.gson.JsonPrimitive why) {
                         throw new IllegalStateException(why.getAsString());
                     }
-                    Spec spec = saved(e.getAsJsonObject(), clockMillis.getAsLong());
-                    add(spec);
+                    add(saved(e.getAsJsonObject(), clockMillis.getAsLong()));
                 } catch (RpcException | RuntimeException ex) {
                     LOG.warn("Saved rule did not load: {}: {}", e, ex.getMessage());
                     JsonObject d = new JsonObject();
@@ -514,10 +843,41 @@ public final class Rules {
         }
     }
 
-    /** Server shutdown: remove rules from the bus (static, so it outlives singleplayer worlds). */
+    /**
+     * The owner's rule files ({@link RuleFiles}), read again when the data or {@code ownerDir} changed (at most every
+     * 2 s): a file's rule is added or replaced as the owner's, one gone from the files is removed. Server thread.
+     */
+    public void files(net.minecraft.server.packs.resources.ResourceManager resources, Path ownerDir, long now) {
+        Map<String, JsonObject> found = files.changed(resources, ownerDir, now);
+        if (found == null) return;
+        for (Rule r : List.copyOf(rules.values())) if (r.spec.file() != null) drop(r);
+        loading = true;
+        try {
+            for (var e : found.entrySet()) {
+                try {
+                    add(parse(new Args(e.getValue()), Declarative.Creator.OWNER, true, now, true));
+                } catch (RpcException | RuntimeException ex) {
+                    LOG.warn("Almighty rules: {} ({}) did not load: {}", e.getKey(), e.getValue().get("file"), ex.getMessage());
+                    JsonObject d = new JsonObject();
+                    d.addProperty("name", e.getKey());
+                    d.add("file", e.getValue().get("file"));
+                    d.addProperty("error", ex.getMessage());
+                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("rule.error", d));
+                }
+            }
+        } finally {
+            loading = false;
+        }
+    }
+
+    /** Server shutdown: remove rules from the bus (static, so it outlives singleplayer worlds), write the rules' state. */
     public void stop() {
         for (Rule r : List.copyOf(rules.values())) r.unlisten();
         rules.clear();
+        ordered = List.of();
+        onStreams = false;
+        streams.unlisten(listener);
+        ruleState.close();
     }
 
     private Rule byName(String name) {
@@ -527,18 +887,35 @@ public final class Rules {
         return null;
     }
 
-    private void drop(Rule rule) {
+    void drop(Rule rule) {
         rule.unlisten();
         rule.driven.clear();
         rules.remove(rule.id);
+        reorder();
+    }
+
+    /** Whether rule {@code id} is still live in the list (a fire may have removed it). */
+    boolean has(long id) {
+        return rules.containsKey(id);
+    }
+
+    private void reorder() {
+        List<Rule> list = new ArrayList<>(rules.values());
+        list.sort(Comparator.comparingInt((Rule r) -> -r.spec.priority()).thenComparingLong(r -> -r.id));
+        ordered = List.copyOf(list);
+        onStreams = list.stream().anyMatch(r -> r.spec.trigger() instanceof Trigger.Stream);
+        if (!onStreams) {
+            pending.clear();
+            pendingSize.set(0);
+        }
     }
 
     private static String savedName(JsonObject unloaded) {
         return ua.zentix.almighty.platform.JsonFields.string(unloaded.getAsJsonObject("spec"), "name");
     }
 
-    private void save() {
-        if (loading) return;
+    void save() {
+        if (loading || store == null) return;
         JsonArray list = new JsonArray();
         for (Rule r : rules.values()) {
             if (r.spec.persist()) list.add(r.spec.params());
@@ -556,373 +933,5 @@ public final class Rules {
                 LOG.error("GM rules could not be saved to {}", store, e);
             }
         });
-    }
-
-    /** One rule: subscription, counters, budget. Fields are server-thread only. */
-    private final class Rule {
-        final long id;
-        final Spec spec;
-        final ScriptApi api;
-        Object listener;
-        String off;
-        long fired, emitted, errors;
-        int errorsInRow;
-
-        long lastRun = Long.MIN_VALUE;
-        /** Counting-window starts (tick number; one window before zero until the first) and error feed reporting. */
-        long timeTick = -WINDOW, timeNanos, emitTick = -WINDOW, lastErrorTick = -WINDOW;
-        int windowEmits;
-        boolean running, warm;
-        volatile boolean wrongThread;
-        /**
-         * Bots controlled by the rule script ({@code act}, {@code send}): disabling the rule stops them.
-         * Exhausting {@code limit} is planned completion: a started program continues and timed keys release themselves.
-         */
-        final Set<Bot> driven = Collections.newSetFromMap(new IdentityHashMap<>());
-
-        Rule(long id, Spec spec) {
-            this.id = id;
-            this.spec = spec;
-            this.api = new ScriptApi(server, true, this::emit);
-        }
-
-        void listen() {
-            listener = bus.subscribe(spec.event(), spec.priority(), spec.canceled(), this::fire);
-        }
-
-        void unlisten() {
-            if (listener != null) bus.unsubscribe(listener);
-            listener = null;
-            if (spec.script() != null) spec.script().close();
-        }
-
-        void fire(Object event) {
-            if (off != null || running) return;
-            // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
-            // too; only the console's and internal rules (no agent) keep running.
-            if (paused.getAsBoolean() && (spec.script() != null || spec.creator().agent() != null)) return;
-            // One agent paused: its rules stop too (the console's and internal rules have no agent).
-            if (spec.creator().agent() != null && agentPaused.test(spec.creator().agent())) return;
-            // Its scope paused (scope pause): skipped until resume.
-            if (scopePaused.test(spec.creator().scope())) return;
-            if (!server.isSameThread()) {
-                if (!wrongThread) {
-                    wrongThread = true;
-                    String thread = Thread.currentThread().getName();
-                    server.execute(() -> turnOff("the event fired outside the server thread (" + thread + "); rules run only on the server thread"));
-                }
-                return;
-            }
-            // Lagging (on a world deciding by effect): rules made below the owner wait until the server catches up (F9).
-            if (lagging.getAsBoolean() && !ownerMade()) return;
-            long tick = server.getTickCount();
-            if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return;
-            if (spec.expires() > 0 && clockMillis.getAsLong() >= spec.expires()) {
-                end("expired (made for " + spec.creator().describe() + "; ttl_hours)");
-                return;
-            }
-            if (tick - timeTick >= WINDOW) {
-                timeTick = tick;
-                timeNanos = 0;
-            }
-            // Everything from here counts toward the budget, a non-matching condition too.
-            long start = System.nanoTime();
-            // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
-            if (!ownerMade()) {
-                String lost = creatorLacks(tick);
-                if (lost != null) {
-                    turnOff(spec.creator().describe() + " may no longer have this rule: " + lost);
-                    return;
-                }
-            }
-            // Players' private messages (and /gm, /almighty) never reach a rule without a script: its output would
-            // put their text in the feed, which the feed itself never shows (FeedListeners.privateCommand).
-            // A script alone is the owner's code; any other action (emit, say, command) could carry the text out.
-            if (spec.script() == null || spec.decl().needsFields()) {
-                String command = bus.command(event);
-                if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(server, command)) return;
-            }
-            JsonObject fields = null;
-            if (spec.decl() != null && !spec.decl().when().isEmpty()) {
-                fields = Json.fields(event);
-                if (!Declarative.matches(spec.decl().when(), fields)) {
-                    if (warm) timeNanos += System.nanoTime() - start;
-                    warm = true;
-                    if (timeNanos > spec.budgetMs() * 1e6 * WINDOW) {
-                        turnOff(String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", timeNanos / 1e6, WINDOW, spec.budgetMs()));
-                    }
-                    return;
-                }
-            }
-            lastRun = tick;
-            running = true;
-            // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
-            Declarative.Creator creator = spec.creator();
-            String label = label();
-            try {
-                if (spec.decl() != null) {
-                    // A script alone reads no fields: they are not built for it (they cost the rule's budget).
-                    JsonObject f = fields != null ? fields : spec.decl().needsFields() ? Json.fields(event) : null;
-                    guard.recorded(creator, label, () -> {
-                        act(event, f, tick);
-                        return null;
-                    });
-                } else {
-                    emit(Json.fields(event));
-                }
-            } finally {
-                running = false;
-                long used = System.nanoTime() - start;
-                if (warm) timeNanos += used;
-                if (spec.creator().scope() != null) spent.accept(spec.creator().scope(), used);
-                warm = true;
-                fired++;
-            }
-            if (off != null) return;
-            if (timeNanos > spec.budgetMs() * 1e6 * WINDOW) {
-                turnOff(String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", timeNanos / 1e6, WINDOW, spec.budgetMs()));
-            } else if (spec.limit() > 0 && fired >= spec.limit()) {
-                end("limit = " + spec.limit() + " reached");
-            }
-        }
-
-        long checkedTick = -WINDOW, checkedChanges = -1;
-        String lacking;
-        boolean ownerChecked, owner;
-
-        /** Whether the rule's creator is the owner now (asked once a second with the rights). */
-        private boolean ownerMade() {
-            if (spec.creator().agent() == null) return true;
-            long tick = server.getTickCount();
-            if (!ownerChecked || tick - checkedTick >= WINDOW || checkedChanges != ua.zentix.almighty.policy.Policies.CHANGES.get()) creatorLacks(tick);
-            return owner;
-        }
-
-        /**
-         * The creator's rights for this rule, cached for one second or until the policy or a role changes (permission
-         * lookups are not free per event; a permission plugin's change is seen within a second).
-         */
-        private String creatorLacks(long tick) {
-            long changes = ua.zentix.almighty.policy.Policies.CHANGES.get();
-            if (ownerChecked && tick - checkedTick < WINDOW && checkedChanges == changes) return lacking;
-            checkedTick = tick;
-            checkedChanges = changes;
-            ownerChecked = true;
-            owner = guard.owner(spec.creator());
-            if (owner) return lacking = null;
-            lacking = guard.lacks(spec.creator(), spec.script() != null ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
-            if (lacking == null && spec.decl() != null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
-            if (lacking == null && spec.writesFields()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
-            return lacking;
-        }
-
-        /** A planned end (limit, expiry): removed from the list and the file. */
-        private void end(String reason) {
-            drop(this);
-            JsonObject d = who();
-            d.addProperty("reason", reason);
-            post("system", "rule.off", d);
-            // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer and no rule
-            // action recorded (E4.3, E5.2), so undoing that call never brings an ended rule back.
-            if (spec.persist()) save();
-        }
-
-        /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). */
-        private void act(Object event, JsonObject fields, long tick) {
-            Declarative.Creator c = spec.creator();
-            Declarative.Action current = null;
-            try {
-                for (Declarative.Action a : spec.decl().then()) {
-                    current = a;
-                    switch (a.kind()) {
-                        case "cancel" -> {
-                            if (!bus.cancellable(event)) throw new IllegalStateException(spec.event().name() + " cannot be canceled");
-                            String why = guard.cancel(c, event);
-                            if (why != null) throw new IllegalStateException("not canceled: " + why);
-                            bus.cancel(event);
-                            guard.canceled(c, event, spec.name() != null ? spec.name() : "#" + id);
-                        }
-                        case "emit" -> emit(fields);
-                        case "say" -> guard.say(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
-                                a.to() == null ? null : Declarative.fill(a.to(), fields, true), a.style());
-                        case "command" -> guard.command(c, event, Declarative.fill(a.text(), fields, true), spec.name() != null ? spec.name() : "#" + id);
-                        case "wake" -> {
-                            // A wake is a model turn the owner pays for: past the hour's budget the rule turns off (E5.4).
-                            int perHour = wakesPerHour();
-                            long now = clockMillis.getAsLong();
-                            WakeBudget wakeBudget = wakeBudget();
-                            if (!wakeBudget.take(now, perHour)) {
-                                turnOff("wake_budget: more than " + perHour + " wakes in an hour (wakes_per_hour)");
-                                return;
-                            }
-                            guard.wake(c, spec.name() != null ? spec.name() : "#" + id, Declarative.fill(a.text(), fields, false),
-                                    Declarative.key(fields), fields, wakeBudget.used(now), perHour);
-                        }
-                        case "script" -> {
-                            // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
-                            // its commands are): the rule's change is partial.
-                            ua.zentix.almighty.audit.Journal.Change ran = ua.zentix.almighty.audit.Journal.current();
-                            if (ran != null) ran.scripted();
-                            // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
-                            if (!script(event, tick)) return;
-                        }
-                        default -> throw new IllegalStateException("unknown action " + a.kind());
-                    }
-                    if (off != null) return;
-                }
-                errorsInRow = 0;
-            } catch (RpcException e) {
-                // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
-                // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-                if (e.details().has(Guard.TURNS_OFF) && current != null && !Declarative.hasFields(current.text())) {
-                    turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
-                } else {
-                    error(e.getMessage(), 0, false, tick);
-                }
-            } catch (Declarative.Unsafe | RuntimeException e) {
-                error(e.getMessage(), 0, false, tick);
-            }
-        }
-
-        /**
-         * This rule's wakes over the last hour, kept by name and creator (E5.4): a rule added again under its name
-         * keeps the count (else re-adding would reset the budget); an unnamed rule's by its id.
-         */
-        private WakeBudget wakeBudget() {
-            Declarative.Creator c = spec.creator();
-            String key = (spec.name() != null ? spec.name() : "#" + id) + "|" + c.agent() + "|" + c.player();
-            return wakeBudgets.computeIfAbsent(key, k -> new WakeBudget());
-        }
-
-        /** The owner's wakes an hour, or the rule's own when it asked for fewer (E5.4). */
-        private int wakesPerHour() {
-            int owner = GmConfig.RULE_WAKES_PER_HOUR.get();
-            JsonElement own = spec.params().get("wakes_per_hour");
-            return own != null && own.isJsonPrimitive() ? Math.min(owner, own.getAsInt()) : owner;
-        }
-
-        /** The rule's script as an action (E5.1), with the bots it drives; false after a failed run (reported). */
-        private boolean script(Object event, long tick) {
-            // Do not retain a departed bot (a new login is a different object) until the rule ends.
-            driven.removeIf(b -> !b.online());
-            Set<Bot> outer = Bot.driving(driven);
-            Scripts.Result r;
-            try {
-                r = Scripts.run(spec.script(), Map.of("event", event, "server", server, "gm", api, "state", state, "rule", id));
-            } finally {
-                Bot.driving(outer);
-                // If disabled mid-run (feed overflow), also stop bots the script began controlling afterward.
-                if (off != null) stopDriven(off);
-            }
-            if (!r.ok()) error(r.message(), r.line(), r.timedOut(), tick);
-            return r.ok();
-        }
-
-        private void error(String message, int line, boolean timedOut, long tick) {
-            errors++;
-            errorsInRow++;
-            if (errorsInRow >= ERRORS_OFF) {
-                turnOff(ERRORS_OFF + " errors in a row, last: " + message + (line > 0 ? " (line " + line + ")" : ""));
-                return;
-            }
-            // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule.
-            if (timedOut && warm) {
-                turnOff(message + " (budget_ms)");
-                return;
-            }
-            // Report an error to the feed at most once per second: frequent events can produce hundreds.
-            if (tick - lastErrorTick < WINDOW) return;
-            lastErrorTick = tick;
-            JsonObject d = who();
-            d.addProperty("error", message);
-            if (line > 0) d.addProperty("line", line);
-            d.addProperty("errors", errors);
-            post("system", "rule.error", d);
-        }
-
-        void emit(JsonElement data) {
-            long tick = server.getTickCount();
-            if (tick - emitTick >= WINDOW) {
-                emitTick = tick;
-                windowEmits = 0;
-            }
-            if (++windowEmits > EMITS_PER_SECOND) {
-                if (off == null) turnOff("more than " + EMITS_PER_SECOND + " feed entries in " + WINDOW + " ticks: narrow the condition or set every");
-                return;
-            }
-            emitted++;
-            JsonObject d = who();
-            d.add("data", data);
-            post("game/emit", "emit", d);
-        }
-
-        /** Disable: unsubscribe from the bus, keep in the list with a reason (visible in rules); a persisted rule loads on restart. */
-        void turnOff(String reason) {
-            if (off != null) return;
-            off = reason;
-            if (listener != null) bus.unsubscribe(listener);
-            listener = null;
-            LOG.warn("GM rule #{} turned off: {}", id, reason);
-            JsonObject d = who();
-            d.addProperty("reason", reason);
-            JsonArray stopped = stopDriven(reason);
-            if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
-            post("system", "rule.off", d);
-        }
-
-        /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */
-        private JsonArray stopDriven(String reason) {
-            JsonArray stopped = new JsonArray();
-            for (Bot bot : driven) {
-                if (!bot.online()) continue;
-                bot.stop("rule " + (spec.name() != null ? "\"" + spec.name() + "\"" : "#" + id) + " turned off: " + reason);
-                stopped.add(bot.name());
-            }
-            driven.clear();
-            return stopped;
-        }
-
-        /** An event of this rule on {@code stream}, its source the rule (C3). */
-        void post(String stream, String type, JsonObject d) {
-            streams.append(stream, ua.zentix.almighty.stream.Streams.Source.rule(spec.name() != null ? spec.name() : "#" + id), ua.zentix.almighty.GmServer.typed(type, d));
-        }
-
-        JsonObject who() {
-            JsonObject d = new JsonObject();
-            d.addProperty("rule", id);
-            if (spec.name() != null) d.addProperty("name", spec.name());
-            return d;
-        }
-
-        /** Its name, else {@code #id}. */
-        String label() {
-            return spec.name() != null ? spec.name() : "#" + id;
-        }
-
-        JsonObject describe() {
-            JsonObject out = who();
-            if (spec.creator().scope() != null) out.addProperty("scope", spec.creator().scope());
-            out.addProperty("event", spec.event().name());
-            out.addProperty("mod", spec.event().mod());
-            out.addProperty("state", off == null ? "on" : "off");
-            if (off != null) out.addProperty("reason", off);
-            out.addProperty("script", spec.code() != null);
-            if (spec.decl() != null) {
-                out.add("when", spec.params().get("when"));
-                out.add("then", spec.params().get("then"));
-            }
-            if (spec.creator().agent() != null) out.addProperty("for", spec.creator().describe());
-            if (spec.expires() > 0) out.addProperty("expires", java.time.Instant.ofEpochMilli(spec.expires()).toString());
-            if (spec.every() > 0) out.addProperty("every", spec.every());
-            if (spec.limit() > 0) out.addProperty("limit", spec.limit());
-            out.addProperty("priority", spec.priority().name().toLowerCase(Locale.ROOT));
-            if (spec.canceled()) out.addProperty("canceled", true);
-            out.addProperty("budget_ms", spec.budgetMs());
-            if (spec.persist()) out.addProperty("persist", true);
-            out.addProperty("fired", fired);
-            out.addProperty("emitted", emitted);
-            out.addProperty("errors", errors);
-            return out;
-        }
     }
 }

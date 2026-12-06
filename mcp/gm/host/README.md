@@ -34,7 +34,9 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
   run (`origin: task-notification / scheduled-trigger`, `priority: "later"`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`),
   never as a person's words. Each carries the envelope the base instruction describes:
   `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind judge · …]`, `[event server
-  restart · …]`, `[host · 10:02:15] …`. The host acks a delivery (`host.ack`) when the result of the turn that read
+  restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when anything does (the mod's
+  `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope mind:raid-host/raid (paused), claim
+  raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the result of the turn that read
   it arrives (a person's line by the uuid the result echoes; a note, whose uuid Claude Code need not echo, by the
   turn that began after it was handed over); a delivery handed over twice (a redelivery while the mind still holds
   it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)

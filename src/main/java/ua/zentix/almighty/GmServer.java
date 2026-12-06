@@ -115,6 +115,8 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.rights.LiveTable rights;
     /** The owner's method defaults ({@code config/almighty/rights/}, E2.3). */
     private final Path rightsDir;
+    /** The owner's rule files, {@code config/almighty/rules/} (the default route among them: {@code rules/RuleFiles}). */
+    private final Path rulesDir;
     private static final java.util.Set<String> PAUSE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove");
     /**
      * What a stopped scope's fence lets through: cleaning up (as a pause does), undo, and moving to another scope; every
@@ -314,6 +316,7 @@ public final class GmServer {
         this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
         this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
+        this.rulesDir = almightyConfig.resolve("rules");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
                 reloads);
         // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
@@ -497,6 +500,8 @@ public final class GmServer {
                 .minds(minds::openedAt);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
+        // WP4: leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
+        grants.onLeave(rules::left);
         // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
@@ -611,21 +616,26 @@ public final class GmServer {
     }
 
     /**
-     * A person's line to the GM's host agent (server thread): routed to the mind that takes it ({@code mind/Router}, by
-     * default the person's companion) and delivered to its inbox (C4), its ticket held for {@code [minds]
-     * ticket_minutes}. Not for a GM bot's lines. Returns the delivery id; null when no mind takes it (the person is told,
-     * never left in silence). {@code mind}: the mind {@link ua.zentix.almighty.mind.Minds#route} chose before the line
-     * was appended (it names it), or null.
+     * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
+     * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
+     * which hands it on with its ticket, held for {@code [minds] ticket_minutes}). Nobody: the person is told, in their
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines.
      */
-    public String heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String mind, String via) {
+    public ua.zentix.almighty.rules.Rules.Taken heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
-        String delivery = mind == null ? null : minds.line(mind, player.getUUID(), name, lineSeq, ticket, text, via, d);
-        if (delivery == null) {
+        JsonObject event = streams.get(lineSeq);
+        ua.zentix.almighty.rules.Rules.Line line = new ua.zentix.almighty.rules.Rules.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
+        ua.zentix.almighty.rules.Rules.Taken taken = event == null ? new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone")
+                : rules.take("player/" + name, event, line);
+        if (taken.rule() == null) {
             status.end(player.getUUID(), true);
-            inbox.noticeAlways(player, "almighty.gm.unheard");
+            inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
+            LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+        } else if (taken.delivery() == null) {
+            status.end(player.getUUID(), true);
         }
-        return delivery;
+        return taken;
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */
@@ -751,6 +761,8 @@ public final class GmServer {
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
         gm.rules.load();
+        // The owner's rules as files (the default route of people's lines among them), the mod's, datapacks', then config's.
+        gm.rules.files(server.getResourceManager(), gm.rulesDir, System.currentTimeMillis());
         // C3: the server stream says the world is up again, and since when it was down (the newest event before now).
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
@@ -834,6 +846,8 @@ public final class GmServer {
         if (server.getTickCount() % 100 == 0) profile();
         ticks.runGmWork(jobs);
         areas.tick(server.getTickCount());
+        // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
+        rules.tick();
         closeRuleChanges(false);
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
@@ -860,6 +874,7 @@ public final class GmServer {
             lifted.tick(this, server.getPlayerList().getPlayers());
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
+            rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
         }
         if (server.getTickCount() % 72_000 == 0) usage.prune();
     }
@@ -988,6 +1003,26 @@ public final class GmServer {
     /** The ownership tree (gm-sessions C2). */
     public ua.zentix.almighty.scope.Scopes scopes() {
         return scopes;
+    }
+
+    /**
+     * What touches {@code person} now, carried on each of their lines handed to mind {@code to} (gm-sessions WP4,
+     * {@link ua.zentix.almighty.mind.Touching}): the claiming rules on their lines (not the owner's default route), the
+     * live scopes serving them and those their live grants reach. Server thread.
+     */
+    public com.google.gson.JsonArray touching(java.util.UUID person, String name, String to) {
+        List<ua.zentix.almighty.mind.Touching.Claim> claims = new java.util.ArrayList<>();
+        for (String[] c : rules.claiming(person, name)) {
+            if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
+        }
+        List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
+        for (String p : scopes.serving(person)) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        if (grants != null) {
+            for (ua.zentix.almighty.policy.Grants.Grant g : grants.of(person)) {
+                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(g.grantee(), scopes.paused(g.grantee())));
+            }
+        }
+        return ua.zentix.almighty.mind.Touching.of(claims, at, to);
     }
 
     public Areas areas() {

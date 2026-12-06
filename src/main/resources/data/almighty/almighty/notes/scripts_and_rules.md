@@ -7,12 +7,12 @@ description: Groovy scripts and event rules in Almighty - what the script variab
 
 `script {code, args?, timeout_ms?}` runs Groovy on the server thread; everything in the game and in any mod is
 reachable (owner only). `script {name, args?}` runs a script the owner approved (`config/almighty/scripts/<name>.groovy`,
-builder and up). `rule {action: "add", event, when?, then? | script?}` reacts to any game event in the same tick,
-without you.
+builder and up). `rule {action: "add", on, when?, then? | script?}` reacts to a stream, a game event, a time or
+ticks, without you.
 
 ## Variables
 `server` (MinecraftServer); `gm`: `gm.command('...')`, `gm.commandAs(entity, '...')`, `gm.emit(data)` (an `emit`
-event in the feed), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`
+event on `game/emit`), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`
 (a mod's own levers, where it has any, are in that mod's note); `state`, a map shared by scripts and rules until the server stops; `args` in a
 script; `event` and `rule` in a rule. Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB,
 Component, BuiltInRegistries...). The returned value comes back as JSON; `println` goes to `output`.
@@ -32,20 +32,32 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
   makes the undo partial. Large block changes belong in `build`.
 
 ## Rules
-- `event`: on NeoForge an event class by short name (`BlockEvent.BreakEvent`, `LivingDamageEvent.Pre`,
-  `CommandEvent`); on Fabric a callback field (`PlayerBlockBreakEvents.BEFORE`, `ServerLivingEntityEvents.ALLOW_DAMAGE`;
-  only callbacks whose neutral answer leaves the game as it is); or `tick`. Find events with
-  `rule {action: "types", query}` or `file {action: "search", path: "catalog/events", query}`.
-- Declarative rules (no Groovy, builder and up): `when` - conditions on the event's fields as a rule without a script
-  reports them, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`, dotted paths
-  (`entity.name`, `pos.1`); `then` - a list of `"cancel"`, `"emit"`, `{"say": "text {path}", "to"?, "style"?}`,
-  `{"command": "..."}`. `{path}` fills say text with any value, but `to` and commands only with plain names, ids and
-  numbers. The rule acts with its creator's rights (the requester of the call, or you unasked), re-checked at every
-  fire; below owner it cancels only where its creator may build and expires after `ttl_hours` (at most 7 days).
-- Without a script, the event's properties go to the feed. `event.canceled = true` cancels a cancellable event; use
-  `priority: "highest"` to forbid something.
-- `every` (ticks), `limit` (runs, then removed), `name` (replaces the rule with that name), `persist` (survives
-  restarts).
-- A rule turns itself off (`rule.off` in the feed, with the reason) when its average time per tick goes over
-  `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, or it writes over 200 feed entries in
-  a second, or when its event fires off the server thread. Bots it drove stop. Fix it and add it again.
+- `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the
+  name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change; `*` globs a
+  part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
+  (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
+  `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
+  `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
+  `missed: skip|once|all` for times that fell while the server was down (default: once for `at`, skip otherwise); or
+  `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
+- `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
+  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`.
+- `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
+  `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `chat`, `out/log`),
+  `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind),
+  `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
+  grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
+- `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
+  this rule delivers it, as the person's own line with their ticket. Among claiming rules the highest priority whose
+  `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's
+  default route (`default-route`, priority -1000) gives it to the person's companion mind; if nothing takes it the
+  person is told nobody is listening and why. A person sees the claims on their lines with `/gm who` and takes their
+  lines back from one; `/gm leave <game>` ends that game's claims on them. Without `claim` a rule gets a copy.
+- The rule acts with its creator's rights as they are at each fire (a refusal turns it off); below owner it cancels
+  only where its creator may build and expires after `ttl_hours` (at most 7 days). Every rule joins your current
+  scope: `scope stop` removes it.
+- `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
+  (survives restarts; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
+- A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
+  `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
+  200 events in a second, or its event fires off the server thread. Bots it drove stop. Fix it and add it again.

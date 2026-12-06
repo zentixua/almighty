@@ -150,13 +150,14 @@ public final class GmInboxGameTests {
             check(!first.get("verified").getAsBoolean(), "an offline (name-derived) UUID is unverified: " + first);
             check(first.has("lang") && first.get("via").getAsString().equals("gm") && first.get("addressed").getAsBoolean(), "fields: " + first);
             check(first.get("agent").getAsString().equals("gm"), "default agent: " + first);
-            check(second.get("agent").getAsString().equals("builder") && second.get("text").getAsString().equals("a tower"), "routed: " + second);
+            // gm-sessions WP4: which mind takes a line is the rules'; "@builder" is plain text to the host agent.
+            check(second.get("agent").getAsString().equals("gm") && second.get("text").getAsString().equals("@builder a tower"), "plain text: " + second);
             check(first.getAsJsonArray("untrusted").toString().contains("text"), "player text marked as data: " + first);
             Tickets.Ticket t = gm.tickets().check(first.get("ticket").getAsString(), "gm");
             check(t.player().equals(offline) && t.seq() == first.get("seq").getAsLong() && !t.verified(), "ticket: " + t);
             try {
-                gm.tickets().check(second.get("ticket").getAsString(), "gm");
-                throw new GameTestAssertException("the builder's ticket worked for gm");
+                gm.tickets().check(second.get("ticket").getAsString(), "builder");
+                throw new GameTestAssertException("gm's ticket worked for builder");
             } catch (RpcException expected) {
                 // Bound to the agent it was minted for.
             }
@@ -467,11 +468,12 @@ public final class GmInboxGameTests {
     }
 
     /**
-     * E7.3 (layer 4: several GMs, each with its own name): names come from policy.toml. "Chaos, …" goes to agent chaos and
-     * "Helper, …" to helper, each line marked named (no handover); the default agent's own words still reach it.
+     * E7.3 with gm-sessions WP4: names come from policy.toml; any agent's name calls the game master ("Chaos, …" is
+     * addressed), but which mind takes the line is the rules' (claims, the default route), never the name: every line
+     * goes to the host agent.
      */
     @GameTest(template = "floor", batch = "gm_inbox_names", timeoutTicks = 100)
-    public static void namesRouteToTheirAgent(GameTestHelper h) throws Exception {
+    public static void anyAgentsNameCallsTheGameMaster(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer a = player(h, "names-a", UUID.randomUUID());
         Policy before = gm.policies().current();
@@ -484,11 +486,9 @@ public final class GmInboxGameTests {
             gm.inbox().chat(a, base(a, "almighty, hi"), "almighty, hi");
             List<JsonObject> events = of(gm, after, "names-a");
             check(events.size() == 3, "three lines: " + events);
-            check(events.get(0).get("agent").getAsString().equals("chaos") && events.get(0).get("via").getAsString().equals("name"),
-                    "Chaos's line is chaos's: " + events.get(0));
-            check(events.get(1).get("agent").getAsString().equals("helper"), "Helper's line is helper's: " + events.get(1));
-            check(events.get(2).get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()),
-                    "the default agent's own words still reach it: " + events.get(2));
+            for (JsonObject e : events) {
+                check(e.get("agent").getAsString().equals(ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get()), "every line is the host's: " + e);
+            }
             check(ua.zentix.almighty.GmConfig.displayName("chaos").equals("Chaos"), "chaos's own name in its lines");
             h.succeed();
         } finally {

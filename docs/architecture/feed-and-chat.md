@@ -29,7 +29,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `lag_guard`),
-  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, `wake`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
+  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
@@ -93,24 +93,26 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   other players' events (`place_hidden`; G71, `GmGateGameTests.playerTextIsMarkedAndFreeCamerasHidePlayers`). `feed/Inbox`
   decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
   `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
-  "алмайти" and its display name; `GmConfig.addressBook`; a line calling another agent by name goes to it, marked
-  `named`, as `/gm @<agent>`; its `say` lines carry its display name, the server's own voice the default agent's;
+  "алмайти" and its display name; `GmConfig.addressBook`; any agent's name calls the game master, and which mind takes the line is the rules'
+  (claims and the default route, [scripts-and-rules](scripts-and-rules.md)), never the name; `/gm @<agent>` is
+  plain text; an agent's `say` lines carry its display name, the server's own voice the default agent's;
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
-  `AddressingTest.namesRouteToTheirAgent`, `GmInboxGameTests.namesRouteToTheirAgent`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
-  (`feed.gm_messages` per hour for `/gm` and named lines, "slow down" from the server, no event; a solo player's or
+  `AddressingTest.anyAgentsNameCallsTheGameMaster`, `GmInboxGameTests.anyAgentsNameCallsTheGameMaster`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  (`feed.gm_messages` per hour for `/gm` lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
-  gets the paused or away notice, as `/gm` and named lines do; a solo player's unaddressed chat stays quiet: it was not
-  meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), routes to one agent
-  (`/gm @<agent> …` when that agent exists, else `feed.default_agent`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
+  gets the paused or away notice, as `/gm` lines do; a solo player's unaddressed chat stays quiet: it was not
+  meant for the GM; `GmInboxGameTests.aConversationLineIsNeverSilent`), never treats a GM bot's chat as addressed (a bot's `/gm` reaches the agent without a ticket), hands the line to
+  `feed.default_agent` (the host; which mind takes it is the rules', `Rules.take`, in the same tick: a line nobody
+  takes is told why, `almighty.gm.nobody.*`) and mints a ticket (`policy/Tickets`: 128 random bits, bound to player UUID, agent and event;
   a line delivered to a mind holds it for `[minds] ticket_minutes` (30, `Tickets.hold`); otherwise, as a chat button's,
   10 minutes from its message, never extended; rights are evaluated live at each call). Addressed events: `addressed`, `via` (gm, name, conversation, alone), `agent`,
   `ticket`; other chat has `addressed: false`. `events {mine: true}` leaves out messages routed to other agents; a
   read records the agent's cursor. Away: the target agent made no call for 60 s, or has neither read the message (`events`) nor had the host take its line to a mind (`feed/AwayTimer`; while the GM host polls it is never away: its holds are told by `feed/Status`) after
-  `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` and named lines, at most once
+  `feed.away_seconds` (30) → the server tells the player (translated; only for `/gm` lines, at most once
   per player in 5 minutes, "paused" counted apart, `feed/Notices`); no bridge (GameTest) → no away replies; with no bridge on a real server (single-player without `bridge.integrated`,
-  the bridge off, refused or its port taken) a `/gm` or named line is told no game master is connected (`almighty.gm.unconnected`, G58). A
-  message routed by default (not `/gm @<agent>`, event field `named`) whose agent is away belongs to the agent
+  the bridge off, refused or its port taken) a `/gm` line is told no game master is connected (`almighty.gm.unconnected`, G58). A
+  message whose agent is away belongs to the agent
   players are routed to now, if the player may reach it (`Inbox.handsOver`): its ticket moves on use
   (`Tickets.Handover`) and `events` shows it with that `agent` and `kept_for` (lead's N6). `identity` in `policy.toml` (auto, mojang,
   proxy, offline) sets which UUIDs count as verified. `timezone` (unset: the machine's) dates audit files and the

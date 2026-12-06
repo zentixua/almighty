@@ -46,6 +46,12 @@ test('envelopes: player, rule, mind, other sources as events; redelivery names w
   const base = { mind: 'm', delivery: 'd7', time: t, text: 'hi' };
   assert.equal(deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, via: 'voice' }, at),
     '[player Alex · via voice · 23:05:09 · delivery d7] hi');
+  // gm-sessions WP4: what touches the person is one short part of the head, omitted when nothing does.
+  assert.equal(deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, via: 'chat', touching: [
+    { kind: 'scope', path: 'mind:raid-host/raid', mind: 'raid-host', state: 'paused' },
+    { kind: 'claim', rule: 'raid-join', mind: 'raid-host', priority: 50 }, { more: 2 }] }, at).split('] ')[0].split(' · ').pop(),
+  'in: scope mind:raid-host/raid (paused), claim raid-join→raid-host, 2 more');
+  assert.ok(!deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, touching: [] }, at).includes('in:'));
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'server', name: 'restart' } }, at),
     '[event server restart · 23:05:09 · delivery d7] hi');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'mind', name: 'judge' }, redelivered: true }, at),

@@ -130,6 +130,9 @@ test('the envelope head reads back: kind, name, delivery, redelivered; a stop li
     { kind: 'rule', name: 'dusk', delivery: 'd9', redelivered: false });
   assert.equal(readHead('[player Alex · via /gm stop · 10:02:15 · stop s4] Turned off.'), null);
   assert.equal(readHead('hello'), null);
+  // A line with what touches its person still reads back (the in: part sits after the delivery id).
+  assert.deepEqual(readHead(deliveryText(line('m', 'd10', 'Alex', { redelivered: true, touching: [{ kind: 'claim', rule: 'r', mind: 'j', priority: 5 }] }), at)),
+    { kind: 'player', name: 'Alex', delivery: 'd10', redelivered: true });
 });
 
 test('stub_claude is off unless set: the host runs Claude Code by default', () => {

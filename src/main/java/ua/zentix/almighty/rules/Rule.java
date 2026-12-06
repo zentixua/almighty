@@ -1,0 +1,448 @@
+package ua.zentix.almighty.rules;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.script.Json;
+import ua.zentix.almighty.script.ScriptApi;
+import ua.zentix.almighty.script.Scripts;
+
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * One live rule of {@link Rules}: its subscription (a loader event), counters, budget and state. A fire checks, in
+ * order: off, pauses (all, its agent, its scope, lag), the thread, {@code every}, expiry, the creator's rights (cached a
+ * second), who may read a stream event, {@code when}; then runs {@code then} inside the rule's journal change. Fields
+ * are server-thread only.
+ */
+final class Rule {
+    private static final Logger LOG = LogUtils.getLogger();
+
+    final Rules rules;
+    final long id;
+    final Rules.Spec spec;
+    final ScriptApi api;
+    Object listener;
+    String off;
+    long fired, emitted, errors;
+    int errorsInRow;
+    /** A clock rule's next fire time (epoch ms; -1: none left). */
+    long nextFire = -1;
+
+    long lastRun = Long.MIN_VALUE;
+    /** Counting-window starts (tick number; one window before zero until the first) and error stream reporting. */
+    long timeTick = -Rules.WINDOW, timeNanos, emitTick = -Rules.WINDOW, lastErrorTick = -Rules.WINDOW;
+    int windowEmits;
+    boolean running, warm;
+    volatile boolean wrongThread;
+    /**
+     * Bots controlled by the rule script ({@code act}, {@code send}): disabling the rule stops them.
+     * Exhausting {@code limit} is planned completion: a started program continues and timed keys release themselves.
+     */
+    final Set<Bot> driven = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    Rule(Rules rules, long id, Rules.Spec spec) {
+        this.rules = rules;
+        this.id = id;
+        this.spec = spec;
+        this.api = new ScriptApi(rules.server, true, this::emit);
+    }
+
+    void listen() {
+        if (spec.trigger() instanceof Trigger.Bus b) {
+            listener = rules.bus.subscribe(b.event(), Rules.busPriority(spec.priority()), false, e -> fire(e, null, null));
+        }
+    }
+
+    void unlisten() {
+        if (listener != null) rules.bus.unsubscribe(listener);
+        listener = null;
+        spec.close();
+    }
+
+    /**
+     * What a fire did: skipped (off, paused, every, rights, not readable), {@code when} did not hold, done (every action
+     * ran), or failed (an action refused or errored: {@code nobody} and {@code error} say why). {@code delivery} and
+     * {@code mind}: what its deliver of a claimed line made.
+     */
+    record Fired(boolean matched, boolean done, String delivery, String mind, String nobody, String error) {
+        static final Fired SKIPPED = new Fired(false, false, null, null, null, null);
+    }
+
+    /** What the current fire's deliver made (a claimed line's delivery) and why one failed; reset at each fire. */
+    private String delivery, deliveredTo, nobody, failure;
+
+    /**
+     * One fire: a loader {@code event} (its fields read when needed), or {@code fields} of a stream event, a time or a
+     * tick count; {@code line}: the person's line this rule claims (null: a copy or no line).
+     */
+    Fired fire(Object event, JsonObject fields, Rules.Line line) {
+        if (off != null || running) return Fired.SKIPPED;
+        Declarative.Creator creator = spec.creator();
+        // Pause of all (hard rule 2, E0.8): scripts stop, and so does every rule an agent made, an owner-floor agent's
+        // too; only the console's, internal and the owner's file rules (no agent) keep running.
+        if (rules.paused.getAsBoolean() && (spec.scripts() || creator.agent() != null)) return Fired.SKIPPED;
+        // One agent paused: its rules stop too (the console's and internal rules have no agent).
+        if (creator.agent() != null && rules.agentPaused.test(creator.agent())) return Fired.SKIPPED;
+        // Its scope paused (scope pause): skipped until resume.
+        if (rules.scopePaused.test(creator.scope())) return Fired.SKIPPED;
+        if (!rules.server.isSameThread()) {
+            if (!wrongThread) {
+                wrongThread = true;
+                String thread = Thread.currentThread().getName();
+                rules.server.execute(() -> turnOff("the event fired outside the server thread (" + thread + "); rules run only on the server thread"));
+            }
+            return Fired.SKIPPED;
+        }
+        // Lagging (on a world deciding by effect): rules made below the owner wait until the server catches up (F9).
+        if (rules.lagging.getAsBoolean() && !ownerMade()) return Fired.SKIPPED;
+        long tick = rules.server.getTickCount();
+        if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
+        if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {
+            end("expired (made for " + creator.describe() + "; ttl_hours)");
+            return Fired.SKIPPED;
+        }
+        if (tick - timeTick >= Rules.WINDOW) {
+            timeTick = tick;
+            timeNanos = 0;
+        }
+        // Everything from here counts toward the budget, a non-matching condition too.
+        long start = System.nanoTime();
+        // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
+        if (!ownerMade()) {
+            String lost = creatorLacks(tick);
+            if (lost != null) {
+                turnOff(creator.describe() + " may no longer have this rule: " + lost);
+                return Fired.SKIPPED;
+            }
+            // A stream event only as the creator could read it with events (C3's reader).
+            if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields)) return Fired.SKIPPED;
+        }
+        if (event != null && (spec.scripts() ? spec.decl().needsFields() : true)) {
+            // Players' private messages (and /gm, /almighty) never reach a rule through a loader's command event: its
+            // actions could carry the text out (FeedListeners.privateCommand); a script alone is the owner's code.
+            String command = rules.bus.command(event);
+            if (command != null && ua.zentix.almighty.feed.FeedListeners.privateCommand(rules.server, command)) return Fired.SKIPPED;
+        }
+        JsonObject f = fields;
+        if (!spec.decl().when().isEmpty()) {
+            if (f == null) f = Json.fields(event);
+            if (!Declarative.matches(spec.decl().when(), f)) {
+                if (warm) timeNanos += System.nanoTime() - start;
+                warm = true;
+                overBudget();
+                return Fired.SKIPPED;
+            }
+        }
+        lastRun = tick;
+        running = true;
+        delivery = deliveredTo = nobody = failure = null;
+        boolean ok = false;
+        try {
+            JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
+            // Every fire records into the rule's journal change (E3.5): a script's writes are undoable too.
+            ok = rules.guard.recorded(creator, label(), () -> act(event, args, line, tick));
+        } finally {
+            running = false;
+            long used = System.nanoTime() - start;
+            if (warm) timeNanos += used;
+            if (creator.scope() != null) rules.spent.accept(creator.scope(), used);
+            warm = true;
+            fired++;
+        }
+        // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
+        // must not get it too (exactly one taker).
+        Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
+        if (off != null) return out;
+        if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) end("limit = " + spec.limit() + " reached");
+        return out;
+    }
+
+    /** Turns the rule off past its budget; true when it did. */
+    private boolean overBudget() {
+        if (timeNanos <= spec.budgetMs() * 1e6 * Rules.WINDOW) return false;
+        turnOff(String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", timeNanos / 1e6, Rules.WINDOW, spec.budgetMs()));
+        return true;
+    }
+
+    long checkedTick = -Rules.WINDOW, checkedChanges = -1;
+    String lacking;
+    boolean ownerChecked, owner;
+
+    /** Whether the rule's creator is the owner now (asked once a second with the rights). */
+    boolean ownerMade() {
+        if (spec.creator().agent() == null) return true;
+        long tick = rules.server.getTickCount();
+        if (!ownerChecked || tick - checkedTick >= Rules.WINDOW || checkedChanges != ua.zentix.almighty.policy.Policies.CHANGES.get()) creatorLacks(tick);
+        return owner;
+    }
+
+    /**
+     * The creator's rights for this rule, cached for one second or until the policy or a role changes (permission
+     * lookups are not free per event; a permission plugin's change is seen within a second).
+     */
+    private String creatorLacks(long tick) {
+        long changes = ua.zentix.almighty.policy.Policies.CHANGES.get();
+        if (ownerChecked && tick - checkedTick < Rules.WINDOW && checkedChanges == changes) return lacking;
+        checkedTick = tick;
+        checkedChanges = changes;
+        ownerChecked = true;
+        Guard guard = rules.guard;
+        owner = guard.owner(spec.creator());
+        if (owner) return lacking = null;
+        lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
+        if (lacking == null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
+        if (lacking == null && spec.writesFields()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
+        if (lacking == null && !spec.decl().actions("file").isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.FILES_WRITE);
+        if (lacking == null && spec.claim()) {
+            String person = ((Trigger.Stream) spec.trigger()).person();
+            if (person == null || spec.creator().name() == null || !person.equalsIgnoreCase(spec.creator().name())) {
+                lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_LINES);
+            }
+        }
+        return lacking;
+    }
+
+    /** A planned end (limit, expiry, a scope's stop, a time that came): removed from the list and the file. */
+    void end(String reason) {
+        rules.drop(this);
+        rules.ruleState.forget(label());
+        JsonObject d = who();
+        d.addProperty("reason", reason);
+        post("system", "rule.off", d);
+        // Bookkeeping, not the act of the call that happened to make it fire: history, no change pointer and no rule
+        // action recorded (E4.3, E5.2), so undoing that call never brings an ended rule back.
+        if (spec.persist()) rules.save();
+    }
+
+    /** Declarative actions, in order; a refused or failed action is a rule error (10 in a row turn it off). True: all ran. */
+    private boolean act(Object event, JsonObject fields, Rules.Line line, long tick) {
+        Declarative.Creator c = spec.creator();
+        Guard guard = rules.guard;
+        Declarative.Action current = null;
+        try {
+            for (Declarative.Action a : spec.decl().then()) {
+                current = a;
+                switch (a.kind()) {
+                    case "cancel" -> {
+                        if (!rules.bus.cancellable(event)) throw new IllegalStateException(spec.on() + " cannot be canceled");
+                        String why = guard.cancel(c, event);
+                        if (why != null) throw new IllegalStateException("not canceled: " + why);
+                        rules.bus.cancel(event);
+                        guard.canceled(c, event, label());
+                    }
+                    case "say" -> guard.say(c, label(), filled(a.deliveries(), fields));
+                    case "command" -> guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
+                    case "deliver" -> {
+                        String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);
+                        String note = a.text() == null ? null : Declarative.fill(a.text(), fields, false);
+                        String d = guard.deliver(c, label(), mind, note, fields, line);
+                        if (line != null && delivery == null) {
+                            delivery = d;
+                            deliveredTo = mind;
+                        }
+                    }
+                    case "file" -> guard.file(c, label(), Declarative.fill(a.target(), fields, true), a.mode(), Declarative.fill(a.text(), fields, false));
+                    case "script" -> {
+                        // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
+                        // its commands are): the rule's change is partial.
+                        ua.zentix.almighty.audit.Journal.Change ran = ua.zentix.almighty.audit.Journal.current();
+                        if (ran != null) ran.scripted();
+                        // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
+                        if (!script(a.script(), event != null ? event : fields, tick)) return false;
+                    }
+                    default -> throw new IllegalStateException("unknown action " + a.kind());
+                }
+                if (off != null) return false;
+            }
+            errorsInRow = 0;
+            return true;
+        } catch (RpcException e) {
+            failure = e.getMessage();
+            JsonObject details = e.details() != null ? e.details() : new JsonObject();
+            if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
+            // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
+            // fields may be refused for what a fire filled in (another player triggered it), which is an error.
+            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text())) {
+                turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
+            } else {
+                error(e.getMessage(), 0, false, tick);
+            }
+        } catch (Declarative.Unsafe | RuntimeException e) {
+            failure = e.getMessage();
+            error(e.getMessage(), 0, false, tick);
+        }
+        return false;
+    }
+
+    /** A say's deliveries with their fields filled: text with any value, the address only with plain names and numbers. */
+    private static JsonArray filled(JsonArray deliveries, JsonObject fields) throws Declarative.Unsafe {
+        JsonArray out = new JsonArray();
+        for (JsonElement d : deliveries) {
+            JsonObject o = d.getAsJsonObject().deepCopy();
+            o.addProperty("to", Declarative.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true));
+            if (o.get("text") instanceof com.google.gson.JsonPrimitive t) {
+                o.addProperty("text", Declarative.fill(t.getAsString(), fields == null ? new JsonObject() : fields, false));
+            }
+            out.add(o);
+        }
+        return out;
+    }
+
+    /** A script action (E5.1), with the bots it drives; false after a failed run (reported). */
+    private boolean script(Scripts.Compiled script, Object event, long tick) {
+        // Do not retain a departed bot (a new login is a different object) until the rule ends.
+        driven.removeIf(b -> !b.online());
+        Set<Bot> outer = Bot.driving(driven);
+        Scripts.Result r;
+        try {
+            Object e = event instanceof JsonObject o ? new com.google.gson.Gson().fromJson(o, Map.class) : event;
+            r = Scripts.run(script, Map.of("event", e == null ? Map.of() : e, "server", rules.server, "gm", api, "state", rules.state, "rule", id));
+        } finally {
+            Bot.driving(outer);
+            // If disabled mid-run (emit overflow), also stop bots the script began controlling afterward.
+            if (off != null) stopDriven(off);
+        }
+        if (!r.ok()) {
+            failure = r.message();
+            error(r.message(), r.line(), r.timedOut(), tick);
+        }
+        return r.ok();
+    }
+
+    private void error(String message, int line, boolean timedOut, long tick) {
+        errors++;
+        errorsInRow++;
+        if (errorsInRow >= Rules.ERRORS_OFF) {
+            turnOff(Rules.ERRORS_OFF + " errors in a row, last: " + message + (line > 0 ? " (line " + line + ")" : ""));
+            return;
+        }
+        // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule.
+        if (timedOut && warm) {
+            turnOff(message + " (budget_ms)");
+            return;
+        }
+        // Report an error at most once per second: frequent events can produce hundreds.
+        if (tick - lastErrorTick < Rules.WINDOW) return;
+        lastErrorTick = tick;
+        JsonObject d = who();
+        d.addProperty("error", message);
+        if (line > 0) d.addProperty("line", line);
+        d.addProperty("errors", errors);
+        post("system", "rule.error", d);
+    }
+
+    /** A script's {@code gm.emit}: a {@code game/emit} event with the rule as its source. */
+    void emit(JsonElement data) {
+        long tick = rules.server.getTickCount();
+        if (tick - emitTick >= Rules.WINDOW) {
+            emitTick = tick;
+            windowEmits = 0;
+        }
+        if (++windowEmits > Rules.EMITS_PER_SECOND) {
+            if (off == null) turnOff("more than " + Rules.EMITS_PER_SECOND + " emits in " + Rules.WINDOW + " ticks: narrow the condition or set every");
+            return;
+        }
+        emitted++;
+        JsonObject d = who();
+        d.add("data", data);
+        post("game/emit", "emit", d);
+    }
+
+    /** Disable: unsubscribe from the bus, keep in the list with a reason (visible in the list); a persisted rule loads on restart. */
+    void turnOff(String reason) {
+        if (off != null) return;
+        off = reason;
+        if (listener != null) rules.bus.unsubscribe(listener);
+        listener = null;
+        LOG.warn("GM rule {} turned off: {}", label(), reason);
+        JsonObject d = who();
+        d.addProperty("reason", reason);
+        JsonArray stopped = stopDriven(reason);
+        if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
+        post("system", "rule.off", d);
+    }
+
+    /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */
+    JsonArray stopDriven(String reason) {
+        JsonArray stopped = new JsonArray();
+        for (Bot bot : driven) {
+            if (!bot.online()) continue;
+            bot.stop("rule " + (spec.name() != null ? "\"" + spec.name() + "\"" : "#" + id) + " turned off: " + reason);
+            stopped.add(bot.name());
+        }
+        driven.clear();
+        return stopped;
+    }
+
+    /** An event of this rule on {@code stream}, its source the rule (C3). */
+    void post(String stream, String type, JsonObject d) {
+        rules.streams.append(stream, ua.zentix.almighty.stream.Streams.Source.rule(label()), ua.zentix.almighty.GmServer.typed(type, d));
+    }
+
+    JsonObject who() {
+        JsonObject d = new JsonObject();
+        d.addProperty("rule", id);
+        if (spec.name() != null) d.addProperty("name", spec.name());
+        if (spec.creator().scope() != null) d.addProperty("scope", spec.creator().scope());
+        return d;
+    }
+
+    /** Its name, else {@code #id}. */
+    String label() {
+        return spec.name() != null ? spec.name() : "#" + id;
+    }
+
+    /** Another creator's claiming rule as anyone sees it (rule list): who claims whose lines, not what it does. */
+    JsonObject brief() {
+        JsonObject out = new JsonObject();
+        if (spec.name() != null) out.addProperty("name", spec.name());
+        out.addProperty("on", spec.on());
+        out.addProperty("claim", true);
+        out.addProperty("priority", spec.priority());
+        out.addProperty("creator", spec.creator().describe());
+        if (spec.file() != null) out.addProperty("file", spec.file());
+        out.addProperty("state", off != null ? "off" : "on");
+        return out;
+    }
+
+    JsonObject describe() {
+        JsonObject out = who();
+        out.addProperty("on", spec.on());
+        if (spec.trigger() instanceof Trigger.Bus b) {
+            out.addProperty("event", b.event().name());
+            out.addProperty("mod", b.event().mod());
+        }
+        out.addProperty("state", off == null ? "on" : "off");
+        if (off != null) out.addProperty("reason", off);
+        out.addProperty("script", spec.scripts());
+        if (spec.params().has("when")) out.add("when", spec.params().get("when"));
+        if (spec.params().has("then")) out.add("then", spec.params().get("then"));
+        if (spec.claim()) {
+            out.addProperty("claim", true);
+            Set<java.util.UUID> back = rules.ruleState.released(label());
+            if (!back.isEmpty()) out.addProperty("released_by", back.size());
+        }
+        out.addProperty("priority", spec.priority());
+        out.addProperty("creator", spec.creator().describe());
+        if (spec.file() != null) out.addProperty("file", spec.file());
+        if (spec.expires() > 0) out.addProperty("expires", java.time.Instant.ofEpochMilli(spec.expires()).toString());
+        if (nextFire >= 0 && spec.trigger() instanceof Trigger.Clock) out.addProperty("next", java.time.Instant.ofEpochMilli(nextFire).toString());
+        if (spec.every() > 0) out.addProperty("every", spec.every());
+        if (spec.limit() > 0) out.addProperty("limit", spec.limit());
+        out.addProperty("budget_ms", spec.budgetMs());
+        if (spec.persist()) out.addProperty("persist", true);
+        out.addProperty("fired", fired);
+        if (emitted > 0) out.addProperty("emitted", emitted);
+        out.addProperty("errors", errors);
+        return out;
+    }
+}

@@ -39,7 +39,6 @@ public final class GmConfig {
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
-    public static final Setting<Integer> RULE_WAKES_PER_HOUR;
     /** The game master's name when policy.toml gives the default agent no {@code display_name} (E7.3). */
     public static final String DEFAULT_NAME = "Almighty";
     public static final Setting<Boolean> RESTART_SUPERVISED;
@@ -134,8 +133,6 @@ public final class GmConfig {
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
-        RULE_WAKES_PER_HOUR = b.integer("wakes_per_hour", 20, 0, 3600, "How many times one rule may wake the game master in an hour (a wake is a model turn, about $0.045 on a",
-                        "new session); past it the rule turns off with reason wake_budget. A rule may ask for fewer (wakes_per_hour), never more; 0: rules cannot wake.");
         b.section("restart");
         RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
                         "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",

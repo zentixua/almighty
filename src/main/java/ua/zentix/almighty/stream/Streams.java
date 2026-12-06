@@ -108,6 +108,8 @@ public final class Streams {
     /** Each stream's events in seq order, by the stream's lowercase name. */
     private final Map<String, Ring> byStream = new HashMap<>();
     private final StreamFiles files;
+    /** Told every appended event after the append (rules: {@code Rules#appended}); must not block or append. */
+    private final java.util.List<java.util.function.Consumer<JsonObject>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final java.util.function.Supplier<Retention> retention;
     private final LongSupplier clock;
     /** The newest event's seq; 0 before the first. Written under the lock, read without it by {@link #caughtUp}. */
@@ -155,6 +157,7 @@ public final class Streams {
      */
     public long append(String stream, Source source, JsonObject fields) {
         if (!validName(stream)) throw new IllegalArgumentException("stream name: " + stream);
+        JsonObject appended;
         lock.lock();
         try {
             JsonObject e = new JsonObject();
@@ -169,10 +172,25 @@ public final class Streams {
             prune();
             if (files != null) files.write(e, first);
             added.signalAll();
-            return seq;
+            appended = e;
         } finally {
             lock.unlock();
         }
+        for (java.util.function.Consumer<JsonObject> l : listeners) l.accept(appended);
+        return appended.get("seq").getAsLong();
+    }
+
+    /**
+     * Tell {@code l} of every event appended from now on, on the appending thread after the append (the event as kept:
+     * a listener copies what it changes). It must only queue: it may run on any thread, a bridge thread included.
+     */
+    public void listen(java.util.function.Consumer<JsonObject> l) {
+        listeners.add(l);
+    }
+
+    /** Stop telling {@code l} (the same instance {@link #listen} was given). */
+    public void unlisten(java.util.function.Consumer<JsonObject> l) {
+        listeners.remove(l);
     }
 
     private void keep(JsonObject e) {

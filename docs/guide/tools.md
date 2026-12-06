@@ -13,7 +13,7 @@ with one-line descriptions; `act` there combines `command`, `build` and `say`.
 | [`command`](#command) | Commands or function lines | yes |
 | [`say`](#say) | Deliver to people and minds | yes |
 | [`script`](#script) | Groovy in the game | yes |
-| [`rule`](#rule) | Reactions to game events | yes |
+| [`rule`](#rule) | Reactions without a model | yes |
 | [`events`](#events) | Read streams | no |
 | [`view`](#view) | Look at the world | no |
 | [`build`](#build) | Build with undo | yes |
@@ -81,25 +81,24 @@ Run Groovy on the server thread, with the whole game and every mod reachable. Us
 
 ## rule
 
-Make the server react to a game event by itself, in the same tick, while you are elsewhere. Use it for anything that must happen every time something occurs: protect blocks, greet players, run an autopilot. action add needs an event - a NeoForge event class ("BlockEvent.BreakEvent"), a Fabric callback ("PlayerBlockBreakEvents.BEFORE") or "tick"; find names with action types - and then when/then (builder and up), a script (Groovy, owner) or both: the script is one more action, "script" in then (alone it is the only action); with none, the event's fields go to the feed, which shows you what when can test. Every rule acts with its creator's rights, re-checked each time it fires, and what its fires change is one undoable change (rule <name> in changes), and below owner expires after ttl_hours (at most 7 days). A rule that runs over its budget_ms, errors 10 times in a row or floods the feed turns itself off and says why (rule.off in the feed), and bots it drove stop. Example: {"action": "add", "name": "keep_ore", "event": "BlockEvent.BreakEvent", "when": {"state": "minecraft:diamond_ore"}, "then": ["cancel"], "ttl_hours": 2}.
+The one reactive mechanism: the server itself does something every time something happens, in the tick, while you are busy, away or gone, with your rights as they are when it fires. on is what it reacts to: any stream (player/<p> or player/* for people's lines to the game master, chat, game/<type> or a loader event class such as "LivingDeathEvent" or a mod's event, out/<name>, file/<path>, system/<kind>, server/restart), time ("clock:at +5m", "clock:at 2026-12-12T20:00 Europe/Warsaw", "clock:every 180s", "clock:cron 0 20 * * SAT Europe/Warsaw" with missed: skip|once|all for times the server was down), or "tick:<n>" (check every n ticks). when filters the event's fields ({"path": value} or {"path": {"ne|lt|gt|in|contains|exists": x}}; for player lines also {"from": name}, {"text": {"contains": ..}}). then runs in order: "cancel" (the game event does not happen), {"command": ...}, {"script": groovy}, {"say": [deliveries as in say]} (text and to may use {path} from the event: to/{player}), {"deliver": "mind/<name>", "note": ...} (wakes that mind with the event: how a mind hears game events, timers or others' lines; only its budget caps it), {"file": {path, set|append}}. claim: true makes the rule the one taker of a person's line (on player/...): the line goes only where this rule sends it and not to the person's own companion mind; among claiming rules the highest priority wins; when no rule claims a line, the owner's default route gives it to that person's companion mind. Without claim a rule gets a copy. Every rule joins your current scope (scope stop removes it), expires after ttl_hours below owner (max 7 days), turns itself off past budget_ms or after 10 errors in a row (system/rule.off tells you), and what its firings change is one undoable change. action list shows rules (yours and those that route lines, with their claims); types finds event names. Example: {"action": "add", "name": "raid-join", "on": "player/Petya", "claim": true, "priority": 50, "then": [{"deliver": "mind/raid-host"}], "ttl_hours": 2}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `action` | string | one of `add`, `remove`, `list`, `types`; default `"list"` |
-| `event` | string | add: event class, callback or "tick" |
-| `script` | string | add: Groovy with event, rule and the script variables (owner); event.canceled = true cancels, gm.emit writes to the feed |
-| `when` | object | add: conditions on the event's fields, {"path": value} or {"path": {"ne|lt|gt|in|contains|exists": x}}; dotted paths such as pos.1 |
-| `then` | array | add: actions in order - "cancel", "emit", "script" (the rule's script, where it runs), {"say": "text with {path}", "to"?, "style"?}, {"command": "..."}, {"wake": "note with {path}"} (wakes you: a system request of this rule in events {request: take}, with the rule creator's rights; a burst merges into one, listing who and where; prefer say or command when there is nothing to decide); to and commands take only plain names, ids and numbers from {path} |
 | `name` | string | add: replaces a rule of the same name; remove: the rule to remove |
+| `on` | string | add: stream, event class, clock:... or tick:<n> |
+| `when` | object | add: conditions on the event's fields |
+| `then` | array | add: actions in order |
+| `script` | string | add: Groovy run on each firing (owner), with event and rule |
+| `claim` | boolean | add: take people's lines (on player/...) instead of copying them |
+| `priority` | integer | default `0`; add: higher runs first; among claims the highest wins |
 | `every` | integer | add: at most once per N ticks |
-| `limit` | integer | add: remove the rule after N runs |
-| `priority` | string | one of `highest`, `high`, `normal`, `low`, `lowest`; add: use highest to forbid something before other mods see it |
-| `canceled` | boolean | add: also receive events already cancelled |
-| `budget_ms` | number | add: average time per tick over 20 ticks (default 5, at most 2.5 below owner); one run may take 20 times this |
-| `persist` | boolean | add: keep the rule across restarts |
-| `ttl_hours` | number | add: remove after this many hours |
-| `wakes_per_hour` | integer | add: wake actions allowed per hour (at most the owner's, scripts.wakes_per_hour, default 20); past it the rule turns off (rule.off, wake_budget) |
-| `id` | integer | remove: the rule's id |
+| `limit` | integer | add: remove the rule after N firings |
+| `missed` | string | one of `skip`, `once`, `all`; add, clock: what to do with times the server was down |
+| `budget_ms` | number | add: average time per tick (default 5, at most 2.5 below owner) |
+| `persist` | boolean | default `true`; add: keep across server restarts |
+| `ttl_hours` | number |  |
 | `query` | string | types: part of an event name |
 
 ## events
@@ -244,7 +243,7 @@ Everything that must outlive this conversation lives in files: memory about peop
 
 ## call
 
-Call any bridge method by name, as is: for the methods without a tool of their own, such as players, pending, changes, audit, role and web.read {url} (a public web page, as data). pack {action: "add", name, files: {path: text | {base64}} (pack.mcmeta at the root) | zip_base64, players: "all" | [names] (absent: the requester), required?, prompt?} puts a resource pack (sounds, textures, lang) on players, again when they rejoin; {action: "remove", name} and {action: "list"}; undo {change} of the call takes it off. file {path: "datapacks/<name>", text: the JSON {"files": {"data/<ns>/...": text}} as a string} writes a datapack (only when the owner asks, packs.write); enable it with the command datapack enable "file/almighty-<name>". The owner's tables are files too: profiles/<name>.toml, rights/<name>.json, effects/<name>.json; the mod's settings (message limits, rule wakes, journal sizes) are settings.toml. changes {mine: true} lists the changes made for the requester (with for; without for, your own made unasked). Example: {"method": "pending", "params": {"id": "3f9a0c1b2d4e"}}.
+Call any bridge method by name, as is: for the methods without a tool of their own, such as players, pending, changes, audit, role and web.read {url} (a public web page, as data). pack {action: "add", name, files: {path: text | {base64}} (pack.mcmeta at the root) | zip_base64, players: "all" | [names] (absent: the requester), required?, prompt?} puts a resource pack (sounds, textures, lang) on players, again when they rejoin; {action: "remove", name} and {action: "list"}; undo {change} of the call takes it off. file {path: "datapacks/<name>", text: the JSON {"files": {"data/<ns>/...": text}} as a string} writes a datapack (only when the owner asks, packs.write); enable it with the command datapack enable "file/almighty-<name>". The owner's tables are files too: profiles/<name>.toml, rights/<name>.json, effects/<name>.json; the mod's settings (message limits, journal sizes) are settings.toml. changes {mine: true} lists the changes made for the requester (with for; without for, your own made unasked). Example: {"method": "pending", "params": {"id": "3f9a0c1b2d4e"}}.
 
 | Parameter | Type | Notes |
 |---|---|---|

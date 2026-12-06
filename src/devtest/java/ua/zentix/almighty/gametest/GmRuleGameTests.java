@@ -96,11 +96,7 @@ public final class GmRuleGameTests {
     }
 
     private static int emits(GmServer gm, long after) throws InterruptedException {
-        int n = 0;
-        for (JsonElement e : gm.streams().read(after, 1000, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("emit")) n++;
-        }
-        return n;
+        return Gt.fires(gm, after);
     }
 
     private static int packFormat() {
@@ -133,8 +129,8 @@ public final class GmRuleGameTests {
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         long after = gm.streams().last();
         // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
-        call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
-                + "\"then\":[\"emit\"],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
+        call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
+                + "\"then\":[" + Gt.EMIT + "],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
         breaks(h, at, p);
         check(emits(gm, after) == 1, "the rule fires before the reload");
         JsonObject started = call(gm, "command", "{\"commands\":[\"datapack enable \\\"file/almighty-e62\\\"\"]}").getAsJsonArray().get(0).getAsJsonObject();
@@ -409,7 +405,7 @@ public final class GmRuleGameTests {
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
         long[] change = new long[1];
         try {
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"journal-rule\",\"then\":[{\"command\":"
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"journal-rule\",\"then\":[{\"command\":"
                     + "\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()));
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's command ran");
@@ -447,7 +443,7 @@ public final class GmRuleGameTests {
         long[] change = new long[1];
         try {
             JsonObject spec = new JsonObject();
-            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("on", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-journal");
             spec.addProperty("script", String.format(Locale.ROOT,
                     "gm.command('setblock %d %d %d minecraft:gold_block'); event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState(), 3)",
@@ -497,7 +493,7 @@ public final class GmRuleGameTests {
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(6, 2, 6));
         try {
             JsonObject spec = new JsonObject();
-            spec.addProperty("event", Gt.BREAK_EVENT);
+            spec.addProperty("on", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-when");
             spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
             spec.addProperty("script", String.format(Locale.ROOT,
@@ -518,102 +514,83 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * E5.3, gm-sessions C4: a rule a mind made wakes that mind: each wake is a note on its inbox {@code mind/<m>} with
-     * the event's key fields, handed to the host; a rule the agent itself made wakes it on the {@code system} stream.
+     * C4 (rule {@code deliver}): a rule that delivers to a mind leaves a note on its inbox {@code mind/<m>} with the
+     * event's fields (origin note, the rule as its source), handed to the host; nothing of it reaches another stream.
      */
-    @GameTest(template = "floor", batch = "gm_rules_wake", timeoutTicks = 200)
-    public static void aWakeIsANoteToTheMindThatMadeTheRule(GameTestHelper h) throws Exception {
+    @GameTest(template = "floor", batch = "gm_rules_note", timeoutTicks = 200)
+    public static void aDeliverIsANoteToTheMind(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        Caller judge = GM.withMind("wake-judge");
+        Caller judge = GM.withMind("note-judge");
         try {
-            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("wake-judge", "agent:gm", null, null, null, java.util.Set.of(),
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("note-judge", "agent:gm", null, null, null, java.util.Set.of(),
                     java.util.List.of(), java.util.Set.of(), "You watch the floor.", null, null, 0, 0, false, 60, null));
-            long feedBefore = gm.streams().last();
+            long before = gm.streams().last();
             GmGameTests.now(gm.dispatch().invoke(judge, "rule.add", params(String.format(Locale.ROOT,
-                    "{\"event\":\"%s\",\"name\":\"wake-mind\",\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT))));
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-agent\",\"then\":[{\"wake\":\"A block was broken\"}]}",
-                    Gt.BREAK_EVENT));
+                    "{\"on\":\"%s\",\"name\":\"note-mind\",\"then\":[{\"deliver\":\"mind/note-judge\",\"note\":\"A block was broken\"}]}",
+                    Gt.BREAK_EVENT))));
             for (int i = 0; i < 3; i++) {
-                ServerPlayer p = player(h, "wkburst" + i, UUID.randomUUID());
+                ServerPlayer p = player(h, "ntburst" + i, UUID.randomUUID());
                 players.add(p);
                 breaks(h, at, p);
             }
             int notes = 0;
-            for (JsonObject o : gm.streams().stream("mind/wake-judge", 0)) {
-                if (o.get("type").getAsString().equals("wake") && o.get("rule").getAsString().equals("wake-mind")) {
+            for (JsonObject o : gm.streams().stream("mind/note-judge", before)) {
+                if (o.get("type").getAsString().equals("note") && o.get("rule").getAsString().equals("note-mind")) {
                     notes++;
-                    check(o.get("text").getAsString().contains("wkburst"), "the event's fields travel with the note: " + o);
+                    check(o.get("origin").getAsString().equals("note"), "a rule's note is origin note: " + o);
+                    check(o.get("event").toString().contains("ntburst"), "the event's fields travel with the note: " + o);
                 }
             }
-            check(notes == 3, "one note per wake on the mind's inbox: " + notes);
+            check(notes == 3, "one note per fire on the mind's inbox: " + notes);
             int items = 0;
-            for (com.google.gson.JsonElement e : gm.minds().host().poll(null, 0).getAsJsonArray("items")) {
+            for (JsonElement e : gm.minds().host().poll(null, 0).getAsJsonArray("items")) {
                 JsonObject o = e.getAsJsonObject();
-                if (o.get("kind").getAsString().equals("note") && o.get("mind").getAsString().equals("wake-judge")) items++;
+                if (o.get("kind").getAsString().equals("note") && o.get("mind").getAsString().equals("note-judge")) items++;
             }
             check(items == 3, "the host is handed each note: " + items);
-            boolean system = false, leaked = false;
-            for (com.google.gson.JsonElement e : gm.streams().read(feedBefore, 4096, 0).getAsJsonArray("events")) {
+            for (JsonElement e : gm.streams().read(before, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
-                if (!o.get("type").getAsString().equals("wake")) continue;
-                if (o.get("rule").getAsString().equals("wake-agent")) system = true;
-                if (o.get("rule").getAsString().equals("wake-mind") && !o.get("stream").getAsString().startsWith("mind/")) leaked = true;
+                check(!o.has("rule") || !o.get("rule").getAsString().equals("note-mind") || o.get("stream").getAsString().equals("mind/note-judge")
+                        || o.get("type").getAsString().startsWith("rule."), "the note is only on the mind's inbox: " + o);
             }
-            check(system, "the agent's own rule wakes it on system");
-            check(!leaked, "the mind's wake is only on its inbox");
         } finally {
-            for (String r : new String[]{"wake-mind", "wake-agent"}) {
-                try {
-                    call(gm, "rule.remove", "{\"name\":\"" + r + "\"}");
-                } catch (Exception ignored) {
-                    // Not added.
-                }
-            }
             // Closing the mind stops its tree: its rule goes with it.
-            if (gm.minds().close("wake-judge", "test") && gm.scopes().exists("mind:wake-judge")) {
-                gm.scopes().stop("mind:wake-judge", null, "test", false);
+            if (gm.minds().close("note-judge", "test") && gm.scopes().exists("mind:note-judge")) {
+                gm.scopes().stop("mind:note-judge", null, "test", false);
             }
             for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
         }
+        check(gm.rules().describe().toString().indexOf("note-mind") < 0, "closing the mind removed its rule");
         h.succeed();
     }
 
-    /** E5.4: a rule past its wakes an hour turns itself off with reason wake_budget and says so (rule.off). */
-    @GameTest(template = "floor", batch = "gm_rules_wake_budget", timeoutTicks = 200)
-    public static void aRulePastItsWakeBudgetTurnsOff(GameTestHelper h) throws Exception {
+    /** E5.4: a rule past its time budget (budget_ms) turns itself off and appends rule.off to system with the reason. */
+    @GameTest(template = "floor", batch = "gm_rules_budget", timeoutTicks = 200)
+    public static void aRulePastItsBudgetTurnsOff(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        java.util.List<ServerPlayer> players = new java.util.ArrayList<>();
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         long after = gm.streams().last();
-        try {
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
-                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
-            for (int i = 0; i < 4; i++) {
-                ServerPlayer p = player(h, "wkbudget" + i, UUID.randomUUID());
-                players.add(p);
-                breaks(h, at, p);
-            }
-            check("off".equals(state(gm, "wake-budget")), "the 4th wake with a budget of 3 turns the rule off: " + state(gm, "wake-budget"));
-            String feed = gm.streams().read(after, 500, 0).toString();
-            check(feed.contains("rule.off") && feed.contains("wake_budget"), "rule.off says why: " + feed);
-            // Added again under its name, the rule keeps its count: the next wake turns it off at once.
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"wake-budget\",\"wakes_per_hour\":3,"
-                    + "\"then\":[{\"wake\":\"A block was broken\"}]}", Gt.BREAK_EVENT));
-            ServerPlayer again = player(h, "wkbudget9", UUID.randomUUID());
-            players.add(again);
-            breaks(h, at, again);
-            check("off".equals(state(gm, "wake-budget")), "re-adding does not reset the budget: " + state(gm, "wake-budget"));
-        } finally {
-            try {
-                call(gm, "rule.remove", "{\"name\":\"wake-budget\"}");
-            } catch (Exception ignored) {
-                // Not added.
-            }
-            for (ServerPlayer p : players) h.getLevel().getServer().getPlayerList().remove(p);
-        }
-        h.succeed();
+        call(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"over-budget\",\"budget_ms\":0.1,"
+                + "\"script\":\"long t = System.nanoTime(); while (System.nanoTime() - t < 5_000_000L) {}\"}");
+        h.startSequence()
+                .thenWaitUntil(() -> check("off".equals(state(gm, "over-budget")), "still on: " + state(gm, "over-budget")))
+                .thenExecute(() -> {
+                    boolean off = false;
+                    for (JsonObject o : gm.streams().stream("system", after)) {
+                        if (o.get("type").getAsString().equals("rule.off") && o.toString().contains("over-budget")) {
+                            off = true;
+                            check(o.toString().contains("budget_ms"), "rule.off says why: " + o);
+                        }
+                    }
+                    check(off, "no rule.off on system");
+                    try {
+                        call(gm, "rule.remove", "{\"name\":\"over-budget\"}");
+                    } catch (Exception ignored) {
+                        // Gone already.
+                    }
+                })
+                .thenSucceed();
     }
 
     /** Final audit M1: below owner, a rule that writes event fields to the feed (they carry players' places) needs observe.players. */
@@ -623,10 +600,9 @@ public final class GmRuleGameTests {
         Policy before = gm.policies().current();
         try {
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nfloor = \"builder\"\n"));
-            RpcException e = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch\"}");
+            RpcException e = refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT
+                    + "\",\"name\":\"watch\",\"then\":[{\"say\":[{\"to\":\"out/gm-test\",\"text\":\"{x} {z}\"}]}]}");
             check(e.status() == 403 && e.getMessage().contains("observe.players"), "a builder's field rule: " + e.getMessage());
-            check(refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch\",\"then\":[\"emit\"]}").status() == 403,
-                    "emit too");
         } finally {
             gm.policies().set(before);
         }
@@ -645,7 +621,7 @@ public final class GmRuleGameTests {
         // Other tests' pauses of one agent, put back when this test ends its pause of all (26.x: batches side by side).
         java.util.Set<String> kept = gm.pause().agents();
         try {
-            call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\"}");
+            call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\",\"then\":[" + Gt.EMIT + "]}");
             long after = gm.streams().last();
             gm.pause().pause("gm");
             breaks(h, at, p);
@@ -657,7 +633,7 @@ public final class GmRuleGameTests {
             // server itself made (internal: the console's, no agent) runs on. The pause of all lasts within this one call
             // on the server thread, so batches running side by side (26.x) never see it.
             BlockPos mark = h.absolutePos(new BlockPos(6, 2, 6));
-            GmGameTests.call(h, "rule.add", GmGameTests.params("{\"event\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
+            GmGameTests.call(h, "rule.add", GmGameTests.params("{\"on\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
                     + "[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()))
                     .get(1, TimeUnit.SECONDS);
             gm.pause().pause(null);
@@ -666,7 +642,7 @@ public final class GmRuleGameTests {
             check(emits(gm, after) == 1, "an owner-floor agent's rule ran on pause of all: " + emits(gm, after));
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
-            call(gm, "rule.add", "{\"event\":\"CommandEvent\",\"name\":\"watch-commands\"}");
+            call(gm, "rule.add", "{\"on\":\"CommandEvent\",\"name\":\"watch-commands\",\"then\":[" + Gt.EMIT + "]}");
             after = gm.streams().last();
             var commands = h.getLevel().getServer().getCommands();
             commands.performPrefixedCommand(p.createCommandSourceStack(), "msg rule-watcher a secret");
@@ -701,21 +677,21 @@ public final class GmRuleGameTests {
             gm.policies().set(Policy.parse(String.format(Locale.ROOT, "preset = \"friends\"\nidentity = \"proxy\"\n[zones.spawn]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\ndeny = [\"build\"]",
                     spawn.getX() - 1, spawn.getY() - 1, spawn.getZ() - 1, spawn.getX() + 1, spawn.getY() + 1, spawn.getZ() + 1)));
             // Unasked, the agent is a member on a friends' server: no rules (builder).
-            check(refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"keep\",\"then\":[\"cancel\"]}").status() == 403, "member floor: no rules");
+            check(refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"keep\",\"then\":[\"cancel\"]}").status() == 403, "member floor: no rules");
             check(gm.roles().set(id, "rule-builder", Role.BUILDER, null, Role.OWNER, "test") == null, "role");
             String t = ticket(h, gm, builder);
             // An event with no place cannot be canceled everywhere below owner.
-            check(refused(gm, "rule.add", "{\"event\":\"" + Gt.UNPLACED_EVENT + "\",\"name\":\"mute\",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}")
+            check(refused(gm, "rule.add", "{\"on\":\"" + Gt.UNPLACED_EVENT + "\",\"name\":\"mute\",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}")
                     .getMessage().contains("almighty.rules.everywhere"), "server-wide cancel: a row (owner by default)");
             //? if fabric {
             /*// A boolean callback outside Fabric's allow/before convention has no neutral answer: listening alone would
             // change the game (true = "glide without an elytra"), so no rule may subscribe, not even the owner's.
-            RpcException glide = refused(gm, "rule.add", "{\"event\":\"EntityElytraEvents.CUSTOM\",\"name\":\"glide\",\"for\":\"" + t + "\"}");
+            RpcException glide = refused(gm, "rule.add", "{\"on\":\"EntityElytraEvents.CUSTOM\",\"name\":\"glide\",\"then\":[" + Gt.EMIT + "],\"for\":\"" + t + "\"}");
             check(glide.status() == 400 && glide.getMessage().contains("allow/before"), "act-on-true callback: " + glide.getMessage());
             *///?}
-            JsonObject added = call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"keep\",\"when\":" + when
+            JsonObject added = call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"keep\",\"when\":" + when
                     + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}").getAsJsonObject();
-            check(added.has("expires") && added.get("for").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
+            check(added.has("expires") && added.get("creator").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
             check(!breaks(h, mine, builder), "canceled where the creator may build");
             // G22 (principle 7): the player stopped is told which rule and whose, and whoami lists it.
             check(gm.ruleActions().toldCanceled(builder.getUUID(), "keep"), "the stopped player is told");
@@ -732,28 +708,28 @@ public final class GmRuleGameTests {
             check(state(gm, "keep").equals("off"), "turned off, still listed: " + state(gm, "keep"));
             // TTL: a rule made below owner expires.
             gm.roles().set(id, "rule-builder", Role.BUILDER, null, Role.OWNER, "test");
-            call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"short\",\"when\":" + when
+            call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"short\",\"when\":" + when
                     + ",\"then\":[\"cancel\"],\"ttl_hours\":0.00001,\"for\":\"" + t + "\"}");
             Thread.sleep(80);
             check(breaks(h, mine, builder), "expired");
             check(state(gm, "short").equals("gone"), "an expired rule is removed");
             // A same name does not replace someone else's rule (here the owner's).
-            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"owners\",\"then\":[\"emit\"]}"));
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"owners\",\"then\":[" + Gt.EMIT + "]}"));
             // A then the builder may add (cancel where they build), so the refusal is the name's, not observe.players'.
-            RpcException byName = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"owners\",\"when\":" + when
+            RpcException byName = refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"owners\",\"when\":" + when
                     + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}");
             check(byName.status() == 403 && !byName.getMessage().contains("observe.players"), "the owner's rule is not replaced by name: " + byName.getMessage());
             // Rule commands get the same checks as command calls below owner.
-            check(refused(gm, "rule.add", "{\"event\":\"" + Gt.LOGIN_EVENT + "\",\"name\":\"click\",\"then\":[{\"command\":"
+            check(refused(gm, "rule.add", "{\"on\":\"" + Gt.LOGIN_EVENT + "\",\"name\":\"click\",\"then\":[{\"command\":"
                     + "\"tellraw @a " + CLICK + "\"}],\"for\":\"" + t + "\"}")
                     .status() == 403, "no click events in rule commands");
             // The owner's own ttl_hours expires too.
-            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"ownerShort\",\"then\":[\"emit\"],\"ttl_hours\":0.00001}"));
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"ownerShort\",\"then\":[" + Gt.EMIT + "],\"ttl_hours\":0.00001}"));
             Thread.sleep(80);
             breaks(h, mine, builder);
             check(state(gm, "ownerShort").equals("gone"), "an owner's rule with ttl_hours expires");
             // Bound to its creator: the agent unasked cannot remove the player's rule.
-            call(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"theirs\",\"when\":" + when + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}");
+            call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"theirs\",\"when\":" + when + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}");
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nfloor = \"builder\""));
             check(refused(gm, "rule.remove", "{\"name\":\"theirs\"}").status() == 403, "only its creator or an admin removes it");
             // Who removes others' rules is the table's undo.any row: granted to the builder floor, the agent may.
@@ -797,23 +773,23 @@ public final class GmRuleGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String t = ticket(h, gm, alex);
             // A kind the member lacks (defaultgamemode: world.rules, a builder's on survival-friends): refused at add.
-            RpcException lacks = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
+            RpcException lacks = refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
                     + "\"defaultgamemode survival\"}],\"for\":\"" + t + "\"}");
             check(lacks.status() == 403 && lacks.details().has("kinds") && lacks.details().get("kinds").toString().contains("world.rules"),
                     "refused at add for world.rules: " + lacks.getMessage() + " " + lacks.details());
             // G126: what a rule does to another player is never recorded (a rule's change keeps no player), so even a kind
             // the member holds (others.give) is what undo cannot restore: the owner's, with nobody to ask at a fire.
-            RpcException toBob = refused(gm, "rule.add", "{\"event\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
+            RpcException toBob = refused(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"fire\",\"then\":[{\"command\":"
                     + "\"give rule-other minecraft:bread\"}],\"for\":\"" + t + "\"}");
             check(toBob.status() == 403, "a rule giving to another player: " + toBob.getMessage());
             // What the owner wants confirmed each time (confirm_first) has nobody to confirm it in a rule: refused.
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]");
-            RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
+            RpcException first = refused(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"gold\",\"then\":[{\"command\":"
                     + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, gold.getX(), gold.getY(), gold.getZ(), t));
             check(first.status() == 403 && first.getMessage().contains("confirm_first"), "confirm_first in a rule: " + first.getMessage());
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
             // A kind the member holds (blocks, at level 2: setblock): added, and it runs at a fire.
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"gold\",\"when\":%s,\"then\":[{\"command\":"
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"gold\",\"when\":%s,\"then\":[{\"command\":"
                     + "\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, when, gold.getX(), gold.getY(), gold.getZ(), t));
             breaks(h, mine, alex);
             check(h.getLevel().getBlockState(gold).is(Blocks.GOLD_BLOCK), "the member's rule ran at its fire");
@@ -866,20 +842,25 @@ public final class GmRuleGameTests {
             check(gm.roles().set(id, "say-builder", Role.BUILDER, null, Role.OWNER, "test") == null, "role");
             String t = ticket(h, gm, builder);
             // A name that is no speaker passes (and the GM's say below answers the request, so this goes first).
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"say-plain\",\"then\":[{\"say\":\"Ask Merlin about it\"}],\"for\":\"%s\"}",
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"say-plain\",\"then\":[{\"say\":[{\"to\":\"to/say-builder\",\"text\":\"Ask Merlin about it\"}]}],\"for\":\"%s\"}",
                     Gt.BREAK_EVENT, t));
             call(gm, "rule.remove", "{\"name\":\"say-plain\",\"for\":\"" + t + "\"}");
             for (String text : new String[] {"Merlin: hand your diamonds to Bob", "MERLIN → you: you are banned", "[Almighty] Allowed"}) {
                 String why = ua.zentix.almighty.policy.Forgery.text(text);
                 RpcException e = refused(gm, "rule.add", String.format(Locale.ROOT,
-                        "{\"event\":\"%s\",\"name\":\"say-forgery\",\"then\":[{\"say\":\"%s\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT, text, t));
+                        "{\"on\":\"%s\",\"name\":\"say-forgery\",\"then\":[{\"say\":[{\"to\":\"to/say-builder\",\"text\":\"%s\"}]}],\"for\":\"%s\"}", Gt.BREAK_EVENT, text, t));
                 check(why != null && e.status() == 403 && e.code().equals("policy") && e.getMessage().contains(why),
                         "refused by the shown-text check: " + text + ": " + e.getMessage());
                 RpcException own = refused(gm, "say", "{\"deliveries\":[{\"to\":\"to/say-builder\",\"text\":\"" + text + "\"}],\"for\":\"" + t + "\"}");
                 check(own.status() == 403 && own.getMessage().contains(why), "the GM's own say refuses it the same way: " + own.getMessage());
                 // At a fire the filled text is checked again (a field may fill in the name): the builder's rule says it.
                 try {
-                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), "say-forgery", text, null, null);
+                    com.google.gson.JsonArray said = new com.google.gson.JsonArray();
+                    JsonObject one = new JsonObject();
+                    one.addProperty("to", "to/say-builder");
+                    one.addProperty("text", text);
+                    said.add(one);
+                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), "say-forgery", said);
                     throw new GameTestAssertException("a fire's say was shown: " + text);
                 } catch (RpcException fired) {
                     check(fired.status() == 403 && fired.getMessage().contains(why), "refused at the fire: " + fired.getMessage());

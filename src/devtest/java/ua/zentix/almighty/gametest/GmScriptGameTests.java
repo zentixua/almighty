@@ -58,7 +58,7 @@ public final class GmScriptGameTests {
 
     private static JsonObject rule(GameTestHelper h, String event, String name, String script, Object... more) {
         JsonObject p = new JsonObject();
-        p.addProperty("event", event);
+        p.addProperty("on", event);
         p.addProperty("name", name);
         if (script != null) p.addProperty("script", script);
         for (int i = 0; i < more.length; i += 2) {
@@ -188,7 +188,7 @@ public final class GmScriptGameTests {
                     base.getX(), base.getY(), base.getZ());
             JsonObject guard = rule(h, Gt.GUARD_EVENT, "gm-test-guard",
                     "if (EntityType.getKey(event.entity.type).path == 'zombie' && " + near + ") { event.canceled = true; gm.emit([blocked: event.entity]) }",
-                    "priority", "highest");
+                    "priority", 100);
             rule(h, Gt.JOIN_EVENT, "gm-test-tag",
                     "if (EntityType.getKey(event.entity.type).path == 'pig' && " + near + ") gm.commandAs(event.entity, 'tag @s add gm_seen')");
             Gt.guarded(h, 4, 2, 4);
@@ -220,13 +220,13 @@ public final class GmScriptGameTests {
             }
             check(found, "event.types: " + types);
             // The fully qualified event name resolves to the same event as the short name.
-            JsonObject full = rule(h, Gt.CHAT_EVENT_FULL, "gm-test-full", null);
-            JsonObject brief = rule(h, Gt.CHAT_EVENT, "gm-test-full", null);
+            JsonObject full = rule(h, Gt.CHAT_EVENT_FULL, "gm-test-full", "return");
+            JsonObject brief = rule(h, Gt.CHAT_EVENT, "gm-test-full", "return");
             check(full.get("event").getAsString().equals(Gt.CHAT_EVENT) && brief.get("event").getAsString().equals(Gt.CHAT_EVENT)
                     && full.get("mod").getAsString().equals(Gt.CHAT_EVENT_MOD), "full and short name: " + full + ", " + brief);
             drop(h, "gm-test-full");
             JsonObject unknown = new JsonObject();
-            unknown.addProperty("event", "NoSuchEventAtAll");
+            unknown.addProperty("on", "NoSuchEventAtAll");
             check(rejected(h, "rule.add", unknown).startsWith("No event"), "unknown event accepted");
 
             // Event from a GM command: rule commands execute immediately (not queued in the outer command),
@@ -256,7 +256,7 @@ public final class GmScriptGameTests {
     /**
      * Tick rule: {@code every} runs at most once every 5 ticks; {@code limit} removes it after three runs
      * ({@code rule.off}); a rule persisted with the world loads from the file and disappears from it when removed.
-     * Without a script, event properties go to the feed.
+     * A rule's say marks its one fire on a stream (limit 1).
      */
     @GameTest(template = "floor", batch = "gm_rule_tick", timeoutTicks = 100, skyAccess = true)
     public static void tickRulesKeepPaceAndLimit(GameTestHelper h) {
@@ -276,7 +276,12 @@ public final class GmScriptGameTests {
             copy.stop();
             check(loaded.size() == 1 && loaded.get(0).getAsJsonObject().get("name").getAsString().equals("gm-test-every")
                     && loaded.get(0).getAsJsonObject().get("limit").getAsInt() == 3, "from file: " + loaded);
-            rule(h, "tick", "gm-test-watch", null, "limit", 1);
+            JsonObject watch = new JsonObject();
+            watch.addProperty("on", "tick");
+            watch.addProperty("name", "gm-test-watch");
+            watch.addProperty("limit", 1);
+            watch.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
+            now(call(h, "rule.add", watch));
         } catch (RuntimeException e) {
             drop(h, "gm-test-every", "gm-test-watch");
             throw e;
@@ -292,8 +297,7 @@ public final class GmScriptGameTests {
                     check(described(gm, "gm-test-every") == null && described(gm, "gm-test-watch") == null, "after limit: " + gm.rules().describe());
                     JsonObject off = find(gm, after, "rule.off", e -> of(e, every));
                     check(off != null && off.get("reason").getAsString().contains("limit"), "rule.off: " + off);
-                    JsonObject watch = find(gm, after, "emit", e -> e.has("name") && e.get("name").getAsString().equals("gm-test-watch"));
-                    check(watch != null && watch.getAsJsonObject("data").get("server").getAsString().equals("server"), "tick properties: " + watch);
+                    check(Gt.fires(gm, after) == 1, "the limited rule said once: " + Gt.fires(gm, after));
                     check(!read(store).contains("gm-test-every"), "removed rule remains in file: " + read(store));
                 })
                 .thenSucceed();
@@ -358,15 +362,16 @@ public final class GmScriptGameTests {
         Rules rules = new Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(), gm.streams(), new HashMap<>(), store);
         try {
             Files.createDirectories(dir);
-            Files.writeString(store, "{\"rules\": [{\"event\": \"NoSuchGmTestEvent\", \"name\": \"gm-test-lost\", \"persist\": true}]}");
+            Files.writeString(store, "{\"rules\": [{\"on\": \"NoSuchGmTestEvent\", \"name\": \"gm-test-lost\", \"persist\": true}]}");
             rules.load();
             JsonArray list = rules.describe();
             check(list.size() == 1 && list.get(0).getAsJsonObject().get("state").getAsString().equals("unloaded")
                     && list.get(0).getAsJsonObject().get("error").getAsString().startsWith("No event"), "unloaded: " + list);
             JsonObject p = new JsonObject();
-            p.addProperty("event", "tick");
+            p.addProperty("on", "tick");
             p.addProperty("name", "gm-test-kept");
             p.addProperty("persist", true);
+            p.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
             rules.add(Rules.parse(new Args(p)));
             check(read(store).contains("gm-test-lost") && read(store).contains("gm-test-kept"), "after save: " + read(store));
             JsonObject r = new JsonObject();

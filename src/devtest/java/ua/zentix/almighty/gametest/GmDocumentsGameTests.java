@@ -96,7 +96,7 @@ public final class GmDocumentsGameTests {
             long noteChange = newest(gm, "file");
             check(gm.journal().describe(noteChange) != null, "a change that wrote only a document is kept: " + noteChange);
 
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e43-persisted\",\"persist\":true}", Gt.BREAK_EVENT));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e43-persisted\",\"persist\":true,\"then\":[" + Gt.EMIT + "]}", Gt.BREAK_EVENT));
             long ruleChange = newest(gm, "rule.add");
             check(Files.readString(rules, StandardCharsets.UTF_8).contains("e43-persisted"), "the rule is saved");
 
@@ -157,13 +157,13 @@ public final class GmDocumentsGameTests {
         Path rulesFile = h.getLevel().getServer().getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json");
         String event = Gt.BREAK_EVENT;
         try {
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-mem\"}", event));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-mem\",\"persist\":false,\"then\":[" + Gt.EMIT + "]}", event));
             long added = newest(gm, "rule.add");
             JsonObject u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", added)).getAsJsonObject();
             check(u.getAsJsonObject("rules").getAsJsonArray("removed").toString().contains("e52-mem"), "the added rule removed: " + u);
             check(!call(gm, "rules", "{}").toString().contains("e52-mem"), "a rule never persisted is gone too");
 
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-saved\",\"persist\":true}", event));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-saved\",\"persist\":true,\"then\":[" + Gt.EMIT + "]}", event));
             call(gm, "rule.remove", "{\"name\":\"e52-saved\"}");
             long removed = newest(gm, "rule.remove");
             check(!Files.readString(rulesFile, StandardCharsets.UTF_8).contains("e52-saved"), "removed from rules.json");
@@ -172,9 +172,9 @@ public final class GmDocumentsGameTests {
             check(call(gm, "rules", "{}").toString().contains("e52-saved"), "the rule is live again");
             check(Files.readString(rulesFile, StandardCharsets.UTF_8).contains("e52-saved"), "and saved again");
 
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-x\"}", event));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-x\",\"then\":[" + Gt.EMIT + "]}", event));
             long first = newest(gm, "rule.add");
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-x\",\"every\":5}", event));
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-x\",\"every\":5,\"then\":[" + Gt.EMIT + "]}", event));
             long second = newest(gm, "rule.add");
             u = call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", first)).getAsJsonObject();
             check(u.getAsJsonObject("rules").getAsJsonArray("conflicts").size() == 1, "a rule replaced since is a conflict: " + u);
@@ -186,8 +186,8 @@ public final class GmDocumentsGameTests {
 
             // E5.2 review: a rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
             // undo.any would make owner rules (no TTL, no re-checks).
-            call(gm, "rule.add", String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"e52-own\"}", event));
-            call(gm, "rule.remove", "{\"name\":\"e52-own\"}");
+            call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}", event));
+            call(gm, "rule.remove", "{\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}");
             long ownRemoved = newest(gm, "rule.remove");
             boolean refused = false;
             try {

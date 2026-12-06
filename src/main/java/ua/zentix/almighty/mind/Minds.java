@@ -90,7 +90,6 @@ public final class Minds {
     final LongSupplier clock;
     private final JsonFile file;
     volatile Told told = new Told() {};
-    volatile Router router;
     volatile Supplier<String> hostAgent = () -> "gm";
     volatile Supplier<Integer> ticketMinutes = () -> 30;
     volatile Supplier<Double> personBudget = () -> 0.0;
@@ -104,7 +103,6 @@ public final class Minds {
         this.tickets = tickets;
         this.clock = clock;
         this.file = file == null ? null : new JsonFile(file, "minds", true);
-        this.router = this::companion;
         this.host = new Host(this);
     }
 
@@ -119,10 +117,6 @@ public final class Minds {
 
     public void told(Told t) {
         this.told = t;
-    }
-
-    public void router(Router r) {
-        this.router = r == null ? this::companion : r;
     }
 
     /** The owner's settings: the agent the host runs as, how long a delivered line lets a mind act for its person, the per-person budget. */
@@ -391,43 +385,29 @@ public final class Minds {
 
     // ---- lines and notes (C4) ----
 
-    /**
-     * The mind that takes this person's line ({@link Router}); null when none does. Server thread (the default route
-     * may open the companion).
-     */
-    public String route(UUID person, String name) {
-        try {
-            return router.route(person, name);
-        } catch (RuntimeException e) {
-            LOG.warn("Almighty: routing {}'s line failed: {}", name, e.toString());
-            return null;
-        }
-    }
-
     /** The companion mind's name for a person. */
     public static String companionName(String person) {
         return "companion-" + person.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "_");
     }
 
     /**
-     * The default route: the person's companion {@code companion-<name>}, opened the first time it is needed by the
-     * owner's default route (its rights: the host agent's floor; its root serves the person, so their {@code /gm stop}
-     * stops its work; the owner's per-person budget on that root).
+     * The person's companion {@code companion-<name>}, opened the first time the owner's default route hands it a line
+     * (a rule's deliver, {@code rules/RuleActions}; its rights: the host agent's floor; its root serves the person, so
+     * their {@code /gm stop} stops its work; the owner's per-person budget on that root). Refused (the reason the
+     * person is told): the name held by a mind the route did not open, or no room ({@code max_live}). Server thread.
      */
-    String companion(UUID person, String name) {
+    public String companion(UUID person, String name) throws RpcException {
         String mind = companionName(name);
         synchronized (lock) {
             // Only the route's own companion takes the person's lines (the name is reserved for it: MindMethods).
             Mind m = live.get(mind);
-            if (m != null) return ROUTE.equals(m.opener) ? mind : null;
+            if (m != null) {
+                if (ROUTE.equals(m.opener)) return mind;
+                throw RpcException.conflict(mind + " is not the route's companion");
+            }
         }
-        try {
-            open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name), null, null, 0, 0,
-                    false, 60, null));
-        } catch (RpcException e) {
-            LOG.warn("Almighty: could not open {}'s companion mind: {}", name, e.getMessage());
-            return isLive(mind) ? mind : null;
-        }
+        open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name), null, null, 0, 0,
+                false, 60, null));
         String root = "mind:" + mind;
         scopes.serve(root, person, name);
         double budget = personBudget.get();
@@ -447,6 +427,12 @@ public final class Minds {
      * or null when the mind is not live. Server thread.
      */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where) {
+        return line(mind, person, name, lineSeq, ticket, text, via, where, null);
+    }
+
+    /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */
+    public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where,
+                       JsonArray touching) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return null;
@@ -459,6 +445,7 @@ public final class Minds {
             e.addProperty("text", text);
             e.addProperty("line", lineSeq);
             if (where != null) for (String k : new String[]{"dimension", "x", "y", "z"}) if (where.has(k)) e.add(k, where.get(k));
+            if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);
@@ -482,14 +469,33 @@ public final class Minds {
     }
 
     /**
-     * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's wake): kept until the host acks it. False
+     * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's deliver): kept until the host acks it. False
      * when the mind is not live (the note stays on the stream; nobody reads it).
      */
     public boolean noted(String mind, long seq) {
+        return noted(mind, seq, null, null);
+    }
+
+    /**
+     * A note from a rule a person's request made ({@code person}): the mind may act {@code for} that person on it, with
+     * their rights as the cap (C4: a ticket held for {@code ticket_minutes}, as for their own line), so a note never
+     * lets the mind act on the person's rule with more than the person's rights. Null person: a plain note.
+     */
+    public boolean noted(String mind, long seq, UUID person, String name) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return false;
-            add(m, new Mind.Delivery("d" + seq, seq, "note", null, null, clock.getAsLong()));
+            long now = clock.getAsLong();
+            String id = "d" + seq;
+            add(m, new Mind.Delivery(id, seq, "note", null, null, now));
+            if (person != null && name != null) {
+                String ticket = tickets.restore(person, name, hostAgent(), now, verified.test(person), false, now + ticketMs());
+                ticketDelivery.put(ticket, id);
+                while (ticketDelivery.size() > 65_536) ticketDelivery.remove(ticketDelivery.keySet().iterator().next());
+                m.lines.removeIf(l -> now - l.time() >= ticketMs());
+                while (m.lines.size() >= MAX_INBOX) m.lines.remove(0);
+                m.lines.add(new Mind.Line(id, person, name, now, ticket));
+            }
             saveSoon();
             host.changed();
             return true;

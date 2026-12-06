@@ -1,9 +1,13 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-07 00:05 UTC
+Updated: 2026-12-07 00:20 UTC
 
-READY-FOR-REAL-RUN: e41dbbb2199776744dfef921550ef6978bbdba0e
-(round 1 ran on e35f11c; a new READY line for round 2, cases 2 and 4 only, follows once the case-4 fix merges.)
+READY-FOR-REAL-RUN: 156742ccf56d963b2a2ef5add0f5b094ed929d5c
+Round 2: re-run cases 2 and 4 only (per REAL-RUN.md). What changed since e35f11c: #624 (TMPDIR), #628 (a turn's
+answer reaches its person: a mind that answers in plain text, no `say`, is now heard; with no text the person reads
+"<GM> finished without answering you"), #629 (no telemetry out of boxes; a full folder no longer restarts its box
+every minute). Case 2 is the model's (see below); re-run it as is. If it fails the same way, that is recorded as
+model behaviour, not a regression. Use preset friends + `[agents.gm] floor = "member"` as before.
 
 ## Current step
 Real run round 1 (REAL-RUN.md): 4 PASS, 2 FAIL. Verdicts, with evidence:
@@ -49,7 +53,7 @@ env credentials (relay.ts modelAuth).
   verified live with the scripted harness (a turn's text "tool Bash is not available to me" reached guest1 as
   "Almighty → you: …"; a stale redelivered line whose ticket had expired got the "did not answer" notice, as the
   gate refused the reply). CI: one unrelated rule-budget GameTest flaked on 26.3-fabric; re-run.
-- #629 GM host: box hygiene (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in boxes, finding 2; and a folder over
+- #629 MERGED as 156742c. GM host: box hygiene (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC in boxes, finding 2; and a folder over
   disk_mb no longer restarts its box for a paid notice turn every minute, found live on the case-4 leftovers).
   Live: WebFetch still works, datadog gone. Reviewer: 1 blocker (Claude Code's own transcript growth re-armed the
   loop) fixed with a growth margin; CI running. The READY line for round 2 follows its merge.

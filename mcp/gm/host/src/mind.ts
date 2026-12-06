@@ -290,8 +290,16 @@ export class Mind {
       this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
       return;
     }
+    // A result with no model turn (Claude Code's empty success right after a resume, live check 5) answered nobody:
+    // only a control command (`/compact`, which runs no turn) is done by it; lines and notes stay outstanding for the
+    // turn that really reads them, or a failure there would lose them.
+    const noTurn = r.num_turns === 0 && !interrupted;
     const consumed: Pending[] = [];
-    const take = (p: Pending) => { consumed.push(p); this.outstanding.delete(p.msg.uuid); };
+    const take = (p: Pending) => {
+      if (noTurn && p.kind !== 'control') return;
+      consumed.push(p);
+      this.outstanding.delete(p.msg.uuid);
+    };
     for (const u of uuids ?? []) {
       const p = this.outstanding.get(u);
       if (p) take(p);

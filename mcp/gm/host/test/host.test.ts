@@ -327,6 +327,19 @@ test('a zeroed result (a failed start) acks nothing; the line goes again when th
   await stopAll();
 });
 
+test('an empty result with no turn (Claude Code after a resume) acks nothing; the real turn acks the line', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  claude.last('alex').emptyResume();
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(bridge.of('host.ack'), [], 'nothing acked before a model turn ran (live check 5)');
+  claude.last('alex').finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'acked by the real turn');
+  await stopAll();
+});
+
 test('a turn that fails at the provider acks nothing; its line goes in again after a pause', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

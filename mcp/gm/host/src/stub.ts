@@ -125,6 +125,14 @@ export class StubQuery {
   /** The turn fails at the provider (rate limit, overload): a result with is_error, nobody answered. */
   apiError() { this.finish('success', true); }
 
+  /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
+  emptyResume() {
+    const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,
+      duration_ms: 28, is_error: false, queued_turn_count: 0, result: '',
+      ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}) });
+  }
+
   /** A zeroed result (a failed start), then the process exits. */
   zeroed() {
     this.emit({ type: 'result', subtype: 'error_during_execution', session_id: this.sessionId, total_cost_usd: 0,

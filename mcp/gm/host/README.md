@@ -57,7 +57,8 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
 - **Leftovers.** A host that was killed cannot end its minds' processes, and Claude Code finishes what it holds
   after its input closes. Before it resumes anything, a host ends every process still working in one of its minds'
   directories (`state_dir/minds/`, `leftovers.ts`), so a resumed session never acts beside the one it continues. Under
-  the systemd unit the service's control group ends them with the host anyway.
+  the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
+  host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host

@@ -33,11 +33,24 @@ export function leftoverPids(mindsDir: string, proc = '/proc'): number[] {
     } catch {
       continue;
     }
-    // A directory removed and made again under a running process reads "<path> (deleted)": still a mind's.
-    cwd = cwd.replace(/ \(deleted\)$/, '') + path.sep;
-    if (cwd.startsWith(root)) out.push(Number(e));
+    if (inside(cwd, root)) out.push(Number(e));
   }
   return out;
+}
+
+/** A process's working directory link is under `root` (a directory removed and made again under a running process
+ * reads "<path> (deleted)": still a mind's). */
+function inside(cwd: string, root: string): boolean {
+  return (cwd.replace(/ \(deleted\)$/, '') + path.sep).startsWith(root);
+}
+
+/** Whether `pid` still works under `mindsDir` (a PID that ended may have been reused by another process). */
+function stillThere(pid: number, mindsDir: string, proc: string): boolean {
+  try {
+    return inside(fs.readlinkSync(path.join(proc, String(pid), 'cwd')), fs.realpathSync(mindsDir) + path.sep);
+  } catch {
+    return false;
+  }
 }
 
 /** End what a previous host left in `mindsDir`: SIGTERM, then SIGKILL after `graceMs`. Returns the PIDs found. */
@@ -53,9 +66,9 @@ export async function endLeftovers(mindsDir: string, graceMs = 3000, proc = '/pr
   };
   const alive = pids.filter(p => signal(p, 'SIGTERM'));
   const deadline = Date.now() + graceMs;
-  while (alive.some(p => signal(p, 0 as unknown as NodeJS.Signals)) && Date.now() < deadline) {
+  while (alive.some(p => stillThere(p, mindsDir, proc)) && Date.now() < deadline) {
     await new Promise(r => setTimeout(r, 100));
   }
-  for (const p of alive) signal(p, 'SIGKILL');
+  for (const p of alive) if (stillThere(p, mindsDir, proc)) signal(p, 'SIGKILL');
   return pids;
 }

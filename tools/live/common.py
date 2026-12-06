@@ -243,10 +243,12 @@ class HostProc:
             raise RuntimeError(f"another GM host is running (pids {others}): stop it first (server.py stop does not)")
         out = open(os.path.join(self.state_dir, "host.out"), "a")
         self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-        # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it.
+        # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it
+        # (the handler stops it at once: atexit runs only after the players' threads end).
         atexit.register(self.stop)
+        STARTED.append(self)
         if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL:
-            signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+            signal.signal(signal.SIGTERM, _terminated)
         time.sleep(3)
         if self.p.poll() is not None:
             raise RuntimeError(f"the host exited at start ({self.p.returncode}): {self.state_dir}/host.out")
@@ -273,7 +275,17 @@ class HostProc:
             try:
                 self.p.wait(20)
             except subprocess.TimeoutExpired:
-                self.p.kill()
+                os.killpg(self.p.pid, signal.SIGKILL)   # with its minds' processes, as kill9
+                self.p.wait()
+
+
+STARTED = []
+
+
+def _terminated(*_):
+    for h in STARTED:
+        h.stop()
+    os._exit(143)
 
 
 def host_processes():
@@ -286,8 +298,15 @@ def host_processes():
             argv = open(os.path.join(d, "cmdline"), "rb").read().split(b"\0")
         except OSError:
             continue
-        if main in argv and int(os.path.basename(d)) != os.getpid():
-            out.append(int(os.path.basename(d)))
+        pid = int(os.path.basename(d))
+        if pid == os.getpid() or len(argv) < 2:
+            continue
+        try:   # `npm start` or `node dist/src/main.js` in the host's folder: a relative path
+            cwd = os.readlink(os.path.join(d, "cwd"))
+        except OSError:
+            cwd = "/"
+        if any(os.path.join(cwd.encode(), x) == main for x in argv if x):
+            out.append(pid)
     return out
 
 

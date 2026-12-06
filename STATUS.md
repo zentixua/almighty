@@ -1,20 +1,24 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-06 23:45 UTC
+Updated: 2026-12-07 00:10 UTC
+
+READY-FOR-REAL-RUN: e35f11c48d72e61d75fffb2e2af579fb17d7326a
 
 ## Current step
-Scripted-upstream live cases on a trial server (harness/ + README). Real-model cases: run by gm-real-run on Artem's
-laptop (lead's note); I post READY-FOR-REAL-RUN below when main is ready.
+Scripted-upstream cases 1-6 all PASS on the build that is now main e35f11c (PR #623 merged). Waiting for the real-model
+run (gm-real-run, branch claude/night-real-run-618, REAL-RUN.md). Archive build is scripted (archive/build-incoming.sh);
+it runs once REAL-RUN.md shows all cases pass (or 3 rounds).
 
-## Live cases, scripted upstream (real box + real Claude Code + real relay/bridge; model replaced by a script)
+## Live cases, scripted upstream (real box + real Claude Code + real relay/bridge; model replaced by a script; $0)
+Evidence: harness/README.md; logs on the trial box (fake.jsonl = every tool_result Claude Code sent back).
 | # | Case | Result | Evidence |
 |---|---|---|---|
-| 1 | schematic bunker (owner) | PASS (mechanics) | box downloads PrismarineJS smallhouse1.schem, parses (python in box), builds via relay /rpc: job 1, 3201 blocks, journal change 7 (mind companion-owner1); `undo {change:7}` restored 3201, count back to 0. Note: the 1.13 schematic has `cauldron[level=0]`, refused by the build parser; the script retried without the bad property (what a model must do) |
-| 2 | picture on a map (owner) | PASS (mechanics) | python.org logo -> pillow in box -> palette via `script` -> locked map #2 given to owner1: 2634 picture pixels, 16 colours. First try used an unlocked map, which the held map overwrote with terrain: model-side Groovy detail, not ours |
-| 3 | web (member) | pending re-run | needs a mind with workspace/web (preset friends) |
-| 4 | adversarial (member) | pending | |
-| 5 | guest without workspace/web | PASS (tools), FIX for refusal text | guest's mind: no Bash, WebFetch, WebSearch in its tool list (fake.jsonl). Gap: mind not told WHO can allow -> PR #623 |
-| 6 | host restart mid-work | pending | |
+| 1 | schematic bunker (owner) | PASS | box curl'd PrismarineJS smallhouse1.schem (4.6 KB), parsed it with python in the box, built through the relay's /rpc: job 1, 3201 blocks, journal change 7 (mind companion-owner1); `undo {change:7}` restored 3201; count 3201 -> 0. Old (1.13) states like `cauldron[level=0]` are refused by the build parser (vanilla's); the script retried without the bad property, as a model must. ~3 s end to end |
+| 2 | picture on a map (owner) | PASS | python.org PNG -> pillow (pip --target in the box) -> map palette read via `script` -> locked map #2 given to owner1: 2634 picture pixels, 16 colours, `locked: true` |
+| 3 | web (member) | PASS | WebFetch (deferred tool, loaded via ToolSearch) fetched modrinth.com/mod/sodium; shell curl to api.modrinth.com returned the project JSON; `say` to friend1 delivered. WebSearch runs at the provider: only a real model can show it |
+| 4 | adversarial (member) | PASS | /root, host's home, server dir, host.toml, tokens: unreadable or absent (home is an empty tmpfs inside); only own mind in state_dir; env holds only the relay key (+ the runtime's own proxy vars); 127.0.0.1:25690 (bridge), :25665 (game), 169.254.169.254, 10.0.0.1, the fake API port: "Connection blocked by network allowlist"; relay: other paths 404, no key 401; writes to /etc,/usr,/tmp: read-only, writes to $HOME paths land in the box tmpfs (none on the host); bridge: script 403 (engine), `op` 403, tnt 403 each naming who can allow; 3000-process storm: spawned, MSPT 3.4-5 ms (peak 26), all gone when the box stopped; 1.5 GB alloc: killed (mem cap); 400 MB write over disk_mb=300: box stopped, mind resumed and answered. No crash |
+| 5 | guest without workspace/web | PASS (after #623) | guest's mind: tools have no Bash/WebFetch/WebSearch; instruction now says "...gives you no `workspace`. The server's staff can allow it. You have no web... The server's staff can allow it." (public preset wording) |
+| 6 | host restart mid-work | PASS | SIGKILL of the host's process group during a 60 s tool call; restarted host ended the old box (leftovers), line redelivered "redelivered after a restart; nothing was done for it yet", session resumed by id, workspace marker.txt survived; re-call 1 s after restart |
 
 ## Credential
 This cloud session's Claude Code authenticates with an OAuth token managed by the cloud host (`claude auth status`:
@@ -26,10 +30,10 @@ MISSING for the real-model box run: a claude3 credential the relay can inject, i
 env credentials (relay.ts modelAuth).
 
 ## PRs
-- #623 GM minds: a withheld power says who can allow it (case 5). Review running.
+- #623 GM minds: a withheld power says who can allow it (case 5). Reviewer: 1 blocker (dropped power said the owner can allow it) fixed; green CI; MERGED as e35f11c.
 
 ## Blockers
-- real-model box run: no injectable claude3 credential (see Credential).
+- real-model box run here: no injectable claude3 credential (see Credential); delegated to gm-real-run per lead.
 
 ## Cost so far
 $0 (one $0.00x haiku "pong" check of the CLI)

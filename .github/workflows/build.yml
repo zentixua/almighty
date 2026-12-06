@@ -54,7 +54,7 @@ jobs:
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
             # build input is never skipped.
             outside='^(docs/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/publish\.yml$|[^/]+\.md$)'
-            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed"
+            git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
             if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed"; then mod=false; fi
             { echo "Mod build: $mod. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
           fi

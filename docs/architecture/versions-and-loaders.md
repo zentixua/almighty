@@ -43,8 +43,9 @@ CI (GitHub Actions) checks every PR and push to `main`: GM toolkit once and, bes
 for every node in parallel (`versions/*`), each node in one Gradle run with the configuration cache (so its unit tests
 run while its GameTest server does) and `~/.gradle` cached by `gradle/actions/setup-gradle` (written by `main`, read
 by PRs); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
-of them. A PR that changes only files the Gradle build never reads (the `plan` job's list: docs, `mcp/`, `plugin/`,
-`tools/`, `scripts/`, `.claude/`, top-level `*.md`) skips the node jobs and passes on the toolkit; any other path
+of them. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
+docs, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md`, issue and PR templates, `.github/scripts/`,
+the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
 builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot

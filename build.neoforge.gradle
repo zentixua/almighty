@@ -95,7 +95,7 @@ neoForge.addModdingDependenciesTo(sourceSets.test)
 // A fresh GameTest world each run, as in CI. The action holds only the directory, not the project (configuration cache).
 tasks.matching { it.name == 'runGameTestServer' }.configureEach { task ->
     def world = task.gameDirectory.dir('world')
-    doFirst { world.get().asFile.deleteDir() }
+    doFirst { def dir = world.get().asFile; if (dir.exists() && !dir.deleteDir()) throw new GradleException("cannot delete the GameTest world " + dir) }
 }
 
 dependencies {

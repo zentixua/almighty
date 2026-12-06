@@ -217,7 +217,9 @@ public final class GmMindGameTests {
 
     /**
      * C4 with confirmations: a mind's call for a person that the person must confirm first ({@code [safety]
-     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to.
+     * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to. WP7 (the
+     * {@code command} tool's promise "the outcome arrives as a note on your inbox mind/<you>"): when the question ends,
+     * the mind's inbox gets a note with the outcome, so the mind never polls {@code pending}.
      */
     @GameTest(template = "floor", batch = "gm_mind_confirm", timeoutTicks = 100)
     public static void aConfirmedCallOfAMindRuns(GameTestHelper h) throws Exception {
@@ -241,8 +243,14 @@ public final class GmMindGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
             throw e;
         }
+        long from = gm.streams().last();
         h.startSequence()
                 .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new net.minecraft.core.BlockPos(1, 2, 1)))
+                .thenWaitUntil(() -> {
+                    boolean noted = gm.streams().stream("mind/" + name, from).stream().anyMatch(e -> "note".equals(e.has("origin") ? e.get("origin").getAsString() : null)
+                            && e.has("confirmation") && "done".equals(e.getAsJsonObject("confirmation").get("state").getAsString()));
+                    if (!noted) throw new GameTestAssertException("the mind's inbox has the outcome note: " + gm.streams().stream("mind/" + name, from));
+                })
                 .thenExecute(() -> {
                     GmDecideGameTests.restore(h, gm, before);
                     close(gm, name);

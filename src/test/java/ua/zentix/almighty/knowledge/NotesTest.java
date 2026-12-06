@@ -174,6 +174,35 @@ class NotesTest {
     }
 
     /**
+     * The 06.12 session (B8): "chat lines are short (about 50 characters)" made a mind send 2-5 deliveries per reply
+     * (51 of 139 says), which the player found hard to read; no shipped text a mind reads (notes, the base, tool
+     * descriptions, the worker definition) sets a character count per line or message: chat wraps one message itself.
+     */
+    @Test
+    void noShippedTextCountsCharactersPerLine() throws IOException {
+        java.util.regex.Pattern counted = java.util.regex.Pattern.compile(
+                "(?i)\\b(lines?|messages?|replies|reply|chat)\\b[^.\\n]{0,40}?\\b\\d{2,3}\\s*(characters|chars)\\b");
+        assertTrue(counted.matcher("Chat lines are short (about 50 characters), without internal words").find());
+        Path root = null;
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null && root == null; dir = dir.getParent()) {
+            if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) root = dir;
+        }
+        assertTrue(root != null, "run from the project directory");
+        List<Path> files = new java.util.ArrayList<>();
+        for (String dir : List.of("src/main/resources/data/almighty/almighty", "plugin/almighty/agents")) {
+            try (var walk = Files.walk(root.resolve(dir))) {
+                files.addAll(walk.filter(f -> f.toString().endsWith(".md")).toList());
+            }
+        }
+        files.add(root.resolve("src/main/resources/assets/almighty/mcp/tools.json"));
+        assertTrue(files.stream().anyMatch(f -> f.endsWith("worker.md")), files.toString());
+        for (Path f : files) {
+            var m = counted.matcher(Files.readString(f));
+            if (m.find()) throw new AssertionError(f + " sets a character count per line: \"" + m.group() + "\"");
+        }
+    }
+
+    /**
      * Plan M4: the house norms reach the agent with every request: beside every page of events that holds an addressed
      * message, as the file {@code norms.md}, and in {@code status.norms}; while unset, the
      * digest says so in plain words.
@@ -243,7 +272,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("90fe8f9a1066775ef256232f8f73e8edcb9e580e87a8a7620b3052d1b93129bc", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("2249c8fd12c9d656a017580dc41ed3d1a763722c67fa19f0430dfeef5e3881bd", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 

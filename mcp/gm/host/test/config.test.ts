@@ -69,3 +69,9 @@ test('budget window: an hour of spend, freed as it ages out', () => {
   assert.ok(!b.exceeded(3_600_001));
   assert.ok(!new Budget(0, [[0, 100]]).exceeded(1), 'no cap');
 });
+
+test('the base note is read without its front matter', async () => {
+  const { stripFrontMatter } = await import('../src/bridge.js');
+  assert.equal(stripFrontMatter('---\nname: base\ndescription: x\n---\n\nAlmighty is…\n'), 'Almighty is…\n');
+  assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
+});

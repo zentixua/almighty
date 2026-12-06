@@ -10,7 +10,7 @@ streaming input) per mind the mod opens; the mod owns routing, rights, scopes, f
 host only keeps processes. It is the mod's host agent on `/rpc` (`host.minds`, then a long poll `host.poll {after,
 wait}` with `open|set|close|line|note|stop` items; the cursor is the mod's, the last one also in the host's state
 file). Each mind connects the bridge's `/mcp` with its own token from the mod; its system prompt is the `claude_code`
-preset with the base instruction (`file` `notes/almighty/base`) and the mind's brief appended (not recorded, so a new
+preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped) and the mind's brief appended (not recorded, so a new
 brief or base applies at the next start); `settingSources: []`, `permissionMode: dontAsk`, built-ins only `Agent`,
 `TaskStop`, `TaskOutput`, `SendMessage`, `Skill`, with shell, file, web, cron, wake-up, remote trigger, push and
 monitor denied; the plugin loaded by path without its own MCP server (`skipMcpDiscovery`), its skills only, and its

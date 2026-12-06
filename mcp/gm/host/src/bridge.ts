@@ -9,7 +9,7 @@ export class BridgeError extends Error {
 }
 
 /** Path of the base instruction in the mod's file tree (WP5: the jar's notes served read-only under notes/almighty/). */
-export const BASE_PATH = 'notes/almighty/base';
+export const BASE_PATH = 'notes/almighty/base.md';
 
 export class Bridge implements HostApi {
   constructor(public url: string, private token: string, private worker = 'host') {}
@@ -64,6 +64,12 @@ export class Bridge implements HostApi {
     const r = await this.call('file', { action: 'read', path: BASE_PATH });
     const text = typeof r === 'string' ? r : r?.text;
     if (typeof text !== 'string' || !text.trim()) throw new BridgeError(200, 'empty', `${BASE_PATH} is empty`);
-    return text;
+    return stripFrontMatter(text);
   }
+}
+
+/** The note's text without its YAML front matter (name, description: the manual's index, not the instruction). */
+export function stripFrontMatter(text: string): string {
+  const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);
+  return (m ? text.slice(m[0].length) : text).replace(/^\s+/, '');
 }

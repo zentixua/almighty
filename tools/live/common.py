@@ -344,7 +344,11 @@ def close_minds(rpc):
     gone = []
     for m in rpc.call("minds", {}).get("minds", []):
         if m.get("state") != "closed":
-            rpc.call("mind.close", {"name": m["name"]})
+            try:
+                rpc.call("mind.close", {"name": m["name"]})
+            except RuntimeError as e:
+                if "not_found" not in str(e):   # closed with the mind that opened it (its scope stopped)
+                    raise
             gone.append(m["name"])
     return gone
 

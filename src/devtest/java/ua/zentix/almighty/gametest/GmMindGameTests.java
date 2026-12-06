@@ -299,8 +299,9 @@ public final class GmMindGameTests {
     }
 
     /**
-     * #618 (C5): the host's egress report is one audit entry of the mind (not undone), a malformed one a 400; a
-     * workspace limit names why and shows in the mind's listing without holding its lines.
+     * #618 (C5): the host's egress report is one audit entry of the mind (not undone); a destination it cannot show
+     * folds into {@code other} and never sinks the report (its spend still lands); a workspace limit names why and
+     * shows in the mind's listing without holding its lines.
      */
     @GameTest(template = "floor", batch = "gm_mind_egress")
     public static void egressIsAuditedAndAWorkspaceLimitIsShown(GameTestHelper h) throws Exception {
@@ -313,8 +314,12 @@ public final class GmMindGameTests {
                     && name.equals(e.get("mind").getAsString()));
             check(audit.size() == 1, "one audit entry of the mind: " + audit);
             check(audit.get(0).getAsJsonObject().get("params").getAsString().equals("minecraft.wiki: 3 allowed, 1 denied"), "summarised: " + audit);
-            RpcException bad = refused(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"egress\":[{\"host\":\"a b\"}]}", name), "a bad host");
-            check(bad.status() == 400, "validated: " + bad.getMessage());
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"spend_usd\":0.5,\"egress\":[{\"host\":\"a b\",\"allowed\":2}]}", name));
+            JsonObject spent = null;
+            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
+            check(spent != null && spent.get("spend_usd").getAsDouble() == 0.5, "a bad host still records the spend: " + spent);
+            com.google.gson.JsonArray folded = gm.audit().recent(1, e -> "egress".equals(e.get("method").getAsString()));
+            check(folded.get(0).getAsJsonObject().get("params").getAsString().equals("other: 2 allowed"), "folded into other: " + folded);
             GmGameTests.now(as(gm, GM, "host.limit", "{\"reason\":\"workspace\",\"mind\":\"%s\",\"detail\":\"over its disk cap\"}", name));
             JsonObject listed = null;
             for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();

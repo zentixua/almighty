@@ -73,24 +73,29 @@ refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{ne
 until the host's cursor passes them; `host.minds` (the host started) sends every unacked delivery again,
 `redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack` ends a delivery; `host.report {tasks,
 spend_usd, egress?}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
-the scope tree); `egress: [{host, allowed, denied}]` (at most 64, a host of at most 255 characters, counts from 0;
-`MindMethods.egress`) is what the mind's box reached outside since the last report, written as one audit entry of the
-mind (`Audit.egress`: method `egress`, destinations summarised in `params`, `undoable: none`).
+the scope tree); `egress: [{host, allowed, denied}]` (`MindMethods.egress`) is what the mind's box reached outside
+since the last report, written after the tasks and spend as one audit entry of the mind (`Audit.egress`: method
+`egress`, destinations summarised in `params`, `undoable: none`). It never sinks a report: at most 64 entries, a host
+of at most 255 characters, counts whole from 0; an entry whose host cannot be shown and every entry past the bound fold
+into one `other` entry with the counts summed (a refused report would leave every budget cap unheld).
 
 Powers on the wire (#618): every `open` item and every mind `host.minds` lists carries `powers: string[]`, the subset of
 `["workspace", "web", "engine"]` the mind holds now (`Minds.info`). When they change while it lives, the host gets a
 `set` item `{mind, powers}`: at once for a `mind.set` drop, and within `Host.POWERS_MS` (2 s) of anything else that
 moves them (a rights-table edit or reload, a role or permission change of its opener or a capping person), since each
-poll compares them (`Host.powers`). A person's `line` item carries `lacks?: string[]`: those of the mind's `workspace`
+poll compares them (`Host.powers`); a mind loaded from disk was never told, so the first poll after a restart sends its
+`set` too. A person's `line` item carries `lacks?: string[]`: those of the mind's `workspace`
 and `web` the speaking person does not hold themself (`Gate.personHolds`: their own request through the host agent),
 absent when none and on notes, kept on a redelivery; the mind treats it like `for`. Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
 scope's `budget_usd` with everything below it (`scope open {budget_usd}`; opening again changes it); a budget hold is
 written once to `system` as `limit` (reason `budget`, the scope). `host.limit {reason: budget|model_limit|limit|failed|workspace,
 mind?, detail?}` goes to `system` and shows on the person's status line until an ack or report of that mind (a global
-one until any ack), or 30 minutes. `workspace` (#618; `detail` required: why no box can be built and the fix) holds no
+one until any ack), or 30 minutes. `workspace` (#618; `detail`: why no box can be built and the fix) holds no
 line, since the minds keep the bridge: it shows in `/almighty minds` (globally in the header, per mind as
-`workspace_limit` in the listing) until the host starts again (`host.minds`: it probes again) or the mind closes; the
-mind reads it in its first note (the host's).
+`workspace_limit` in the listing), and the mind reads it in its first note (the host's). It stays until the host
+clears it, `host.limit {reason: workspace}` with an empty or no `detail` for the same mind or none (told on `system`
+as `cleared`), or, for one mind, that mind closes. It is kept in memory only, and `host.minds` does not clear it: the
+host sends it again after every gap or restart.
 
 A stop (`scope.stop`, `/gm stop`) of a path inside a mind's tree, by anyone but that mind, is a `stop` item with its
 text; the scope's fence holds until the host confirms with `host.stopped` (`Scopes.keepFence`: the person's next

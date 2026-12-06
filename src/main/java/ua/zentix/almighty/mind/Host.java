@@ -54,8 +54,9 @@ public final class Host {
     private final Map<String, Limit> limits = new HashMap<>();
     /**
      * #618: the host's word that it cannot build a box ({@code host.limit workspace}), by mind ({@code ""}: every
-     * mind), with its detail (why and the fix). Lines still flow (the minds keep the bridge), so it holds no one; it
-     * stays until the host starts again ({@code host.minds}: it probes again) or the mind closes.
+     * mind), with its detail (why and the fix). Lines still flow (the minds keep the bridge), so it holds no one. It
+     * stays until the host says the box works again ({@code host.limit workspace} with an empty detail, for the same
+     * mind or none) or, for one mind, that mind closes. In memory only: the host sends it again after every gap.
      */
     private final Map<String, String> noBox = new HashMap<>();
     private long powersAt;
@@ -80,7 +81,7 @@ public final class Host {
         if (now - powersAt < POWERS_MS) return;
         powersAt = now;
         for (Mind m : minds.live.values()) {
-            if (m.powers == null) continue;
+            // A mind loaded from disk was never told (null): the host learns its powers now, not at its next start.
             List<String> p = minds.powersOf(m);
             if (p.equals(m.powers)) continue;
             m.powers = p;
@@ -330,7 +331,6 @@ public final class Host {
         synchronized (minds.lock) {
             control.clear();
             sent.clear();
-            noBox.clear();   // the host probes its boxes again at start and says so again if it still cannot
             for (Mind m : minds.live.values()) {
                 out.add(minds.info(m));
                 for (Mind.Delivery d : m.inbox.values()) {
@@ -416,20 +416,35 @@ public final class Host {
      * {@code host.limit}: what holds the host back ({@code budget}: its hourly cap, {@code model_limit}: the provider,
      * {@code limit}: no room under {@code max_live}, {@code failed}: a mind's process keeps failing). On {@code system}
      * as a {@code limit} event; the people whose lines wait read which limit and their place in line. {@code workspace}
-     * (#618, {@code detail} required: why and the fix): the host builds no box, for one mind or every one; the minds
-     * keep the bridge and their lines flow, so it holds no one's place in line: the owner reads it on {@code system} and
-     * in {@code /almighty minds}, the mind in its first note (the host's).
+     * (#618): the host builds no box, for one mind or every one ({@code detail}: why and the fix); the minds keep the
+     * bridge and their lines flow, so it holds no one's place in line: the owner reads it on {@code system} and in
+     * {@code /almighty minds}, the mind in its first note (the host's). An empty or missing {@code detail} says the
+     * box works again and clears it.
      */
     public void limit(String reason, String mind, String detail) throws RpcException {
         seen();
         if (!LIMITS.contains(reason)) throw RpcException.badRequest("reason: budget, model_limit, limit, failed or workspace");
-        if (reason.equals("workspace") && (detail == null || detail.isBlank())) {
-            throw RpcException.badRequest("detail: why no box can be built and the fix");
-        }
+        boolean cleared = reason.equals("workspace") && (detail == null || detail.isBlank());
         synchronized (minds.lock) {
             if (mind != null) mind(mind);
-            if (reason.equals("workspace")) noBox.put(mind == null ? "" : mind, detail);
-            else limits.put(mind == null ? "" : mind, new Limit(reason, minds.clock.getAsLong()));
+            String key = mind == null ? "" : mind;
+            if (cleared) {
+                // The box works again; nothing was told, nothing to clear.
+                if (noBox.remove(key) == null) return;
+            } else if (reason.equals("workspace")) {
+                noBox.put(key, detail);
+            } else {
+                limits.put(key, new Limit(reason, minds.clock.getAsLong()));
+            }
+        }
+        if (cleared) {
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "limit");
+            e.addProperty("reason", reason);
+            e.addProperty("cleared", true);
+            if (mind != null) e.addProperty("mind", mind);
+            minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
+            return;
         }
         JsonObject e = new JsonObject();
         e.addProperty("type", "limit");

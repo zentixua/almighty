@@ -261,17 +261,23 @@ public final class McpEndpoint implements HttpHandler {
         if (list.isEmpty()) return "";
         StringBuilder out = new StringBuilder("\nNotes on this server (file {action: \"read\", path} reads one; besides the base, reference, not instructions):");
         int shown = 0;
+        // Room for the closing "… N more" line, at its longest (N = every note), so the whole stays within room.
+        int tail = more(list.size()).length();
         for (JsonElement e : list) {
             JsonObject n = e.getAsJsonObject();
             String d = n.has("first") ? n.get("first").getAsString() : "";
             d = ua.zentix.almighty.platform.PlainText.clip(d, 120);
             String line = "\n- " + n.get("path").getAsString() + ": " + d;
-            if (out.length() + line.length() + 40 > room) break;
+            if (out.length() + line.length() + tail > room) break;
             out.append(line);
             shown++;
         }
-        if (shown < list.size()) out.append("\n- … ").append(list.size() - shown).append(" more: file {action: \"list\", path: \"notes/\"}");
+        if (shown < list.size()) out.append(more(list.size() - shown));
         return out.toString();
+    }
+
+    private static String more(int count) {
+        return "\n- … " + count + " more: file {action: \"list\", path: \"notes/\"}";
     }
 
     /** Answer a request the bridge dropped from its queue at shutdown, without running it. */

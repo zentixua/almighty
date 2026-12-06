@@ -228,6 +228,7 @@ public final class GmMindGameTests {
         ServerPlayer alex = player(h, "mt-confirm", UUID.randomUUID());
         String name = Minds.companionName("mt-confirm");
         net.minecraft.core.BlockPos at = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1));
+        long from = gm.streams().last();
         try {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]\n");
             GmDecideGameTests.ticket(h, gm, alex, "a gold block here");
@@ -243,7 +244,6 @@ public final class GmMindGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
             throw e;
         }
-        long from = gm.streams().last();
         h.startSequence()
                 .thenWaitUntil(() -> h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new net.minecraft.core.BlockPos(1, 2, 1)))
                 .thenWaitUntil(() -> {

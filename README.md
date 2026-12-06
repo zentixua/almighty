@@ -12,9 +12,10 @@
 <a href="README.ru.md">Русский</a>
 </p>
 
-Almighty is a server-side mod that lets an AI agent you already use, such as Claude Code, Codex or the ChatGPT
-desktop app, act as game master on your Minecraft server. The agent sees the world, talks to players, builds with
-undo, runs events and plays with its own bot players. You decide how much of that power it uses, for whom and where;
+Almighty is a server-side mod that gives your Minecraft server an AI game master. The game master sees the world,
+talks to players, builds with undo, runs events and plays with its own bot players. It runs as minds: Claude Code
+sessions that the GM host, a small program beside the server, starts as players talk to it. Any agent you already
+use, such as Claude Code, Codex or the ChatGPT desktop app, can connect and act too. You decide how much of that power it uses, for whom and where;
 every block it changes is recorded and can be put back.
 
 <table>
@@ -38,12 +39,18 @@ every block it changes is recorded and can be put back.
   mine, build, open chests, chat, ride horses and boats and fly Immersive Aircraft planes. The tab list and chat
   mark them `[bot]`.
 - **An operator's hands.** Commands and functions, builds of up to millions of blocks placed a few milliseconds per
-  tick, messages and titles, a live feed of chat, joins, deaths and advancements, maps and views of any place.
+  tick, messages and titles, streams of chat, joins, deaths and advancements, maps and views of any place.
 - **The engine itself.** Groovy scripts and rules that react to any event of the game or of another mod in the same
   tick. A rule that runs over its time budget or keeps failing turns itself off.
 
 **It learns any modpack.** The agent reads the running server's mods, blocks, items, recipes, commands and events,
 plus notes that mods, datapacks and you leave for it.
+
+**Many players, a mind for each.** With the [GM host](docs/guide/many-players.md) running, each player who talks to
+the game master gets a companion mind of their own, a separate Claude Code session, so players are answered in
+parallel. A shared game has one mind that owns it; players who join it speak to that mind while it runs. A player
+types `/gm stop` to stop everything running for them, and `/gm who` to see who hears their lines. Everything a mind
+remembers is a versioned file in the world, so a new session picks up where the last one left off.
 
 **The owner stays in charge.**
 
@@ -71,6 +78,9 @@ plus notes that mods, datapacks and you leave for it.
 
 Then ask it something: "show me a map of spawn", "who is online", "what mods does this server have". The full
 walkthrough, other machines and other apps: [Getting started](docs/guide/getting-started.md).
+
+To have the game master answer players on its own, start the GM host beside the server (`mcp/gm/host` in this
+repository): [Getting started, step 4](docs/guide/getting-started.md#4-start-the-game-master).
 
 ## Voice (optional client)
 
@@ -111,9 +121,10 @@ on a client adds [voice](#voice-optional-client).
 No other mods are needed on NeoForge; on Fabric, only Fabric API (table above). When installed, Almighty works with LuckPerms, Open Parties and Claims, FTB Chunks,
 Immersive Aircraft and Sable ([compatibility](docs/guide/getting-started.md#optional-mods)).
 
-The agent is an MCP app on a computer you control: Claude Code, Codex (also inside the ChatGPT desktop app), Cursor,
-VS Code, opencode, Gemini CLI, Antigravity, a local model app, or your own script.
-[One page per app](docs/guide/connect/README.md).
+The game master's minds need the [GM host](docs/guide/many-players.md) on the server machine or one that reaches it
+(Node.js 20 or newer, Claude API credits or a Claude subscription). Any other agent is an MCP app on a computer you
+control: Claude Code, Codex (also inside the ChatGPT desktop app), Cursor, VS Code, opencode, Gemini CLI,
+Antigravity, a local model app, or your own script. [One page per app](docs/guide/connect/README.md).
 
 **How many players.** A measured figure, not a promise: with the [GM host](docs/guide/many-players.md) (its
 prototype: one Claude Code session per person, Opus 5.5 at low effort), 10 players talking for 20 minutes lost no
@@ -122,11 +133,12 @@ runs of 170 lines each). The same checks run against the shipped host with [tool
 
 ## About the AI
 
-- **Almighty contains no AI model and calls no AI service.** The agent is an app you run under your own account
-  with its maker (Anthropic, OpenAI, or a model on your own computer); its usage and terms are yours.
+- **The mod contains no AI model and calls no AI service.** The GM host's minds run under your own Anthropic
+  account, and any other agent is an app you run under your own account with its maker (Anthropic, OpenAI, or a
+  model on your own computer); its usage and terms are yours.
 - **What the agent reads goes to its model provider.** The agent can read the world, player names, UUIDs, positions
-  and inventories, public chat, commands players type, and `/gm` messages; private messages between players are not
-  in the feed. The server tells each joining player that an AI game master reads the public chat and acts on
+  and inventories, public chat, commands players type, and `/gm` messages; private messages between players never
+  reach it. The server tells each joining player that an AI game master reads the public chat and acts on
   messages addressed to it.
 - **Bots are marked** `[bot]` unless you lift the `almighty.bots.disguise` right (yours alone by default); then
   joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
@@ -139,7 +151,8 @@ runs of 170 lines each). The same checks run against the shipped host with [tool
 |---|---|
 | Install it and connect my first agent | [Getting started](docs/guide/getting-started.md) |
 | Connect a particular app | [Connect your agent](docs/guide/connect/README.md) |
-| Have the agent answer players as they write | [Game master mode](docs/guide/game-master.md) |
+| Have the game master answer players as they write | [Game master mode](docs/guide/game-master.md) |
+| Answer many players at once (the GM host) | [Many players at once](docs/guide/many-players.md) |
 | Decide who may make the agent do what | [Permissions and policy](docs/guide/permissions.md) |
 | Know what can go wrong and what protects the server | [Safety and security](docs/guide/security.md) |
 | Run the server on a VPS, a panel or behind HTTPS | [Hosting and remote access](docs/guide/hosting.md) |

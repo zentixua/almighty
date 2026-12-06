@@ -4,7 +4,7 @@ English · [Русский](local-models.ru.md)
 
 Apps that run a model on your own computer connect like any other app. Two things help small models:
 
-- Add `?profile=compact` to the address: 6 tools with one-line descriptions instead of 14 long ones (the details are
+- Add `?profile=compact` to the address: 5 tools with one-line descriptions instead of 15 long ones (the details are
   in the notes, which the agent reads when it needs them).
 - Add `images=false` if the model cannot see pictures (LM Studio does not pass MCP images to vision models; GLM
   text models have no image input). Maps and views then come as text only.

@@ -30,9 +30,10 @@ hardware.
 Yes, under the GPL-3.0 license. It needs no other mod and is server-side only.
 
 **Can several agents work at once?**
-Yes. Each app you approve is its own agent with its own rights, audit trail and token. Players pick one with
-`/gm @<agent> <text>`; the rest go to the agent in `feed.default_agent` while it runs, otherwise to your own app
-(approved with `owner`).
+Yes. Each app you approve is its own agent with its own rights, audit trail and token. Players' lines go to the
+agent in `feed.default_agent` (`gm`, the GM host) while it runs, otherwise to your own app (approved with `owner`).
+With the host, many minds work at once: a companion for each player and one for each game
+([Many players at once](many-players.md)).
 
 **Can players tell the game master to do anything?**
 No. A player's request runs with that player's rights, never above the agent's ceiling; what could affect others waits

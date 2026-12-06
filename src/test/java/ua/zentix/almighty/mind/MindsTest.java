@@ -121,6 +121,20 @@ class MindsTest {
         assertThrows(RpcException.class, () -> other.companion(UUID.randomUUID(), "Bob"), "a mind not opened by the route never takes Bob's lines");
     }
 
+    /**
+     * gm-sessions WP7 (guide "Its role"): the owner's role for the game master reaches each companion the route opens,
+     * after the line that says whom it serves; with no role the brief is that line alone.
+     */
+    @Test
+    void aCompanionCarriesTheOwnersRole() throws Exception {
+        Minds m = minds(null);
+        m.role(() -> "## Your role: Chaos\nYou love a good mess.");
+        m.companion(alex, "Alex");
+        assertTrue(m.host().minds().toString().contains("Your role: Chaos"), m.host().minds().toString());
+        assertTrue(Minds.companionBrief("Bob", null).startsWith("You are Bob's companion"));
+        assertFalse(Minds.companionBrief("Bob", " ").contains("\n"));
+    }
+
     /** The mind tool: a drop only grows; file:<path> hides the file or the folder, nothing beside it. */
     @Test
     void dropsOnlyGrowAndHideFiles() throws Exception {

@@ -494,6 +494,8 @@ public final class GmServer {
             });
         });
         wireMinds();
+        // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
+        minds.role(() -> ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), minds.hostAgent()));
         this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))

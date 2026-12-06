@@ -1,6 +1,7 @@
 """Shared pieces of the live measurement (README.md): the bridge as the measurer's own agent, the bot players
 (bots.js over HTTP), the mod's streams as the measurer reads them (the tap), the GM host as a child process with its
 log and control socket, the MSPT sampler, and the world resets every run starts with."""
+import atexit
 import glob
 import json
 import tempfile
@@ -235,8 +236,17 @@ class HostProc:
         argv = ["node", main, "--config", self.config]
         if os.environ.get("LIVE_GM_CPUS"):
             argv = ["taskset", "-c", os.environ["LIVE_GM_CPUS"]] + argv
+        # Another host on this machine polls the same bridge as the same host agent: it would take this run's
+        # deliveries, ack them and report its own sessions (a driver that died once left its host running).
+        others = host_processes()
+        if others:
+            raise RuntimeError(f"another GM host is running (pids {others}): stop it first (server.py stop does not)")
         out = open(os.path.join(self.state_dir, "host.out"), "a")
         self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it.
+        atexit.register(self.stop)
+        if threading.current_thread() is threading.main_thread() and signal.getsignal(signal.SIGTERM) is signal.SIG_DFL:
+            signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         time.sleep(3)
         if self.p.poll() is not None:
             raise RuntimeError(f"the host exited at start ({self.p.returncode}): {self.state_dir}/host.out")
@@ -261,6 +271,21 @@ class HostProc:
                 self.p.wait(20)
             except subprocess.TimeoutExpired:
                 self.p.kill()
+
+
+def host_processes():
+    """PIDs of GM host processes of this checkout (`node <HOST_DIR>/dist/src/main.js`), read from /proc by command line
+    (an exact path, never a name pattern)."""
+    main = os.path.join(HOST_DIR, "dist", "src", "main.js").encode()
+    out = []
+    for d in glob.glob("/proc/[0-9]*"):
+        try:
+            argv = open(os.path.join(d, "cmdline"), "rb").read().split(b"\0")
+        except OSError:
+            continue
+        if main in argv and int(os.path.basename(d)) != os.getpid():
+            out.append(int(os.path.basename(d)))
+    return out
 
 
 def processes_in(state_dir):

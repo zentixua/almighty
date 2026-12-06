@@ -5,32 +5,74 @@ Groovy scripts and event rules.
 - `script/`: Groovy scripts (`Scripts`: compilation with a deadline, execution), scripts' `gm` variable (`ScriptApi`),
   values ↔ JSON (`Json`: position `[x, y, z]`, block string as in `/setblock`, NBT as SNBT, event via its `getX()`).
 
-- `rules/`: rules (`Rules`), subscribing to any game-bus event, budgets, persistence with the world
-  (`<world>/almighty/rules.json`); `neoforge/EventTypes`: all NeoForge and mod events from FML scan data.
+- `rules/`: rules (`Rules`, the registry and the line router; `Rule`, one rule's fire, counters and budget;
+  `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
+  owner's rule files; `Declarative`, `when`/`then`; `Guard`/`RuleActions`, the per-fire rights and actions), saved with
+  the world (`<world>/almighty/rules.json`, `rules.state.json`); `neoforge/EventTypes`: all NeoForge and mod events
+  from FML scan data.
+
+## Triggers, claims and the default route (gm-sessions WP4)
+
+`on` (`Trigger`) is one of: a stream or pattern (`Trigger.Stream`: `player/<p>`, `player/*`, `chat`, `game/<type>`,
+`out/<n>`, `file/<path>`, `system/<kind>`, `server/restart`, `to/<p>`, `mind/<m>`; globs as `Streams.matches`; a
+`{name}` part binds that part for `when` and `then`, so `player/{p}` fills `{p}`; a flat stream also matches
+`<stream>/<type>`, so `system/rule.off` is the `system` stream's `rule.off`, and `server/restart` is the `server`
+stream's `start`, with `down_since`); a loader event class (`Trigger.Bus`, through `GameEvents`, `priority` mapped to
+the bus's five bands by `Rules.busPriority`); a clock (`Trigger.Clock`: `clock:at +5m` kept as the absolute time,
+`clock:at <ISO> <zone>`, `clock:every <n>s|m|h|d`, `clock:cron <5 fields> <zone>`, zone default the server's); or
+`tick:<n>`. Stream rules hear events through `Streams.listen`: appended on any thread, queued (`MAX_PENDING` per
+tick, beyond it logged and dropped) and fired in the next server tick in `seq` order (`Rules.tick`); a rule never
+hears its own output. Clocks run in the same tick: `Schedule.due` counts the times due since the rule's next fire
+time; one under a minute late is on time, older ones are missed and fire as `missed` says (`skip`, `once`, `all` up
+to 100; default `once` for `at`, `skip` otherwise; the event carries `missed` and `scheduled`). Each clock rule's next
+time is kept in `rules.state.json` (`RuleState`, by rule name; an unnamed rule's only for this run), so a restart
+catches up from it (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
+Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or Quartz would add far more than the
+150 lines it needs.
+
+A person's line to the host agent has exactly one taker. `Inbox.deliver` asks `Rules.target` which mind the line
+goes to (it is named on the `player/<p>` event as `mind`), appends it, mints the ticket and calls `GmServer.heard`,
+which calls `Rules.take` in the same tick: the claiming rules (`claim: true`, only on `player/...`) matching the
+stream, highest `priority` first, ties to the newest, skipping those the person released; the first whose `when`
+holds and whose actions all succeed takes it, and its `deliver` hands it on as the person's own line (origin
+`human`, their ticket held: `Minds.line`). A claimer whose actions fail passes it to the next. Non-claiming rules
+on the stream get a copy in the next tick. The owner's default route is a rule file,
+`data/almighty/almighty/rules/default-route.json` (`claim`, priority -1000, deliver to `mind/companion-{p}`), opened
+lazily by `RuleActions.deliver` through `Minds.companion`. Rule files (`RuleFiles`) come from every datapack's
+`data/<ns>/almighty/rules/*.json` and then `config/almighty/rules/*.json`; the same file name replaces an earlier one,
+so the owner overrides or (with a file `{"rules": []}`) turns off the default route. They are read at start and
+again when the data or the folder changes (checked every 20 ticks), are the owner's, never saved in `rules.json`.
+Nobody takes the line: the person hears why in their language (`almighty.gm.nobody.route|host|mind|error`): no rule
+claims it, no host is connected (`RuleActions.hostPresent`), the companion cannot be opened, or the rule failed.
+`/gm who` lists the claims on a player's lines with a [Take back] button (`/gm who release <rule>`: the person's
+release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (WP8's `Grants.onLeave`) releases
+the claims of every rule made in that scope or below (`Rules.left`, idempotent). `rule list` shows the caller's rules
+and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `GmClaimGameTests`.
 
 ## Scripts, declarative rules and budgets
 
 Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`command`, `commandAs(entity, …)`
-as an entity, `emit(data)` as an `emit` feed event, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
+as an entity, `emit(data)` as an `emit` event on `game/emit`, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
 `act(steps[, replace])`, `send(packet)`, `ship(name)`/`ships()` for Sable ships), `state` (shared map until server
 stop), plus `args` for scripts, `event` and `rule` for rules. Common game classes are imported (`Scripts.IMPORTS`).
-A rule without a script writes event properties to the streams (below owner, that, `emit`, `wake` and a `say` to its creator or everyone, or a `command`, filled with fields beyond who (a place, a dimension, what they hold; G78, `Declarative.observes`) need `observe.players`,
-checked at add and at each fire: the fields carry players' names and places); a rule script's return value is ignored; only
-`gm.emit` writes to the feed.
+A rule's script return value is ignored; `gm.emit` writes `emit` on `game/emit`. Below owner, a rule whose
+actions carry event fields beyond who (a place, a dimension, what they hold; G78, `Declarative.observes`: a
+`deliver`'s note always, a `say`'s text unless sent to the event's own person, a command or file template) needs
+`observe.players`, checked at add and at each fire.
 
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
-event's fields as a rule without a script reports them: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`) and
-`then` (`cancel`, `emit`, `script`, `{say, to?, style?}`, `{command}`, `{wake}`). `{wake: note}` (E5.3, gm-sessions C4) is a `note`
-on the inbox `mind/<m>` of the mind that made the rule (its scope's root is `mind:<m>`), with the rule as its source and
-the event's fields clipped into its text; the host hands it to the mind as a scheduled run ([minds](minds.md)). A rule
-an agent made (not a mind) wakes it on the `system` stream (`wake`, with `agent`), which it reads with `events`
-(`GmRuleGameTests.aWakeIsANoteToTheMindThatMadeTheRule`). Each wake is a model
-turn the owner pays for: a rule wakes at most `scripts.wakes_per_hour` times an hour (default 20; `rule.add
-{wakes_per_hour}` asks for fewer, never more; `rules/WakeBudget`, a sliding hour), past it the rule turns off with
-reason `wake_budget` (`rule.off`); the wake carries `wakes_this_hour` and `wakes_per_hour` so the host
-counts them in the owner's budget (`WakeBudgetTest`, `GmRuleGameTests.aRulePastItsWakeBudgetTurnsOff`). One rule lever (E5.1, ADR-5): a Groovy
-script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: ["script"]`; with `then` it
-runs where `"script"` stands, else last), so `when` stands beside it, every action runs as the creator through the
+event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
+bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
+`{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: below owner plain text and no
+buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
+outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
+a brief past 4000 characters; `speak.reply` below owner; `Minds.noted`); from a rule a person's request made, the
+note mints that person's ticket so the mind may act `for` them, capped by their rights
+(`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
+the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
+server could forge a person's consent, WP8: refused at add on the given path and at each fire on the filled one).
+One rule lever (E5.1, ADR-5): a Groovy
+script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each
 at the command; a script's own Java edits are not, so a fire that ran a script marks the change partial, `script`;
 a `script` call likewise), and a script alone builds no
@@ -63,10 +105,11 @@ gets `requester` (UUID or null) and runs with the GM's full rights: it is the ow
 
 A rule disables itself (`rule.off` with a reason; stays in `rules`) on: average time above `budget_ms` per tick
 over the last 20 ticks; one run over 20×`budget_ms` (at least 50 ms; the first such abort emits only `rule.error`);
-10 consecutive errors (`rule.error` at most once a second); over 200 feed entries in 20 ticks; an event off the
+10 consecutive errors (`rule.error` at most once a second); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently
 (does not stop bots: a planned end). Emergency switch: `scripts.enabled` in `config/almighty-common.toml`.
+A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).

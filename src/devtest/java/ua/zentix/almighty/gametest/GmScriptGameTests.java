@@ -256,7 +256,7 @@ public final class GmScriptGameTests {
     /**
      * Tick rule: {@code every} runs at most once every 5 ticks; {@code limit} removes it after three runs
      * ({@code rule.off}); a rule persisted with the world loads from the file and disappears from it when removed.
-     * Without a script, event properties go to the feed.
+     * A rule's say marks its one fire on a stream (limit 1).
      */
     @GameTest(template = "floor", batch = "gm_rule_tick", timeoutTicks = 100, skyAccess = true)
     public static void tickRulesKeepPaceAndLimit(GameTestHelper h) {
@@ -276,7 +276,12 @@ public final class GmScriptGameTests {
             copy.stop();
             check(loaded.size() == 1 && loaded.get(0).getAsJsonObject().get("name").getAsString().equals("gm-test-every")
                     && loaded.get(0).getAsJsonObject().get("limit").getAsInt() == 3, "from file: " + loaded);
-            rule(h, "tick", "gm-test-watch", null, "limit", 1);
+            JsonObject watch = new JsonObject();
+            watch.addProperty("on", "tick");
+            watch.addProperty("name", "gm-test-watch");
+            watch.addProperty("limit", 1);
+            watch.add("then", com.google.gson.JsonParser.parseString("[" + Gt.EMIT + "]"));
+            now(call(h, "rule.add", watch));
         } catch (RuntimeException e) {
             drop(h, "gm-test-every", "gm-test-watch");
             throw e;
@@ -292,8 +297,7 @@ public final class GmScriptGameTests {
                     check(described(gm, "gm-test-every") == null && described(gm, "gm-test-watch") == null, "after limit: " + gm.rules().describe());
                     JsonObject off = find(gm, after, "rule.off", e -> of(e, every));
                     check(off != null && off.get("reason").getAsString().contains("limit"), "rule.off: " + off);
-                    JsonObject watch = find(gm, after, "emit", e -> e.has("name") && e.get("name").getAsString().equals("gm-test-watch"));
-                    check(watch != null && watch.getAsJsonObject("data").get("server").getAsString().equals("server"), "tick properties: " + watch);
+                    check(Gt.fires(gm, after) == 1, "the limited rule said once: " + Gt.fires(gm, after));
                     check(!read(store).contains("gm-test-every"), "removed rule remains in file: " + read(store));
                 })
                 .thenSucceed();

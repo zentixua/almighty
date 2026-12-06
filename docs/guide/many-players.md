@@ -34,6 +34,12 @@ may do to them what they allowed (move them, set their game mode), inside the ga
 may do to themselves. The server tells them in its own words what they allowed. `/gm leave <game>` (or `/gm leave`
 for every game) ends it at once; the game goes on for the others.
 
+Each line a player says to the game master goes to exactly one place. By default that is their own companion; a game
+may take a player's lines while it runs (a judge in a duel, a host of a raid). `/gm who` shows which rules take your
+lines, with a [Take back] button for each: your lines go past that rule from then on (other players' stay as they
+are). `/gm leave <game>` also ends that game's hold on your lines. When nothing can take a line (the owner turned the
+default route off, or the game master's host is not connected) the server says so instead of staying silent.
+
 ## Who pays: API credits or a subscription
 
 The host's minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as.

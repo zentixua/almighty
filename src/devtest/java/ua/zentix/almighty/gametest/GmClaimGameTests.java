@@ -202,15 +202,23 @@ public final class GmClaimGameTests {
         h.succeed();
     }
 
-    /** A clock rule fires at its time ({@code clock:at +1s}) and then ends. */
+    /**
+     * A clock rule fires at its time ({@code clock:at +1m}) and then ends. The GameTest server ticks faster than the
+     * wall clock, so the rules' clock is moved two minutes on (the seam {@code Rules.guard}) and put back.
+     */
     @GameTest(template = "floor", batch = "gm_claim_clock", timeoutTicks = 200)
     public static void aClockRuleFires(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         long after = gm.streams().last();
-        call(gm, "rule.add", "{\"on\":\"clock:at +1s\",\"name\":\"cl-clock\",\"then\":[" + Gt.EMIT + "]}");
+        call(gm, "rule.add", "{\"on\":\"clock:at +1m\",\"name\":\"cl-clock\",\"then\":[" + Gt.EMIT + "]}");
         h.startSequence()
+                .thenExecuteAfter(2, () -> {
+                    check(Gt.fires(gm, after) == 0, "fired before its time");
+                    gm.rules().guard(gm.ruleActions(), () -> System.currentTimeMillis() + 120_000);
+                })
                 .thenWaitUntil(() -> check(Gt.fires(gm, after) == 1, "not fired yet"))
                 .thenExecuteAfter(2, () -> {
+                    gm.rules().guard(gm.ruleActions(), System::currentTimeMillis);
                     check(Gt.fires(gm, after) == 1, "fired once: " + Gt.fires(gm, after));
                     check(!gm.rules().describe().toString().contains("cl-clock"), "an at rule ends after its time");
                 })

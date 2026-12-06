@@ -691,7 +691,7 @@ public final class GmRuleGameTests {
             *///?}
             JsonObject added = call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"keep\",\"when\":" + when
                     + ",\"then\":[\"cancel\"],\"for\":\"" + t + "\"}").getAsJsonObject();
-            check(added.has("expires") && added.get("for").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
+            check(added.has("expires") && added.get("creator").getAsString().contains("rule-builder"), "bound to its creator, with a TTL: " + added);
             check(!breaks(h, mine, builder), "canceled where the creator may build");
             // G22 (principle 7): the player stopped is told which rule and whose, and whoami lists it.
             check(gm.ruleActions().toldCanceled(builder.getUUID(), "keep"), "the stopped player is told");

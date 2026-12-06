@@ -3,7 +3,7 @@
 A mind is one Claude Code session the GM host runs (gm-sessions WP3, contracts C1, C4, C5): its own brief, model,
 budget and rights, an inbox stream `mind/<name>`, and a root scope `mind:<name>`. The server keeps the registry and
 the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (`Minds`, `Mind`, `Host`,
-`MindMethods`, `Router`).
+`MindMethods`; which mind takes a person's line is the rules', [scripts-and-rules](scripts-and-rules.md)).
 
 ## Registry and tokens
 
@@ -39,12 +39,13 @@ keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from i
 
 ## Lines, notes and `for` (C4)
 
-- A person's line addressed to the host agent goes to a mind (`Router`; the default route is the person's companion
-  `companion-<name>`, opened on first use by `route` with the owner's per-person budget `[minds] person_budget_usd` on its
+- A person's line addressed to the host agent goes to a mind through the rules (gm-sessions WP4: the claiming rule
+  of the highest priority, else the owner's default route rule to the person's companion `companion-<name>`, opened
+  on first use by `Minds.companion` with the owner's per-person budget `[minds] person_budget_usd` on its
   root, its root serving the person so their `/gm stop` stops it). The line is appended to `mind/<m>` as `type: line,
   origin: human` (its delivery id is `d<seq>`), its ticket held for `[minds] ticket_minutes` (30), and the
-  `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's wake whose creator is a mind are `note`s on
-  its inbox (a rule an agent made wakes it on `system`).
+  `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox;
+  a note from a rule a person's request made carries that person's ticket (`Minds.noted`).
 - `for` on a mind's call names a person: `Dispatch.Binder` resolves it to the ticket of that person's newest line
   delivered to the mind while its hold lives (`Minds.resolveFor`), else 403 `for`, naming who can allow more. Other
   agents still pass the ticket. The delivery id is stamped on the call's audit and journal entry (`Dispatch.Delivery`,
@@ -75,7 +76,7 @@ hold keeps it back (budget, capacity), and plain words when no host took it with
 
 Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
 `TicketsTest`, `StatusTest`, `ToolsTest.mindActionsAreMethods`; GameTests `GmMindGameTests`, `GmStatusGameTests`
-(thinking and holds), `GmRuleGameTests.aWakeIsANoteToTheMindThatMadeTheRule`, `GmScopeGameTests` (`/gm stop` and the
+(thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the
 host's confirmation).
 
 What the game masters remember is files (gm-sessions WP5; [documents](documents.md#the-file-tree)); privacy is a

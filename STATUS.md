@@ -1,13 +1,19 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-07 00:20 UTC
+DONE
 
-READY-FOR-REAL-RUN: 156742ccf56d963b2a2ef5add0f5b094ed929d5c
-Round 2: re-run cases 2 and 4 only (per REAL-RUN.md). What changed since e35f11c: #624 (TMPDIR), #628 (a turn's
-answer reaches its person: a mind that answers in plain text, no `say`, is now heard; with no text the person reads
-"<GM> finished without answering you"), #629 (no telemetry out of boxes; a full folder no longer restarts its box
-every minute). Case 2 is the model's (see below); re-run it as is. If it fails the same way, that is recorded as
-model behaviour, not a regression. Use preset friends + `[agents.gm] floor = "member"` as before.
+Updated: 2026-12-07 00:45 UTC
+
+READY-FOR-REAL-RUN: 156742ccf56d963b2a2ef5add0f5b094ed929d5c (round 2 ran on it: case 4 PASS, case 2 model behaviour)
+
+## Done
+- Real run (REAL-RUN.md): cases 1, 3, 4, 5, 6 PASS; case 2 is model behaviour (unlocked map, no read-back), not
+  patched by rule. Spend about $1.28 (real model); scripted runs $0.
+- PRs merged: #623, #624, #628, #629.
+- Archive: zentixua/test branch almighty-incoming-618-night (efdce64): almighty-1.0.0-156742c.zip + INSTALL.md
+  (with "Update an existing install"), built by archive/build-incoming.sh from main 156742c; zip test and sha256 OK.
+  Rebuild from a later main: `archive/build-incoming.sh <repo> <commit> <outdir>` (JAVA_HOME=/opt/jdk25).
+- DONE comment: https://github.com/zentixua/almighty/issues/618#issuecomment-7467373521
 
 ## Current step
 Real run round 1 (REAL-RUN.md): 4 PASS, 2 FAIL. Verdicts, with evidence:

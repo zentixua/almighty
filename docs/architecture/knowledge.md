@@ -14,7 +14,8 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   it) and then sections on speaking, looking before answering, one owner for shared things, rights and words, not
   yet/stop/undo, what happens without a model (rules armed in advance), honesty, secrets and the world levers
   (`pending`, `undoable`, `global`, `build` and `area prepare`, `denied`, mspt, house norms, settings as files); each
-  line closes a misunderstanding the paper and live measurements showed, with the reason rather than a ban. Its core (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the
+  line closes a misunderstanding the paper and live measurements showed, with the reason rather than a ban. How the GM's
+  text is written (a normal person, not an over-cautious one; rights in code, not in caution text): `.claude/rules/player-text.md`. Its core (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the
   base alone is `almighty:base`, the file `notes/almighty/base.md` the GM host reads and appends to every mind's
   system prompt before the mind's brief (`mcp/gm/host/src/bridge.ts` `BASE_PATH`; `NotesTest.baseIsServedWhereTheHostReadsIt`);
   the base then the owner's role is the first note `almighty:game_master` (what an agent that is not a mind reads

@@ -41,7 +41,7 @@ The owner changes the norms with one sentence at any time (the character says ho
 - When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
   owner's `for`: `file {action: "write", path: "rights/lifts/<kind>", text: "{\"role\": \"member\", \"until\":
   \"tonight\"}", for}` (`role`: member, builder or admin; `until` "06:00" or "tonight", or `duration` "3h", or
-  `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a method node such as `web.read`). From the
+  `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a node such as `web`). From the
   owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
   your own initiative it waits for the owner's click. Harm to others, the world's rules, server administration and
   code are never lifted this way. Profiles and norms are never

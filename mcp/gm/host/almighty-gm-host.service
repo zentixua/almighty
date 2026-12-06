@@ -3,9 +3,8 @@
 #
 # Hardened by default (`systemd-analyze security almighty-gm-host.service`): the host gets a user of its own (not the
 # Minecraft server's), sees the system read-only and no home directories, cannot reach the server's files (its token
-# comes in as a credential), gains no privileges, and is bounded in memory and tasks. Its minds have no shell, file or
-# web tools (README "How it works"): what they do in the game goes through the bridge, where rights and the journal
-# apply.
+# comes in as a credential), gains no privileges, and is bounded in memory and tasks. Each mind runs in a box of its
+# own inside it (README "The box"), which needs user, mount, PID and network namespaces: those stay allowed here.
 [Unit]
 Description=Almighty GM host
 After=network-online.target
@@ -44,7 +43,6 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-PrivateUsers=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -56,16 +54,16 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-# The bridge (loopback or your network) and the model's API over HTTPS; nothing else.
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-RestrictNamespaces=yes
+# The bridge (loopback or your network), the model's API over HTTPS, and the boxes' proxies (Unix sockets).
+# AF_NETLINK: bubblewrap brings up each box's loopback.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+# Not set: RestrictNamespaces, PrivateUsers (bubblewrap makes the boxes' namespaces).
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 SystemCallArchitectures=native
-SystemCallFilter=@system-service
-SystemCallFilter=~@privileged
-SystemCallErrorNumber=EPERM
+# Not set: SystemCallFilter (bubblewrap needs unshare, mount and pivot_root inside its user namespace; the boxes
+# carry the sandbox runtime's own seccomp filter). `almighty-gm-host --check` under this unit shows whether boxes work.
 # Not set: MemoryDenyWriteExecute (Claude Code runs on a JIT that needs writable code pages).
 
 [Install]

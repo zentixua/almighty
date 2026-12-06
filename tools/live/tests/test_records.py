@@ -31,6 +31,10 @@ class Text(unittest.TestCase):
         self.assertEqual(R.iso_ms("1970-01-01T00:00:02.250000Z"), 2250)
         self.assertEqual(R.iso_ms(""), 0)
 
+    def test_mind_of_reads_the_box_workspace(self):
+        self.assertEqual(R.mind_of("/s/minds/alex/work"), "alex")
+        self.assertEqual(R.mind_of("/s/minds/alex"), "alex")
+
     def test_project_key_is_claude_codes_folder_name(self):
         self.assertEqual(R.project_key("/tmp/run_1/host/minds"), "-tmp-run-1-host-minds")
 

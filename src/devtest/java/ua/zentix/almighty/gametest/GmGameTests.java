@@ -449,6 +449,33 @@ public final class GmGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * #618 U5: a build's palette takes a block with its block entity's NBT, as {@code /setblock} does (a workspace's
+     * converted schematic places chests with their contents through plain build ops); the undo removes it.
+     */
+    @GameTest(template = "floor", batch = "gm_build_nbt", timeoutTicks = 400, skyAccess = true)
+    public static void aPaletteBlockCarriesItsNbtAndUndoRemovesIt(GameTestHelper h) {
+        BlockPos chest = new BlockPos(3, 2, 3);
+        loadNow(h, 0, 0, 8, 8);
+        CompletableFuture<JsonElement> build = call(h, "build", params("{\"ops\":[{\"op\":\"layers\",\"origin\":%s,\"palette\":{\"c\":"
+                + "\"minecraft:chest{Items:[{Slot:0b,id:\\\"minecraft:bread\\\",count:2}]}\"},\"layers\":[[\"c\"]]}],\"wait\":50}", at(h, 3, 2, 3)));
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> ready(build))
+                .thenWaitUntil(() -> h.assertBlockPresent(Blocks.CHEST, chest))
+                .thenExecute(() -> {
+                    ItemStack bread = Gt.blockEntity(h, chest, ChestBlockEntity.class).getItem(0);
+                    check(bread.is(Items.BREAD) && bread.getCount() == 2, "the chest holds its items: " + bread);
+                    check(result(build).has("change"), "the build is a change: " + result(build));
+                    undo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", result(build).get("change").getAsLong())));
+                })
+                .thenWaitUntil(() -> ready(undo.get()))
+                .thenWaitUntil(() -> check(!h.getLevel().getBlockState(h.absolutePos(chest)).is(Blocks.CHEST), "the undo removed the chest"))
+                .thenExecute(() -> check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                        new net.minecraft.world.phys.AABB(h.absolutePos(chest)).inflate(4)).isEmpty(), "the undo drops no bread"))
+                .thenSucceed();
+    }
+
     /** Unchanged positions (air over air) count toward a portion too: an empty 16×4×16 box cannot finish as one portion in one tick. */
     @GameTest(template = "floor", batch = "gm_build_air", timeoutTicks = 400, skyAccess = true)
     public static void unchangedPlacesCountTowardUnits(GameTestHelper h) {

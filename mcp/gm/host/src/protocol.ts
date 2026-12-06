@@ -15,6 +15,10 @@ export interface MindInfo {
   batch_s?: number;
   session_id?: string | null;
   scope?: string;
+  /** Of `workspace`, `web` and `engine`: what the mind holds, computed by the mod like every right (its opener's
+   * rights capped by the persons it serves, minus `drop`). `workspace`: a box with the full toolset; `web`: the web
+   * from the box; `engine`: only with the host's `isolation = "none"`, the full toolset without a box. */
+  powers?: string[];
 }
 
 /** Who a delivery is from, stamped by the mod (C3 `source`). */
@@ -52,6 +56,8 @@ export interface Delivery {
   /** On a person's line: what touches them now (the mod's, bounded): live scopes serving them or holding their
    * grant, and the rules claiming their lines. Absent when nothing does. */
   touching?: Touch[];
+  /** On a person's line: those of the mind's powers (`workspace`, `web`) the person does not hold. */
+  lacks?: string[];
   effects?: Effect[];
 }
 
@@ -89,8 +95,16 @@ export interface Task {
 }
 
 /** `host.limit` reasons: `budget` (the host's hourly cap), `model_limit` (the provider's rate limit or overload),
- * `limit` (no room under max_live), `failed` (the mind's process keeps failing to start or run). */
-export type LimitReason = 'budget' | 'model_limit' | 'limit' | 'failed';
+ * `limit` (no room under max_live), `failed` (the mind's process keeps failing to start or run), `workspace` (no box
+ * can be built here, or a mind's box went over its disk cap; `detail` says why and the fix). */
+export type LimitReason = 'budget' | 'model_limit' | 'limit' | 'failed' | 'workspace';
+
+/** Destinations one mind's box asked for since the last report (the egress audit, FINAL §6.5). */
+export interface EgressCount {
+  host: string;
+  allowed: number;
+  denied: number;
+}
 
 /** The host's side of C5, as the host calls it. `Bridge` implements it over HTTP; tests use a fake bridge server. */
 export interface HostApi {
@@ -98,7 +112,7 @@ export interface HostApi {
   minds(): Promise<MindInfo[]>;
   session(mind: string, sessionId: string): Promise<void>;
   ack(mind: string, delivery: string): Promise<void>;
-  report(mind: string, tasks: Task[], spendUsd: number): Promise<void>;
+  report(mind: string, tasks: Task[], spendUsd: number, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
   limit(reason: LimitReason, mind?: string, detail?: string): Promise<void>;
   /** The base instruction every mind's system prompt appends. */

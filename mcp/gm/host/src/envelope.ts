@@ -45,6 +45,8 @@ export function deliveryText(d: Delivery, at: Clock): string {
   let tail = '';
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
   if (touching) tail += ` · ${touching}`;
+  const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];
+  if (lacks.length) tail += ` · speaker lacks: ${lacks.join(', ')}`;
   if (d.redelivered) {
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
     tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;

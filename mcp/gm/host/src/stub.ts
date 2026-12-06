@@ -198,7 +198,7 @@ export class StubClaude {
   };
 
   /** The queries started for a mind (by its working directory). */
-  of(mind: string) { return this.queries.filter(q => q.options.cwd?.endsWith(`/minds/${mind}`)); }
+  of(mind: string) { return this.queries.filter(q => q.options.cwd?.endsWith(`/minds/${mind}/work`)); }
   last(mind: string) { const qs = this.of(mind); return qs[qs.length - 1]; }
   live() { return this.queries.filter(q => !q.closed && !q.out.done); }
 }

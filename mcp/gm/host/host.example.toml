@@ -46,8 +46,29 @@ control_socket = ""
 # Test runs only (the release load gate): > 0 runs every mind on the stub, no model, answering after this many ms.
 stub_claude = 0
 
+# Boxes (README.md, "The box"). "box" (default): each mind's whole Claude Code runs in a box of its own (bubblewrap
+# through Anthropic's sandbox runtime): only its workspace, the network the rights allow, capped memory and disk, no
+# host secret. Where no box can be built (`almighty-gm-host --check` says why), minds keep the bridge only.
+# "none": your own machine, your choice: minds holding `engine` get the full toolset WITHOUT a box (host access as
+# this user); the rest keep the bridge only.
+isolation = "box"
+
 # The mod names models by family; these are the ids Claude Code starts with.
 [models]
 opus = "claude-opus-5-5"
 sonnet = "claude-sonnet-5-5"
 haiku = "claude-haiku-5-5"
+
+# What one box may use. Who gets a box (`workspace`) and the web (`web`) are rows in the mod's rights table.
+[workspace]
+# Resident memory of everything in one box, MiB (0 = no cap): over it the largest work process is ended.
+mem_mb = 1024
+# A mind's folder on disk, MiB (0 = no cap): over it the box is stopped and the mind told to free space.
+disk_mb = 2048
+# With `web`: the hosts a box may reach ("minecraft.wiki", "*.modrinth.com"); empty = any public host. Private,
+# loopback, link-local and this machine's own addresses are never reachable.
+domains = []
+# Paths no box may read beside this user's home and the host's state: server folders outside home, other secrets.
+deny_read = []
+# Folders under a denied path a box may read (tools installed there; ~/.local/bin and the host's packages already are).
+read_only = []

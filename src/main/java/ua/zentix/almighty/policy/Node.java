@@ -17,8 +17,10 @@ public enum Node {
     OBSERVE_LINES("observe.lines", "read people's lines to the game master and what they were shown, beyond the lines delivered to you"),
     // F3: the requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
-    // F20: the server reads public HTTPS pages for the GM (web.read): friends' members yes, a public server's guests no.
-    WEB_READ("web.read", "read public web pages (HTTPS, no private addresses)"),
+    // #618: powers the GM host enforces, not bridge methods (Gate.powers: computed per mind like every right, sent to
+    // the host as the mind's powers). A mind lends them to everyone it serves; drop takes them away.
+    WORKSPACE("workspace", "run the full Claude Code toolset (shell, files, subagents) inside a box holding only the mind's own workspace"),
+    WEB("web", "reach the web from the harness (WebSearch, WebFetch, curl) from the server owner's IP: outside actions are audited, not undone"),
     SPEAK_REPLY("speak.reply", "answer players privately"),
     SPEAK_ALL("speak.all", "speak to everyone, titles"),
     BUILD("build", "build and undo own builds"),

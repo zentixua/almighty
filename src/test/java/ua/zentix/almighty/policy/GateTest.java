@@ -26,7 +26,7 @@ class GateTest {
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
             "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
-            "event.types", "events", "audit", "pending", "changes", "file", "web.read");
+            "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
     private final Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
@@ -150,19 +150,28 @@ class GateTest {
         assertThrows(RpcException.class, () -> pub.check(gm, "players", json("{\"for\":\"" + t + "\"}")), "the list is others too");
     }
 
-    /** F20: web.read is a member's right: friends' agents and members read pages, a public server's guests do not. */
+    /**
+     * #618: a mind's powers (the host's box, the web, an unboxed engine) are rights-table rows computed like every right
+     * of the mind: the opener unasked (the floor), capped by the persons it was opened for, minus drop. No bridge method
+     * reaches them; web and workspace are a member's by default.
+     */
     @Test
-    void webReadIsAMembersRight() throws Exception {
-        assertEquals(Node.WEB_READ, MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false));
-        assertEquals(Role.MEMBER, Node.WEB_READ.defaultRole());
-        gate("preset = \"friends\"").check(gm, "web.read", json("{\"url\":\"https://x.example/\"}"));
+    void aMindsPowersAreItsRights() throws Exception {
+        assertNull(MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
+        assertEquals(Role.MEMBER, Node.WEB.defaultRole());
+        assertEquals(Role.MEMBER, Node.WORKSPACE.defaultRole());
+        Gate.MindCap mine = new Gate.MindCap(null, Set.of(), Set.of());
+        assertEquals(List.of("workspace", "web", "engine"), gate("preset = \"private\"").powers("gm", mine), "the owner's own mind");
+        assertEquals(List.of("workspace", "engine"), gate("preset = \"private\"").powers("gm", new Gate.MindCap(null, Set.of(), Set.of("web"))),
+                "drop web");
+        assertEquals(List.of("workspace", "web"), gate("preset = \"friends\"").powers("gm", mine), "friends: a member's floor, no engine");
+        assertEquals(List.of(), gate("preset = \"friends\"").powers("gm", new Gate.MindCap(null, Set.of(guest), Set.of())),
+                "opened for a guest: capped by the guest");
+        assertEquals(List.of(), gate("preset = \"public\"").powers("gm", mine), "public: the floor is a guest's");
         Gate pub = gate("preset = \"public\"");
-        RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\"}")));
-        assertEquals("almighty.web.read", e.details().get("node").getAsString());
-        String t = Tickets.newId();
-        tickets.mint(t, guest, "Guest", "gm", 1, true);
-        assertThrows(RpcException.class, () -> pub.check(gm, "web.read", json("{\"url\":\"https://x.example/\",\"for\":\"" + t + "\"}")),
-                "a guest's request does not read the web either");
+        assertTrue(pub.personHolds("gm", admin, "web"), "an admin holds the web themself");
+        assertFalse(pub.personHolds("gm", guest, "workspace"), "a guest does not");
+        assertFalse(pub.personHolds("gm", admin, "nope"));
     }
 
     /**

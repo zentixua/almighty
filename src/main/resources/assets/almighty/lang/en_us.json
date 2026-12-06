@@ -222,7 +222,7 @@
   "almighty.consent.kind.self.state": "change your game mode, effects and health",
   "almighty.consent.kind.self.creative": "put you in creative or spectator mode",
   "almighty.consent.kind.self.items": "give and take your items",
-  "almighty.consent.kind.lines": "hear your lines to the game master",
+  "almighty.consent.kind.lines": "hear your lines to the game master, wherever you are",
   "almighty.markup.tp.label": "[Teleport]",
   "almighty.markup.tp.hover": "Click: teleport you to %s",
   "almighty.markup.coords.hover": "Click: teleport you to %s\nShift-click: put the coordinates in chat",

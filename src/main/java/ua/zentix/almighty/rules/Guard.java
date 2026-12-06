@@ -54,9 +54,10 @@ public interface Guard {
     /**
      * Whether the creator may read this stream event (C3's {@code events} reader, for a rule): a person's line or what
      * they were shown only their own or with {@code observe.lines}, a mind's inbox only that mind's, a file's change only
-     * a reader's. The default reads everything (no server).
+     * a reader's; {@code claim}: the rule claims it, which a person's lines grant also covers. The default reads
+     * everything (no server).
      */
-    default boolean reads(Declarative.Creator c, JsonObject event) {
+    default boolean reads(Declarative.Creator c, JsonObject event, boolean claim) {
         return true;
     }
 

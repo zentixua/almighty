@@ -995,20 +995,29 @@ public final class GmServer {
                 // before. A renewal or rewrite of a live grant never overrides their own take-back (/gm who release).
                 long now = System.currentTimeMillis();
                 boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
-                if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) rules.joined(after.grantorId(), after.grantor());
+                if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
+                    java.util.Map<String, String> scoped = minds.scoped();
+                    rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
+                            ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get)) && after.sameMind(minds::openedAt));
+                }
                 var p = server.getPlayerList().getPlayer(after.grantorId());
                 if (p == null) return;
                 String lang = ua.zentix.almighty.feed.GmMessages.language(p);
                 net.minecraft.network.chat.MutableComponent what = net.minecraft.network.chat.Component.empty();
                 boolean first = true;
                 for (String k : after.kinds()) {
+                    if (k.equals(ua.zentix.almighty.policy.Grants.LINES)) continue;
                     if (!first) what.append(", ");
                     first = false;
                     what.append(ua.zentix.almighty.feed.GmMessages.get("almighty.consent.kind." + k, lang));
                 }
-                net.minecraft.network.chat.Component where = after.zone() != null
+                net.minecraft.network.chat.MutableComponent where = (after.zone() != null && !first
                         ? ua.zentix.almighty.feed.GmMessages.get("almighty.consent.zone", lang, after.zone())
-                        : net.minecraft.network.chat.Component.empty();
+                        : net.minecraft.network.chat.Component.empty()).copy();
+                // A zone bounds the effect kinds only: the lines, heard wherever the person is, come after it.
+                if (after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
+                    where.append(first ? "" : ", ").append(ua.zentix.almighty.feed.GmMessages.get("almighty.consent.kind.lines", lang));
+                }
                 java.time.ZonedDateTime end = java.time.Instant.ofEpochMilli(after.until()).atZone(policies.current().timezone());
                 String until = end.toLocalDate().equals(java.time.LocalDate.now(end.getZone()))
                         ? end.toLocalTime().withSecond(0).withNano(0).toString() : end.toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' ');

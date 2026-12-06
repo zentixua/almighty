@@ -288,13 +288,13 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   `lines` grant whose grantee the rule's creator acts in (its scope, its mind's tree, the scope that mind was opened in:
   `Grants.acting`, shared with the gate) lets `rule.add` claim `player/<that person>` without `observe.lines`, nor
   `observe.players` for where those lines say they stand (a claim fires only on its person's own lines) (`Api`,
-  the claim branch; `Guard.linesGranted`) and lets that rule read their lines (`RuleActions.reads`). Such a claim
+  the claim branch; `Guard.linesGranted`) and lets that claim, not a copy rule, read their lines (`RuleActions.reads`). Such a claim
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
   `Rules.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
   take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
-  undoes an earlier take-back of the claims it covers (`Rules.joined`, from `GmServer.granted`), a renewal never does.
-  A zone does not bound `lines`, and the receipt says the lines apart from the zone (`Grant.words`). The claim joins the creator's scope, so stopping the game removes
-  it. A claim on everyone's lines (`player/*`) still needs `observe.lines`; a zone does not bound `lines`. A refusal
+  undoes an earlier take-back of the claims that grant reaches, never another game's (`Rules.joined`, from `GmServer.granted`), a renewal never does.
+  A zone does not bound `lines`, and the receipt (`GmServer.granted`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
+  it. A claim on everyone's lines (`player/*`) still needs `observe.lines`. A refusal
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
   is the target, lies below it or reaches it (a mind's name also covers the scope it plays in) is removed; with no

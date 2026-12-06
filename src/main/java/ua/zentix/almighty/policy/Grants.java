@@ -124,20 +124,6 @@ public final class Grants {
             return z != null && z.holds(at.dim(), new int[] {at.x(), at.y(), at.z()}, new int[] {at.x(), at.y(), at.z()});
         }
 
-        /** In plain words for the grantor's receipt: "change their own state, move themself in zone arena". */
-        public String words() {
-            List<String> w = new ArrayList<>();
-            for (String k : kinds) if (!k.equals(LINES)) w.add(ua.zentix.almighty.policy.effect.Effect.words(k));
-            String where = zone != null ? " in zone " + zone : box != null ? " in " + box.dim() + " " + xyz(box.from()) + " .. " + xyz(box.to()) : "";
-            // A zone bounds the effect kinds only: lines are heard wherever the person is, so they come apart from it.
-            String effects = w.isEmpty() ? "" : String.join(", ", w) + where;
-            if (!kinds.contains(LINES)) return effects;
-            return effects.isEmpty() ? "take their lines to the game master" : "take their lines to the game master; " + effects;
-        }
-
-        private static String xyz(int[] p) {
-            return p[0] + " " + p[1] + " " + p[2];
-        }
     }
 
     /** A written grant: its text as stored and the names its file's readers and writers are made of. */

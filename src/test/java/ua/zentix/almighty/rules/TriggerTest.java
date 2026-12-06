@@ -192,7 +192,9 @@ class TriggerTest {
             assertEquals("host", rules.target("player/alex", line, alex), "joined again");
             assertTrue(rules.release("join-alex", alex, "alex"));
             assertNull(rules.target("player/alex", line, alex), "taken back");
-            assertEquals(1, rules.joined(alex, "alex"), "a new join undoes the taking back of the claims it covers");
+            assertEquals(0, rules.joined(alex, "alex", c -> "mind:other".equals(c.scope())), "a join of another game undoes nothing here");
+            assertNull(rules.target("player/alex", line, alex), "still taken back");
+            assertEquals(1, rules.joined(alex, "alex", c -> "mind:host".equals(c.scope())), "a new join undoes the taking back of the claims it reaches");
             assertEquals("host", rules.target("player/alex", line, alex));
         } finally {
             rules.stop();

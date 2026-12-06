@@ -225,7 +225,7 @@
   "almighty.consent.kind.self.state": "менять вам режим игры, эффекты и здоровье",
   "almighty.consent.kind.self.creative": "включать вам творческий режим или наблюдение",
   "almighty.consent.kind.self.items": "давать и забирать ваши предметы",
-  "almighty.consent.kind.lines": "слышать ваши слова ведущему",
+  "almighty.consent.kind.lines": "слышать ваши слова ведущему, где бы вы ни были",
   "almighty.markup.tp.label": "[Телепорт]",
   "almighty.markup.tp.hover": "Нажмите: телепорт на %s",
   "almighty.markup.coords.hover": "Нажмите: телепорт на %s\nShift+клик: вставить координаты в чат",

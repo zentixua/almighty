@@ -640,18 +640,19 @@ public final class Rules {
     }
 
     /**
-     * A person joined again ({@code lines} grant written, their own act): the claims on their lines that this join
-     * covers take them again if they had taken their lines back from them ({@link #release}, {@link #left}), so a
-     * leave and a new join of the same game hears them again. Returns how many. Server thread.
+     * A person joined again (a new {@code lines} grant, their own click): the claims on their lines that this grant
+     * reaches ({@code covers}: its creator acts where the new grant's grantee is) take them again if they had taken
+     * their lines back from them ({@link #release}, {@link #left}), so a leave and a new join of the same game hears them
+     * again; a join of another game never undoes a take-back from this one. Returns how many. Server thread.
      */
-    public int joined(UUID person, String name) {
+    public int joined(UUID person, String name, java.util.function.Predicate<Declarative.Creator> covers) {
         if (person == null || name == null) return 0;
         String stream = "player/" + name.toLowerCase(java.util.Locale.ROOT);
         int n = 0;
         for (Rule r : ordered) {
             if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), stream) == null || !ruleState.released(r.label()).contains(person)) continue;
-            if (!r.claimHeld() || !r.byGrant) continue;
+            if (!r.byGrant || !covers.test(r.spec.creator())) continue;
             ruleState.unrelease(r.label(), person);
             n++;
         }

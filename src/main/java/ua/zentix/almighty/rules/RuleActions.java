@@ -173,7 +173,7 @@ public final class RuleActions implements Guard {
      * the file. The rest as {@code events} shows it to an agent.
      */
     @Override
-    public boolean reads(Declarative.Creator c, JsonObject event) {
+    public boolean reads(Declarative.Creator c, JsonObject event, boolean claim) {
         if (owner(c)) return true;
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
@@ -181,7 +181,7 @@ public final class RuleActions implements Guard {
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)
-                        || kind.equals("player") && linesGranted(c, stream.substring(7))
+                        || claim && kind.equals("player") && linesGranted(c, stream.substring(7))
                         || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
             }
             case "mind" -> c.mind() != null && stream.substring(5).equalsIgnoreCase(c.mind());

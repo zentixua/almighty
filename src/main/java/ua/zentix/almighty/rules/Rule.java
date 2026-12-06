@@ -127,7 +127,7 @@ final class Rule {
                 return Fired.SKIPPED;
             }
             // A stream event only as the creator could read it with events (C3's reader).
-            if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields)) return Fired.SKIPPED;
+            if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         }
         if (event != null && (spec.scripts() ? spec.decl().needsFields() : true)) {
             // Players' private messages (and /gm, /almighty) never reach a rule through a loader's command event: its

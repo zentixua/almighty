@@ -5,6 +5,7 @@
   python3 drive.py session --run DIR --ctx ctx_1,ctx_2,ctx_3 --lat lat_1,lat_2,lat_3 [--model sonnet]   # checks 2 and 3
   python3 drive.py load    --run DIR --players pl_01,...,pl_10 [--minutes 20]                  # check 4
   python3 drive.py restart --run DIR --player rs_1                                              # check 5
+  python3 drive.py gate    --run DIR --players 10 [--lines 5] [--stub-ms 2000] [--kill-host-after 40]   # release gate
 
 Every run directory keeps: run.json, steps.jsonl (what each player did and when), events.jsonl (the mod's streams as
 the measurer read them), host/ (host.jsonl, host-state.json, host.out), samples.jsonl (MSPT and TPS every 5 s),
@@ -12,6 +13,7 @@ botlog.json (what each client showed), audit.jsonl, minds.json and transcripts/ 
 import argparse
 import json
 import os
+import random
 import sys
 import threading
 import time
@@ -27,12 +29,13 @@ class Run:
     (live minds closed, GM files purged), logs the players in and starts the host; `end` gives every line its chance
     to be answered, stops the host and collects."""
 
-    def __init__(self, a, players):
+    def __init__(self, a, players, stub_ms=0, max_live=None, meta=None):
         self.dir = os.path.abspath(a.run)
         os.makedirs(self.dir, exist_ok=True)
         self.state = os.path.join(self.dir, "host")
-        self.host = HostProc(self.state, model=a.model, effort=a.effort,
-                             max_live=int(os.environ["ALMIGHTY_HOST_MAX_LIVE"]) if os.environ.get("ALMIGHTY_HOST_MAX_LIVE") else None)
+        if max_live is None and os.environ.get("ALMIGHTY_HOST_MAX_LIVE"):
+            max_live = int(os.environ["ALMIGHTY_HOST_MAX_LIVE"])
+        self.host = HostProc(self.state, model=a.model, effort=a.effort, max_live=max_live, stub_ms=stub_ms)
         self.log = HostLog(self.state)
         self.bots = Bots()
         self.rpc = Rpc("driver")
@@ -41,8 +44,8 @@ class Run:
         self.steps = os.path.join(self.dir, "steps.jsonl")
         self.sampler = Sampler(os.path.join(self.dir, "samples.jsonl"))
         self.tap = None
-        json.dump({"argv": sys.argv, "players": players, "model": a.model, "effort": a.effort, "start": self.t_start},
-                  open(os.path.join(self.dir, "run.json"), "w"), ensure_ascii=False)
+        json.dump(dict({"argv": sys.argv, "players": players, "model": a.model, "effort": a.effort, "start": self.t_start},
+                       **(meta or {})), open(os.path.join(self.dir, "run.json"), "w"), ensure_ascii=False)
 
     def reset(self):
         """Closes every live mind and purges GM files (memory note: earlier runs' notes leaked into new sessions)."""
@@ -236,6 +239,52 @@ def cmd_restart(a):
     run.end(drain=60)
 
 
+# ---- the release load gate (gate.py scores it) ----------------------------------------------------------------------
+
+def gate_player(run, a, p, t0, rnd):
+    """One player: the first line within a second of the start (every player at once: the worst case), each next one
+    after the answer to the last plus a few seconds of "thinking". A line with no answer in `line_timeout` is left
+    (the scorer counts it late or lost) and the player goes on."""
+    due = t0 + rnd.uniform(0, 1000)
+    for k in range(1, a.lines + 1):
+        while now_ms() < due:
+            time.sleep(0.05)
+        try:
+            t = run.say(p, {"type": "line", "text": f"load line {k}", "k": k})
+            run.tap.wait_reply(p, t, timeout=a.line_timeout, quiet=0.5)
+        except RuntimeError as e:   # the bot was offline: the line was never typed
+            write_jsonl(run.steps, {"type": "not_sent", "player": p, "k": k, "t": now_ms(), "err": str(e)[:200]})
+        due = now_ms() + int(rnd.uniform(a.think_min, a.think_max) * 1000)
+
+
+def kill_host(run, a):
+    """SIGKILL of the host mid-run and a start after `down` s: every line must still be answered (VISION: if a worker
+    fails, nothing is lost), the restart path of the host and the mod's redelivery under load."""
+    time.sleep(a.kill_host_after)
+    run.host.kill9()
+    write_jsonl(run.steps, {"type": "kill", "t": now_ms()})
+    time.sleep(a.down)
+    write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start()})
+
+
+def cmd_gate(a):
+    players = [f"lt_{k:02d}" for k in range(1, a.players + 1)]
+    meta = {"gate": {"tag": a.tag or os.path.basename(os.path.normpath(a.run)), "players": a.players, "lines": a.lines,
+                     "stub_ms": a.stub_ms, "max_live": a.max_live, "kill_host_after": a.kill_host_after, "seed": a.seed}}
+    run = Run(a, players, stub_ms=a.stub_ms, max_live=a.max_live, meta=meta)
+    run.begin()
+    rnd = random.Random(a.seed)
+    t0 = now_ms() + 2000
+    th = [threading.Thread(target=gate_player, args=(run, a, p, t0, random.Random(rnd.random()))) for p in players]
+    if a.kill_host_after:
+        th.append(threading.Thread(target=kill_host, args=(run, a)))
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
+    run.end(drain=a.drain)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -252,12 +301,25 @@ def main():
     r.add_argument("--kill-after", type=float, default=1.5)
     r.add_argument("--down", type=float, default=10)
     r.add_argument("--after", type=float, default=120)
-    for x in (k, s, l, r):
+    g = sub.add_parser("gate", help="the release load gate: stub minds (no model), N bot players")
+    g.add_argument("--players", type=int, required=True, help="bot players lt_01 ... (at most 100: server.cast)")
+    g.add_argument("--lines", type=int, default=5, help="/gm lines per player")
+    g.add_argument("--stub-ms", type=int, default=2000, help="the stub's think time per turn (the host's stub_claude)")
+    g.add_argument("--max-live", type=int, default=0, help="the host's max_live (0: no cap; a stub costs no memory)")
+    g.add_argument("--think-min", type=float, default=3.0)
+    g.add_argument("--think-max", type=float, default=8.0)
+    g.add_argument("--line-timeout", type=float, default=120.0)
+    g.add_argument("--kill-host-after", type=float, default=0, help="SIGKILL the host this many s after the start")
+    g.add_argument("--down", type=float, default=5.0, help="seconds the killed host stays down")
+    g.add_argument("--drain", type=float, default=120.0, help="seconds the end waits for every line's answer")
+    g.add_argument("--seed", type=int, default=1)
+    g.add_argument("--tag", help="the run's name in the gate file (default: the run directory's name)")
+    for x in (k, s, l, r, g):
         x.add_argument("--run", required=True)
         x.add_argument("--model", default="opus", help="the host's default_model: opus, sonnet, haiku or a full id")
         x.add_argument("--effort")
     a = ap.parse_args()
-    {"smoke": cmd_smoke, "session": cmd_session, "load": cmd_load, "restart": cmd_restart}[a.cmd](a)
+    {"smoke": cmd_smoke, "session": cmd_session, "load": cmd_load, "restart": cmd_restart, "gate": cmd_gate}[a.cmd](a)
 
 
 if __name__ == "__main__":

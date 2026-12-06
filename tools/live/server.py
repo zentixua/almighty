@@ -42,6 +42,7 @@ def cast():
     import raid
     import replay
     names = [f"ctx_{k}" for k in range(1, 7)] + [f"lat_{k}" for k in range(1, 7)] + [f"pl_{k:02d}" for k in range(1, 11)]
+    names += [f"lt_{k:02d}" for k in range(1, 101)]   # the load gate's players (drive.py gate)
     names += [f"rs_{k}" for k in range(1, 7)] + [f"smoke_{k}" for k in range(1, 4)] + [replay.PLAYER, replay.CAM] + raid.PLAYERS
     for m in modes.MODES.values():
         names += m["cast"]
@@ -102,7 +103,7 @@ def prepare(a):
     open(os.path.join(d, "user_jvm_args.txt"), "w").write(f"-Xmx{a.xmx}\n")
     open(os.path.join(d, "eula.txt"), "w").write("eula=true\n")
     props = {"server-ip": "127.0.0.1", "server-port": a.mc_port, "online-mode": "false", "level-type": "minecraft\\:flat",
-             "max-players": 50, "view-distance": 6, "simulation-distance": 6, "spawn-monsters": "false",
+             "max-players": 120, "view-distance": 6, "simulation-distance": 6, "spawn-monsters": "false",
              "spawn-protection": 0, "motd": "Almighty live measurement", "enable-command-block": "false",
              "generate-structures": "false"}
     open(os.path.join(d, "server.properties"), "w").write("".join(f"{k}={v}\n" for k, v in props.items()))

@@ -44,7 +44,8 @@ process tree; machinery told by `/proc/<pid>/exe`): the largest work process end
 its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
 removed once the box's last process has ended after the mind closes. A line's `lacks`
-shows as `speaker lacks: …` in the envelope. The plugin is loaded by path without its own MCP server
+shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`
+goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
 `worker` subagent (Sonnet at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,

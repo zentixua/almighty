@@ -265,6 +265,30 @@ public final class OwnerAsks {
     /** {@code ceiling}: whether the agent's ceiling refuses it, so only an owner can change that. */
     private void notYours(RpcException e, Rights r, String what, Role needed, boolean ceiling) {
         e.detail("missing", what);
+        Allowers a = allowers(r, needed, ceiling);
+        e.detail("who_can_allow", a.who());
+        String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
+                : r.ticket() != null ? "This is beyond " + r.ticket().name() + "'s rights here"
+                : "This is beyond what the game master may do here on its own";
+        e.detail("plain", beyond + " (" + what + "). " + a.sentence());
+    }
+
+    /**
+     * #618: who can give {@code r} the right {@code node}, as the sentence a refusal of it ends with ("Ann can allow
+     * it."), for what the GM host withholds without a call to refuse: a mind's own missing power, or one a speaker lacks.
+     */
+    public String canAllow(Rights r, Node node) {
+        return allowers(r, gate.lowestHolding(node), !gate.ceilingHolds(r, node)).sentence();
+    }
+
+    /** Who could give a right ({@code who}, the names a refusal lists) and {@code names} as a sentence starts (null: nobody). */
+    private record Allowers(JsonArray who, String names) {
+        String sentence() {
+            return names == null ? "Nobody here can allow it." : names + " can allow it.";
+        }
+    }
+
+    private Allowers allowers(Rights r, Role needed, boolean ceiling) {
         JsonArray who = new JsonArray();
         String names;
         if (!Nodes.dedicated()) {
@@ -286,12 +310,6 @@ public final class OwnerAsks {
             names = d.isEmpty() ? null : whoCanAllow(named);
             if (named.size() < d.size() && !named.isEmpty()) names += " or the server owner";
         }
-        e.detail("who_can_allow", who);
-        String beyond = ceiling ? "This is beyond what this game master may ever do on this server"
-                : r.ticket() != null ? "This is beyond " + r.ticket().name() + "'s rights here"
-                : "This is beyond what the game master may do here on its own";
-        String plain = beyond + " (" + what + "). "
-                + (names == null ? "Nobody here can allow it." : names + " can allow it.");
-        e.detail("plain", plain);
+        return new Allowers(who, names);
     }
 }

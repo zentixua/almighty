@@ -598,10 +598,27 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   await stopAll();
 });
 
-test('a line says which of the mind\'s powers its speaker lacks', async () => {
+test('a line says which of the mind\'s powers its speaker lacks, and who can allow them', async () => {
   const { bridge, claude, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'run this', { lacks: ['workspace', 'web'] }));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   assert.equal(claude.last('alex').seen[0].text, '[player Alex · via chat · 10:02:15 · delivery d1 · speaker lacks: workspace, web] run this');
+  // Principle 4: a refusal says who can allow it; one sentence each, repeated sentences once.
+  bridge.push(line('alex', 'd2', 'and this', { lacks: ['workspace', 'web'], allow: { workspace: 'Ann can allow it.', web: 'Ann can allow it.' } }));
+  await waitFor(() => claude.last('alex')?.seen.length === 2, 'second line');
+  assert.equal(claude.last('alex').seen[1].text,
+    '[player Alex · via chat · 10:02:15 · delivery d2 · speaker lacks: workspace, web (Ann can allow it.)] and this');
+  await stopAll();
+});
+
+test('a mind without a power is told who can give it (the mod\'s allow), so its refusal names them', async () => {
+  const { boxes } = fakeBoxes();
+  const { bridge, claude, stopAll } = await setup({ boxes,
+    minds: [info('guest', { powers: [], allow: { workspace: 'Ann or Bob can allow it.', web: 'Ann can allow it.', engine: 'Ann can allow it.' } })] });
+  bridge.push(line('guest', 'd1', 'build from this file'));
+  await waitFor(() => claude.last('guest'), 'start');
+  const prompt = JSON.stringify(claude.last('guest').options.systemPrompt);
+  assert.ok(prompt.includes('gives you no `workspace`. Ann or Bob can allow it.'), prompt.slice(-600));
+  assert.ok(prompt.includes('gives you no `web`. Ann can allow it.'), prompt.slice(-600));
   await stopAll();
 });

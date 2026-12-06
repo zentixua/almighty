@@ -110,6 +110,16 @@ public final class Minds {
         default boolean personHolds(UUID person, String power) {
             return false;
         }
+
+        /** Who can give a mind with these caps {@code power}, as a refusal's last sentence ("Ann can allow it."); null: unknown. */
+        default String canAllow(ua.zentix.almighty.policy.Gate.MindCap cap, String power) {
+            return null;
+        }
+
+        /** As {@link #canAllow} for a person's own rights. */
+        default String canAllowPerson(UUID person, String power) {
+            return null;
+        }
     }
 
     /** {@code file} null: in memory only (GameTest, unit tests). */
@@ -163,10 +173,26 @@ public final class Minds {
     JsonObject info(Mind m) {
         JsonObject o = m.info();
         m.powers = powersOf(m);
-        JsonArray p = new JsonArray();
-        m.powers.forEach(p::add);
-        o.add("powers", p);
+        addPowers(o, m, m.powers);
         return o;
+    }
+
+    /**
+     * Under the lock: {@code powers} on a host item, and {@code allow}: for each power the mind lacks, who can give it
+     * (a refusal's last sentence), so the mind answers a request for it as the bridge answers a refused call (#618).
+     */
+    void addPowers(JsonObject item, Mind m, List<String> held) {
+        JsonArray p = new JsonArray();
+        held.forEach(p::add);
+        item.add("powers", p);
+        JsonObject allow = new JsonObject();
+        var cap = new ua.zentix.almighty.policy.Gate.MindCap(m.capAgent, Set.copyOf(m.capPersons), m.dropAll);
+        for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.POWERS) {
+            if (held.contains(n.id())) continue;
+            String who = powers.canAllow(cap, n.id());
+            if (who != null) allow.addProperty(n.id(), who);
+        }
+        item.add("allow", allow);
     }
 
     /** Whether a person's identity is verified (online mode): tickets minted again at a restart carry it. */
@@ -329,9 +355,7 @@ public final class Minds {
                 List<String> now = powersOf(m);
                 if (!now.equals(m.powers)) {
                     m.powers = now;
-                    JsonArray p = new JsonArray();
-                    now.forEach(p::add);
-                    item.add("powers", p);
+                    addPowers(item, m, now);
                 }
             }
             if (c.budgetUsd() != null) m.budgetUsd = c.budgetUsd();
@@ -507,12 +531,20 @@ public final class Minds {
             if (where != null) for (String k : new String[]{"dimension", "x", "y", "z"}) if (where.has(k)) e.add(k, where.get(k));
             if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             // #618: the box and the web serve everyone the mind serves; the mind treats a speaker who lacks one like for.
+            // With each, who can give it to that person, so a refusal says who can allow it (principle 4).
             JsonArray lacks = new JsonArray();
+            JsonObject allow = new JsonObject();
             List<String> held = powersOf(m);
             for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.LENT) {
-                if (held.contains(n.id()) && !powers.personHolds(person, n.id())) lacks.add(n.id());
+                if (!held.contains(n.id()) || powers.personHolds(person, n.id())) continue;
+                lacks.add(n.id());
+                String who = powers.canAllowPerson(person, n.id());
+                if (who != null) allow.addProperty(n.id(), who);
             }
-            if (!lacks.isEmpty()) e.add("lacks", lacks);
+            if (!lacks.isEmpty()) {
+                e.add("lacks", lacks);
+                e.add("allow", allow);
+            }
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);

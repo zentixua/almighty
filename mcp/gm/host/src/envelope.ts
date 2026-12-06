@@ -46,7 +46,10 @@ export function deliveryText(d: Delivery, at: Clock): string {
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
   if (touching) tail += ` · ${touching}`;
   const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];
-  if (lacks.length) tail += ` · speaker lacks: ${lacks.join(', ')}`;
+  if (lacks.length) {
+    const who = [...new Set(lacks.map(p => d.allow?.[p]).filter((x): x is string => !!x))];
+    tail += ` · speaker lacks: ${lacks.join(', ')}${who.length ? ` (${who.join(' ')})` : ''}`;
+  }
   if (d.redelivered) {
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
     tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;

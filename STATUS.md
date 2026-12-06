@@ -1,11 +1,15 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-06 22:30 UTC
+Updated: 2026-12-06 23:00 UTC
 
 ## Current step
 Part 1: building (JDK 25 installed), trial server next. Real-model box run is BLOCKED on a credential (below);
 meanwhile running cases through the real box with real Claude Code driven by a scripted (fake, free) Messages API
 upstream behind the real relay, so box/relay/bridge/journal/escape are checked with no model.
+
+## Scope
+Part 1 only (#618 full power). Part 2 (06.12 game fixes) CANCELLED for this executor by Artem (another executor does it).
+Incoming archive build will be a script so it can be rebuilt from final main.
 
 ## Live cases (#618 brief)
 | # | Case | Result | Evidence |

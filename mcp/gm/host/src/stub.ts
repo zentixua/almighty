@@ -211,8 +211,10 @@ const fetchPost: McpPost = async (url, headers, body) => {
 /**
  * The load gate's turn: after `delayMs` (the model's think time, fixed so the gate measures everything but the
  * model), one `say` through the mind's own MCP server (`almighty`, the mind's token) with one line to each person
- * whose line the turn read. Notes and stop lines get no answer. A refused or failed call is retried twice, then
- * told on the process's stderr (the host's log) and the turn ends: that line counts as unanswered.
+ * whose line the turn read. Notes and stop lines get no answer. A call is sent again only when it certainly did not
+ * run (the bridge was busy: 503 or 429 before any work, or the connection was refused): a second `say` of one
+ * delivery would read as a double answer. Any other failure is told on the process's stderr (the host's log) and
+ * the turn ends: that line counts as lost.
  */
 export function sayTurn(delayMs: number, post: McpPost = fetchPost): TurnFn {
   let id = 0;
@@ -238,9 +240,11 @@ export function sayTurn(delayMs: number, post: McpPost = fetchPost): TurnFn {
         });
         if (r.status === 200 && r.json?.result && !r.json.result.isError) return;
         last = `HTTP ${r.status}: ${JSON.stringify(r.json?.error ?? r.json?.result ?? null).slice(0, 300)}`;
-        if (r.status < 500 && r.status !== 429 && r.status !== 200) break;   // a refusal will not change
+        if (r.status !== 503 && r.status !== 429) break;   // it may have run, or it was refused: never twice
       } catch (e) {
         last = String((e as Error).message ?? e);
+        const code = ((e as { cause?: { code?: string } }).cause?.code) ?? (e as { code?: string }).code;
+        if (code !== 'ECONNREFUSED') break;   // a timeout or a cut connection may have run the call
       }
     }
     throw new Error(`say failed: ${last}`);

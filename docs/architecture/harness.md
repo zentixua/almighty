@@ -55,8 +55,9 @@ transcripts. `score.py` and `modes_score.py` turn them into the checks' numbers 
 The release load gate (VISION's scale axis; CI job "Нагрузочный тест" on a release) is the same rig without a model:
 `drive.py gate` runs the host with stub minds and N players `lt_NN` (each line within a second of the start, then
 after the answer plus 3-8 s; optionally the host SIGKILLed and restarted mid-run), and `gate.py` scores it: first
-answer p50/p90/p95 (the stub's `to/<p>` line after the sending), late and lost lines, deliveries answered twice in one
-host life (from the stub's text; answered again after a restart is counted apart), replies not from the stub, MSPT
-and the lowest TPS. It fails a run on a lost or unsent line, a double answer, a foreign reply, a host not on the stub,
-a kicked bot, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
+answer p50/p90/p95 (a player's k-th line is the k-th line delivery to its companion in `host.jsonl`, answered only by
+a stub `to/<p>` line naming that delivery), late and lost lines, deliveries answered twice in one host life (answered
+again after a restart is counted apart), replies not from the stub, MSPT and the lowest TPS. It fails a run on a lost,
+unsent or missing line, a double answer, a foreign reply, a host not on the stub, a mind failure the host told, a
+kicked bot, a killed host not started again, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
 answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.

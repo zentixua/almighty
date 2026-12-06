@@ -106,6 +106,21 @@ test('a say the mod keeps refusing is told on stderr (the host log); the turn st
   await stopAll();
 });
 
+test('a say is sent again only when it certainly did not run (503 busy), never after one that may have (500)', async () => {
+  const statuses = [503, 200, 500];
+  let calls = 0;
+  const { bridge, stopAll } = await setup({
+    post: async () => { const status = statuses[calls++]; return { status, json: status === 200 ? { result: { isError: false } } : {} }; },
+  });
+  bridge.push(line('companion-alex', 'd1', 'Alex'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first ack');
+  assert.equal(calls, 2, 'the busy refusal was retried once');
+  bridge.push(line('companion-alex', 'd2', 'Alex'));
+  await waitFor(() => bridge.of('host.ack').length === 2, 'second ack');
+  assert.equal(calls, 3, 'a 500 is not sent again: a second say of one delivery reads as a double answer');
+  await stopAll();
+});
+
 test('the envelope head reads back: kind, name, delivery, redelivered; a stop line is not a delivery', () => {
   const at = clock('UTC');
   assert.deepEqual(readHead(deliveryText(line('m', 'd7', 'Alex'), at)), { kind: 'player', name: 'Alex', delivery: 'd7', redelivered: false });

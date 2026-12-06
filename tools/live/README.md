@@ -129,12 +129,15 @@ the answer to the last plus 3-8 s (seeded, `--seed`). The host runs without a li
 costs no memory; the cap is the owner's hardware limit, a different question). `--kill-host-after S` SIGKILLs the host
 S seconds in and starts it again `--down` seconds later: the mod hands every unacked line back and the minds resume.
 
-`gate.py` (its docstring and `tests/test_gate.py` hold each rule) reports per run: lines, lost (never answered), late
-(answered only after the player's next line), not sent, deliveries answered twice in one host life, answered again
+`gate.py` (its docstring and `tests/test_gate.py` hold each rule) matches each line to its delivery (a player's k-th
+line is the k-th line delivery to `companion-<player>` in `host.jsonl`); only a stub line naming that delivery answers
+it. It reports per run: lines, lost (no stub line ever named its delivery), late (answered only after the player's
+next line), not sent, missing (lines a stopped player never typed), deliveries answered twice in one host life, answered again
 after a restart (the at-least-once window between a turn's `say` and its ack; reported, not gated), replies not from
 the stub, first answer p50/p90/p95, MSPT p50/p95/max and the lowest TPS. With `--gate` it fails a run that measured
-nothing, lost or did not send a line, answered a delivery twice, showed a reply not from the stub, ran a host not on
-the stub, had a scripted player kicked, was to kill the host and did not, or whose TPS fell below 18; and, against the
+nothing, lost, did not send or is missing a line, answered a delivery twice, showed a reply not from the stub, ran a
+host not on the stub, whose host told a mind's failure, had a scripted player kicked, was to kill the host and did not
+or could not start it again, or whose TPS fell below 18; and, against the
 same run in `--baseline` (the last release's `--json`), a first-answer p90 above 1.5 times the last plus 1 s, or a
 lowest TPS more than 1 below the last. `--inform TAG` reports a run's verdict without failing on it.
 

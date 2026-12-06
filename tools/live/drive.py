@@ -252,7 +252,7 @@ def gate_player(run, a, p, t0, rnd):
         try:
             t = run.say(p, {"type": "line", "text": f"load line {k}", "k": k})
             run.tap.wait_reply(p, t, timeout=a.line_timeout, quiet=0.5)
-        except RuntimeError as e:   # the bot was offline: the line was never typed
+        except Exception as e:  # noqa: BLE001 - the bot was offline or bots.js did not answer: the line was not typed
             write_jsonl(run.steps, {"type": "not_sent", "player": p, "k": k, "t": now_ms(), "err": str(e)[:200]})
         due = now_ms() + int(rnd.uniform(a.think_min, a.think_max) * 1000)
 
@@ -264,7 +264,10 @@ def kill_host(run, a):
     run.host.kill9()
     write_jsonl(run.steps, {"type": "kill", "t": now_ms()})
     time.sleep(a.down)
-    write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start()})
+    try:
+        write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start()})
+    except Exception as e:  # noqa: BLE001 - recorded: the gate fails a run whose host did not come back
+        write_jsonl(run.steps, {"type": "restart_failed", "t": now_ms(), "err": str(e)[:300]})
 
 
 def cmd_gate(a):
@@ -272,17 +275,23 @@ def cmd_gate(a):
     meta = {"gate": {"tag": a.tag or os.path.basename(os.path.normpath(a.run)), "players": a.players, "lines": a.lines,
                      "stub_ms": a.stub_ms, "max_live": a.max_live, "kill_host_after": a.kill_host_after, "seed": a.seed}}
     run = Run(a, players, stub_ms=a.stub_ms, max_live=a.max_live, meta=meta)
-    run.begin()
-    rnd = random.Random(a.seed)
-    t0 = now_ms() + 2000
-    th = [threading.Thread(target=gate_player, args=(run, a, p, t0, random.Random(rnd.random()))) for p in players]
-    if a.kill_host_after:
-        th.append(threading.Thread(target=kill_host, args=(run, a)))
-    for t in th:
-        t.start()
-    for t in th:
-        t.join()
-    run.end(drain=a.drain)
+    try:
+        run.begin()
+        rnd = random.Random(a.seed)
+        t0 = now_ms() + 2000
+        th = [threading.Thread(target=gate_player, args=(run, a, p, t0, random.Random(rnd.random()))) for p in players]
+        if a.kill_host_after:
+            th.append(threading.Thread(target=kill_host, args=(run, a)))
+        for t in th:
+            t.start()
+        for t in th:
+            t.join()
+        run.end(drain=a.drain)
+    finally:
+        # Nothing of this run may answer in the next one (the CI job runs several on one server): its host is
+        # stopped and its players log out, so the next run has only its own.
+        run.host.stop()
+        run.bots.quit(players)
 
 
 def main():

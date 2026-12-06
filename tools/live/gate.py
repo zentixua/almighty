@@ -7,12 +7,15 @@ scale axis ... against the last release"; README.md, "Release load gate"). Pure:
 
 The run: N bot players type `/gm` lines on a real dedicated server; the real GM host runs every mind on its stub
 (`stub_claude`: no model, each turn says one line to each person it read after a fixed delay, and names the
-deliveries it read). Per line a player sent (steps.jsonl), within its window (to that player's next line; the last to
-the end of the run):
-- first answer: the first stub line the mod showed that player (`to/<p>`, records.says) after the sending, minus the
-  sending time; p50, p90, p95 over the run's answered lines;
-- late: no answer in its window, one after it; lost: no answer at all by the end of the run (the drain included);
-- not sent: a line the bot could not type (it was offline);
+deliveries it read). Each line a player sent (steps.jsonl) is matched to its delivery: the k-th line of a player is
+the k-th distinct `line` delivery the host was handed for `companion-<player>` (host.jsonl, records.line_deliveries;
+one person's lines reach their companion in order). A line is answered only by a stub line to that player that
+names its delivery (`to/<p>`, records.says), never by an answer to a later line:
+- first answer: the first such stub line minus the sending time; p50, p90, p95 over the run's answered lines;
+- lost: no stub line ever named its delivery (or it never became one) by the end of the run, the drain included;
+  late: answered, but only after the player's next line (more than the driver's line timeout);
+- not sent: a line the bot could not type (it was offline); missing: lines the run was to send (players x lines in
+  run.json) that are neither sent nor recorded as not sent (a player's thread stopped);
 - answered twice: a delivery a stub line names more than once, the later naming not marked as handed over again
   after a host restart (that is the host or the mod answering one line twice in one life); a delivery answered again
   after a restart (`redelivered`) is the at-least-once window between a turn's say and its ack, counted apart and not
@@ -20,9 +23,10 @@ the end of the run):
 - foreign: a reply to a player that is not a stub line (a model ran: the run measured something else).
 Server: MSPT p50, p95 and max and the lowest TPS from samples.jsonl (the bridge's status every 5 s).
 
-The gate fails a run that measured nothing (no line, no TPS sample), lost or did not send a line, answered a delivery
-twice, showed a foreign reply, ran a host that was not on the stub, had a scripted player kicked (a void run), was
-asked to kill the host and did not, or whose TPS fell below 18; and, against the same run in the last release's gate
+The gate fails a run that measured nothing (no line, no TPS sample), lost, did not send or is missing a line,
+answered a delivery twice, showed a foreign reply, ran a host that was not on the stub, whose host told a mind's
+failure (`limit failed`), had a scripted player kicked (a void run), was asked to kill the host and did not or could
+not start it again, or whose TPS fell below 18; and, against the same run in the last release's gate
 file, when the first answer's p90 grew past 1.5 times plus one second, or the lowest TPS fell by more than one (the
 thresholds of the gate before the GM sessions: tools/loadtest/analyze.py, deleted in b328565)."""
 import argparse
@@ -32,7 +36,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from records import jl, load, run_end, says_to, windows  # noqa: E402
+from records import jl, line_deliveries, load, run_end, says_to, windows  # noqa: E402
 
 GATE_TPS_MIN = 18.0
 GATE_P90_FACTOR = 1.5
@@ -78,23 +82,26 @@ def doubles(says):
 
 def analyze(run):
     host, steps, says, _, _ = load(run)
-    meta = json.load(open(os.path.join(run, "run.json")))
+    meta = jl_json(os.path.join(run, "run.json")) or {}   # a run that left nothing measures nothing (and fails)
     gate = meta.get("gate") or {}
     end = run_end(host, steps, says)
     lines = [s for s in steps if s.get("type") == "line" and "player" in s]
     players = sorted({s["player"] for s in lines})
     first, late, lost = [], [], []
     for p in players:
-        mine = says_to(says, p)
-        for s, until in windows(lines, p, end):
-            xs = [x["t"] for x in mine if x["t"] > s["t"]]
-            inside = [t for t in xs if t <= until]
-            if inside:
-                first.append((min(inside) - s["t"]) / 1000)
-            elif xs:
+        delivered = [d for d, _ in line_deliveries(host, f"companion-{p}")]
+        named = {}   # delivery -> when a stub line to this player first named it
+        for x in says_to(says, p):
+            for d in (stub_reply(x["text"]) or {}).get("read", []):
+                named.setdefault(d, x["t"])
+        for i, (s, until) in enumerate(windows(lines, p, end)):
+            t = named.get(delivered[i]) if i < len(delivered) else None
+            if t is None:
+                lost.append({"player": p, "k": s.get("k"), "delivery": delivered[i] if i < len(delivered) else None})
+                continue
+            first.append((t - s["t"]) / 1000)
+            if t > until:
                 late.append({"player": p, "k": s.get("k")})
-            else:
-                lost.append({"player": p, "k": s.get("k")})
     lower = {p.lower() for p in players}
     mine = [s for s in says if s["to"][0].lower() in lower]
     foreign = [s for s in mine if stub_reply(s["text"]) is None]
@@ -104,9 +111,11 @@ def analyze(run):
     tps = [x["tps"] for x in samples if x.get("tps") is not None]
     starts = [e for e in host if e.get("kind") == "host_start"]
     kicks = sum(1 for e in jl_json(os.path.join(run, "botlog.json")) if e.get("kind") == "kicked" and e.get("player") in players)
+    not_sent = sum(1 for s in steps if s.get("type") == "not_sent")
+    expected = (gate.get("players") or 0) * (gate.get("lines") or 0)
     return {"tag": gate.get("tag") or os.path.basename(os.path.normpath(run)), "players": len(players),
             "lines": len(lines), "answered": len(first), "late": len(late), "lost": len(lost),
-            "not_sent": sum(1 for s in steps if s.get("type") == "not_sent"),
+            "not_sent": not_sent, "missing": max(0, expected - len(lines) - not_sent),
             "answered_twice": len(twice), "answered_again_after_restart": len(after), "foreign": len(foreign),
             "first_p50": pct(first, .5), "first_p90": pct(first, .9), "first_p95": pct(first, .95),
             "first_max": round(max(first), 3) if first else None,
@@ -114,7 +123,9 @@ def analyze(run):
             "tps_min": min(tps) if tps else None, "samples": len(samples),
             "host_starts": len(starts), "stub": bool(starts) and all((e.get("stub_claude") or 0) > 0 for e in starts),
             "stub_ms": gate.get("stub_ms"), "kill_host": gate.get("kill_host_after"),
-            "kills": sum(1 for s in steps if s.get("type") == "kill"), "kicks": kicks,
+            "kills": sum(1 for s in steps if s.get("type") == "kill"),
+            "restarts": sum(1 for s in steps if s.get("type") == "restart"),
+            "restart_failed": sum(1 for s in steps if s.get("type") == "restart_failed"), "kicks": kicks,
             "host_failures": sum(1 for e in host if e.get("kind") == "limit" and e.get("reason") == "failed"),
             "detail": {"late": late, "lost": lost, "answered_twice": twice, "answered_again_after_restart": after,
                        "foreign": [s["text"][:120] for s in foreign[:5]]}}
@@ -127,7 +138,7 @@ def jl_json(path):
         return []
 
 
-HEADLINE = ("tag", "players", "lines", "lost", "late", "not_sent", "answered_twice", "answered_again_after_restart",
+HEADLINE = ("tag", "players", "lines", "lost", "late", "not_sent", "missing", "answered_twice", "answered_again_after_restart",
             "first_p50", "first_p90", "first_p95", "mspt_p50", "mspt_p95", "mspt_max", "tps_min", "stub_ms", "kills")
 
 
@@ -149,6 +160,10 @@ def gate(r, last=None):
         fails.append(f"{r['lost']} line(s) lost (never answered)")
     if r["not_sent"]:
         fails.append(f"{r['not_sent']} line(s) never sent (a bot was offline)")
+    if r["missing"]:
+        fails.append(f"{r['missing']} line(s) missing (a player stopped before its last line)")
+    if r["host_failures"]:
+        fails.append(f"the host told {r['host_failures']} mind failure(s) (limit failed)")
     if r["answered_twice"]:
         fails.append(f"{r['answered_twice']} delivery(ies) answered twice")
     if r["foreign"]:
@@ -157,6 +172,8 @@ def gate(r, last=None):
         fails.append(f"{r['kicks']} kick(s) of a scripted player (a void run)")
     if r["kill_host"] and not r["kills"]:
         fails.append("the host was to be killed and was not (the run proves nothing about a restart)")
+    if r["restart_failed"] or r["restarts"] < r["kills"]:
+        fails.append("the killed host was not started again")
     if r["tps_min"] is not None and r["tps_min"] < GATE_TPS_MIN:
         fails.append(f"TPS fell to {r['tps_min']} (gate {GATE_TPS_MIN})")
     if last:

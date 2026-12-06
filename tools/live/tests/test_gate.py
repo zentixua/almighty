@@ -29,13 +29,23 @@ HOST = [{"t": 0, "kind": "host_start", "stub_claude": 2000}]
 SAMPLES = [{"t": 1000, "mspt": 4.0, "tps": 20.0}, {"t": 6000, "mspt": 8.0, "tps": 19.5}, {"t": 11000, "mspt": 6.0, "tps": 20.0}]
 
 
+def deliveries(steps):
+    """The host's hand-overs of the lines: each player's k-th line is delivery d<k> of companion-<player>."""
+    out, k = [], {}
+    for s in sorted((s for s in steps if s.get("type") == "line"), key=lambda s: s["t"]):
+        k[s["player"]] = k.get(s["player"], 0) + 1
+        out.append({"t": s["t"] + 50, "kind": "deliver", "mind": f"companion-{s['player']}", "delivery": f"d{k[s['player']]}",
+                    "item": "line", "redelivered": False})
+    return out
+
+
 class Run:
-    def __init__(self, steps, events, host=HOST, samples=SAMPLES, botlog=(), gate=None):
+    def __init__(self, steps, events, host=HOST, samples=SAMPLES, botlog=(), gate=None, delivered=None):
         self.tmp = tempfile.TemporaryDirectory()
         d = self.dir = self.tmp.name
         write(d, "steps.jsonl", steps)
         write(d, "events.jsonl", events)
-        write(d, "host/host.jsonl", host)
+        write(d, "host/host.jsonl", list(host) + (deliveries(steps) if delivered is None else delivered))
         write(d, "samples.jsonl", samples)
         json.dump(list(botlog), open(os.path.join(d, "botlog.json"), "w"))
         json.dump({"gate": dict({"tag": "stub-2", "stub_ms": 2000}, **(gate or {}))}, open(os.path.join(d, "run.json"), "w"))
@@ -67,10 +77,24 @@ class Numbers(unittest.TestCase):
         steps = [line("lt_01", 1, 1000), line("lt_01", 2, 5000), line("lt_01", 3, 9000)]
         events = [reply(1, 6000, "lt_01", ["d1"]), reply(2, 6500, "lt_01", ["d2"])]
         with Run(steps, events) as r:
-            # line 1's only answer came in line 2's window; line 3 never got one
-            self.assertEqual((r["answered"], r["late"], r["lost"]), (1, 1, 1))
-            self.assertEqual(r["detail"]["lost"], [{"player": "lt_01", "k": 3}])
+            # line 1's answer came after line 2 was sent; nothing ever named line 3's delivery
+            self.assertEqual((r["answered"], r["late"], r["lost"]), (2, 1, 1))
+            self.assertEqual(r["first_max"], 5.0)
+            self.assertEqual(r["detail"]["lost"], [{"player": "lt_01", "k": 3, "delivery": "d3"}])
             self.assertIn("1 line(s) lost (never answered)", G.gate(r))
+
+    def test_a_line_is_answered_only_by_a_reply_naming_its_delivery(self):
+        # line 2 is never answered; line 3's answer comes after it and must not count for it
+        steps = [line("lt_01", 1, 1000), line("lt_01", 2, 5000), line("lt_01", 3, 130000)]
+        events = [reply(1, 3000, "lt_01", ["d1"]), reply(2, 132000, "lt_01", ["d3"])]
+        with Run(steps, events) as r:
+            self.assertEqual((r["answered"], r["late"], r["lost"]), (2, 0, 1))
+            self.assertEqual(r["detail"]["lost"], [{"player": "lt_01", "k": 2, "delivery": "d2"}])
+
+    def test_a_line_that_never_became_a_delivery_is_lost(self):
+        delivered = deliveries([line("lt_01", 1, 1000)])
+        with Run([line("lt_01", 1, 1000), line("lt_01", 2, 5000)], [reply(1, 3000, "lt_01", ["d1"])], delivered=delivered) as r:
+            self.assertEqual(r["detail"]["lost"], [{"player": "lt_01", "k": 2, "delivery": None}])
 
     def test_a_delivery_named_twice_in_one_host_life_is_answered_twice(self):
         events = GOOD_EVENTS + [reply(5, 10500, "lt_01", ["d2"])]
@@ -121,11 +145,34 @@ class Verdict(unittest.TestCase):
         self.assertIn("1 line(s) never sent (a bot was offline)", fails)
         self.assertIn("1 kick(s) of a scripted player (a void run)", fails)
 
-    def test_a_kill_run_that_killed_nothing_fails(self):
+    def test_a_kill_run_that_killed_nothing_or_did_not_restart_fails(self):
         with Run(GOOD_STEPS, GOOD_EVENTS, gate={"kill_host_after": 40}) as r:
             self.assertIn("the host was to be killed and was not (the run proves nothing about a restart)", G.gate(r))
-        with Run(GOOD_STEPS + [{"type": "kill", "t": 4000}], GOOD_EVENTS, gate={"kill_host_after": 40}) as r:
+        kill = [{"type": "kill", "t": 4000}]
+        with Run(GOOD_STEPS + kill, GOOD_EVENTS, gate={"kill_host_after": 40}) as r:
+            self.assertIn("the killed host was not started again", G.gate(r))
+        with Run(GOOD_STEPS + kill + [{"type": "restart_failed", "t": 9000}], GOOD_EVENTS, gate={"kill_host_after": 40}) as r:
+            self.assertIn("the killed host was not started again", G.gate(r))
+        with Run(GOOD_STEPS + kill + [{"type": "restart", "t": 9000}], GOOD_EVENTS, gate={"kill_host_after": 40}) as r:
             self.assertEqual(G.gate(r), [])
+
+    def test_lines_a_player_never_typed_nor_recorded_are_missing(self):
+        with Run(GOOD_STEPS, GOOD_EVENTS, gate={"players": 2, "lines": 3}) as r:
+            self.assertEqual(r["missing"], 2)
+            self.assertIn("2 line(s) missing (a player stopped before its last line)", G.gate(r))
+        with Run(GOOD_STEPS, GOOD_EVENTS, gate={"players": 2, "lines": 2}) as r:
+            self.assertEqual(G.gate(r), [])
+
+    def test_a_mind_failure_the_host_told_fails(self):
+        host = HOST + [{"t": 5000, "kind": "limit", "reason": "failed", "mind": "companion-lt_01", "detail": "x"}]
+        with Run(GOOD_STEPS, GOOD_EVENTS, host=host) as r:
+            self.assertIn("the host told 1 mind failure(s) (limit failed)", G.gate(r))
+
+    def test_a_missing_run_directory_fails_instead_of_crashing(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = G.analyze(os.path.join(d, "stub-100"))
+        self.assertEqual((r["tag"], r["lines"]), ("stub-100", 0))
+        self.assertIn("no line in the run (the bots did not play)", G.gate(r))
 
     def test_against_the_last_release_p90_and_tps(self):
         with Run(GOOD_STEPS, GOOD_EVENTS) as r:

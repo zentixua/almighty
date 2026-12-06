@@ -180,7 +180,13 @@ class Cost(unittest.TestCase):
         steps = [{"player": "rs_1", "text": "x", "t": 1}]
         with Run(steps, botlog=[{"player": "rs_1", "kind": "kicked"}, {"player": "other", "kind": "kicked"}]) as run:
             self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1},
-                                                    "observers_not_armed": [], "valid": False})
+                                                    "observers_not_armed": [], "provider_limits": [], "valid": False})
+
+    def test_the_providers_limit_voids_the_run(self):
+        host = [{"t": 1, "kind": "limit", "reason": "limit", "mind": "a"}, {"t": 2, "kind": "limit", "reason": "model_limit", "mind": "a"}]
+        with Run([{"player": "rs_1", "text": "x", "t": 1}], host=host) as run:
+            r = score.valid([run])[0]
+        self.assertEqual((r["provider_limits"], r["valid"]), (["model_limit"], False))
 
     def test_an_observer_the_server_refused_voids_the_run(self):
         # hostile spawns, hurts and deaths come from the observers: unarmed, they would read as none

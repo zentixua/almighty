@@ -414,7 +414,8 @@ def c6raid(runs):
 def valid(runs):
     """A run is void when one of its own scripted players was in a duplicate-login loop (a second /spawn of a
     connected name in an old bots.js left two clients kicking each other every 5 s), or when the measurer's observer
-    rules were not armed (the server refused one: hostile spawns, hurts and deaths would read as none)."""
+    rules were not armed (the server refused one: hostile spawns, hurts and deaths would read as none), or when the
+    provider's limit, a budget or repeated failures held the minds' turns (the host's `limit` events)."""
     rows = []
     for run in runs:
         players = set(json.load(open(os.path.join(run, "run.json")))["players"])
@@ -423,8 +424,12 @@ def valid(runs):
             if e.get("kind") == "kicked" and e.get("player") in players:
                 kicks[e["player"]] = kicks.get(e["player"], 0) + 1
         unarmed = [e.get("name") for e in jl(os.path.join(run, "effects.jsonl")) if e.get("kind") == "observer_error"]
+        # The provider's limit (the account's usage limit, a rate limit) or a budget held the minds' turns: what the
+        # run measured is the limit, not the GM.
+        held = sorted({e.get("reason") for e in jl(os.path.join(run, "host", "host.jsonl"))
+                       if e.get("kind") == "limit" and e.get("reason") in ("model_limit", "budget", "failed")})
         rows.append({"run": os.path.basename(run), "player_kicks": kicks, "observers_not_armed": unarmed,
-                     "valid": not kicks and not unarmed})
+                     "provider_limits": held, "valid": not kicks and not unarmed and not held})
     return rows
 
 

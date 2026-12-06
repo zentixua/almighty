@@ -1,9 +1,11 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-06 22:10 UTC
+Updated: 2026-12-06 22:30 UTC
 
 ## Current step
-Part 1 setup: main at d2fdab2; building the mod and host; checking for a credential the relay can inject.
+Part 1: building (JDK 25 installed), trial server next. Real-model box run is BLOCKED on a credential (below);
+meanwhile running cases through the real box with real Claude Code driven by a scripted (fake, free) Messages API
+upstream behind the real relay, so box/relay/bridge/journal/escape are checked with no model.
 
 ## Live cases (#618 brief)
 | # | Case | Result | Evidence |
@@ -17,13 +19,18 @@ Part 1 setup: main at d2fdab2; building the mod and host; checking for a credent
 
 ## Credential
 This cloud session's Claude Code authenticates with an OAuth token managed by the cloud host (`claude auth status`:
-authMethod oauth_token), not exposed to processes as an env var or file; no CLAUDE_TOKEN_CLAUDE3 here. Investigating.
+authMethod oauth_token), not exposed to processes as an env var or file; no CLAUDE_TOKEN_CLAUDE3 here. Looking deeper into the cloud
+host's credential plumbing was refused by this session's permission system, so I do not work around it.
+MISSING for the real-model box run: a claude3 credential the relay can inject, i.e. `CLAUDE_CODE_OAUTH_TOKEN`
+(from `claude setup-token` on claude3) or `ANTHROPIC_API_KEY`, present as an env var in this container
+(e.g. CLAUDE_TOKEN_CLAUDE3 in the environment of a session). The relay already supports all of Claude Code's
+env credentials (relay.ts modelAuth).
 
 ## PRs
 none yet
 
 ## Blockers
-none yet
+- real-model box run: no injectable claude3 credential (see Credential).
 
 ## Cost so far
 $0 (one $0.00x haiku "pong" check of the CLI)

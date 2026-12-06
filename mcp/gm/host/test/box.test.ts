@@ -61,6 +61,7 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   assert.equal(env.HOME, d.home);
   assert.equal(env.CLAUDE_CONFIG_DIR, d.claude);
   assert.equal(env.TMPDIR, d.tmp);
+  assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1', 'no telemetry or update traffic out of a box');
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
 });
 

@@ -569,11 +569,14 @@ test('over the disk cap the box stops once and the mind is told once; only growt
   watch();
   await waitFor(() => notices() === 1 && stops() === 1, 'stopped and told');
   await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the notice turn ended');
+  // Claude Code's own transcript grows with every turn: that is not the mind filling its folder.
+  fs.mkdirSync(path.join(dir, 'minds', 'full', 'claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'minds', 'full', 'claude', 'transcript.jsonl'), Buffer.alloc(200 << 10, 1));
   watch();
   await new Promise(r => setTimeout(r, 100));
   assert.equal(notices(), 1, 'stopping again frees nothing: no second notice, no paid turn per minute');
   assert.equal(stops(), 1);
-  fs.writeFileSync(big, Buffer.alloc(3 << 20, 1));
+  fs.writeFileSync(big, Buffer.alloc(4 << 20, 1));
   watch();
   await waitFor(() => notices() === 2 && stops() === 2, 'it grew: stopped and told again');
   await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the second notice turn ended');

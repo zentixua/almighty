@@ -50,9 +50,10 @@ export class Host implements MindEvents {
   private budget: Budget;
   private modelLimitUntil = 0;
   private told = new Set<string>();
-  /** Minds whose box the disk cap stopped: the mod shows it until the box starts again (an empty `host.limit`). */
   /** Minds whose box was stopped over the disk cap: the bytes their folder held then, until it is back under the cap. */
   private diskHeld = new Map<string, number>();
+  /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
+  private diskSwept = false;
   private recent = new Set<string>();
   private baseText?: string;
   private stopping = false;
@@ -540,18 +541,24 @@ export class Host implements MindEvents {
   private watchDisk() {
     const cap = this.cfg.workspace.disk_mb;
     if (cap <= 0) return;
+    const first = !this.diskSwept;
+    this.diskSwept = true;
+    // The owner's `/almighty minds` stops showing the limit (an empty `host.limit workspace`).
+    const clear = (name: string) => { this.diskHeld.delete(name); this.call('limit', () => this.api.limit('workspace', name)); };
+    // Claude Code writes its transcript in the folder every turn: only growth past this margin is the mind's doing.
+    const margin = Math.max(1, cap / 10) * 1024 * 1024;
     for (const m of this.minds.values()) {
       const held = this.diskHeld.get(m.name);
-      if ((m.state === 'down' && held === undefined) || !m.shape?.boxed) continue;
+      if (!m.shape?.boxed) { if (held !== undefined) clear(m.name); continue; }
+      if (m.state === 'down' && held === undefined && !first) continue;
       const used = diskBytes(mindDirs(this.store.dir, m.name).root);
       if (used <= cap * 1024 * 1024) {
-        // Back under the cap: the owner's `/almighty minds` stops showing the limit.
-        if (held !== undefined) { this.diskHeld.delete(m.name); this.call('limit', () => this.api.limit('workspace', m.name)); }
+        if (held !== undefined || first) clear(m.name);
         continue;
       }
-      // Stopping the box again frees no byte: only a folder that grew since its box was stopped is stopped again.
-      // Otherwise every minute would restart the box for one more paid turn on the same notice (#618 live).
-      if (m.state === 'down' || (held !== undefined && used <= held)) continue;
+      // Stopping the box again frees no byte: a folder still over the cap stops it again only once it grew by the
+      // margin since. Otherwise every minute would restart the box for one more paid turn on the same notice (#618).
+      if (m.state === 'down' || (held !== undefined && used <= held + margin)) continue;
       const mb = Math.round(used / 1024 / 1024);
       this.store.ev('box_disk', { mind: m.name, used_mb: mb, cap_mb: cap });
       // The box stops; the mind resumes with the notice and frees space first.

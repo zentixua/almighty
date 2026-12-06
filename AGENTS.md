@@ -121,7 +121,7 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 | `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](docs/architecture/bots-compat-voice.md), [Bots and vision](docs/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
-session per mind), `tools/loadtest/`, `tools/replay/` ([harness](docs/architecture/harness.md)); versions, CI and
+session per mind), `tools/live/` (the live measurement; [harness](docs/architecture/harness.md)); versions, CI and
 release gates: [versions-and-loaders](docs/architecture/versions-and-loaders.md); what each test covers:
 [testing](docs/architecture/testing.md).
 

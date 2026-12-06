@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { Budget } from './budget.js';
 import type { Config } from './config.js';
-import { clock, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
+import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { Mind, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import type { Store } from './state.js';
@@ -113,7 +113,7 @@ export class Host implements MindEvents {
       try {
         await this.handle(item);
       } catch (e) {
-        this.store.ev('item_error', { kind: item.kind, mind: (item as { mind?: string }).mind, err: String(e).slice(0, 300) });
+        this.store.ev('item_error', { item: item.kind, mind: (item as { mind?: string }).mind, err: String(e).slice(0, 300) });
       }
     }
     this.store.s.cursor = r.next;
@@ -227,7 +227,7 @@ export class Host implements MindEvents {
     if (!m) return;
     const held = (p: Pending) => p.kind === 'delivery' && p.id === d.delivery;
     if (m.backlog.some(held) || [...m.outstanding.values()].some(held)) return;
-    this.store.ev('deliver', { mind: m.name, delivery: d.delivery, kind: d.kind, source: d.source, redelivered: !!d.redelivered });
+    this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
     this.enqueue(m, { kind: 'delivery', id: d.delivery, msg: deliveryMessage(d, this.at) });
   }
 
@@ -313,6 +313,16 @@ export class Host implements MindEvents {
       : 'No background task was running.'}`;
     m.backlog.push({ kind: 'notice', id: reason, msg: noteMessage(hostText(body, this.now(), this.at), reason) });
     this.pump(m);
+  }
+
+  /** Claude Code's `/compact` for a mind (the local control socket, `control.ts`): handed over like a note, after
+   * what the mind already holds; a parked mind is resumed for it. False for a mind the host does not know. */
+  compact(name: string): boolean {
+    const m = this.minds.get(name);
+    if (!m || m.closed) return false;
+    this.store.ev('compact_request', { mind: name });
+    this.enqueue(m, { kind: 'control', id: 'compact', msg: compactMessage() });
+    return true;
   }
 
   // ---- handing over ----------------------------------------------------------------------------------------------
@@ -454,7 +464,7 @@ export class Host implements MindEvents {
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, p.id);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
-      else st.lost = [];
+      else if (p.kind === 'notice') st.lost = [];
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);

@@ -19,7 +19,8 @@ cd almighty
 ```
 
 The jars are in `versions/<version>-<loader>/build/libs/`. The GM host is tested with
-`npm ci && npm test` in `mcp/gm/host`.
+`npm ci && npm test` in `mcp/gm/host`, the live measurement's scores with
+`python3 -m unittest discover -s tools/live/tests`.
 
 One source tree serves every version: code that differs between versions sits in Stonecutter conditions, and the
 committed source is the 1.21.1 NeoForge one. [docs/developers.md](docs/developers.md) gives an overview and the

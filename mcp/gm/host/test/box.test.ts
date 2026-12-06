@@ -251,6 +251,16 @@ test('the runtime\'s sockets go where the box can reach them: a temp folder unde
   assert.equal(runtimeTmp('/home/mc', ['/home/mc'], []), '/tmp');
   assert.equal(runtimeTmp('/home/mcx/tmp', ['/home/mc'], []), '/home/mcx/tmp', 'a sibling is not under it');
   assert.equal(runtimeTmp('/home/mc/.local/tmp', ['/home/mc'], ['/home/mc/.local']), '/home/mc/.local/tmp', 're-opened: kept');
+  assert.equal(runtimeTmp('/home/mc/..cache', ['/home/mc'], []), '/tmp', 'a child whose name starts with two dots is under it');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-home-'));
+  const link = path.join(os.tmpdir(), `gm-link-${process.pid}`);
+  fs.symlinkSync(home, link);
+  try {
+    assert.equal(runtimeTmp(link, [home], []), '/tmp', 'a symlink into a denied folder is under it, as the runtime resolves it');
+  } finally {
+    fs.rmSync(link, { force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test('a real box with the host\'s TMPDIR in its home still reaches its relay (the runtime\'s sockets move to /tmp)', async t => {

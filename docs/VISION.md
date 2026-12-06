@@ -88,11 +88,15 @@ release; "handles N" is a measured figure in the README, not a promise.
 
 - What Minecraft itself sets: new block, item and entity types exist only from startup, and code on a player's
   computer is reachable only through the optional client part.
-- The mod guarantees rights for actions through its own bridge. A harness's built-in tools (shell, files, web) are
-  isolated by the environment it runs in: our host gives its sessions none of them by default; whoever runs another harness owns that
-  choice, and the docs say so. The right to run code inside the server equals access to the host as the server's user,
-  so by default only the owner holds it.
-- Actions in the outside world through the harness are not in the journal.
+- The mod guarantees rights for actions through its own bridge. Everything else a harness can do (shell, files, web)
+  is held by the boundary it runs in. Our host runs each mind's whole Claude Code inside a box of its own: only its
+  workspace, the network the owner allows, capped resources, no host secrets, no other server. The box's only door
+  into the world is the bridge, with the mind's rights. Who gets a box, and who gets the web, are rows in the rights
+  table, decided per mind: a mind lends them to everyone it serves. Where no box can be built, minds keep the bridge
+  and the owner sees why. Whoever runs another harness owns its boundary, and the docs say so. The right to run code
+  inside the server, or on its host without a box, equals access to the host as the server's user, so by default
+  only the owner holds it.
+- Actions in the outside world through the harness appear in the audit but are not undone.
 
 ## How we prove it
 

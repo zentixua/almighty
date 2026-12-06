@@ -12,7 +12,8 @@ kept; nothing is lost when the host restarts: the server hands every line that w
 
 - The server with Almighty (the bridge on, `config/almighty/token` written at first start).
 - A machine for the host: the server's own or another one that reaches the bridge ([Hosting](hosting.md)).
-  Linux or macOS, [Node.js](https://nodejs.org) 20 or newer.
+  Linux (boxes need Linux; on macOS the host runs without boxes, with `isolation = "none"`),
+  [Node.js](https://nodejs.org) 22.12 or newer.
 - Claude credentials: API credits or a Claude subscription (below).
 
 ```sh
@@ -24,8 +25,10 @@ node dist/src/main.js --config host.toml --check   # bridge, base instruction, p
 node dist/src/main.js --config host.toml
 ```
 
+Each mind runs in a box of its own (Linux; bubblewrap, socat and ripgrep, installable without root; user namespaces,
+which the machine's admin turns on if they are off; `--check` names anything missing and its fix): [Your app's own tools](security.md#your-apps-own-tools), the host's README "The box".
 `mcp/gm/host/almighty-gm-host.service` is a systemd unit to keep it running, hardened by default: its own user, no
-access to the server's files or home directories ([Your app's own tools](security.md#your-apps-own-tools)).
+access to the server's files or home directories.
 Players talk to the game master the usual way: `/gm <text>`, its name in chat, or a conversation. `/gm stop` stops everything the
 game master runs for that player at once: the host interrupts the mind and its background helpers.
 
@@ -60,11 +63,12 @@ not your friends.
 
 ## Host size
 
-Each live mind is one process of about 200–250 MB. `max_live` (default 8) caps how many live at once: past it, the
+Each live mind is one Claude Code process of about 200–250 MB in its box (about 100 MB more). `max_live` (default 8) caps how many live at once: past it, the
 mind that was idle longest is parked and resumes its session on its next line (a few seconds more for that reply); when every
 live mind is busy, a new one waits and the player sees their place in line. So:
 
-- **Memory ≈ 250 MB × players who talk at once, plus 0.5 GB.** Set `max_live` to that number of players.
+- **Memory ≈ 350 MB × players who talk at once, plus 0.5 GB** (each box adds about 100 MB to its Claude Code, plus
+  what its work uses, up to `[workspace] mem_mb`). Set `max_live` to that number of players.
 - **The Minecraft server**: keep it on its own cores (`CPUAffinity=` in the unit, or `taskset`), so the GM never
   takes its CPU. The minds are first for the out-of-memory killer, never the server.
 

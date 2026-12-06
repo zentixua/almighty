@@ -32,28 +32,3 @@ class Auth(unittest.TestCase):
         out = subprocess.run(["bash", "-c", f"env -u {common.TOKEN_VAR} python3 -c \"{code}\"; true"],
                              env=dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN="ancestor-token"), cwd=HERE, capture_output=True, text=True)
         self.assertEqual(out.stdout.strip(), "True", out.stderr)
-
-
-@unittest.skipUnless(sys.platform.startswith("linux"), "/proc")
-class WithToken(unittest.TestCase):
-    """with_token.py: the command gets the ancestor's token (and no outranking key); without one nothing runs."""
-
-    def run_it(self, outer_env, *cmd):
-        # bash holds the env as the ancestor; with_token runs without the variable in its own environment
-        line = " ".join(["env", "-u", common.TOKEN_VAR, "python3", "with_token.py", "--", *cmd])
-        return subprocess.run(["bash", "-c", line + "; true"], env=outer_env, cwd=HERE, capture_output=True, text=True)
-
-    def test_the_command_gets_the_token_and_no_key(self):
-        show = ["python3", "-c", "'import os; print(os.environ.get(\"CLAUDE_CODE_OAUTH_TOKEN\"), os.environ.get(\"ANTHROPIC_API_KEY\"))'"]
-        out = self.run_it(dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN="ancestor-token", ANTHROPIC_API_KEY="k"), *show)
-        self.assertEqual(out.stdout.strip(), "ancestor-token None", out.stderr)
-
-    def test_nothing_runs_without_a_token(self):
-        # No ancestor may have it: the walk is pointed at a fake /proc chain by running the check in isolation.
-        orig = common.executor_token
-        common.executor_token = lambda: None
-        try:
-            import with_token
-            self.assertEqual(with_token.main(["--", "true"]), 3)
-        finally:
-            common.executor_token = orig

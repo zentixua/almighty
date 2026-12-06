@@ -113,7 +113,7 @@ export class Host implements MindEvents {
       try {
         await this.handle(item);
       } catch (e) {
-        this.store.ev('item_error', { kind: item.kind, mind: (item as { mind?: string }).mind, err: String(e).slice(0, 300) });
+        this.store.ev('item_error', { item: item.kind, mind: (item as { mind?: string }).mind, err: String(e).slice(0, 300) });
       }
     }
     this.store.s.cursor = r.next;
@@ -227,7 +227,7 @@ export class Host implements MindEvents {
     if (!m) return;
     const held = (p: Pending) => p.kind === 'delivery' && p.id === d.delivery;
     if (m.backlog.some(held) || [...m.outstanding.values()].some(held)) return;
-    this.store.ev('deliver', { mind: m.name, delivery: d.delivery, kind: d.kind, source: d.source, redelivered: !!d.redelivered });
+    this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
     this.enqueue(m, { kind: 'delivery', id: d.delivery, msg: deliveryMessage(d, this.at) });
   }
 

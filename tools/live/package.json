@@ -1,0 +1,9 @@
+{
+  "name": "almighty-live-bots",
+  "private": true,
+  "description": "Simulated players for tools/live (README.md)",
+  "license": "MIT",
+  "dependencies": {
+    "mineflayer": "4.39.0"
+  }
+}

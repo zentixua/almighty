@@ -280,6 +280,7 @@ public final class GmServer {
         });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, streams);
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
+        decisions.minds(minds);
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {

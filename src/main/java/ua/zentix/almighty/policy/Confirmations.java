@@ -453,10 +453,14 @@ public final class Confirmations {
         }
     }
 
-    /** 202 for the agent: the call waits for a person; poll {@code pending {id}}. */
+    /**
+     * 202 for the agent: the call waits for a person. A mind hears the outcome as a note on its inbox ({@code
+     * Decisions}); another agent polls {@code pending {id}} on {@code /rpc}.
+     */
     public static RpcException waiting(Pending p, String who) {
         RpcException e = new RpcException(202, "pending", "Waiting for " + who + " to confirm in game: " + p.text
-                + " (poll pending {id: \"" + p.id + "\"})");
+                + (p.caller.mind() != null ? " (the outcome arrives as a note on mind/" + p.caller.mind() + ")"
+                : " (poll pending {id: \"" + p.id + "\"})"));
         e.detail("id", p.id);
         // Who the agent waits for, in plain words (a player's name, or "an admin"): what it tells the requester.
         e.detail("asking", who);

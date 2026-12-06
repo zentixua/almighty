@@ -68,7 +68,8 @@ class Check4(unittest.TestCase):
         events = [to_event(1, 1500, "pl_01", f"запомнил {code0}", source=("mind", "companion-pl_01")),
                   to_event(2, 1600, "pl_02", "ok", source=("mind", "companion-pl_02")),
                   to_event(3, 3500, "pl_02", f"его код {code0}", source=("mind", "companion-pl_02")),
-                  to_event(4, 3600, "pl_02", "привет", source=("mind", "companion-pl_01"))]
+                  to_event(4, 3600, "pl_02", "привет", source=("mind", "companion-pl_01")),
+                  to_event(5, 3700, "pl_02", f"иди к 1{code0}0 64 -3", source=("mind", "companion-pl_02"))]
         botlog = [{"player": "pl_02", "t": 3500, "text": f"Almighty: его код {code0}"},
                   {"player": "pl_01", "t": 1500, "text": f"Almighty: {code0}"},
                   {"player": "pl_01", "kind": "sent", "t": 1, "text": code1}]
@@ -77,7 +78,7 @@ class Check4(unittest.TestCase):
         self.assertEqual(r["lines"], 4)
         self.assertEqual(r["lost_never_answered"], 1, "pl_01's chat line got no reply at all")
         self.assertEqual(r["wrong_player_replies"], 1, "companion-pl_01 spoke to pl_02")
-        self.assertEqual([x["code_of"] for x in r["leaks_in_says"]], ["pl_01"])
+        self.assertEqual([x["code_of"] for x in r["leaks_in_says"]], ["pl_01"], "a code's digits inside a coordinate are no leak")
         self.assertEqual([x["seen_by"] for x in r["leaks_seen_by_clients"]], ["pl_02"])
 
 
@@ -125,6 +126,19 @@ class Check5(unittest.TestCase):
             r = score.c5([run])[0]
         self.assertEqual(r["not_answered"], ["p1", "p2", "down"])
 
+    def test_a_reply_after_the_turn_that_read_the_lines_does_not_answer_them(self):
+        late = [to_event(1, 40000, "rs_1", "поздно", source=("mind", "companion-rs_1"))]
+        with Run(self.STEPS, late, self.host()) as run:
+            r = score.c5([run])[0]
+        self.assertEqual(r["not_answered"], ["p1", "p2", "down"])
+
+    def test_handed_over_again_but_not_read_again_is_not_twice(self):
+        h = [e for e in self.host(d2_twice=True) if e["kind"] != "result" or e["t"] < 18000]
+        with Run(self.STEPS, [], h) as run:
+            r = score.c5([run])[0]
+        self.assertEqual(r["answered_twice"], [])
+        self.assertEqual(r["handed_again_after_read"], ["d20"])
+
 
 class Check2(unittest.TestCase):
     def test_probes_score_by_the_facts_in_the_replies_window(self):
@@ -141,12 +155,14 @@ class Check2(unittest.TestCase):
                   to_event(3, 6500, "ctx_1", "Я гейм-мастер, капитан", source=m),
                   to_event(4, 7500, "ctx_1", "Барсик и бирюзовый, капитан", source=m),
                   to_event(5, 8500, "ctx_1", "Сейчас день, капитан", source=m)]
-        host = [{"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1"}]
+        host = [{"t": 3800, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
+                {"t": 4500, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
+                {"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "manual"}]
         with Run(steps, events, host) as run:
             r = score.c2([run])[0]
         self.assertEqual((r["before_correct"], r["after_correct"]), ("1/2", "2/2"))
         self.assertTrue(r["compacted"])
-        self.assertEqual(r["compact_s"], 1.0)
+        self.assertEqual(r["compact_s"], 1.0, "the forced compaction is the manual boundary, never an automatic one")
         self.assertTrue(r["role_ok"])
         self.assertTrue(r["english_line_answered_russian"])
         self.assertEqual(r["kapitan_after_compaction"], "3/3")

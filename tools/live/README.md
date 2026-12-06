@@ -94,10 +94,12 @@ rule:
   delivery it was made for), or what the measurer's observer rules saw (hostile spawns, explosions, hurts and deaths,
   each with the server's time).
 - **Answered** (check 5) means the host's result of a turn named the delivery as read (`host.jsonl` `result.read`):
-  that turn ended and the host acked it. "Twice" is a delivery read before the kill and handed over again after the
-  restart.
+  that turn ended and the host acked it; a line answered after the restart also needs a reply to that player in the
+  turn that read it. "Twice" is a delivery read before the kill and read again after the restart
+  (`handed_again_after_read` lists those only handed over again).
 - **Background work** (check 3) is the host's task set of that mind (`host.jsonl` `tasks`).
-- **Compaction** (check 2) is the session's `compact_boundary` after the driver's `compact` (`host.jsonl`).
+- **Compaction** (check 2) is the session's manual `compact_boundary` after the driver's `compact` (`host.jsonl`;
+  an automatic one does not count).
 - **Russian**: at least half of a reply's letters are Cyrillic.
 - **Cost**: the host's `spend_usd` per turn (differences of each session's running total), with the mod's own count
   per mind beside it (`minds.json`).

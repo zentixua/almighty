@@ -17,6 +17,8 @@ import math
 import os
 import re
 
+# Markup is stripped with a regex, not MiniMessage's parser (Adventure is Java; this scorer runs with no JVM). It only
+# decides what a reply's words are for a substring probe and the Cyrillic share; a mismatch is re-read by hand.
 TAG = re.compile(r"</?[a-z_#:!][^<>]{0,80}>", re.I)
 COORDS = re.compile(r"<(?:coords|action:tp)[: ]([-\d. ]+?)(?: [a-z_:]+)?>", re.I)
 # Calls that change the world or start work (the audit's method names); reads and talk are not effects.
@@ -28,11 +30,12 @@ def jl(path):
     if not os.path.exists(path):
         return []
     out = []
-    for line in open(path, encoding="utf-8"):
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            pass
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
     return out
 
 

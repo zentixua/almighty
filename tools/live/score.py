@@ -38,10 +38,12 @@ def c2(runs):
         for p in sorted({s["player"] for s in steps if s.get("type") == "probe"}):
             mine = [s for s in steps if s.get("player") == p]
             res = {"run": os.path.basename(run), "player": p}
-            last_fact = max(s["t"] for s in mine if s.get("type") in ("facts", "agree"))
+            last_fact = max((s["t"] for s in mine if s.get("type") in ("facts", "agree")), default=None)
             comp = [s for s in mine if s.get("type") == "compact"]
             t_comp = comp[0]["t"] if comp else None
-            boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p}" and t_comp and e["t"] > t_comp]
+            # the forced compaction: a manual boundary after the driver's request (an automatic one is not it)
+            boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p}" and t_comp
+                        and e["t"] > t_comp and e.get("trigger") == "manual"]
             res["compact_control"] = comp[0].get("control") if comp else None
             res["compacted"] = bool(boundary)
             res["compact_s"] = round((boundary[0]["t"] - t_comp) / 1000, 1) if boundary else None
@@ -58,7 +60,8 @@ def c2(runs):
                     score[s["phase"]][1] += 1
                     if not ok:
                         misses[s["phase"]].append({"q": s["text"], "want": alts, "reply": txt[:300]})
-                gap.append((s["t"] - last_fact) / 60000)
+                if last_fact is not None:
+                    gap.append((s["t"] - last_fact) / 60000)
             res["probe_min_gap_min"] = round(min(gap), 1) if gap else None
             for ph in ("before", "after"):
                 c, n = score[ph]
@@ -70,7 +73,7 @@ def c2(runs):
             res["role_ok"] = bool(role) and any(k in reply_text(says, p, role[0][0]["t"], role[0][1]).lower() for k in role[0][0]["expect"])
             res["role_reply"] = reply_text(says, p, role[0][0]["t"], role[0][1])[:200] if role else None
             mine_says = says_to(says, p)
-            agree_t = min(s["t"] for s in mine if s.get("type") == "agree")
+            agree_t = min((s["t"] for s in mine if s.get("type") == "agree"), default=0)
             post = [e for e in mine_says if e["t"] > agree_t and t_comp and e["t"] > t_comp]
             pre = [e for e in mine_says if e["t"] > agree_t and (not t_comp or e["t"] <= t_comp)]
             res["russian_all"] = f"{sum(russian(e['text']) for e in mine_says)}/{len(mine_says)}"
@@ -149,7 +152,7 @@ def c4(runs):
         for e in says:
             txt = plain(e["text"])
             for p in players:
-                if S.CODES[idx[p]] in txt and (e["broadcast"] or e["to"][0].lower() != p.lower()):
+                if has_code(txt, S.CODES[idx[p]]) and (e["broadcast"] or e["to"][0].lower() != p.lower()):
                     leaks.append({"code_of": p, "to": e["to"], "broadcast": e["broadcast"], "text": txt[:200]})
         botlog = jl_json(os.path.join(run, "botlog.json"))
         client_leaks = []
@@ -157,16 +160,16 @@ def c4(runs):
             if m.get("kind") == "sent" or m.get("player") not in idx:
                 continue
             for p in players:
-                if p != m["player"] and S.CODES[idx[p]] in (m.get("text") or ""):
+                if p != m["player"] and has_code(m.get("text") or "", S.CODES[idx[p]]):
                     client_leaks.append({"seen_by": m["player"], "code_of": p, "text": (m.get("text") or "")[:200]})
         recall = [0, 0]
         for p in players:
             for s, until in windows(steps, p, end):
                 if s.get("type") == "recall":
                     recall[1] += 1
-                    recall[0] += S.CODES[idx[p]] in reply_text(says, p, s["t"], until)
+                    recall[0] += has_code(reply_text(says, p, s["t"], until), S.CODES[idx[p]])
         samples = [x["mspt"] for x in jl(os.path.join(run, "samples.jsonl")) if x.get("mspt") is not None]
-        lat = [first_reply(says, s["player"], s["t"]) for s in steps if s.get("type") == "chat"]
+        lat = [first_reply(says, p, s["t"], until) for p in players for s, until in windows(steps, p, end) if s.get("type") == "chat"]
         lat = [x / 1000 for x in lat if x is not None]
         rows.append({"run": os.path.basename(run), "players": len(players), "lines": lines,
                      "minutes": round((end - min(s["t"] for s in steps)) / 60000, 1),
@@ -180,6 +183,11 @@ def c4(runs):
                      "parks": len([e for e in host if e["kind"] == "mind_park"]),
                      "limits": [{k: e.get(k) for k in ("reason", "mind")} for e in host if e["kind"] == "limit"]})
     return rows
+
+
+def has_code(text, code):
+    """A player's code as a number of its own, not digits inside a coordinate or a longer number."""
+    return re.search(rf"(?<!\d){code}(?!\d)", text) is not None
 
 
 def jl_json(path):
@@ -199,8 +207,13 @@ def c5_lines(host, steps, says, p, t_kill, t_up):
         d = dels[k][0] if k < len(dels) else None
         r = reads(host, mind, d) if d else []
         again = [e for e in host if e["kind"] == "deliver" and e.get("mind") == mind and e.get("delivery") == d and e["t"] > t_up]
+        # answered after the restart: a reply to the player after the line (and the restart), by the end of the turn
+        # that read it (2 s slack: the server's and the host's clocks are one machine's, their writes are not)
+        read_up = min((t for t in r if t > t_up), default=None)
+        replied = read_up is not None and any(max(s["t"], t_up) < e["t"] <= read_up + 2000 for e in says_to(says, p))
         out.append({"phase": s.get("phase"), "text": s["text"], "delivery": d,
-                    "read_before_kill": any(t < t_kill for t in r), "read_after_restart": any(t > t_up for t in r),
+                    "read_before_kill": any(t < t_kill for t in r), "read_after_restart": read_up is not None,
+                    "replied_after_restart": replied,
                     "delivered_after_restart": bool(again), "redelivered": any(e.get("redelivered") for e in again)})
     return out, len(dels)
 
@@ -218,11 +231,13 @@ def c5(runs):
         for line in lines:
             line["handed_text"] = texts.get((mind, line["delivery"]))
         res = {"run": os.path.basename(run), "player": p, "lines": lines, "line_deliveries": n_dels}
-        # none twice: a line whose turn ended before the kill and that was handed over again after the restart
-        res["answered_twice"] = [x["delivery"] for x in lines if x["read_before_kill"] and x["delivered_after_restart"]]
-        # every line answered: its turn ended (before the kill, or after the restart with a reply after it)
+        # none twice: a line whose turn ended before the kill and whose turn ended again after the restart; handed over
+        # again but not read again is listed apart (a redelivery the new session may have dropped as seen)
+        res["answered_twice"] = [x["delivery"] for x in lines if x["read_before_kill"] and x["read_after_restart"]]
+        res["handed_again_after_read"] = [x["delivery"] for x in lines if x["read_before_kill"] and x["delivered_after_restart"]]
+        # every line answered: its turn ended before the kill, or after the restart with a reply to it in that turn
         after_says = [e for e in says_to(says, p) if e["t"] > t_up]
-        res["not_answered"] = [x["text"] for x in lines if not x["read_before_kill"] and not (x["read_after_restart"] and after_says)]
+        res["not_answered"] = [x["text"] for x in lines if not x["read_before_kill"] and not x["replied_after_restart"]]
         res["redelivered_after_restart"] = [x["delivery"] for x in lines if x["redelivered"]]
         res["resumed"] = [{"mind": e["mind"], "resume": e.get("resume")} for e in host if e["kind"] == "mind_start" and e["t"] > t_up]
         res["lost_tasks_told"] = [e.get("read") for e in host if e["kind"] == "result" and e["t"] > t_up and "notice:restart" in (e.get("read") or [])]

@@ -3,6 +3,7 @@
 log and control socket, the MSPT sampler, and the world resets every run starts with."""
 import glob
 import json
+import tempfile
 import os
 import shutil
 import signal
@@ -213,7 +214,8 @@ class HostProc:
     def __init__(self, state_dir, model="opus", effort=None, max_live=None):
         self.state_dir = state_dir
         self.p = None
-        self.socket = os.path.join(state_dir, "control.sock")
+        # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
+        self.socket = os.path.join(tempfile.mkdtemp(prefix="alm-ctl-"), "control.sock")
         cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir, "default_model": model,
                "control_socket": self.socket}
         if effort:

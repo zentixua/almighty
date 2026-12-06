@@ -451,3 +451,18 @@ test('the control socket asks a live mind for /compact, after what it holds; onl
   server.close();
   await stopAll();
 });
+
+test('the control socket replaces only an old socket and refuses a path Linux would cut', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alm-ctl-'));
+  const host = { compact: () => true };
+  const file = path.join(dir, 'state.json');
+  fs.writeFileSync(file, '{}');
+  await assert.rejects(serveControl(file, host), /not a socket/);
+  assert.equal(fs.readFileSync(file, 'utf8'), '{}', 'a mistyped setting deletes nothing');
+  const sock = path.join(dir, 'c.sock');
+  (await serveControl(sock, host)).close();
+  const again = await serveControl(sock, host);
+  again.close();
+  await assert.rejects(serveControl(path.join(dir, 'y'.repeat(120)), host), /longer than 107 bytes/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

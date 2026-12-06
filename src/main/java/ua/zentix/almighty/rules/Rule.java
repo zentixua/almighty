@@ -312,7 +312,7 @@ final class Rule {
             JsonObject o = d.getAsJsonObject().deepCopy();
             o.addProperty("to", Declarative.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true));
             if (o.get("text") instanceof com.google.gson.JsonPrimitive t) {
-                o.addProperty("text", Declarative.fill(t.getAsString(), fields == null ? new JsonObject() : fields, false));
+                o.addProperty("text", Declarative.fillText(t.getAsString(), fields == null ? new JsonObject() : fields));
             }
             out.add(o);
         }

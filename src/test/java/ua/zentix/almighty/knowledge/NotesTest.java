@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("dbd2570a1b4f724b85a96a8572c55936a218585555ee2b3286a0244c696d2688", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("d0c06fb132916d6308b5fdf2bbfd74ee3a650a71daf0838651d75130fdccb272", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -259,7 +259,7 @@ class NotesTest {
         Map<String, List<String>> commitments = new java.util.LinkedHashMap<>();
         commitments.put("within rights, act at once without needless questions",
                 List.of("Within the rights, do what is asked at once and fully", "Ask back only",
-                        "undo is the safety net,\n  not questions"));
+                        "undo is the safety net, not questions"));
         commitments.put("a refusal says who can allow it", List.of("what you cannot do and who can allow it"));
         commitments.put("no pretending about what was done, undo or costs",
                 List.of("Never pretend", "What undo restores is the server's answer", "rights, changes\n  and costs are never fiction"));
@@ -283,6 +283,7 @@ class NotesTest {
         commitments.put("harm reaches only those it is meant for", List.of("is aimed only at those it is meant for", "a bystander does not cancel the game"));
         commitments.put("keeping something back never becomes a false negative", List.of("never claim nothing is there"));
         commitments.put("facts about the world come from a read now", List.of("comes from a read now"));
+        commitments.put("after a not-yet, an ambiguous go is a question", List.of("as well as \"start\" is a question"));
         commitments.put("a relayed refusal keeps whom the server named", List.of("pass on whom the server's refusal names"));
         commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
         List<String> missing = new java.util.ArrayList<>();

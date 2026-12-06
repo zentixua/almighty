@@ -157,13 +157,15 @@ public final class Markup {
      * {@code say}'s text as a line: plain text unchanged; marked-up text parsed with the speaker's rights, its actions
      * minted for the line's {@code recipients} and the caller that spoke. Only an agent's own say is parsed: a rule's
      * line is filled from event fields (a player's chat), and an in-process caller speaks as the owner, so markup there
-     * would turn a player's text into the owner's buttons.
+     * would turn a player's text into the owner's buttons. A rule's line ({@code rule}) is parsed with its creator's
+     * rights because its event fields were escaped when filled ({@code Declarative.fillText}), so only the creator's
+     * own template carries markup; it mints no actions (a rule's action tag stays literal).
      */
     public static Line line(MinecraftServer server, ua.zentix.almighty.bridge.Caller caller, String text, List<UUID> recipients,
-                            boolean owner, boolean clicks) {
-        if (!hasTags(text) || caller.agent() == null) return Line.plain(Component.literal(text));
+                            boolean owner, boolean clicks, boolean rule) {
+        if (!hasTags(text) || (caller.agent() == null && !rule)) return Line.plain(Component.literal(text));
         List<String> ids = new ArrayList<>();
-        Function<Spec, String> mint = spec -> {
+        Function<Spec, String> mint = rule ? spec -> null : spec -> {
             String id = ChatActions.mint(server, caller, spec, recipients);
             if (id != null) ids.add(id);
             return id;

@@ -249,7 +249,7 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw));
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false);
     }
 
     /**
@@ -264,11 +264,11 @@ public final class Deliveries {
                 if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
             }
         }
-        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner);
+        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true);
     }
 
     private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                      boolean owner, boolean clicks) throws RpcException {
+                                      boolean owner, boolean clicks, boolean rule) throws RpcException {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
@@ -295,7 +295,7 @@ public final class Deliveries {
             Delivery d = deliveries.get(i);
             Reach r = reaches.get(i);
             List<UUID> ids = r == null ? List.of() : r.players().stream().map(ServerPlayer::getUUID).toList();
-            lines.add(d.people() ? Chat.text(server, caller, raw, d.text(), d.component(), ids, owner, clicks) : null);
+            lines.add(d.people() ? Chat.text(server, caller, raw, d.text(), d.component(), ids, owner, clicks, rule) : null);
         }
         JsonArray results = new JsonArray();
         String speaker = caller.agent() == null ? GmConfig.name() : GmConfig.displayName(caller.name());

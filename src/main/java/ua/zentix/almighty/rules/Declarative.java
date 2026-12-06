@@ -356,6 +356,22 @@ public final class Declarative {
         return out.toString();
     }
 
+    /**
+     * Fill a say text: the template is the creator's (its markup renders, Markup.line), each field value is escaped so a
+     * player's words can add no markup ({@code \<} before each {@code <}, {@code \\} for each backslash).
+     */
+    public static String fillText(String template, JsonObject fields) throws Unsafe {
+        Matcher m = FIELD.matcher(template);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            JsonElement v = path(fields, m.group(1));
+            String s = v == null ? "" : v.isJsonPrimitive() ? v.getAsString() : v.toString();
+            m.appendReplacement(out, Matcher.quoteReplacement(s.replace("\\", "\\\\").replace("<", "\\<")));
+        }
+        m.appendTail(out);
+        return out.toString();
+    }
+
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
     public static boolean hasFields(String template) {
         return template != null && FIELD.matcher(template).find();

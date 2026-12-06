@@ -220,7 +220,7 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) p.sent = false;
+    for (const p of unanswered) { p.sent = false; p.echoed = false; }
     this.backlog.unshift(...unanswered);
     if (!this.closed) this.events.ended(this, error);
   }
@@ -290,8 +290,9 @@ export class Mind {
         if (!p) continue;
         if (p.kind === 'control') { done.push(p); this.outstanding.delete(u); } else p.echoed = true;
       }
-      // `/compact` need not echo its uuid: outside a turn, a control command handed over is done by position.
-      if (!this.inTurn)
+      // `/compact` need not echo its uuid: outside a turn, with nothing else handed over still outstanding (it would
+      // be held behind it), a control command handed over is done by position.
+      if (!this.inTurn && ![...this.outstanding.values()].some(p => p.sent && p.kind !== 'control'))
         for (const p of [...this.outstanding.values()])
           if (p.kind === 'control' && p.sent && (p.yieldIdx ?? Infinity) < this.yielded) { done.push(p); this.outstanding.delete(p.msg.uuid); }
       this.store.ev('result_empty', { mind: this.name, echoed: uuids?.length ?? 0 });
@@ -369,7 +370,7 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) p.sent = false;
+    for (const p of unanswered) { p.sent = false; p.echoed = false; }
     this.backlog.unshift(...unanswered);
     this.store.mind(this.name).tasks = [];
     this.store.save();

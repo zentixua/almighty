@@ -477,6 +477,7 @@ export class Host implements MindEvents {
     for (const p of consumed) {
       p.msg = { ...p.msg, uuid: randomUUID() };
       p.sent = false;
+      p.echoed = false;
     }
     m.backlog.unshift(...consumed);
     this.spent(m, spendUsd, consumed, r);

@@ -88,6 +88,17 @@ jobs:
           cache: npm
           cache-dependency-path: mcp/gm/host/package-lock.json
 
+      # The host's real-box test (test/box.test.ts) needs bubblewrap, socat, ripgrep and unprivileged user namespaces
+      # (Ubuntu 24.04 restricts them through AppArmor by default; a host machine's admin decides the same).
+      - name: Box prerequisites
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          # Ubuntu's AppArmor also ships bwrap-userns-restrict, which strips capabilities from namespaces made inside a
+          # bwrap box (the sandbox runtime's seccomp helper makes one): unload it, as the host README tells an admin.
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true; fi
+          ls /etc/apparmor.d | grep -i -E 'bwrap|userns|unpriv' || true
+
       - name: GM host (mcp/gm/host)
         working-directory: mcp/gm/host
         run: npm ci && npm test

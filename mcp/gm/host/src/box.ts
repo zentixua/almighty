@@ -1,0 +1,375 @@
+// Boxes: whether this machine can build one (the probe, `--check`), and how a mind's Claude Code is started inside
+// its own (the Agent SDK's `spawnClaudeCodeProcess` seam, which the SDK documents "to run Claude Code in VMs,
+// containers, or remote environments"). The runner (box-run.ts) applies the spec; this file decides it and keeps the
+// process tree in one process group, so ending the mind ends everything in its box (U3: killing the runner alone
+// leaves bubblewrap's tree running).
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { buildSpec, mindDirs, readOnlyDirs, type BoxSpec, type MindDirs, type WebPolicy } from './box-spec.js';
+import type { Config } from './config.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** dist/src/box-run.js beside this file. */
+export const RUNNER = path.join(HERE, 'box-run.js');
+/** The host's installed packages (the runtime's seccomp helper and the Claude Code binary live there). */
+const PACKAGES = path.resolve(HERE, '..', '..', 'node_modules');
+
+/** One destination a box asked for (the runner's fd 3). */
+export interface Egress {
+  host: string;
+  port: number | null;
+  allowed: boolean;
+}
+
+/** Makes a mind's folders (the runtime needs write grants to exist before launch) and returns them. */
+export function prepareDirs(stateDir: string, mind: string): MindDirs {
+  const d = mindDirs(stateDir, mind);
+  for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
+  return d;
+}
+
+/** The environment a boxed Claude Code gets: nothing of the host's but locale, time zone and a search path; the
+ * relay's key in place of every credential (the relay checks it and replaces it); its own config, home and temp
+ * folders. */
+export function boxEnv(d: MindDirs, relayPort: number, key: string, sdkEnv: Record<string, string | undefined>): Record<string, string> {
+  const relay = `http://127.0.0.1:${relayPort}`;
+  const env: Record<string, string> = {};
+  for (const k of ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM']) if (process.env[k]) env[k] = process.env[k]!;
+  // What the SDK itself sets for the process it starts (entrypoint, client app, the scheduled-run flag, …), minus
+  // anything that names a credential or a path outside the box.
+  for (const [k, v] of Object.entries(sdkEnv)) {
+    if (v === undefined || /TOKEN|KEY|SECRET|PASSWORD|CREDENTIAL|_PROXY$|^HOME$|^PATH$|^PWD$|^TMPDIR$|^CLAUDE_CONFIG_DIR$/i.test(k)) continue;
+    if (k in process.env && process.env[k] === v) continue;
+    env[k] = v;
+  }
+  Object.assign(env, {
+    PATH: boxPath(),
+    HOME: d.home,
+    TMPDIR: d.tmp,
+    CLAUDE_CODE_TMPDIR: d.tmp,
+    CLAUDE_CONFIG_DIR: d.claude,
+    CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    ANTHROPIC_BASE_URL: relay,
+    ANTHROPIC_API_KEY: key,
+    ALMIGHTY_URL: relay,
+    ALMIGHTY_TOKEN: key,
+  });
+  return env;
+}
+
+/** The search path inside: the system's, the host user's own tool folders, and Node's. */
+export function boxPath(home = os.homedir()): string {
+  const dirs = [path.join(home, '.local', 'bin'), path.dirname(process.execPath), '/usr/local/sbin', '/usr/local/bin',
+    '/usr/sbin', '/usr/bin', '/sbin', '/bin'];
+  return [...new Set(dirs)].join(':');
+}
+
+/** Folders a box reads under the denied home: the host's packages, Node, the plugin, `~/.local` (user-local
+ * bubblewrap, socat, ripgrep and other tools) and the owner's `[workspace] read_only`. */
+export function boxReadOnly(cfg: Config): string[] {
+  return readOnlyDirs([PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir, '~/.local/bin',
+    '~/.local/lib', '~/.local/share/uv', ...cfg.workspace.read_only]);
+}
+
+/** What no box may read beside the host user's home and `state_dir` (box-spec.ts): the files a box must never
+ * read (the host agent's token, the host config, `~/.claude/.credentials.json`; the probe's canary tries each), the
+ * server the host serves (the folder holding `config/almighty/token`, where the token file normally lives) and the
+ * owner's `[workspace] deny_read`. The probe and every mind's box use this same list. */
+export function boxDenyRead(cfg: Config, secrets: string[]): string[] {
+  const out = [...cfg.workspace.deny_read, ...secrets];
+  // systemd's credentials folder (LoadCredential=), where the shipped unit puts the token.
+  if (process.env.CREDENTIALS_DIRECTORY) out.push(process.env.CREDENTIALS_DIRECTORY);
+  if (cfg.token_file) {
+    const t = path.resolve(cfg.token_file);
+    const parts = t.split(path.sep);
+    const n = parts.length;
+    if (n >= 4 && parts[n - 2] === 'almighty' && parts[n - 3] === 'config') out.push(parts.slice(0, n - 3).join(path.sep) || path.sep);
+    else out.push(t);
+  }
+  return [...new Set(out)];
+}
+
+export interface BoxStart {
+  cfg: Config;
+  /** `boxDenyRead`: the same list the probe checked. */
+  denyRead: string[];
+  mind: string;
+  relayPort: number;
+  /** The relay's key (`Relay.key`). */
+  relayKey: string;
+  web: WebPolicy;
+  /** Each destination the box asked for (allowed or not). */
+  onEgress: (e: Egress) => void;
+}
+
+/** A `spawnClaudeCodeProcess` that runs Claude Code inside the mind's box. */
+export function boxSpawner(b: BoxStart): (o: SpawnOptions) => SpawnedProcess {
+  return (o: SpawnOptions) => {
+    const d = prepareDirs(b.cfg.state_dir, b.mind);
+    const spec: BoxSpec = buildSpec({
+      dirs: d, stateDir: b.cfg.state_dir, relayPort: b.relayPort, web: b.web, command: o.command, args: o.args,
+      env: boxEnv(d, b.relayPort, b.relayKey, o.env), denyRead: b.denyRead, readOnly: boxReadOnly(b.cfg),
+    });
+    const file = path.join(d.root, 'box.json');
+    fs.writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
+    return startRunner(file, spec.cwd, b.onEgress, o.signal);
+  };
+}
+
+/** Starts the runner in its own process group; `kill` ends the whole group (the box's every process). */
+export function startRunner(specFile: string, cwd: string, onEgress: (e: Egress) => void, signal?: AbortSignal): SpawnedProcess {
+  const child: ChildProcess = spawn(process.execPath, [RUNNER, specFile], {
+    cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+    // The runner keeps the host's environment: the runtime's proxy forwards through the host's own proxy, if any.
+    env: process.env,
+  });
+  const killGroup = (sig: NodeJS.Signals = 'SIGTERM') => {
+    if (child.pid === undefined) return false;
+    try {
+      process.kill(-child.pid, sig);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  (child as unknown as { kill: typeof killGroup }).kill = killGroup;
+  signal?.addEventListener('abort', () => {
+    killGroup('SIGTERM');
+    setTimeout(() => killGroup('SIGKILL'), 3000).unref();
+  }, { once: true });
+  child.once('exit', () => killGroup('SIGKILL'));
+  const audit = child.stdio[3] as NodeJS.ReadableStream | null;
+  let buf = '';
+  audit?.on('data', (c: Buffer) => {
+    buf += c.toString('utf8');
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i);
+      buf = buf.slice(i + 1);
+      try {
+        const e = JSON.parse(line);
+        if (typeof e.host === 'string') onEgress({ host: e.host.slice(0, 255), port: typeof e.port === 'number' ? e.port : null, allowed: e.allowed === true });
+      } catch { /* not a line of ours */ }
+    }
+  });
+  return child as unknown as SpawnedProcess;
+}
+
+// ---- the probe ------------------------------------------------------------------------------------------------------
+
+export interface ProbeStep {
+  ok: boolean;
+  what: string;
+  /** How to fix it, on failure. */
+  fix?: string;
+}
+
+export interface Probe {
+  ok: boolean;
+  steps: ProbeStep[];
+  /** The first failed step and its fix, for `host.limit workspace` and the minds' instruction. */
+  reason?: string;
+}
+
+function which(cmd: string): string | undefined {
+  for (const dir of boxPath().split(':')) {
+    const p = path.join(dir, cmd);
+    try {
+      fs.accessSync(p, fs.constants.X_OK);
+      return p;
+    } catch { /* next */ }
+  }
+  return undefined;
+}
+
+const LOCAL = 'install it for this user without root (README.md, "The box: prerequisites") or ask the admin';
+
+/** Whether a box can be built here (FINAL §5): unprivileged user namespaces, bubblewrap, socat, ripgrep, then a
+ * canary box that must not read `secretFiles`, must not reach an unlisted loopback port, and must reach its relay. */
+export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> {
+  const steps: ProbeStep[] = [];
+  const step = (ok: boolean, what: string, fix?: string) => { steps.push({ ok, what, fix: ok ? undefined : fix }); return ok; };
+  const done = (): Probe => {
+    const bad = steps.find(s => !s.ok);
+    return { ok: !bad, steps, reason: bad ? `${bad.what}: ${bad.fix}` : undefined };
+  };
+  if (process.platform !== 'linux') {
+    step(false, `boxes need Linux (this is ${process.platform})`, 'run the host on a Linux machine');
+    return done();
+  }
+  if (process.getuid?.() === 0) {
+    step(false, 'the host runs as root', 'run the host as an ordinary user (Claude Code refuses bypass mode as root)');
+    return done();
+  }
+  let userns = true;
+  try {
+    execFileSync('unshare', ['-Ur', 'true'], { stdio: 'pipe', timeout: 5000 });
+  } catch (e) {
+    userns = false;
+    step(false, 'unprivileged user namespaces (`unshare -Ur true` failed)',
+      'the admin enables them (Ubuntu ≥ 23.10: an AppArmor profile for bwrap; or kernel.unprivileged_userns_clone=1), or run the host on another machine');
+  }
+  if (userns) step(true, 'unprivileged user namespaces');
+  for (const [bin, pkg] of [['bwrap', 'bubblewrap'], ['socat', 'socat'], ['rg', 'ripgrep']] as const) {
+    const p = which(bin);
+    step(!!p, p ? `${pkg}: ${p}` : `${pkg} (${bin}) not found`, LOCAL);
+  }
+  if (!steps.every(s => s.ok)) return done();
+  // The canary: a real box with a stub relay, through the same runner and spec builder the minds use.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-box-probe-'));
+  const stub = http.createServer((_q, r) => r.end('relay-ok'));
+  const closed = net.createServer();
+  try {
+    await new Promise<void>(r => stub.listen(0, '127.0.0.1', () => r()));
+    await new Promise<void>(r => closed.listen(0, '127.0.0.1', () => r()));
+    const relayPort = (stub.address() as net.AddressInfo).port;
+    const otherPort = (closed.address() as net.AddressInfo).port;
+    const d = prepareDirs(dir, 'probe');
+    const script = [
+      "const fs=require('fs'),http=require('http'),net=require('net');",
+      `const secrets=${JSON.stringify(secretFiles)};`,
+      'const out={read:secrets.filter(f=>{try{fs.readFileSync(f);return true}catch{return false}})};',
+      "const p=new URL(process.env.HTTP_PROXY||process.env.http_proxy);",
+      "const auth='Basic '+Buffer.from(decodeURIComponent(p.username)+':'+decodeURIComponent(p.password)).toString('base64');",
+      'const get=port=>new Promise(r=>{const q=http.request({host:p.hostname,port:p.port,path:`http://127.0.0.1:${port}/`,headers:{"proxy-authorization":auth}},s=>{let b="";s.on("data",c=>b+=c);s.on("end",()=>r(s.statusCode+" "+b))});q.on("error",e=>r("error "+e.code));q.setTimeout(4000,()=>{q.destroy();r("timeout")});q.end()});',
+      `const direct=()=>new Promise(r=>{const s=net.connect(${otherPort},'127.0.0.1');s.on('connect',()=>{s.destroy();r(true)});s.on('error',()=>r(false))});`,
+      `(async()=>{out.relay=await get(${relayPort});out.other=await get(${otherPort});out.direct=await direct();`,
+      'out.write=(()=>{try{fs.writeFileSync(process.cwd()+"/w","x");return true}catch{return false}})();',
+      'process.stdout.write(JSON.stringify(out))})()',
+    ].join('');
+    const spec = buildSpec({
+      dirs: d, stateDir: dir, relayPort, web: { open: false, domains: [] }, command: process.execPath, args: ['-e', script],
+      // The very list a mind's box gets: the canary proves the real boundary, not one made for the test.
+      env: { PATH: boxPath(), HOME: d.home, TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, secretFiles),
+      readOnly: boxReadOnly(cfg),
+    });
+    const file = path.join(d.root, 'box.json');
+    fs.writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
+    const child = startRunner(file, spec.cwd, () => {}) as unknown as ChildProcess;
+    let out = '', err = '';
+    child.stdout?.on('data', c => (out += c));
+    child.stderr?.on('data', c => (err += c));
+    const code = await new Promise<number | null>(r => {
+      const t = setTimeout(() => { (child as unknown as { kill: () => void }).kill(); r(null); }, 30_000);
+      child.once('exit', c => { clearTimeout(t); r(c); });
+    });
+    let res: { read?: string[]; relay?: string; other?: string; direct?: boolean; write?: boolean } = {};
+    try { res = JSON.parse(out); } catch { /* below */ }
+    const tail = err.trim().split('\n').slice(-3).join(' | ').slice(0, 400);
+    // Ubuntu 24.04 and later strip capabilities from unprivileged user namespaces (AppArmor), which bubblewrap and the
+    // runtime's seccomp helper need: that is the admin's to lift.
+    const apparmor = /setgroups|capability-restricted|Operation not permitted/.test(err)
+      ? ' (Ubuntu 24.04+: the admin sets kernel.apparmor_restrict_unprivileged_userns=0 and, if loaded, unloads the bwrap-userns-restrict AppArmor profile; or run the host on another machine)' : '';
+    if (!step(code === 0 && !!res.relay, 'a canary box starts',
+      `the box did not start (${code === null ? 'timed out' : `exit ${code}`}): ${tail}${apparmor}`)) return done();
+    step(res.read?.length === 0, 'the box cannot read host secrets',
+      `it read ${res.read?.join(', ')}: list their folder in [workspace] deny_read`);
+    step(!res.direct && !String(res.other).startsWith('200'), 'the box cannot reach other local ports',
+      `an unlisted loopback port answered (${res.other}): the network namespace is not isolated`);
+    step(String(res.relay).startsWith('200 relay-ok'), 'the box reaches its relay', `the relay did not answer (${res.relay})`);
+    step(res.write === true, 'the box writes its workspace', 'the workspace is not writable inside the box');
+    return done();
+  } catch (e) {
+    step(false, 'a canary box starts', String((e as Error).message ?? e).slice(0, 300));
+    return done();
+  } finally {
+    stub.close();
+    closed.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// ---- resources ------------------------------------------------------------------------------------------------------
+
+interface Proc {
+  pid: number;
+  comm: string;
+  rssKb: number;
+  runner?: boolean;
+  /** The box's machinery or Claude Code itself, told by the binary it runs (`/proc/<pid>/exe`, which a process cannot
+   * rename the way it can its `comm`) from outside the mind's folder. */
+  machinery?: boolean;
+  /** Inside the box: a mount namespace other than the host's (the runner and the runtime's bridges run outside). */
+  inside?: boolean;
+}
+
+/** The box's machinery and Claude Code itself: never chosen when memory runs over. */
+const MACHINERY = new Set(['claude', 'bwrap', 'socat', 'apply-seccomp']);
+/** Shells and Node, chosen only when no other work process is left to blame. */
+const LAST = new Set(['node', 'bash', 'sh', 'env']);
+
+/** Every process of the mind whose folder is `root`: its runner (the one started with `root/box.json`) and all its
+ * descendants (a box's processes stay below bubblewrap whatever folder they move to), with their resident memory. */
+export function boxProcesses(root: string, proc = '/proc'): Proc[] {
+  let base: string;
+  try { base = fs.realpathSync(root); } catch { return []; }
+  const spec = path.join(base, 'box.json');
+  let entries: string[] = [];
+  try { entries = fs.readdirSync(proc).filter(e => /^\d+$/.test(e)); } catch { return []; }
+  const children = new Map<number, number[]>();
+  const runners: number[] = [];
+  for (const e of entries) {
+    try {
+      const stat = fs.readFileSync(path.join(proc, e, 'stat'), 'utf8');
+      const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
+      children.set(ppid, [...(children.get(ppid) ?? []), Number(e)]);
+      const cmd = fs.readFileSync(path.join(proc, e, 'cmdline'), 'utf8').split('\0');
+      if (cmd.includes(RUNNER) && cmd.includes(spec)) runners.push(Number(e));
+    } catch { /* gone */ }
+  }
+  const out: Proc[] = [];
+  const seen = new Set<number>();
+  let hostNs = '';
+  try { hostNs = fs.readlinkSync('/proc/self/ns/mnt'); } catch { /* no /proc: nothing is known inside */ }
+  const visit = (pid: number, runner: boolean) => {
+    if (seen.has(pid)) return;
+    seen.add(pid);
+    try {
+      const status = fs.readFileSync(path.join(proc, String(pid), 'status'), 'utf8');
+      const rss = /VmRSS:\s+(\d+)/.exec(status);
+      const comm = fs.readFileSync(path.join(proc, String(pid), 'comm'), 'utf8').trim();
+      let exe = '';
+      try { exe = fs.readlinkSync(path.join(proc, String(pid), 'exe')); } catch { /* a kernel thread or gone */ }
+      const machinery = MACHINERY.has(path.basename(exe)) && !exe.startsWith(base + path.sep);
+      let ns = '';
+      try { ns = fs.readlinkSync(path.join(proc, String(pid), 'ns', 'mnt')); } catch { /* gone */ }
+      const inside = !!hostNs && !!ns && ns !== hostNs;
+      out.push({ pid, comm, rssKb: rss ? Number(rss[1]) : 0, runner: runner || undefined, machinery: machinery || undefined,
+        inside: inside || undefined });
+    } catch { return; }
+    for (const c of children.get(pid) ?? []) visit(c, false);
+  };
+  for (const r of runners) visit(r, true);
+  return out;
+}
+
+/** Over the memory cap: the largest process that is the mind's work (not Claude Code, not the box), or undefined. */
+export function overMemory(procs: Proc[], capMb: number): Proc | undefined {
+  const total = procs.reduce((s, p) => s + p.rssKb, 0);
+  if (capMb <= 0 || total <= capMb * 1024) return undefined;
+  const work = procs.filter(p => !p.runner && !p.machinery).sort((a, b) => b.rssKb - a.rssKb);
+  return work.find(p => !LAST.has(p.comm)) ?? work[0];
+}
+
+/** Bytes `dir` takes on disk (allocated blocks, so a sparse file counts what it holds; no links followed). */
+export function diskBytes(dir: string): number {
+  let total = 0;
+  const walk = (p: string) => {
+    let st: fs.Stats;
+    try { st = fs.lstatSync(p); } catch { return; }
+    total += st.blocks * 512;
+    if (st.isDirectory()) {
+      let names: string[] = [];
+      try { names = fs.readdirSync(p); } catch { return; }
+      for (const n of names) walk(path.join(p, n));
+    }
+  };
+  walk(dir);
+  return total;
+}

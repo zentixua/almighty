@@ -420,8 +420,12 @@ def collect(run_dir, state_dir, t_start, bots, rpc):
         json.dump(rpc.call("minds", {}), open(os.path.join(run_dir, "minds.json"), "w"), ensure_ascii=False, indent=1)
     except RuntimeError as e:
         write_jsonl(os.path.join(run_dir, "steps.jsonl"), {"type": "error", "t": now_ms(), "err": str(e)[:300]})
+    # A boxed mind keeps its transcripts in its own config folder (minds/<mind>/claude); an unboxed one in the host
+    # user's, keyed by its working directory.
+    minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
     projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")
-    key = records.project_key(os.path.join(os.path.realpath(state_dir), "minds"))
+    key = records.project_key(minds_dir)
     dst = os.path.join(run_dir, "transcripts")
-    for d in glob.glob(os.path.join(projects, key + "*")):
+    found = glob.glob(os.path.join(projects, key + "*")) + glob.glob(os.path.join(minds_dir, "*", "claude", "projects", key + "*"))
+    for d in found:
         shutil.copytree(d, os.path.join(dst, os.path.basename(d)), dirs_exist_ok=True)

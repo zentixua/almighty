@@ -355,6 +355,29 @@ public final class Gate implements Dispatch.Check {
         return out;
     }
 
+    /**
+     * Who can give a mind with these caps {@code power} ({@link #POWERS} id), as the sentence a refusal of it ends with:
+     * the host tells the mind, so it can answer a person who asks for what the power would do (#618, principle 4).
+     */
+    public String canAllow(String agent, MindCap cap, String power) {
+        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        if (n == null) return null;
+        Rights r = capped(agent, null, cap);
+        // A drop is structural, as a call on it is refused (check): no grant reaches it while this mind lives.
+        if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(n))) return DROPPED;
+        return asks.canAllow(r, n);
+    }
+
+    /** {@link #canAllow(String, MindCap, String)} for a power the mind's opener dropped (the refusal's own words). */
+    public static final String DROPPED = "Its opener dropped it: nobody can give it back to this mind (its opener may open another mind without the drop).";
+
+    /** As {@link #canAllow(String, MindCap, String)} for a person's own rights through {@code agent} ({@code lacks}). */
+    public String canAllowPerson(String agent, UUID person, String power) {
+        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        Rights r = n == null ? null : creatorRights(agent, person, null);
+        return r == null ? null : asks.canAllow(r, n);
+    }
+
     /** Whether a person holds {@code power} themself, as their own request through {@code agent} would ({@code lacks}). */
     public boolean personHolds(String agent, UUID person, String power) {
         Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);

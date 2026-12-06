@@ -22,7 +22,8 @@ Details: [minds.md](../../docs/architecture/minds.md).
 - Powers (#618): `workspace`, `web`, `engine` are rights-table rows the host enforces, computed by `Gate.powers` like
   every right of the mind. They travel as `powers` on `open` items and `host.minds`, and as a `set` item when they
   change (a drop at once; a table or role change within `Host.POWERS_MS`; a mind loaded from disk at the first poll).
-  A person's `line` carries `lacks` (the mind's `workspace`/`web` the speaker lacks; absent on notes).
+  A person's `line` carries `lacks` (the mind's `workspace`/`web` the speaker lacks; absent on notes). Both carry
+  `allow` (who can give each missing power, `Gate.canAllow`): principle 4 holds for what the host withholds too.
 - `host.report egress` is written to the audit after tasks and spend, and never sinks a report: what it cannot show
   folds into one `other` entry. A refused report would leave every budget cap unheld.
 - `host.limit workspace` holds no line (the minds keep the bridge): it shows in `/almighty minds` until the host

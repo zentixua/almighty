@@ -55,8 +55,8 @@ public record Lanes(Set<String> polls, Set<String> waits, java.util.Map<Lane, Si
          */
         CALL(8, 64),
         /**
-         * Waits for a job, a player's answer or a web page ({@code build}, {@code map}, {@code job {wait}},
-         * {@code pending {wait}}, {@code web.read} …).
+         * Waits for a job or a player's answer ({@code build}, {@code map}, {@code job {wait}},
+         * {@code pending {wait}} …).
          * A worker makes one call at a time, so it holds at most one of these: 64 covers 50 workers waiting at once
          * plus the dispatcher, with room.
          */

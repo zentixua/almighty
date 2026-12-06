@@ -148,6 +148,37 @@ public final class Audit {
         record(e);
     }
 
+    /**
+     * #618: where a mind's harness reached outside the world (the host's {@code host.report egress}, counted at the
+     * network edge of the mind's box): one entry per report, attributed to the mind, its destinations summarised in
+     * {@code params} and listed whole in {@code egress}. Outside actions are visible here and never undone.
+     */
+    public void egress(String agent, String mind, JsonArray egress) {
+        JsonObject e = new JsonObject();
+        e.addProperty("n", seq.incrementAndGet());
+        e.addProperty("time", Instant.now().toString());
+        e.addProperty("agent", agent);
+        e.addProperty("mind", mind);
+        e.addProperty("method", "egress");
+        StringBuilder text = new StringBuilder();
+        int shown = 0;
+        for (JsonElement x : egress) {
+            JsonObject d = x.getAsJsonObject();
+            if (shown == 8) {
+                text.append("; and ").append(egress.size() - 8).append(" more");
+                break;
+            }
+            if (shown++ > 0) text.append("; ");
+            text.append(d.get("host").getAsString()).append(": ").append(d.get("allowed").getAsInt()).append(" allowed");
+            if (d.get("denied").getAsInt() > 0) text.append(", ").append(d.get("denied").getAsInt()).append(" denied");
+        }
+        e.addProperty("params", text.toString());
+        e.add("egress", egress.deepCopy());
+        e.addProperty("outcome", "ok");
+        e.addProperty("undoable", "none");
+        record(e);
+    }
+
     /** Record an owner action (pause, revoke, undo …) from the console or a command. */
     public void owner(String who, String action, String detail) {
         JsonObject e = new JsonObject();

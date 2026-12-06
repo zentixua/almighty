@@ -32,20 +32,20 @@ class MethodDefaultsTest {
 
     @Test
     void theOwnersFilesWinAndBumpTheChanges() throws Exception {
-        Files.writeString(dir.resolve("a.json"), "{\"defaults\": {\"web.read\": \"guest\", \"engine\": \"admin\", \"nope\": \"guest\", \"build\": \"god\"}}");
-        Files.writeString(dir.resolve("b.json"), "{\"defaults\": {\"web.read\": \"builder\"}}");
+        Files.writeString(dir.resolve("a.json"), "{\"defaults\": {\"web\": \"guest\", \"engine\": \"admin\", \"nope\": \"guest\", \"build\": \"god\"}}");
+        Files.writeString(dir.resolve("b.json"), "{\"defaults\": {\"web\": \"builder\"}}");
         long before = Policies.CHANGES.get();
         MethodDefaults.load(null, dir);
         assertTrue(Policies.CHANGES.get() > before, "the table and cached answers follow");
-        assertEquals(Role.BUILDER, Node.WEB_READ.defaultRole(), "a later file wins");
-        assertEquals("config:b.json", MethodDefaults.get(Node.WEB_READ).source());
+        assertEquals(Role.BUILDER, Node.WEB.defaultRole(), "a later file wins");
+        assertEquals("config:b.json", MethodDefaults.get(Node.WEB).source());
         assertEquals(Role.ADMIN, Node.ENGINE.defaultRole(), "the owner may lower engine in their own file");
         assertEquals(Role.MEMBER, Node.BUILD.defaultRole(), "a bad role is skipped");
         assertTrue(MethodDefaults.errors().stream().anyMatch(e -> e.contains("unknown node nope")), MethodDefaults.errors().toString());
         assertTrue(MethodDefaults.errors().stream().anyMatch(e -> e.contains("build: a role is")), MethodDefaults.errors().toString());
         assertEquals(Role.OWNER, MethodDefaults.builtIn(Node.ENGINE), "a click's bound stays the mod's");
         MethodDefaults.reset();
-        assertEquals(Role.MEMBER, Node.WEB_READ.defaultRole(), "a stop puts back the mod's rows");
+        assertEquals(Role.MEMBER, Node.WEB.defaultRole(), "a stop puts back the mod's rows");
     }
 
     @Test
@@ -54,8 +54,8 @@ class MethodDefaultsTest {
         java.util.List<String> errs = new java.util.ArrayList<>();
         java.util.Map<Node, MethodDefaults.Default> mod = new java.util.EnumMap<>(Node.class);
         for (Node n : Node.values()) mod.put(n, MethodDefaults.get(n));
-        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"engine\": \"admin\", \"policy.approve\": \"builder\", \"observe.players\": \"guest\", \"audit\": \"owner\", \"web.read\": \"guest\"}}", false, errs);
-        assertEquals(java.util.Set.of(Node.WEB_READ, Node.AUDIT), into.keySet(), "web.read lowered, audit raised: " + errs);
+        MethodDefaults.apply(into, mod, "pack:x", "{\"defaults\": {\"engine\": \"admin\", \"policy.approve\": \"builder\", \"observe.players\": \"guest\", \"audit\": \"owner\", \"web\": \"guest\"}}", false, errs);
+        assertEquals(java.util.Set.of(Node.WEB, Node.AUDIT), into.keySet(), "web lowered, audit raised: " + errs);
         assertEquals(3, errs.size(), "engine, policy.approve, observe.players: " + errs);
     }
 

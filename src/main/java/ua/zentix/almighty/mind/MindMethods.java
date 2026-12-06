@@ -117,7 +117,12 @@ public final class MindMethods {
             }
             // A difference since the last report the host made (C5), never a total.
             double spend = a.number("spend_usd", 0, 0, 10_000);
-            host.report(a.string("mind"), kept, spend);
+            String mind = a.string("mind");
+            host.report(mind, kept, spend);
+            // Tasks and spend land first: the audit field never sinks a report (a refused report would leave every
+            // budget cap unheld while the host retries the same counts).
+            JsonArray egress = egress(a.raw().get("egress"));
+            if (!egress.isEmpty()) gm.audit().egress(a.caller().name(), mind, egress);
             return ok();
         });
         m.put("host.stopped", a -> {
@@ -136,6 +141,58 @@ public final class MindMethods {
                     detail == null ? null : ua.zentix.almighty.platform.PlainText.clip(detail, 1000));
             return ok();
         });
+    }
+
+    /** The most destinations one report lists (the host aggregates per destination host). */
+    static final int MAX_EGRESS = 64;
+    /** A destination as the box's proxy saw it: a host name or address literal, maybe with a port. */
+    private static final java.util.regex.Pattern EGRESS_HOST = java.util.regex.Pattern.compile("[A-Za-z0-9._:\\[\\]-]{1,255}");
+
+    /** The entry the destinations that cannot be shown one by one are folded into. */
+    static final String OTHER = "other";
+
+    /**
+     * {@code host.report egress} (#618): {@code [{host, allowed, denied}]} since the last report, what the mind's box
+     * reached outside (requests allowed and denied per destination host), as the audit keeps it: at most
+     * {@value #MAX_EGRESS} entries, a host of at most 255 characters, counts from 0. Never refused: an entry whose host
+     * cannot be shown, and every entry past the bound, is folded into one {@value #OTHER} entry with the counts summed,
+     * so nothing reached outside goes uncounted; a count that is no whole number from 0 counts as 0.
+     */
+    static JsonArray egress(JsonElement in) {
+        JsonArray out = new JsonArray();
+        if (!(in instanceof JsonArray list)) return out;
+        long otherAllowed = 0, otherDenied = 0;
+        boolean other = false;
+        for (JsonElement e : list) {
+            JsonObject o = e instanceof JsonObject x ? x : new JsonObject();
+            long allowed = count(o.get("allowed")), denied = count(o.get("denied"));
+            String h = o.get("host") instanceof com.google.gson.JsonPrimitive p && p.isString() ? p.getAsString() : null;
+            if (h != null && !h.equals(OTHER) && EGRESS_HOST.matcher(h).matches() && out.size() < MAX_EGRESS - 1) {
+                JsonObject k = new JsonObject();
+                k.addProperty("host", h);
+                k.addProperty("allowed", allowed);
+                k.addProperty("denied", denied);
+                out.add(k);
+            } else {
+                other = true;
+                otherAllowed = Math.min(Integer.MAX_VALUE, otherAllowed + allowed);
+                otherDenied = Math.min(Integer.MAX_VALUE, otherDenied + denied);
+            }
+        }
+        if (other) {
+            JsonObject k = new JsonObject();
+            k.addProperty("host", OTHER);
+            k.addProperty("allowed", otherAllowed);
+            k.addProperty("denied", otherDenied);
+            out.add(k);
+        }
+        return out;
+    }
+
+    private static long count(JsonElement e) {
+        if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isNumber()) return 0;
+        double d = p.getAsDouble();
+        return d >= 0 && d == Math.rint(d) ? (long) Math.min(d, Integer.MAX_VALUE) : 0;
     }
 
     private static CompletableFuture<JsonElement> ok() {

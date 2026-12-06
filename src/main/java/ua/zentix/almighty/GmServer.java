@@ -541,6 +541,18 @@ public final class GmServer {
             var c = minds.caps(name);
             return c == null ? null : new Gate.MindCap(c.capAgent(), c.capPersons(), c.drop());
         });
+        // #618: the powers the host enforces (box, web, unboxed engine), computed by the gate like every right of the mind.
+        minds.powers(new ua.zentix.almighty.mind.Minds.Powers() {
+            @Override
+            public java.util.List<String> of(Gate.MindCap cap) {
+                return gate.powers(minds.hostAgent(), cap);
+            }
+
+            @Override
+            public boolean personHolds(java.util.UUID person, String power) {
+                return gate.personHolds(minds.hostAgent(), person, power);
+            }
+        });
         dispatch.binder((caller, method, params) -> {
             if (caller.mind() == null || !params.has("for") || params.get("for").isJsonNull()) return params;
             if (!(params.get("for") instanceof com.google.gson.JsonPrimitive f) || !f.isString()) {

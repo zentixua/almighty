@@ -21,7 +21,7 @@ mistake keeps the current settings, and the log names the key.
 | `bridge.allow_plain_http_off_loopback` | `false` | Without TLS the bridge starts only on loopback. `true` starts it on another `bridge.host` without TLS, for a network only the server machine reaches (a container's private address whose port is not published). Never on a public address. |
 | `bridge.integrated` | `false` | Also start the bridge in single-player and LAN worlds, on loopback only. |
 | `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
-| `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Threads for calls that wait for a job, a player's answer or a web page: one per worker waiting at once. |
+| `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Threads for calls that wait for a job or a player's answer: one per worker waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). When the server lags, the game master gets a quarter of it until the server recovers. |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build. |

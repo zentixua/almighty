@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("39ec88c1d26df223025dbce0e0ad33eaacfeb68595e4342901b45431b3fbd193", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("c6a1b3f45b3b2780485192300d516b39de17bad738eb57cfa128c181d3b08d80", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -281,6 +281,8 @@ class NotesTest {
                 List.of("what may be done to others is the server's to decide"));
         commitments.put("harm reaches only those it is meant for", List.of("make sure only those it is meant for are"));
         commitments.put("keeping something back never becomes a false negative", List.of("never claim nothing is there"));
+        commitments.put("facts about the world come from a read now", List.of("comes from a read now"));
+        commitments.put("a relayed refusal keeps whom the server named", List.of("pass on whom the server's refusal names"));
         commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
         List<String> missing = new java.util.ArrayList<>();
         commitments.forEach((name, lines) -> {

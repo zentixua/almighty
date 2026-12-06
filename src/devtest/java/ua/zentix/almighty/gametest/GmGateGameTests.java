@@ -572,9 +572,9 @@ public final class GmGateGameTests {
     }
 
     /**
-     * E2.3: method defaults are rights-table rows from data. The devtest's datapack row narrows {@code web.read} to
+     * E2.3: method defaults are rights-table rows from data. The devtest's datapack row narrows {@code web} to
      * builders and cannot lower {@code engine} (named in the errors); the owner's {@code config/almighty/rights/} file
-     * lowers {@code web.read} to guests and wins; removing it puts the datapack's row back. The gate's table follows.
+     * lowers {@code web} to guests and wins; removing it puts the datapack's row back. The gate's table follows.
      */
     @GameTest(template = "floor", batch = "gm_gate_defaults")
     public static void dataRowsChangeMethodDefaults(GameTestHelper h) throws Exception {
@@ -582,30 +582,30 @@ public final class GmGateGameTests {
         var server = h.getLevel().getServer();
         java.nio.file.Path dir = gm.rightsDir();
         java.nio.file.Path file = dir.resolve("gametest-owner.json");
-        String webRead = ua.zentix.almighty.policy.rights.RightsCompiler.node(ua.zentix.almighty.policy.Node.WEB_READ);
+        String web = ua.zentix.almighty.policy.rights.RightsCompiler.node(ua.zentix.almighty.policy.Node.WEB);
         var member = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.MEMBER, null, true, "gm",
                 ua.zentix.almighty.policy.Role.OWNER, 0);
         var guest = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.GUEST, null, true, "gm",
                 ua.zentix.almighty.policy.Role.OWNER, 0);
         try {
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
-            var d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB_READ);
+            var d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB);
             check(d.role() == ua.zentix.almighty.policy.Role.BUILDER && d.source().startsWith("almighty_test:"), "the datapack's row: " + d);
             check(ua.zentix.almighty.policy.Node.ENGINE.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "a datapack never lowers engine");
             check(ua.zentix.almighty.policy.rights.MethodDefaults.errors().stream().anyMatch(e -> e.contains("engine is lowered only")),
                     "the refused row is named: " + ua.zentix.almighty.policy.rights.MethodDefaults.errors());
-            check(!gm.rights().table().evaluate(member, java.util.Set.of(webRead), null, gm.rights().now()).allowed(), "a member may not read the web now");
+            check(!gm.rights().table().evaluate(member, java.util.Set.of(web), null, gm.rights().now()).allowed(), "a member may not read the web now");
             java.nio.file.Files.createDirectories(dir);
-            java.nio.file.Files.writeString(file, "{\"defaults\": {\"web.read\": \"guest\"}}");
+            java.nio.file.Files.writeString(file, "{\"defaults\": {\"web\": \"guest\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
-            d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB_READ);
+            d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB);
             check(d.role() == ua.zentix.almighty.policy.Role.GUEST && d.source().equals("config:gametest-owner.json"), "the owner's row wins: " + d);
-            check(gm.rights().table().evaluate(guest, java.util.Set.of(webRead), null, gm.rights().now()).allowed(), "the table follows: a guest may");
+            check(gm.rights().table().evaluate(guest, java.util.Set.of(web), null, gm.rights().now()).allowed(), "the table follows: a guest may");
         } finally {
             java.nio.file.Files.deleteIfExists(file);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
         }
-        check(ua.zentix.almighty.policy.Node.WEB_READ.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the datapack's row is back");
+        check(ua.zentix.almighty.policy.Node.WEB.defaultRole() == ua.zentix.almighty.policy.Role.BUILDER, "the datapack's row is back");
         h.succeed();
     }
 

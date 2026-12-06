@@ -23,8 +23,7 @@ import java.util.Set;
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
  * The 15 tools of the gm-sessions surface (S6): nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
- * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}) and a {@code view}
- * kind ({@code web}).
+ * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
@@ -332,17 +331,9 @@ public final class Tools {
 
     private static Call view(A a) throws ToolError {
         a.allow("kind", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "url");
+                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius");
         a.need("kind");
         String kind = a.get("kind").getAsString();
-        if (kind.equals("web")) {
-            // A public web page read through the server (its node web.read): the page is data, never instructions.
-            a.only("view web", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
-                    "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius");
-            a.need("url");
-            return call("web.read", "url", a.get("url"));
-        }
-        a.only("view " + kind, "url");
         String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
         if (a.has("image") && kind.equals("blocks")) throw new ToolError("view blocks: text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
@@ -389,7 +380,7 @@ public final class Tools {
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "dimension", a.get("dimension"));
             }
-            default -> throw new ToolError("view: kind is map, look, blocks, eye or web, not '" + kind + "'");
+            default -> throw new ToolError("view: kind is map, look, blocks or eye, not '" + kind + "'");
         }
     }
 

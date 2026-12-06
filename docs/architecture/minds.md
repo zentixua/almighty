@@ -35,7 +35,15 @@ floor (`capPersons`), minus `drop` (`Gate.MindCap`, `RightsTable.Subject.drop`):
 table for that subject, a 403 with no ask. A mind a mind opens inherits its parent's caps and drops. What a mind made
 keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from its scope's root) and a button it sent
 (`Gate.holds(…, mind)`), nothing once it closed. `file:<path>` drops hide the file or folder from the mind
-(`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`. The name
+(`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+
+Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
+Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and
+curl from the owner's IP; outside actions are audited, not undone), both `member` by default, and `engine` (the host
+runs a mind unboxed only for a holder, and only when its owner set `isolation = "none"`). No bridge method needs them;
+`Gate.powers` computes them like every right of the mind (`Gate.capped`: the opener unasked, at its floor, capped by
+the persons it was opened for, minus drop), so they are dropped and capped like any node. A mind lends its box and web
+to everyone it serves; a line tells it when the speaker lacks one (`lacks`, below). The name
 `companion-<person>` is the default route's alone (`mind.open` refuses it; the route takes only its own).
 
 ## Lines, notes and `for` (C4)
@@ -64,12 +72,25 @@ refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{ne
 `set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. Items stay
 until the host's cursor passes them; `host.minds` (the host started) sends every unacked delivery again,
 `redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack` ends a delivery; `host.report {tasks,
-spend_usd}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
-the scope tree). Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
+spend_usd, egress?}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
+the scope tree); `egress: [{host, allowed, denied}]` (at most 64, a host of at most 255 characters, counts from 0;
+`MindMethods.egress`) is what the mind's box reached outside since the last report, written as one audit entry of the
+mind (`Audit.egress`: method `egress`, destinations summarised in `params`, `undoable: none`).
+
+Powers on the wire (#618): every `open` item and every mind `host.minds` lists carries `powers: string[]`, the subset of
+`["workspace", "web", "engine"]` the mind holds now (`Minds.info`). When they change while it lives, the host gets a
+`set` item `{mind, powers}`: at once for a `mind.set` drop, and within `Host.POWERS_MS` (2 s) of anything else that
+moves them (a rights-table edit or reload, a role or permission change of its opener or a capping person), since each
+poll compares them (`Host.powers`). A person's `line` item carries `lacks?: string[]`: those of the mind's `workspace`
+and `web` the speaking person does not hold themself (`Gate.personHolds`: their own request through the host agent),
+absent when none and on notes, kept on a redelivery; the mind treats it like `for`. Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
 scope's `budget_usd` with everything below it (`scope open {budget_usd}`; opening again changes it); a budget hold is
-written once to `system` as `limit` (reason `budget`, the scope). `host.limit {reason: budget|model_limit|limit|failed,
+written once to `system` as `limit` (reason `budget`, the scope). `host.limit {reason: budget|model_limit|limit|failed|workspace,
 mind?, detail?}` goes to `system` and shows on the person's status line until an ack or report of that mind (a global
-one until any ack), or 30 minutes.
+one until any ack), or 30 minutes. `workspace` (#618; `detail` required: why no box can be built and the fix) holds no
+line, since the minds keep the bridge: it shows in `/almighty minds` (globally in the header, per mind as
+`workspace_limit` in the listing) until the host starts again (`host.minds`: it probes again) or the mind closes; the
+mind reads it in its first note (the host's).
 
 A stop (`scope.stop`, `/gm stop`) of a path inside a mind's tree, by anyone but that mind, is a `stop` item with its
 text; the scope's fence holds until the host confirms with `host.stopped` (`Scopes.keepFence`: the person's next
@@ -80,10 +101,11 @@ line does not lift it before), then lifts.
 `Status` reads `Host.waiting(person)`: thinking while the host has their line, `busy · #N` with the reason while a
 hold keeps it back (budget, capacity), and plain words when no host took it within the hold. Never silent.
 
-Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
+Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
+`open`/`host.minds`, `set` on a change, `lacks`, the workspace limit), `EgressTest`, `GateTest.aMindsPowersAreItsRights`, `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
 `TicketsTest`, `StatusTest`, `ToolsTest.mindActionsAreMethods`; GameTests `GmMindGameTests`, `GmStatusGameTests`
 (thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the
-host's confirmation).
+host's confirmation), `GmMindGameTests.aMindsPowersComeFromTheRightsTable` and `egressIsAuditedAndAWorkspaceLimitIsShown`.
 
 What the game masters remember is files (gm-sessions WP5; [documents](documents.md#the-file-tree)); privacy is a
 file's `readers`.

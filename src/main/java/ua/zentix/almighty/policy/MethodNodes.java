@@ -47,7 +47,6 @@ public final class MethodNodes {
             // gm-sessions C5: the host protocol (the host agent only, checked by the method) moves deliveries, not the world.
             case "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit", "minds" -> Node.KNOWLEDGE;
             case "mind.open", "mind.set", "mind.close" -> Node.MINDS;
-            case "web.read" -> Node.WEB_READ;
             case "say" -> Node.SPEAK_ALL;
             case "build", "undo", "cancel" -> Node.BUILD;
             case "area.prepare", "area.release" -> Node.AREA;

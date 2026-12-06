@@ -117,7 +117,10 @@ public final class MindMethods {
             }
             // A difference since the last report the host made (C5), never a total.
             double spend = a.number("spend_usd", 0, 0, 10_000);
-            host.report(a.string("mind"), kept, spend);
+            JsonArray egress = a.has("egress") ? egress(a.array("egress")) : new JsonArray();
+            String mind = a.string("mind");
+            host.report(mind, kept, spend);
+            if (!egress.isEmpty()) gm.audit().egress(a.caller().name(), mind, egress);
             return ok();
         });
         m.put("host.stopped", a -> {
@@ -136,6 +139,35 @@ public final class MindMethods {
                     detail == null ? null : ua.zentix.almighty.platform.PlainText.clip(detail, 1000));
             return ok();
         });
+    }
+
+    /** The most destinations one report lists (the host aggregates per destination host). */
+    static final int MAX_EGRESS = 64;
+    /** A destination as the box's proxy saw it: a host name or address literal, maybe with a port. */
+    private static final java.util.regex.Pattern EGRESS_HOST = java.util.regex.Pattern.compile("[A-Za-z0-9._:\\[\\]-]{1,255}");
+
+    /**
+     * {@code host.report egress} (#618): {@code [{host, allowed, denied}]} since the last report, what the mind's box
+     * reached outside (requests allowed and denied per destination host); at most {@value #MAX_EGRESS} entries, a host
+     * of at most 255 characters, counts from 0. Anything else is a 400: the audit keeps only what it can show.
+     */
+    static JsonArray egress(JsonArray in) throws RpcException {
+        if (in.size() > MAX_EGRESS) throw RpcException.badRequest("egress: at most " + MAX_EGRESS + " destinations");
+        JsonArray out = new JsonArray();
+        for (JsonElement e : in) {
+            if (!(e instanceof JsonObject o)) throw RpcException.badRequest("egress: [{host, allowed, denied}]");
+            Args d = new Args(o);
+            String h = d.string("host");
+            if (!EGRESS_HOST.matcher(h).matches()) {
+                throw RpcException.badRequest("egress: host is a host name or address of at most 255 characters");
+            }
+            JsonObject k = new JsonObject();
+            k.addProperty("host", h);
+            k.addProperty("allowed", d.integer("allowed", 0, 0, Integer.MAX_VALUE));
+            k.addProperty("denied", d.integer("denied", 0, 0, Integer.MAX_VALUE));
+            out.add(k);
+        }
+        return out;
     }
 
     private static CompletableFuture<JsonElement> ok() {

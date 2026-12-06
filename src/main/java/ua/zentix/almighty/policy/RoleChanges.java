@@ -138,7 +138,7 @@ public final class RoleChanges {
         if (!ua.zentix.almighty.policy.Profiles.KINDS.contains(kind)) {
             node = ua.zentix.almighty.policy.Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + kind);
             if (node == null) throw RpcException.badRequest("kind: an effect kind (" + String.join(", ", ua.zentix.almighty.policy.Profiles.KINDS)
-                    + ") or a method node such as web.read");
+                    + ") or a method node such as bots.admin");
         }
         int given = (a.has("until") ? 1 : 0) + (a.has("duration") ? 1 : 0) + (a.bool("always", false) ? 1 : 0);
         if (given != 1) throw RpcException.badRequest("one of until (\"HH:MM\" or \"tonight\"), duration (30m, 3h, 2d) or always: true");

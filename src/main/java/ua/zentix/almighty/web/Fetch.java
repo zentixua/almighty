@@ -19,11 +19,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
- * The mod's outbound HTTPS guard, shared by every request the server makes to an address it was handed (sign-in's
- * client metadata documents, {@code web.read}): HTTPS only, no user info or fragment, no private, loopback,
- * link-local, unique-local, carrier-NAT, multicast or wildcard address (no reaching into the owner's network), a byte
- * cap and one deadline for the whole answer (a server that drips its body cannot hold a thread), redirects only where
- * the caller allows them and each target checked again. Java's own {@link HttpClient}: no library needed.
+ * The mod's outbound HTTPS guard for every request the server makes to an address it was handed (today sign-in's
+ * client metadata documents): HTTPS only, no user info or fragment, no private, loopback, link-local, unique-local,
+ * carrier-NAT, multicast or wildcard address (no reaching into the owner's network), a byte cap (a longer body is
+ * refused) and one deadline for the whole answer (a server that drips its body cannot hold a thread), no redirects.
+ * Java's own {@link HttpClient}: no library needed.
  * The name is checked before the request and the HTTP client resolves it again, so a DNS answer that changes in
  * between could still reach a private address, but only over HTTPS with a valid certificate for that name.
  */
@@ -33,31 +33,20 @@ public final class Fetch {
 
     private Fetch() {}
 
-    /** A refused or failed fetch: its plain reason (never the body); {@code address}: the address itself is refused. */
+    /** A refused or failed fetch: its plain reason (never the body). */
     public static final class Refused extends Exception {
         private static final long serialVersionUID = 1L;
-        private final boolean address;
 
         public Refused(String why) {
-            this(why, false);
-        }
-
-        public Refused(String why, boolean address) {
             super(why);
-            this.address = address;
-        }
-
-        /** Whether the URL itself is not allowed (not https, user info, a private address), not a failure on the way. */
-        public boolean address() {
-            return address;
         }
     }
 
-    /** An answer: the final URL (after redirects), status, content type (may be null), body, and whether it was cut at the cap. */
-    public record Page(URI url, int status, String contentType, byte[] body, boolean truncated) {}
+    /** An answer: status, content type (may be null) and body. */
+    public record Page(int status, String contentType, byte[] body) {}
 
-    /** How a fetch behaves: byte cap, whole-answer deadline, redirects to follow, and whether a longer body is cut or refused. */
-    public record Limits(int maxBytes, Duration deadline, int redirects, boolean truncate) {}
+    /** How a fetch behaves: byte cap (a longer body is refused) and the whole-answer deadline. */
+    public record Limits(int maxBytes, Duration deadline) {}
 
     /** Resolves a host name (replaced in tests). */
     @FunctionalInterface
@@ -73,14 +62,14 @@ public final class Fetch {
         try {
             uri = new URI(url);
         } catch (java.net.URISyntaxException | NullPointerException e) {
-            throw new Refused("not a URL", true);
+            throw new Refused("not a URL");
         }
-        if (!"https".equalsIgnoreCase(uri.getScheme())) throw new Refused("only https:// addresses are read", true);
-        if (uri.getHost() == null || uri.getHost().isEmpty()) throw new Refused("the URL has no host", true);
-        if (uri.getRawUserInfo() != null) throw new Refused("a URL with user info is not read", true);
-        if (uri.getRawFragment() != null) throw new Refused("a URL with a fragment is not read", true);
+        if (!"https".equalsIgnoreCase(uri.getScheme())) throw new Refused("only https:// addresses are read");
+        if (uri.getHost() == null || uri.getHost().isEmpty()) throw new Refused("the URL has no host");
+        if (uri.getRawUserInfo() != null) throw new Refused("a URL with user info is not read");
+        if (uri.getRawFragment() != null) throw new Refused("a URL with a fragment is not read");
         // The standard port only: another port is how a fetch would probe services (the server's own panel, a scan).
-        if (uri.getPort() != -1 && uri.getPort() != 443) throw new Refused("only the standard https port (443) is read", true);
+        if (uri.getPort() != -1 && uri.getPort() != 443) throw new Refused("only the standard https port (443) is read");
         return uri;
     }
 
@@ -92,7 +81,7 @@ public final class Fetch {
         } catch (UnknownHostException e) {
             throw new Refused("the host " + host + " does not resolve");
         }
-        for (InetAddress a : all) if (privateAddress(a) || own(a)) throw new Refused("the URL points to a private address", true);
+        for (InetAddress a : all) if (privateAddress(a) || own(a)) throw new Refused("the URL points to a private address");
     }
 
     /** One of this machine's own addresses (its public one too: services only firewalled from outside). */
@@ -139,59 +128,38 @@ public final class Fetch {
         }
     }
 
-    /** GET {@code url} within {@code limits}; every hop is checked as the first. Blocks the calling thread (never the server's). */
+    /** GET {@code url} within {@code limits}, no redirects. Blocks the calling thread (never the server's). */
     public static Page get(String url, String accept, Limits limits) throws Refused {
         URI uri = https(url);
-        long end = System.nanoTime() + limits.deadline().toNanos();
-        for (int hop = 0; ; hop++) {
-            publicHost(uri.getHost());
-            HttpRequest req = HttpRequest.newBuilder(uri).timeout(limits.deadline()).header("Accept", accept)
-                    .header("User-Agent", "Almighty-Minecraft-mod").GET().build();
-            CompletableFuture<HttpResponse<byte[]>> f = HTTP.sendAsync(req, info -> new Limited(limits.maxBytes(), limits.truncate()));
-            HttpResponse<byte[]> resp;
-            try {
-                resp = f.get(Math.max(1, end - System.nanoTime()), TimeUnit.NANOSECONDS);
-            } catch (TimeoutException e) {
-                f.cancel(true);
-                throw new Refused("no answer within " + limits.deadline().toSeconds() + " s");
-            } catch (ExecutionException e) {
-                Throwable c = e.getCause() == null ? e : e.getCause();
-                throw new Refused("could not read it: " + (c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage()));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new Refused("interrupted");
-            }
-            int status = resp.statusCode();
-            if (status >= 300 && status < 400 && resp.headers().firstValue("Location").isPresent()) {
-                if (hop >= limits.redirects()) throw new Refused("redirected (answered " + status + "), not followed");
-                try {
-                    uri = https(uri.resolve(resp.headers().firstValue("Location").get()).toString());
-                } catch (IllegalArgumentException e) {
-                    throw new Refused("a redirect to an unreadable address");
-                }
-                continue;
-            }
-            byte[] body = resp.body();
-            boolean cut = body.length > limits.maxBytes();
-            if (cut) body = java.util.Arrays.copyOf(body, limits.maxBytes());
-            return new Page(uri, status, resp.headers().firstValue("Content-Type").orElse(null), body, cut);
+        publicHost(uri.getHost());
+        HttpRequest req = HttpRequest.newBuilder(uri).timeout(limits.deadline()).header("Accept", accept)
+                .header("User-Agent", "Almighty-Minecraft-mod").GET().build();
+        CompletableFuture<HttpResponse<byte[]>> f = HTTP.sendAsync(req, info -> new Limited(limits.maxBytes()));
+        HttpResponse<byte[]> resp;
+        try {
+            resp = f.get(limits.deadline().toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            f.cancel(true);
+            throw new Refused("no answer within " + limits.deadline().toSeconds() + " s");
+        } catch (ExecutionException e) {
+            Throwable c = e.getCause() == null ? e : e.getCause();
+            throw new Refused("could not read it: " + (c.getMessage() == null ? c.getClass().getSimpleName() : c.getMessage()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Refused("interrupted");
         }
+        return new Page(resp.statusCode(), resp.headers().firstValue("Content-Type").orElse(null), resp.body());
     }
 
-    /**
-     * Collects at most {@code max} bytes. Over the cap it either fails ({@code truncate} false) or keeps the first
-     * {@code max + 1} bytes and stops reading (the extra byte tells the caller the body was longer).
-     */
+    /** Collects at most {@code max} bytes; a longer body fails and the download stops. */
     static final class Limited implements HttpResponse.BodySubscriber<byte[]> {
         private final int max;
-        private final boolean truncate;
         private final ByteArrayOutputStream out = new ByteArrayOutputStream();
         private final CompletableFuture<byte[]> body = new CompletableFuture<>();
         private Flow.Subscription subscription;
 
-        Limited(int max, boolean truncate) {
+        Limited(int max) {
             this.max = max;
-            this.truncate = truncate;
         }
 
         @Override
@@ -212,14 +180,7 @@ public final class Fetch {
                 if (out.size() + b.remaining() > max) {
                     // The body is settled before the download is cancelled: on HTTP/2 the cancel fails the response
                     // ("stream cancelled") unless its body has already completed.
-                    if (!truncate) {
-                        body.completeExceptionally(new IOException("over " + max / 1024 + " KB"));
-                    } else {
-                        byte[] part = new byte[max + 1 - out.size()];
-                        b.get(part);
-                        out.writeBytes(part);
-                        body.complete(out.toByteArray());
-                    }
+                    body.completeExceptionally(new IOException("over " + max / 1024 + " KB"));
                     subscription.cancel();
                     return;
                 }

@@ -335,6 +335,32 @@ public final class Gate implements Dispatch.Check {
         this.minds = minds;
     }
 
+    /**
+     * #618: the powers the GM host enforces (not bridge methods), in the order the host protocol lists them. A mind's
+     * powers are those it holds unasked ({@link #powers}); {@link #LENT} are those a line's speaker is told they lack
+     * ({@code lacks}), since a mind's box and web serve everyone it serves.
+     */
+    public static final java.util.List<Node> POWERS = java.util.List.of(Node.WORKSPACE, Node.WEB, Node.ENGINE);
+    public static final java.util.List<Node> LENT = java.util.List.of(Node.WORKSPACE, Node.WEB);
+
+    /**
+     * The powers ({@link #POWERS} ids) a mind with these caps holds, computed like every right of the mind: its
+     * opener's rights unasked (the agent's floor: whoever's text reaches it), capped by the persons it was opened for,
+     * minus its drops. {@code agent}: the transport's, the host agent.
+     */
+    public java.util.List<String> powers(String agent, MindCap cap) {
+        Rights r = capped(agent, null, cap);
+        java.util.List<String> out = new java.util.ArrayList<>();
+        for (Node n : POWERS) if (holds(r, n, null)) out.add(n.id());
+        return out;
+    }
+
+    /** Whether a person holds {@code power} themself, as their own request through {@code agent} would ({@code lacks}). */
+    public boolean personHolds(String agent, UUID person, String power) {
+        Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
+        return n != null && holds(agent, person, n);
+    }
+
     /** The table's keys of a mind's drops: each node's key ({@code file:} entries are not the table's). */
     public static Set<String> dropKeys(java.util.Collection<String> drop) {
         Set<String> out = new java.util.HashSet<>();
@@ -368,11 +394,19 @@ public final class Gate implements Dispatch.Check {
      * that is not live.
      */
     private Rights capped(String agent, Tickets.Ticket ticket, String mind) throws RpcException {
-        Policy policy = policies.current();
-        Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
-        if (mind == null) return new Rights(agent, ceiling, floor, ticket, Set.of());
+        if (mind == null) {
+            Policy policy = policies.current();
+            return new Rights(agent, policy.ceiling(agent), policy.floor(agent), ticket, Set.of());
+        }
         MindCap cap = minds.apply(mind);
         if (cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
+        return capped(agent, ticket, cap);
+    }
+
+    /** A mind's rights from its caps (the same for a live mind and one about to open). */
+    private Rights capped(String agent, Tickets.Ticket ticket, MindCap cap) {
+        Policy policy = policies.current();
+        Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
         String subject = agent;
         if (cap.capAgent() != null) {
             subject = cap.capAgent();

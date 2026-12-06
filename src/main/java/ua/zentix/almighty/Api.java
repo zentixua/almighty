@@ -57,11 +57,11 @@ public final class Api {
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the streams, the GM host
-     * waiting for its minds' items) apart from the methods that may wait for a job, a player's answer or a web page, both
+     * waiting for its minds' items) apart from the methods that may wait for a job or a player's answer, both
      * apart from ordinary calls.
      */
     public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending", "web.read"));
+            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
@@ -88,7 +88,7 @@ public final class Api {
     /** Methods without effects on the world, whatever their parameters. */
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
-            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes", "web.read",
+            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes",
             // The host protocol (C5) moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
             "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
             "scopes", "minds");
@@ -135,8 +135,6 @@ public final class Api {
                 return s;
             });
         });
-        // F20: a public web page, read on this bridge thread (never the server thread); the page is untrusted data.
-        m.put("web.read", a -> CompletableFuture.completedFuture(ua.zentix.almighty.web.WebRead.read(a.string("url"))));
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
         m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));

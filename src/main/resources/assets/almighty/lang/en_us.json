@@ -2,6 +2,7 @@
   "almighty.gm.unavailable": "{name} is not running on this server.",
   "almighty.gm.paused": "{name} is paused by the server owner; it will read your message when it is back.",
   "almighty.gm.unheard": "{name} could not take your message right now (nobody is there to hear it): please try again in a little while.",
+  "almighty.gm.unanswered": "{name} finished without answering you. Ask again, or say it another way.",
   "almighty.gm.nobody.route": "Nobody is listening: no rule on this server takes your lines to {name} (the owner has turned the default route off).",
   "almighty.gm.nobody.host": "Nobody is listening: the game master's host is not connected to this server right now. Try again once it is back.",
   "almighty.gm.nobody.mind": "Nobody is listening: no game master session can be opened for you right now (a limit of this server). Try again in a little while.",

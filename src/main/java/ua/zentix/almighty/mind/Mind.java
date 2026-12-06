@@ -95,6 +95,9 @@ final class Mind {
         final long time;
         long item;
         boolean redelivered;
+        /** A line of this mind reached the person since: the line is answered, whatever its `for` (not kept on disk:
+         * after a restart only its effects tell). */
+        boolean spokenTo;
         final List<String> effects = new ArrayList<>();
 
         Delivery(String id, long seq, String kind, UUID person, String personName, long time) {

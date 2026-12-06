@@ -3,12 +3,17 @@
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { Budget } from './budget.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
-import { Mind, type MindEvents, type Pending, type QueryFn } from './mind.js';
-import type { Delivery, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
+import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
+import { mindDirs } from './box-spec.js';
+import { Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
+import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
+import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
 
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
@@ -16,6 +21,23 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const RECENT = 5000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
+/** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
+const MEM_EVERY_MS = 5000;
+const DISK_EVERY_MS = 60_000;
+const EGRESS_EVERY_MS = 60_000;
+/** Distinct destinations kept per mind between reports (the rest are counted under "other"). */
+const EGRESS_HOSTS = 64;
+
+/** Whether this machine builds boxes (the probe, box.ts) and what a box needs from the host. */
+export interface Boxes {
+  ok: boolean;
+  /** Why not, with the fix (the probe's first failed step). */
+  reason?: string;
+  /** The credential the relays add to model calls. */
+  auth?: ModelAuth;
+  /** Starts Claude Code in a box (tests replace it). */
+  spawner?: (b: BoxStart) => NonNullable<import('@anthropic-ai/claude-agent-sdk').Options['spawnClaudeCodeProcess']>;
+}
 
 export class Host implements MindEvents {
   readonly minds = new Map<string, Mind>();
@@ -35,9 +57,14 @@ export class Host implements MindEvents {
   /** Stops being confirmed (`host.stopped` until the mod accepts it). */
   private confirming = new Set<string>();
   private at: Clock;
+  /** Each boxed mind's relay (its box's only door), for as long as the mind lives. */
+  private relays = new Map<string, Relay>();
+  /** Destinations each box asked for since the last report. */
+  private egress = new Map<string, Map<string, EgressCount>>();
+  private intervals: NodeJS.Timeout[] = [];
 
   constructor(private cfg: Config, private api: HostApi, private queryFn: QueryFn, private store: Store,
-              private now: () => number = Date.now) {
+              private now: () => number = Date.now, readonly boxes: Boxes = { ok: false, reason: 'boxes are off' }) {
     this.budget = new Budget(cfg.budget_usd_per_hour, store.s.spend);
     this.at = clock(cfg.time_zone);
   }
@@ -46,6 +73,14 @@ export class Host implements MindEvents {
 
   async run() {
     await this.recover();
+    if (this.stopping) return;
+    if (this.cfg.isolation === 'box' && !this.boxes.ok) this.tell('workspace', undefined, this.boxes.reason);
+    if (this.boxes.ok) {
+      this.intervals.push(setInterval(() => this.watchMemory(), MEM_EVERY_MS));
+      this.intervals.push(setInterval(() => this.watchDisk(), DISK_EVERY_MS));
+    }
+    this.intervals.push(setInterval(() => { for (const n of this.egress.keys()) { const m = this.minds.get(n); if (m) this.report(m); } }, EGRESS_EVERY_MS));
+    for (const i of this.intervals) i.unref();
     while (!this.stopping) await this.pollOnce();
   }
 
@@ -84,7 +119,14 @@ export class Host implements MindEvents {
   async shutdown() {
     this.stopping = true;
     for (const t of this.timers) clearTimeout(t);
-    for (const m of this.minds.values()) m.close();
+    for (const i of this.intervals) clearInterval(i);
+    for (const m of this.minds.values()) {
+      m.close();
+      if (this.egress.has(m.name)) this.report(m);
+    }
+    await Promise.allSettled(this.reports.values());
+    await Promise.allSettled([...this.relays.values()].map(r => r.close()));
+    this.relays.clear();
     await Promise.allSettled(this.reports.values());
     this.store.save();
   }
@@ -162,6 +204,10 @@ export class Host implements MindEvents {
     const live = new Set(infos.map(i => i.name));
     for (const name of [...this.minds.keys()]) if (!live.has(name)) this.closeMind(name, 'not live in the mod');
     for (const name of Object.keys(this.store.s.minds)) if (!live.has(name)) this.store.forget(name);
+    // Workspaces of minds that closed while the host was away go with them.
+    let dirs: string[] = [];
+    try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
+    for (const name of dirs) if (!live.has(name)) this.removeWorkspace(name);
     for (const info of infos) this.register(info);
   }
 
@@ -180,6 +226,11 @@ export class Host implements MindEvents {
         restart = true;
       }
     }
+    // New powers change the process's shape (box, toolset, web): it restarts once idle.
+    if (fields.powers !== undefined && JSON.stringify([...fields.powers].sort()) !== JSON.stringify([...(m.info.powers ?? [])].sort())) {
+      m.info.powers = [...fields.powers];
+      restart = true;
+    }
     for (const k of ['drop', 'delivery', 'batch_s', 'scope'] as const)
       if (fields[k] !== undefined) (m.info as unknown as Record<string, unknown>)[k] = fields[k];
     if (fields.session_id && !m.info.session_id) m.info.session_id = fields.session_id;
@@ -195,6 +246,13 @@ export class Host implements MindEvents {
     this.minds.delete(name);
     this.store.forget(name);
     this.readStops.delete(name);
+    const relay = this.relays.get(name);
+    this.relays.delete(name);
+    if (m && this.egress.has(name)) this.flushEgressOnClose(name);
+    void relay?.close();
+    // The workspace lives as long as the mind (FINAL §3.4); its processes end with the process group first.
+    const t = setTimeout(() => { this.timers.delete(t); if (!this.minds.has(name)) this.removeWorkspace(name); }, 3000);
+    this.timers.add(t);
     // A closed mind has nothing left to fence.
     for (const rec of Object.values(this.store.s.stops)) if (rec.stop.mind === name) this.confirmStop(name, rec.stop.stop);
     this.dropWaiting(name);
@@ -369,7 +427,101 @@ export class Host implements MindEvents {
       base = this.baseText;
     }
     if (m.state !== 'starting' || m.closed) return;
-    m.start(base);
+    const shape = shapeOf(this.cfg, m.info.powers, this.boxes);
+    if (!shape.boxed) return m.start(base, shape);
+    let relay = this.relays.get(m.name);
+    if (!relay) {
+      try {
+        relay = await new Relay(this.cfg.url, () => m.info.token, this.boxes.auth!).start();
+      } catch (e) {
+        m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
+        return;
+      }
+      if (m.closed || this.minds.get(m.name) !== m) { void relay.close(); return; }
+      this.relays.set(m.name, relay);
+    }
+    if (m.state !== 'starting' || m.closed) return;
+    const spawner = this.boxes.spawner ?? boxSpawner;
+    m.start(base, shape, {
+      relayPort: relay.port,
+      spawn: spawner({
+        cfg: this.cfg, mind: m.name, relayPort: relay.port,
+        web: { open: shape.web, domains: this.cfg.workspace.domains },
+        onEgress: e => this.countEgress(m.name, e),
+      }),
+    });
+  }
+
+  // ---- boxes: egress, memory, disk ------------------------------------------------------------------------------
+
+  private countEgress(mind: string, e: Egress) {
+    this.mergeEgress(mind, [{ host: e.host, allowed: e.allowed ? 1 : 0, denied: e.allowed ? 0 : 1 }]);
+    this.store.ev('egress', { mind, host: e.host, port: e.port, allowed: e.allowed });
+  }
+
+  private mergeEgress(mind: string, counts: EgressCount[]) {
+    let per = this.egress.get(mind);
+    if (!per) this.egress.set(mind, per = new Map());
+    for (const n of counts) {
+      const key = per.has(n.host) || per.size < EGRESS_HOSTS - 1 ? n.host : 'other';
+      const c = per.get(key) ?? { host: key, allowed: 0, denied: 0 };
+      c.allowed += n.allowed;
+      c.denied += n.denied;
+      per.set(key, c);
+    }
+  }
+
+  /** A closing mind's last destinations, reported before its record goes. */
+  private flushEgressOnClose(name: string) {
+    const counts = [...(this.egress.get(name)?.values() ?? [])];
+    this.egress.delete(name);
+    if (counts.length) this.call('report', () => this.api.report(name, [], 0, counts));
+  }
+
+  private watchMemory() {
+    const cap = this.cfg.workspace.mem_mb;
+    if (cap <= 0) return;
+    for (const m of this.minds.values()) {
+      if (m.state === 'down' || !m.shape?.boxed) continue;
+      const procs = boxProcesses(mindDirs(this.store.dir, m.name).work);
+      const victim = overMemory(procs, cap);
+      if (!victim) continue;
+      const total = procs.reduce((s, p) => s + p.rssKb, 0);
+      try { process.kill(victim.pid, 'SIGKILL'); } catch { continue; }
+      this.store.ev('box_memory', { mind: m.name, pid: victim.pid, comm: victim.comm, rss_kb: victim.rssKb, total_kb: total, cap_mb: cap });
+      m.backlog.push({ kind: 'notice', id: 'memory', msg: noteMessage(hostText(
+        `Your box went over its memory cap (${cap} MiB): ${victim.comm} (pid ${victim.pid}, ${Math.round(victim.rssKb / 1024)} MiB) ` +
+        'was ended. Work in smaller pieces.', this.now(), this.at), 'memory') });
+      this.pump(m);
+    }
+  }
+
+  private watchDisk() {
+    const cap = this.cfg.workspace.disk_mb;
+    if (cap <= 0) return;
+    for (const m of this.minds.values()) {
+      if (m.state === 'down' || !m.shape?.boxed) continue;
+      const used = diskBytes(mindDirs(this.store.dir, m.name).root);
+      if (used <= cap * 1024 * 1024) continue;
+      const mb = Math.round(used / 1024 / 1024);
+      this.store.ev('box_disk', { mind: m.name, used_mb: mb, cap_mb: cap });
+      // The box stops; the mind resumes with the notice and frees space first.
+      m.kill();
+      this.tell('workspace', m, `the workspace holds ${mb} MiB, over its cap of ${cap} MiB; the box was stopped`);
+      this.told.delete(`workspace:${m.name}`);
+      m.backlog.push({ kind: 'notice', id: 'disk', msg: noteMessage(hostText(
+        `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what you no longer need ` +
+        'from your workspace before anything else.', this.now(), this.at), 'disk') });
+      this.pump(m);
+    }
+  }
+
+  private removeWorkspace(name: string) {
+    try {
+      fs.rmSync(mindDirs(this.store.dir, name).root, { recursive: true, force: true });
+    } catch (e) {
+      this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+    }
   }
 
   /** Room for one more live process: under max_live, or after parking the least recently used idle mind. */
@@ -559,11 +711,15 @@ export class Host implements MindEvents {
       if (!this.minds.has(name)) return;
       const st = this.store.mind(name);
       const usd = st.unreported_usd;
+      const egress = this.egress.get(name);
+      this.egress.delete(name);
       try {
-        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6);
+        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, egress ? [...egress.values()] : undefined);
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);
         this.store.save();
       } catch (e) {
+        // Not accepted: the counts wait for the next report.
+        if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
       }
     });

@@ -1,6 +1,6 @@
 // The mod's bridge: `POST /rpc {method, params}` with the host agent's bearer token. Every call goes through the
 // mod's `Dispatch.invoke` like any agent's; the host protocol methods answer only the host agent (C5).
-import type { HostApi, LimitReason, MindInfo, PollResult, Task } from './protocol.js';
+import type { EgressCount, HostApi, LimitReason, MindInfo, PollResult, Task } from './protocol.js';
 
 export class BridgeError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -49,8 +49,10 @@ export class Bridge implements HostApi {
 
   async session(mind: string, sessionId: string) { await this.call('host.session', { mind, session_id: sessionId }); }
   async ack(mind: string, delivery: string) { await this.call('host.ack', { mind, delivery }); }
-  async report(mind: string, tasks: Task[], spendUsd: number) {
-    await this.call('host.report', { mind, tasks, spend_usd: spendUsd });
+  async report(mind: string, tasks: Task[], spendUsd: number, egress?: EgressCount[]) {
+    const params: Record<string, unknown> = { mind, tasks, spend_usd: spendUsd };
+    if (egress?.length) params.egress = egress;
+    await this.call('host.report', params);
   }
   async stopped(mind: string, stop: string) { await this.call('host.stopped', { mind, stop }); }
   async limit(reason: LimitReason, mind?: string, detail?: string) {

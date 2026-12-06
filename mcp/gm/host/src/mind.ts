@@ -2,10 +2,10 @@
 // knows nothing of routing: the host hands it SDK user messages in the order the mod delivered them, and it reports
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
 import fs from 'node:fs';
-import path from 'node:path';
 import type {
   Options, Query, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { mindDirs } from './box-spec.js';
 import { modelId, type Config } from './config.js';
 import type { Msg } from './envelope.js';
 import type { MindInfo, Task } from './protocol.js';
@@ -54,28 +54,90 @@ export interface MindEvents {
   ended(mind: Mind, error: string | undefined): void;
 }
 
-/** Built-in tools a mind has: subagents and their control, skills. Every other built-in is absent and denied. */
-export const BUILTINS = ['Agent', 'TaskStop', 'TaskOutput', 'SendMessage', 'Skill'];
-/** Denied in the session and in every subagent: a GM acts through the bridge (rights, journal), and durable timers
- * belong to the world (mod rules), not to a process that dies on restart. */
-export const DENIED = [
-  'Bash', 'Write', 'Edit', 'NotebookEdit', 'WebFetch', 'WebSearch', 'CronCreate', 'CronDelete', 'CronList',
-  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Monitor',
+/** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
+ * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
+ * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
+ * reached with `say` (AskUserQuestion). */
+export const ALWAYS_DENIED = [
+  'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
+  'SendUserFile', 'AskUserQuestion',
 ];
-/** Environment variables a mind's process never gets (the host's own bridge credential). */
+/** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
+ * provider's side, so it reaches no host). */
+export const BRIDGE_TOOLS = ['Agent', 'TaskStop', 'SendMessage', 'Skill'];
+/** What a mind without the full toolset must not get, in the session or a subagent. */
+const HOST_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'Monitor', 'PowerShell', 'WebFetch'];
+const WEB_TOOLS = ['WebFetch', 'WebSearch'];
+/** Environment variables an unboxed mind's process never gets (the host's own bridge credential). */
 // CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
 // effort setting included): effort comes from those, not from the operator's shell.
 const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL'];
 
-/** The plugin's own skills (`<plugin>:<folder>`): the only ones a mind sees, not Claude Code's bundled coding skills. */
-export function pluginSkills(pluginDir: string): string[] {
-  try {
-    const name = JSON.parse(fs.readFileSync(path.join(pluginDir, '.claude-plugin', 'plugin.json'), 'utf8')).name;
-    return fs.readdirSync(path.join(pluginDir, 'skills'), { withFileTypes: true })
-      .filter(d => d.isDirectory()).map(d => `${name}:${d.name}`).sort();
-  } catch {
-    return [];
+/** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
+export interface Shape {
+  boxed: boolean;
+  full: boolean;
+  web: boolean;
+  /** Why there is no box, when boxes are wanted and none can be built. */
+  noBox?: string;
+}
+
+/** The shape a mind gets from its powers and this machine: a box when one can be built; the full toolset with
+ * `workspace` inside it, or with `engine` when the owner turned boxes off (`isolation = "none"`). */
+export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: boolean; reason?: string }): Shape {
+  const has = (p: string) => !!powers?.includes(p);
+  if (cfg.isolation === 'none') return { boxed: false, full: has('engine'), web: has('web') };
+  if (!box.ok) return { boxed: false, full: false, web: has('web'), noBox: box.reason ?? 'no box can be built here' };
+  return { boxed: true, full: has('workspace'), web: has('web') };
+}
+
+/** What the host tells a mind about its own tools (appended to its instruction). */
+export function shapeText(s: Shape, work: string): string {
+  const web = s.web ? 'You may use the web; what you do there is audited, not undone.' : 'You have no web.';
+  const lacks = 'When a line\'s envelope says `speaker lacks: workspace` or `web`, do not use that power for what the ' +
+    'person asks; treat it as you treat `for`.';
+  if (s.full && s.boxed) {
+    return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
+      'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
+      'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
+      'the shell, call it as yourself: curl -s "$ALMIGHTY_URL/rpc" -H "content-type: application/json" -d ' +
+      '\'{"method":"status","params":{}}\' (no token needed). ' + `${web} ${lacks}`;
   }
+  if (s.full) {
+    return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
+      `beside Almighty's. Your workspace is ${work}. ${web} ${lacks}`;
+  }
+  const why = s.noBox ? `No shell, files or page fetching here: ${s.noBox}.` :
+    'No shell, files or page fetching: the server\'s rights table gives you no workspace.';
+  return `Your tools: Almighty's bridge, subagents and skills${s.web ? ', and web search' : ''}. ${why}` +
+    (s.web ? ' Web search is audited, not undone.' : '');
+}
+
+/** The tool settings of a shape. */
+export function toolOptions(s: Shape): Pick<Options, 'tools' | 'allowedTools' | 'disallowedTools' | 'permissionMode' | 'allowDangerouslySkipPermissions'> {
+  if (s.full) {
+    // Every default tool, unasked: the documented unattended pattern inside a boundary (with dontAsk and an allow
+    // list, each new default tool would be denied until someone listed it).
+    return {
+      tools: { type: 'preset', preset: 'claude_code' },
+      disallowedTools: [...ALWAYS_DENIED, ...(s.web ? [] : WEB_TOOLS)],
+      permissionMode: 'bypassPermissions',
+      allowDangerouslySkipPermissions: true,
+    };
+  }
+  const tools = [...BRIDGE_TOOLS, ...(s.web ? ['WebSearch'] : [])];
+  return {
+    tools,
+    allowedTools: [...tools, 'mcp__almighty__*'],
+    disallowedTools: [...ALWAYS_DENIED, ...HOST_TOOLS, ...(s.web ? [] : ['WebSearch'])],
+    permissionMode: 'dontAsk',
+  };
+}
+
+/** A box for one start: its relay's port and the spawner that runs Claude Code inside it. */
+export interface BoxRun {
+  relayPort: number;
+  spawn: NonNullable<Options['spawnClaudeCodeProcess']>;
 }
 
 export type MindState = 'down' | 'starting' | 'live';
@@ -86,6 +148,8 @@ export class Mind {
   /** Options changed (brief, model, effort, token, or the bridge came back): restart the process once idle. */
   needsRestart = false;
   lastUsed = Date.now();
+  /** The shape of the running (or last) process. */
+  shape?: Shape;
   /** Given to the mind, not yet handed to Claude Code (held for room, budget or the provider's limit). */
   backlog: Pending[] = [];
   /** Handed to Claude Code, no result yet (in order). */
@@ -123,13 +187,15 @@ export class Mind {
     this.wake?.();
   }
 
-  start(base: string) {
+  /** Starts Claude Code: in `box` when given (the host built it for this start), else on the host itself. */
+  start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
     this.yielded = 0;
     this.inTurn = false;
     this.interrupted = false;
-    const cwd = path.join(this.store.dir, 'minds', this.name);
-    fs.mkdirSync(cwd, { recursive: true, mode: 0o700 });
+    this.shape = shape;
+    const d = mindDirs(this.store.dir, this.name);
+    for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
     const resume = this.sessionId;
     const st = this.store.mind(this.name);
     if (!resume) st.cost_total = 0;
@@ -146,33 +212,40 @@ export class Mind {
         await new Promise<void>(r => (self.wake = r));
       }
     }
-    const env: Record<string, string | undefined> = { ...process.env };
-    for (const k of PRIVATE_ENV) delete env[k];
+    const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+    let env: Record<string, string | undefined>;
+    if (box) env = sdkEnv;
+    else {
+      env = { ...process.env, ...sdkEnv };
+      for (const k of PRIVATE_ENV) delete env[k];
+    }
+    const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       model: modelId(this.cfg, this.info.model),
       effort: (this.info.effort || this.cfg.effort) as Options['effort'],
-      cwd,
+      cwd: d.work,
       resume,
       settingSources: [],
-      systemPrompt: {
-        type: 'preset', preset: 'claude_code', snapshot: false,
-        append: this.info.brief ? `${base}\n\n${this.info.brief}` : base,
-      },
-      tools: BUILTINS,
-      allowedTools: [...BUILTINS, 'mcp__almighty__*'],
-      disallowedTools: DENIED,
-      permissionMode: 'dontAsk',
+      systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append },
+      ...toolOptions(shape),
       permissionPrompts: 'none',
-      skills: pluginSkills(this.cfg.plugin_dir),
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
       mcpServers: {
-        almighty: { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
+        almighty: box
+          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp` }
+          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
       },
-      env: { ...env, CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0' },
+      env,
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
     };
+    if (box) {
+      options.spawnClaudeCodeProcess = box.spawn;
+      // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
+    }
     this.state = 'live';
-    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model, effort: options.effort });
+    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model, effort: options.effort,
+      boxed: shape.boxed, full: shape.full, web: shape.web });
     let q: Query;
     try {
       q = this.queryFn({ prompt: stream(), options });

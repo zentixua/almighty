@@ -52,6 +52,12 @@ def iso_ms(s):
     return int(d.timestamp() * 1000)
 
 
+def mind_of(cwd):
+    """The mind a working directory belongs to: state_dir/minds/<mind>/work."""
+    cwd = (cwd or "").rstrip("/")
+    return os.path.basename(os.path.dirname(cwd)) if os.path.basename(cwd) == "work" else os.path.basename(cwd)
+
+
 def project_key(path):
     """Claude Code's folder name for a working directory: every character but letters and digits becomes '-'."""
     return re.sub(r"[^A-Za-z0-9]", "-", path)
@@ -192,7 +198,7 @@ def tool_calls(run):
         content = (e.get("message") or {}).get("content")
         for c in content if isinstance(content, list) else []:
             if isinstance(c, dict) and c.get("type") == "tool_use":
-                out.append({"t": iso_ms(e.get("timestamp")), "mind": os.path.basename(e.get("cwd") or ""),
+                out.append({"t": iso_ms(e.get("timestamp")), "mind": mind_of(e.get("cwd")),
                             "tool": c.get("name", ""), "input": c.get("input"), "worker": bool(e.get("isSidechain"))})
     return sorted(out, key=lambda c: c["t"])
 
@@ -217,7 +223,7 @@ def delivered_texts(run):
         for t in texts:
             m = DELIVERY.search(t or "")
             if m:
-                out.setdefault((os.path.basename(e.get("cwd") or ""), m.group("id")), m.group("text").strip())
+                out.setdefault((mind_of(e.get("cwd")), m.group("id")), m.group("text").strip())
     return out
 
 

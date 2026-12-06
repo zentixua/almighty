@@ -37,6 +37,25 @@ export interface Config {
   /** Test runs only (the release load gate, tools/live/gate.py): > 0 runs every mind on the stub (stub.ts), no model,
    * each turn saying one line to each person it read after this many milliseconds. 0 (the default): Claude Code. */
   stub_claude: number;
+  /** `box` (the default): each mind's whole Claude Code runs in a box of its own (box.ts); where none can be built,
+   * minds keep the bridge only. `none`: the owner's explicit choice on their own machine: minds holding `engine` get
+   * the full toolset without a box (host access as this user); the rest keep the bridge only. */
+  isolation: 'box' | 'none';
+  workspace: Workspace;
+}
+
+/** `[workspace]`: what a box may use (FINAL §3.5). */
+export interface Workspace {
+  /** Resident memory of everything in one box, MiB (0: no cap). Over it, the largest work process is ended. */
+  mem_mb: number;
+  /** A mind's folder on disk, MiB (0: no cap). Over it, the box is stopped and the mind told to free space. */
+  disk_mb: number;
+  /** With `web`: the hosts a box may reach (`example.com`, `*.example.com`); empty: any public host. */
+  domains: string[];
+  /** Paths no box may read, beside this user's home and the host's state (server folders outside home, other secrets). */
+  deny_read: string[];
+  /** Folders under a denied path a box may read (tools installed there). */
+  read_only: string[];
 }
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +78,8 @@ export function defaults(): Config {
     model_limit_pause_s: 30,
     control_socket: '',
     stub_claude: 0,
+    isolation: 'box',
+    workspace: { mem_mb: 1024, disk_mb: 2048, domains: [], deny_read: [], read_only: [] },
   };
 }
 
@@ -80,7 +101,24 @@ function apply(cfg: Config, src: Record<string, unknown>, where: string) {
     if (!(k in base)) throw new ConfigError(`${where}: unknown setting "${k}"`);
     const key = k as keyof Config;
     const want = typeof base[key];
-    if (key === 'models') {
+    if (key === 'workspace') {
+      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: workspace must be a table`);
+      for (const [f, x] of Object.entries(v)) {
+        const w = cfg.workspace as unknown as Record<string, unknown>;
+        if (!(f in base.workspace)) throw new ConfigError(`${where}: unknown setting "workspace.${f}"`);
+        if (Array.isArray(w[f])) {
+          if (!Array.isArray(x) || x.some(e => typeof e !== 'string' || !e)) throw new ConfigError(`${where}: workspace.${f} must be a list of strings`);
+          w[f] = [...x];
+        } else {
+          const n = typeof x === 'string' ? Number(x) : x;
+          if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw new ConfigError(`${where}: workspace.${f} must be a number ≥ 0`);
+          w[f] = n;
+        }
+      }
+    } else if (key === 'isolation') {
+      if (v !== 'box' && v !== 'none') throw new ConfigError(`${where}: isolation must be "box" or "none"`);
+      cfg.isolation = v;
+    } else if (key === 'models') {
       if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: models must be a table`);
       for (const [f, id] of Object.entries(v)) {
         if (typeof id !== 'string' || !id) throw new ConfigError(`${where}: models.${f} must be a model id`);

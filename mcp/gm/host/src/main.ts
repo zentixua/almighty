@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
+import os from 'node:os';
+import { probe } from './box.js';
 import { Bridge } from './bridge.js';
 import { authMode, loadConfig, readToken } from './config.js';
 import { serveControl } from './control.js';
-import { Host } from './host.js';
+import { Host, type Boxes } from './host.js';
+import { modelAuth } from './relay.js';
 import { endLeftovers } from './leftovers.js';
 import { stubClaude } from './stub.js';
 import { Store } from './state.js';
@@ -20,9 +23,26 @@ async function main() {
     console.log('almighty-gm-host [--config host.toml] [--check]   (README.md: settings and environment)');
     return;
   }
-  const cfg = loadConfig(values.config ?? process.env.ALMIGHTY_HOST_CONFIG);
+  const configFile = values.config ?? process.env.ALMIGHTY_HOST_CONFIG;
+  const cfg = loadConfig(configFile);
   const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
   const auth = authMode();
+  // Files a box must never read: the canary tries each (box.ts, probe).
+  const secrets = [cfg.token_file, configFile, path.join(cfg.state_dir, 'host-state.json'),
+    path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
+  /** Whether minds get boxes (FINAL §5): the probe passes and the relay has a credential to add. */
+  const boxes = async (): Promise<Boxes & { steps: { ok: boolean; what: string; fix?: string }[] }> => {
+    if (cfg.isolation === 'none') return { ok: false, reason: 'isolation = "none" in the host config', steps: [] };
+    const p = await probe(cfg, secrets);
+    const relayAuth = modelAuth();
+    const steps = [...p.steps, {
+      ok: !!relayAuth,
+      what: relayAuth ? `the relays add the model credential (${relayAuth.mode})` : 'no model credential the relays can add',
+      fix: 'give the host ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or CLAUDE_CODE_OAUTH_TOKEN (claude setup-token); a box never holds it',
+    }];
+    const bad = steps.find(s => !s.ok);
+    return { ok: !bad, reason: bad ? `${bad.what}: ${bad.fix}` : undefined, auth: relayAuth, steps };
+  };
 
   if (values.check) {
     let ok = true;
@@ -40,6 +60,9 @@ async function main() {
     }
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
+    const b = await boxes();
+    if (cfg.isolation === 'none') console.log('     isolation = "none": no boxes; minds holding engine get the full toolset unboxed');
+    for (const s of b.steps) say(s.ok, `box: ${s.what}${s.ok ? '' : ` (fix: ${s.fix})`}`);
     process.exitCode = ok ? 0 : 1;
     return;
   }
@@ -49,11 +72,15 @@ async function main() {
   const left = cfg.stub_claude > 0 ? [] : await endLeftovers(path.join(store.dir, 'minds'));
   if (left.length) store.ev('leftovers_ended', { pids: left });
   // stub_claude: the release load gate's minds, no model (stub.ts); never a default.
-  const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store);
+  // The stub runs no Claude Code, so it needs no box.
+  const box: Boxes = cfg.stub_claude > 0 ? { ok: false, reason: 'stub minds' } : await boxes();
+  const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store, Date.now, box);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,
-    stub_claude: cfg.stub_claude });
+    stub_claude: cfg.stub_claude, isolation: cfg.isolation, boxes: box.ok, no_box: box.reason ?? null });
   const paid = cfg.stub_claude > 0 ? `STUB minds (no model, ${cfg.stub_claude} ms a turn)` : `models paid with ${auth}`;
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);
+  if (cfg.stub_claude <= 0) console.log(box.ok ? 'almighty-gm-host: each mind runs in a box of its own'
+    : `almighty-gm-host: NO BOXES, minds keep the bridge only: ${box.reason}`);
   const control = cfg.control_socket ? await serveControl(cfg.control_socket, host) : undefined;
   let bye = false;
   const stop = async () => {

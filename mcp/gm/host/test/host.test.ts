@@ -10,7 +10,8 @@ import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
 import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
-import { Host } from '../src/host.js';
+import { Host, type Boxes } from '../src/host.js';
+import type { BoxStart, Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Store } from '../src/state.js';
 import { FakeBridge, FakeClaude, lostSessions, waitFor } from './fakes.js';
@@ -28,7 +29,7 @@ const stop = (mind: string, id: string): Stop =>
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
 
-async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: string; bridge?: FakeBridge; claude?: FakeClaude } = {}) {
+async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: string; bridge?: FakeBridge; claude?: FakeClaude; boxes?: Boxes } = {}) {
   const bridge = o.bridge ?? await new FakeBridge().start();
   if (o.minds) bridge.minds = o.minds;
   else if (!o.bridge) bridge.minds = [info('alex')];
@@ -36,7 +37,7 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
   const cfg: Config = { ...defaults(), url: bridge.url, state_dir: dir, poll_wait_s: 1, time_zone: 'UTC', plugin_dir: '/opt/plugin', ...o.cfg };
   const claude = o.claude ?? new FakeClaude();
   const store = new Store(dir);
-  const host = new Host(cfg, new Bridge(bridge.url, 'host-token'), claude.fn, store);
+  const host = new Host(cfg, new Bridge(bridge.url, 'host-token'), claude.fn, store, Date.now, o.boxes);
   const loop = host.run();
   let done = false;
   const halt = async () => {
@@ -91,16 +92,22 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   const o = claude.last('judge').options;
   assert.equal(o.model, 'claude-sonnet-5-5');
   assert.equal(o.effort, 'medium');
-  assert.deepEqual(o.systemPrompt, { type: 'preset', preset: 'claude_code', snapshot: false, append: 'BASE INSTRUCTION\n\nYou are judge.' });
+  const append = (o.systemPrompt as { append: string }).append;
+  assert.ok(append.startsWith('BASE INSTRUCTION\n\nYou are judge.\n\nYour tools: Almighty\'s bridge'), append);
+  assert.match(append, /No shell, files or page fetching here: boxes are off/, 'a mind is told why it has no box');
   assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' } } });
   assert.deepEqual(o.plugins, [{ type: 'local', path: '/opt/plugin', skipMcpDiscovery: true }]);
+  // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
   assert.equal(o.permissionMode, 'dontAsk');
   assert.deepEqual(o.settingSources, []);
-  for (const t of ['Bash', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'CronCreate', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Monitor'])
+  assert.deepEqual(o.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill']);
+  for (const t of ['Bash', 'Write', 'Edit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'CronCreate', 'ScheduleWakeup',
+    'RemoteTrigger', 'PushNotification', 'Monitor', 'Artifact', 'SendUserFile', 'AskUserQuestion'])
     assert.ok(o.disallowedTools!.includes(t), `${t} denied`);
-  for (const t of ['Agent', 'TaskStop', 'TaskOutput', 'SendMessage', 'Skill']) assert.ok((o.tools as string[]).includes(t), `${t} kept`);
   assert.ok(o.allowedTools!.includes('mcp__almighty__*'));
+  assert.equal(o.spawnClaudeCodeProcess, undefined, 'no box: Claude Code runs as the host starts it');
   assert.equal(o.env!.CLAUDE_CODE_HOST_SCHEDULED_RUN, '1');
+  assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -297,7 +304,7 @@ test('set changes the brief: the idle process restarts with the new one; close e
   bridge.push(line('alex', 'd2', 'sing'));
   await waitFor(() => bridge.of('host.ack').length === 2, 'answered again');
   const q2 = claude.last('alex');
-  assert.equal((q2.options.systemPrompt as { append: string }).append, 'BASE INSTRUCTION\n\nYou are a bard.');
+  assert.ok((q2.options.systemPrompt as { append: string }).append.startsWith('BASE INSTRUCTION\n\nYou are a bard.\n\nYour tools:'));
   assert.equal(q2.options.resume, q1.sessionId);
   bridge.push({ kind: 'close', mind: 'alex' });
   await waitFor(() => q2.closed && !store.s.minds.alex, 'closed');
@@ -497,4 +504,101 @@ test('the control socket replaces only an old socket and refuses a path Linux wo
   again.close();
   await assert.rejects(serveControl(path.join(dir, 'y'.repeat(120)), host), /longer than 107 bytes/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- boxes (FINAL §3, §5) -----------------------------------------------------------------------------------------
+
+/** A box that is not one: records what the host asked of it (the real one is covered in box.test.ts). */
+function fakeBoxes() {
+  const starts: BoxStart[] = [];
+  const boxes: Boxes = {
+    ok: true,
+    auth: { upstream: 'http://127.0.0.1:9', headers: { 'x-api-key': 'k' }, mode: 'ANTHROPIC_API_KEY' },
+    spawner: b => { starts.push(b); return () => { throw new Error('not started in tests'); }; },
+  };
+  return { boxes, starts };
+}
+
+test('with a box: workspace gives the full toolset inside it, the relay as its door; web adds the web tools', async () => {
+  const { boxes, starts } = fakeBoxes();
+  const { bridge, claude, stopAll } = await setup({ boxes, minds: [info('full', { powers: ['workspace', 'web'] }), info('quiet', { powers: ['workspace'] }), info('guest', { powers: ['web'] })] });
+  bridge.push(line('full', 'd1', 'hi'), line('quiet', 'd2', 'hi'), line('guest', 'd3', 'hi'));
+  await waitFor(() => claude.last('full') && claude.last('quiet') && claude.last('guest'), 'three starts');
+  const full = claude.last('full').options;
+  assert.deepEqual(full.tools, { type: 'preset', preset: 'claude_code' });
+  assert.equal(full.permissionMode, 'bypassPermissions');
+  assert.equal(full.allowDangerouslySkipPermissions, true);
+  assert.ok(!full.disallowedTools!.includes('WebFetch') && !full.disallowedTools!.includes('Bash'));
+  for (const t of ['CronCreate', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion'])
+    assert.ok(full.disallowedTools!.includes(t), `${t} denied`);
+  assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
+  const s = starts.find(b => b.mind === 'full')!;
+  assert.deepEqual(s.web, { open: true, domains: [] });
+  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp` } }, 'no token in the box');
+  assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
+  assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
+  assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
+  assert.ok(full.cwd!.endsWith('/minds/full/work'));
+  const quiet = claude.last('quiet').options;
+  assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
+  assert.ok(quiet.disallowedTools!.includes('WebFetch') && quiet.disallowedTools!.includes('WebSearch'), 'no web without web');
+  assert.deepEqual(starts.find(b => b.mind === 'quiet')!.web, { open: false, domains: [] });
+  // web without workspace: boxed, but the bridge's toolset and web search only.
+  const guest = claude.last('guest').options;
+  assert.deepEqual(guest.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill', 'WebSearch']);
+  assert.ok(guest.disallowedTools!.includes('Bash') && guest.disallowedTools!.includes('WebFetch'));
+  assert.equal(typeof guest.spawnClaudeCodeProcess, 'function', 'every mind runs boxed where boxes work');
+  assert.ok(starts.every(b => b.relayPort > 0) && new Set(starts.map(b => b.relayPort)).size === 3, 'one relay per mind');
+  await stopAll();
+});
+
+test('no box: fail closed for everyone, told once; isolation none gives the full toolset only to engine', async () => {
+  const { bridge, claude, stopAll } = await setup({ boxes: { ok: false, reason: 'bubblewrap (bwrap) not found: install it' },
+    minds: [info('owner', { powers: ['workspace', 'web', 'engine'] })] });
+  bridge.push(line('owner', 'd1', 'hi'));
+  await waitFor(() => claude.last('owner'), 'start');
+  const o = claude.last('owner').options;
+  assert.deepEqual(o.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill', 'WebSearch'], 'even the owner\'s mind');
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'workspace'), 'limit');
+  assert.deepEqual(bridge.of('host.limit').filter(l => l.reason === 'workspace'), [{ reason: 'workspace', detail: 'bubblewrap (bwrap) not found: install it' }]);
+  await stopAll();
+  const open = await setup({ cfg: { isolation: 'none' }, boxes: { ok: false, reason: 'isolation = "none"' },
+    minds: [info('engine', { powers: ['workspace', 'engine'] }), info('member', { powers: ['workspace', 'web'] })] });
+  open.bridge.push(line('engine', 'd1', 'hi'), line('member', 'd2', 'hi'));
+  await waitFor(() => open.claude.last('engine') && open.claude.last('member'), 'starts');
+  assert.deepEqual(open.claude.last('engine').options.tools, { type: 'preset', preset: 'claude_code' });
+  assert.equal(open.claude.last('engine').options.spawnClaudeCodeProcess, undefined);
+  assert.deepEqual(open.claude.last('member').options.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill', 'WebSearch']);
+  assert.ok(!open.bridge.of('host.limit').some(l => l.reason === 'workspace'), 'the owner chose no boxes: nothing to tell');
+  await open.stopAll();
+});
+
+test('new powers restart the mind once idle in its new shape; egress is reported; closing removes the workspace', async () => {
+  const { boxes, starts } = fakeBoxes();
+  const { bridge, claude, dir, stopAll } = await setup({ boxes, minds: [info('alex', { powers: ['workspace', 'web'] })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
+  const eg = (host: string, allowed: boolean): Egress => ({ host, port: 443, allowed });
+  starts[0].onEgress(eg('pypi.org', true));
+  starts[0].onEgress(eg('pypi.org', true));
+  starts[0].onEgress(eg('10.0.0.5', false));
+  bridge.push({ kind: 'set', mind: 'alex', powers: ['workspace'] }, line('alex', 'd2', 'again'));
+  await waitFor(() => claude.of('alex').length === 2, 'restart');
+  assert.ok(claude.last('alex').options.disallowedTools!.includes('WebFetch'), 'the web went with the power');
+  await waitFor(() => bridge.of('host.report').some(r => r.egress), 'egress report');
+  assert.deepEqual(bridge.of('host.report').find(r => r.egress).egress,
+    [{ host: 'pypi.org', allowed: 2, denied: 0 }, { host: '10.0.0.5', allowed: 0, denied: 1 }]);
+  const root = path.join(dir, 'minds', 'alex');
+  fs.writeFileSync(path.join(root, 'work', 'x.txt'), 'x');
+  bridge.push({ kind: 'close', mind: 'alex' });
+  await waitFor(() => !fs.existsSync(root), 'workspace removed', 6000);
+  await stopAll();
+});
+
+test('a line says which of the mind\'s powers its speaker lacks', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'run this', { lacks: ['workspace', 'web'] }));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  assert.equal(claude.last('alex').seen[0].text, '[player Alex · via chat · 10:02:15 · delivery d1 · speaker lacks: workspace, web] run this');
+  await stopAll();
 });

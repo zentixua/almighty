@@ -666,13 +666,14 @@ export class Host implements MindEvents {
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
-    // The turn's last text goes with the ack of the one person's line it read: the mod says it to that person when the
-    // turn said and did nothing for them (a reply written as text, not `say`), so a line never ends in silence. A turn
-    // that read several lines names no addressee, and an interrupted one has no text: no reply (the mod tells them).
-    const lines = consumed.filter(p => p.kind === 'delivery' && !isNote(p));
-    const reply = lines.length === 1 && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
+    // The turn's last text goes with the ack of a person's line when that line was all the turn read: the mod says it
+    // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
+    // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
+    // has no text: no reply (the mod tells the person instead).
+    const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
+    const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
-      if (p.kind === 'delivery') this.ack(m.name, p.id, lines[0] === p ? reply : undefined);
+      if (p.kind === 'delivery') this.ack(m.name, p.id, p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else if (p.kind === 'notice') st.lost = [];
     }

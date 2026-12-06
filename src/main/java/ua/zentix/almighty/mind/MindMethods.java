@@ -220,7 +220,7 @@ public final class MindMethods {
             return;
         }
         String text = reply.strip();
-        if (text.length() > MAX_REPLY) text = text.substring(0, MAX_REPLY - 1) + "…";
+        if (text.codePointCount(0, text.length()) > MAX_REPLY) text = text.substring(0, text.offsetByCodePoints(0, MAX_REPLY - 1)) + "…";
         JsonObject component = new JsonObject();
         component.addProperty("text", text);
         JsonObject line = new JsonObject();

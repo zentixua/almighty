@@ -677,13 +677,18 @@ public final class Minds {
         }
     }
 
-    /** A {@code say} of {@code mind} reached these people: their unacked lines to it are answered ({@link Host#ack}). */
+    /**
+     * A {@code say} of {@code mind} reached these people, whatever its {@code for}: their lines to it that the host
+     * already has are answered ({@link Host#ack}). A line handed over while a turn runs is folded into that turn at its
+     * next tool boundary (the {@code say} is one), so the turn that says this has read it; a line still waiting for the
+     * host is not answered by it (its own turn answers it).
+     */
     public void spoke(String mind, java.util.Collection<UUID> people) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return;
             for (Mind.Delivery d : m.inbox.values())
-                if (d.person != null && "line".equals(d.kind) && people.contains(d.person)) d.spokenTo = true;
+                if (d.person != null && "line".equals(d.kind) && d.item > 0 && people.contains(d.person)) d.spokenTo = true;
         }
     }
 

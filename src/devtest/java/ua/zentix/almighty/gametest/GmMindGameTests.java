@@ -212,7 +212,11 @@ public final class GmMindGameTests {
             check(gm.inbox().gm(alex, "build a hut", "gm", () -> {}), "the second line was accepted");
             String second = items(gm, name, "line").getFirst().get("delivery").getAsString();
             GmGameTests.now(as(gm, GM.withMind(name), "say", "{\"deliveries\":[{\"to\":\"to/mt-reply\",\"text\":\"On it.\"}],\"for\":\"mt-reply\"}"));
+            // A line the host does not have yet is not answered by that say: its own turn's text still reaches Alex.
+            check(gm.inbox().gm(alex, "and a door", "gm", () -> {}), "the third line was accepted");
             GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"Built it.\"}", name, second));
+            String third = items(gm, name, "line").getFirst().get("delivery").getAsString();
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"Door added.\"}", name, third));
         } catch (Exception | AssertionError e) {
             cleanup.run();
             throw e;
@@ -222,7 +226,7 @@ public final class GmMindGameTests {
                     List<String> said = gm.streams().stream("to/mt-reply", from).stream()
                             .filter(e -> e.has("text")).map(e -> e.get("text").getAsString()).toList();
                     // Plain text: markup in the reply is not read.
-                    if (!said.contains("I can't op you <b>here</b>.") || !said.contains("On it."))
+                    if (!said.contains("I can't op you <b>here</b>.") || !said.contains("On it.") || !said.contains("Door added."))
                         throw new GameTestAssertException("the unanswered line got the turn's text, the answered one its say: " + said);
                     if (said.stream().anyMatch(s -> s.contains("Built it.")))
                         throw new GameTestAssertException("an answered line got a second reply: " + said);

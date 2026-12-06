@@ -72,7 +72,7 @@ refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{ne
 `set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. Items stay
 until the host's cursor passes them; `host.minds` (the host started) sends every unacked delivery again,
 `redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack {reply?}` ends a delivery. A person's line that its turn left with nothing for them (no `say` of the mind
-reached them, `Minds.spoke`, whatever its `for`; no call made for it, empty `effects`) is answered all the same (`Host.Unanswered`, `MindMethods.reply`): the host's `reply` (the
+reached them once the host had the line, `Minds.spoke`, whatever its `for`; no call made for it, empty `effects`) is answered all the same (`Host.Unanswered`, `MindMethods.reply`): the host's `reply` (the
 turn's last text) goes to the person as the mind's own `say` `for` them through `Dispatch.invoke`, as a plain-text
 component cut at `MAX_REPLY`; with no reply, or one the gate refuses, the person reads `almighty.gm.unanswered`. A line
 never ends in silence, whatever path the model took (#618 live: a refusal written as text); `host.report {tasks,

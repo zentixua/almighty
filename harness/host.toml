@@ -1,0 +1,11 @@
+url = "http://127.0.0.1:25690"
+token_file = "/home/gmhost/live-server/config/almighty/token"
+state_dir = "/home/gmhost/gm-state"
+default_model = "sonnet"
+effort = "low"
+isolation = "box"
+control_socket = "/home/gmhost/live/ctl.sock"
+
+[workspace]
+mem_mb = 1024
+disk_mb = 300

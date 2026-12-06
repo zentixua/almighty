@@ -1,24 +1,19 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-06 23:00 UTC
+Updated: 2026-12-06 23:45 UTC
 
 ## Current step
-Part 1: building (JDK 25 installed), trial server next. Real-model box run is BLOCKED on a credential (below);
-meanwhile running cases through the real box with real Claude Code driven by a scripted (fake, free) Messages API
-upstream behind the real relay, so box/relay/bridge/journal/escape are checked with no model.
+Scripted-upstream live cases on a trial server (harness/ + README). Real-model cases: run by gm-real-run on Artem's
+laptop (lead's note); I post READY-FOR-REAL-RUN below when main is ready.
 
-## Scope
-Part 1 only (#618 full power). Part 2 (06.12 game fixes) CANCELLED for this executor by Artem (another executor does it).
-Incoming archive build will be a script so it can be rebuilt from final main.
-
-## Live cases (#618 brief)
+## Live cases, scripted upstream (real box + real Claude Code + real relay/bridge; model replaced by a script)
 | # | Case | Result | Evidence |
 |---|---|---|---|
-| 1 | schematic bunker (owner) | pending | |
-| 2 | picture on a map (owner) | pending | |
-| 3 | web search (member) | pending | |
-| 4 | adversarial escape (member) | pending | |
-| 5 | guest without workspace/web | pending | |
+| 1 | schematic bunker (owner) | PASS (mechanics) | box downloads PrismarineJS smallhouse1.schem, parses (python in box), builds via relay /rpc: job 1, 3201 blocks, journal change 7 (mind companion-owner1); `undo {change:7}` restored 3201, count back to 0. Note: the 1.13 schematic has `cauldron[level=0]`, refused by the build parser; the script retried without the bad property (what a model must do) |
+| 2 | picture on a map (owner) | PASS (mechanics) | python.org logo -> pillow in box -> palette via `script` -> locked map #2 given to owner1: 2634 picture pixels, 16 colours. First try used an unlocked map, which the held map overwrote with terrain: model-side Groovy detail, not ours |
+| 3 | web (member) | pending re-run | needs a mind with workspace/web (preset friends) |
+| 4 | adversarial (member) | pending | |
+| 5 | guest without workspace/web | PASS (tools), FIX for refusal text | guest's mind: no Bash, WebFetch, WebSearch in its tool list (fake.jsonl). Gap: mind not told WHO can allow -> PR #623 |
 | 6 | host restart mid-work | pending | |
 
 ## Credential
@@ -31,7 +26,7 @@ MISSING for the real-model box run: a claude3 credential the relay can inject, i
 env credentials (relay.ts modelAuth).
 
 ## PRs
-none yet
+- #623 GM minds: a withheld power says who can allow it (case 5). Review running.
 
 ## Blockers
 - real-model box run: no injectable claude3 credential (see Credential).

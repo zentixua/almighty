@@ -78,7 +78,10 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   build or undo made for a player's request shows that player alone a boss bar "Building · 43%" (newest job; gone at
   its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
   (`GmCommand.CONTROLS`): `/gm stop` stops every scope that serves that player (work for a player acts in one, [scopes](scopes.md): its rules, jobs,
-  bots, programs, areas and buttons in one tick; the fence holds until their next line; feed event `gm_stop`), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
+  bots, programs, areas and buttons in one tick; the fence holds until their next line; feed event `gm_stop`), `/gm leave [mind or scope]`
+  ends their consent there at once (gm-sessions WP8, [policy-gate](policy-gate.md#consent-grants): every grant of theirs that reaches it is
+  removed, all of them without a name; `Grants.onLeave` listeners hear it; stream event `gm_leave`; "leave <word>" is a control only when the word
+  names a live mind, a scope or something they granted, else it is a message), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
   menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
   GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each

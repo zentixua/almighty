@@ -37,9 +37,16 @@ public final class FileAccess {
      * Who is asking. {@code server}: the server itself (the console, an in-process call, a rule of the owner's): every
      * file. {@code mind}, {@code agent}: the calling mind and the agent it runs under (null: none). {@code person}: the
      * player the call is for (its ticket), null when none; {@code owner}: that person, or the console, is an owner.
+     * {@code personId}: that person's UUID (null: none); {@code own}: the call is the person's own act (their click on
+     * a button, run as them), not a mind serving their words: only such a call writes the person's consent (a grant,
+     * {@code policy/Grants}; "words never grant rights").
      */
-    public record Who(boolean server, String mind, String agent, String person, boolean owner) {
+    public record Who(boolean server, String mind, String agent, String person, boolean owner, java.util.UUID personId, boolean own) {
         public static final Who SERVER = new Who(true, null, null, null, true);
+
+        public Who(boolean server, String mind, String agent, String person, boolean owner) {
+            this(server, mind, agent, person, owner, null, false);
+        }
 
         /** {@code mind:<name>}, {@code agent:<name>}, or {@code server}: who a file records as its creator. */
         public String principal() {
@@ -142,6 +149,18 @@ public final class FileAccess {
         if (!mayRead(who, meta)) return false;
         if (meta == null || meta.writers == null) return who.mind != null || who.agent != null;
         return creator(who, meta) || any(who, meta.writers);
+    }
+
+    /**
+     * Whether {@code who} may write, undo or remove a grant's file ({@code rights/grants/}, {@code policy/Grants}) whose
+     * metadata is {@code meta} (null: a new file): the console, an owner, or the grantor themself by their own act
+     * ({@link Who#own}); never a mind or agent on its own, nor one serving the grantor's words. A grant's subject is its
+     * grantor.
+     */
+    public static boolean mayWriteGrant(Who who, Meta meta) {
+        if (who.server || who.owner) return true;
+        if (!who.own || who.person == null) return false;
+        return meta == null || meta.subject == null || meta.subject.equalsIgnoreCase(who.person);
     }
 
     /** Whether {@code who} may purge it: its subject (the person the call is for) or the owner. */

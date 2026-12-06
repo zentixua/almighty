@@ -29,6 +29,11 @@ access to the server's files or home directories ([Your app's own tools](securit
 Players use the GM as before: `/gm <text>`, its name in chat, or a conversation. `/gm stop` stops everything the
 game master runs for that player at once: the host interrupts the mind and its background helpers.
 
+A game may ask players to join with a button. Clicking it is the player's consent: for an hour by default, the game
+may do to them what they allowed (move them, set their game mode), inside the game's zone, and never more than they
+may do to themselves. The server tells them in its own words what they allowed. `/gm leave <game>` (or `/gm leave`
+for every game) ends it at once; the game goes on for the others.
+
 ## Who pays: API credits or a subscription
 
 The host's minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as.

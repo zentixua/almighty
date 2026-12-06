@@ -133,6 +133,15 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     }
 
     /**
+     * WP8: as read, but decided as {@code selfKind} on its targets' own behalf: every other player it acts on granted
+     * that kind to the caller ({@code policy/Grants}), so it is what they may do to themselves (target self).
+     */
+    public Effect withConsent(String selfKind) {
+        return new Effect(command, parsed, path, matched, selfKind, also, EffectTable.Target.SELF, others, unknownTargets, dim, places, amounts,
+                explosives, forks, refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args);
+    }
+
+    /**
      * Explosions this command makes (F9's limit {@code explosives}): summoned explosives (each fork's), or, for a
      * command its table calls {@code world.explosive} without summoning one (a mod's strike), one per fork.
      */

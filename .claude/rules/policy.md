@@ -29,3 +29,8 @@ export and import).
   like a missing one (404, no name in `list` or `search`). Owner tables stay `ConfigFiles` paths with their own rows: a
   new owner table is a `FileTree.table` prefix, not a world file. Every world write goes through `store.declare` so the
   call's change lists it; a new action that changes files must keep that.
+- Consent grants (`policy/Grants`, `rights/grants/<person>/`; [policy-gate.md](../../docs/architecture/policy-gate.md#consent-grants)):
+  only the person's own act (`FileAccess.Who.own`, a click ticket) or the owner writes, undoes or removes one; a
+  new path that changes a grant's file must check `FileAccess.mayWriteGrant` and announce the change (or mark
+  `Grants.stale`), or a revoked grant would still allow. Consent only re-reads an effect as its entry's `self` kind;
+  never widen it to a kind the reader raised for harm.

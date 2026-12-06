@@ -366,6 +366,16 @@ public final class RightsTable {
         return !o.allowed() && o.by() != null && o.by().grant() == Grant.REFUSE && o.by().where() instanceof Meets ? o.by() : null;
     }
 
+    /**
+     * The row that refuses {@code kind} to the subject at {@code p} by an explicit refusal (a deny: an agent's, a zone's,
+     * the owner's), or null when it is allowed or refused only for want of a grant. A person's consent (WP8) never
+     * reaches past such a row.
+     */
+    public Row deniedBy(Subject s, String kind, Place p, long now) {
+        One o = one(s, kind, p, now);
+        return !o.allowed() && o.by() != null && o.by().grant() == Grant.REFUSE ? o.by() : null;
+    }
+
     private void questions(Subject s, String kind, Place p, long now, String when, Set<String> out) {
         for (List<Row> list : List.of(of(asks, kind), of(asks, "*"))) {
             for (Row r : list) if (r.ask().when().equals(when) && r.matches(s, p, now)) out.add(r.ask().whom());

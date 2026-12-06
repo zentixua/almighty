@@ -176,10 +176,14 @@ public final class EffectDecisions {
         java.util.List<String> cmds = java.util.List.of(command);
         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
-        var list = new java.util.ArrayList<>(gm.effects().read(probe, cmds, c.player()));
+        var read = new java.util.ArrayList<>(gm.effects().read(probe, cmds, c.player()));
         // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
-        list.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
+        read.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
                 && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
+        // WP8: what it does to people who granted it to the rule's mind or scope is decided as their own act (after G126:
+        // a consented act on someone keeps undoable none, since the rule's change does not record them).
+        var list = new java.util.ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),
+                c.agent()));
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
@@ -321,7 +325,9 @@ public final class EffectDecisions {
                 if (forged != null) throw new RpcException(403, "policy", forged);
             }
         }
-        var list = gm.effects().read(source, commands, requester);
+        var read = gm.effects().read(source, commands, requester);
+        // WP8: what it does to people who granted it to this caller is decided as their own act (their self kind).
+        var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent());
         // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
@@ -354,6 +360,7 @@ public final class EffectDecisions {
                         needed = ua.zentix.almighty.policy.Role.values()[Math.max(needed.ordinal(), gm.gate().lowestHolding(k).ordinal())];
                     }
                     gm.gate().asks().notYours(e, r, String.join(", ", words), needed);
+                    grantors(e, list, d.missing(), caller.mind());
                     // F10: the owner's one line for these kinds; [Members, tonight/always] give them to the asker's role
                     // only where a role up to a builder holds every one of them here, and never the kinds no click gives.
                     if (mayAsk && deciderOp < 0 && d.layer().equals(ua.zentix.almighty.policy.effect.Decide.ALLOWANCE)) {
@@ -412,6 +419,117 @@ public final class EffectDecisions {
         }
         String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
         return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size, requesterName);
+    }
+
+    /**
+     * The scope paths a caller acts in, for grants (WP8): the scope its call runs in ({@code here}), and for a mind its own
+     * tree and the scope it was opened in (a game's mind acts for that game).
+     */
+    private java.util.List<String> acting(String mind, String here) {
+        java.util.List<String> out = new java.util.ArrayList<>(3);
+        if (here != null) out.add(here);
+        if (mind != null) {
+            out.add("mind:" + mind);
+            String in = gm.minds().scoped().get(mind);
+            if (in != null) out.add(in);
+        }
+        return out;
+    }
+
+    /**
+     * WP8 (consent as rights, X4): each effect that acts on other players, every one of whom granted its self kind to
+     * this caller ({@code policy/Grants}: a live grant whose grantee the caller acts in, to the mind it was written for,
+     * the person standing in its zone) and may do that kind to themselves (their own allowance, under this agent's
+     * ceiling), is decided as that self kind on the caller's own allowance ({@code role} for {@code requester}): what
+     * the person consented to, never beyond the person's rights nor the caller's. Never past an explicit refusal of the
+     * original kind for the caller (an agent's or a zone's deny: the owner's word stands above a player's consent), never
+     * for an entry the effect tables mark {@code consent: false} (kill, damage), and only for an effect classified as its
+     * entry's plain {@code others} kind: one the reader raised for what undo cannot bring back (a deadly move, a burial,
+     * a harmful effect, a shrinking border) keeps its kind. Server thread.
+     */
+    java.util.List<ua.zentix.almighty.policy.effect.Effect> consented(java.util.List<String> acting,
+                                                                       java.util.List<ua.zentix.almighty.policy.effect.Effect> list,
+                                                                       ua.zentix.almighty.policy.Role role, java.util.UUID requester,
+                                                                       ua.zentix.almighty.policy.Role ceiling, String agent) {
+        var grants = gm.grants();
+        if (grants == null || agent == null || acting.isEmpty() || role == ua.zentix.almighty.policy.Role.OWNER) return list;
+        boolean others = false;
+        for (var e : list) if (e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS) others = true;
+        if (!others || !grants.anyFor(acting)) return list;
+        var zones = gm.policies().current().zones();
+        var table = gm.rights().table(gm.profile());
+        long now = gm.rights().now();
+        var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, 0);
+        java.util.List<ua.zentix.almighty.policy.effect.Effect> out = new java.util.ArrayList<>(list.size());
+        for (var e : list) {
+            String self = selfKind(e);
+            boolean all = self != null && !e.others().isEmpty();
+            for (java.util.UUID p : self == null ? java.util.Set.<java.util.UUID>of() : e.others().keySet()) {
+                net.minecraft.server.level.ServerPlayer player = server.getPlayerList().getPlayer(p);
+                // A named mob counts as someone's but grants nothing; an offline person stands in no zone.
+                if (player == null) {
+                    all = false;
+                    break;
+                }
+                String dim = ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) player.level());
+                int[] at = {player.getBlockX(), player.getBlockY(), player.getBlockZ()};
+                if (!grants.consents(p, self, acting, new ua.zentix.almighty.policy.Grants.At(dim, at[0], at[1], at[2]), zones::get,
+                        gm.minds()::openedAt)
+                        || !holdsOwn(player, self, ceiling, agent)
+                        || table.deniedBy(subject, e.kind(), new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, at, at), now) != null) {
+                    all = false;
+                    break;
+                }
+            }
+            out.add(all ? e.withConsent(self) : e);
+        }
+        return out;
+    }
+
+    /**
+     * The self kind a person could consent to for {@code e} (its table entry's {@code self} kind, unless the entry says
+     * {@code consent: false}), or null when none could.
+     */
+    private String selfKind(ua.zentix.almighty.policy.effect.Effect e) {
+        if (e.target() != ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS || !e.parsed() || e.unknownTargets() || e.matched() == null) return null;
+        var match = gm.effects().table().lookup(e.path());
+        if (match == null || !match.entry().consent()
+                || !e.kind().equals(match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS))) return null;
+        String self = match.entry().kind(ua.zentix.almighty.policy.effect.EffectTable.Target.SELF);
+        return self != null && ua.zentix.almighty.policy.Grants.KINDS.contains(self) ? self : null;
+    }
+
+    /** Whether {@code player} may do {@code kind} to themselves through {@code agent}: their own allowance under its ceiling. */
+    private boolean holdsOwn(net.minecraft.server.level.ServerPlayer player, String kind, ua.zentix.almighty.policy.Role ceiling, String agent) {
+        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.min(Nodes.role(player.getUUID()), ceiling);
+        if (role == ua.zentix.almighty.policy.Role.OWNER) return true;
+        var a = allowance(gm.profile(), role, Mc.opLevel(server, player.getGameProfile()), ceiling, 0, player.getUUID(), agent);
+        return a.owner() || a.kinds().contains(kind);
+    }
+
+    /**
+     * WP8: a refusal of an act on other players who could allow it themselves (its self kind is one a person grants)
+     * names them: {@code grant_from} and the plain line say a grant of theirs to this mind would allow it.
+     */
+    private void grantors(RpcException e, java.util.List<ua.zentix.almighty.policy.effect.Effect> list, java.util.Set<String> missing, String mind) {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        for (var x : list) {
+            if (!missing.contains(x.kind()) || selfKind(x) == null) continue;
+            for (var o : x.others().entrySet()) if (server.getPlayerList().getPlayer(o.getKey()) != null) names.add(o.getValue());
+        }
+        if (names.isEmpty()) return;
+        com.google.gson.JsonArray from = new com.google.gson.JsonArray();
+        names.forEach(from::add);
+        e.detail("grant_from", from);
+        com.google.gson.JsonArray who = e.details() != null && e.details().get("who_can_allow") instanceof com.google.gson.JsonArray w ? w : new com.google.gson.JsonArray();
+        com.google.gson.JsonArray merged = new com.google.gson.JsonArray();
+        names.forEach(merged::add);
+        for (var w : who) if (!names.contains(w.getAsString())) merged.add(w);
+        e.detail("who_can_allow", merged);
+        String plain = e.details() != null && e.details().get("plain") instanceof com.google.gson.JsonPrimitive p ? p.getAsString() + " " : "";
+        e.detail("plain", plain + String.join(", ", names) + " can allow it for themselves: their own grant to "
+                + (mind != null ? "mind " + mind : "this game master") + " (a button whose call writes " + ua.zentix.almighty.policy.Grants.DIR + "<name>.json).");
     }
 
     /** What recent calls' commands were decided on, by change: their receipts' facts and the memory's privacy label. */

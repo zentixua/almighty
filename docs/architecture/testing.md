@@ -96,3 +96,11 @@ The unit tests and GameTests behind the promises in the other architecture pages
   probes, check 3's reply before the work ended, check 4's lost lines, wrong player and leaks, check 5's every pending
   line answered and none twice, cost, void runs) and `tests/test_records.py` (what counts as a GM reply, Russian, the
   host log's deliveries and reads, the audit's effects, transcripts, the trial server's policy).
+- Release load gate (`tools/live` `drive.py gate` + `gate.py`, CI job "Нагрузочный тест" on a release only): stub
+  minds on the real host, 10/50/100 bot players and 10 with the host killed, on the release's 1.21.1 jar (VISION: a
+  load test on every release, no lost request, TPS, against the last release). `tests/test_gate.py` checks every rule
+  of the verdict on made-up runs (latency per window, late and lost, answered twice vs. again after a restart, foreign
+  replies, a host not on the stub, TPS, void and kill runs, the baseline comparison, the CLI's exit codes);
+  `mcp/gm/host/test/stub.test.ts` checks the stub's half (one say per person through the mind's MCP, folded lines
+  answered before the turn ends, redelivered named, notes unanswered, a refused say told in the host log, off by
+  default).

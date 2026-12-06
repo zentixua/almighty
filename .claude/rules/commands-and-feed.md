@@ -28,8 +28,9 @@ Details: [feed-and-chat.md](../../docs/architecture/feed-and-chat.md); minds, li
 - An addressed chat line is on two streams: `chat` (as everyone saw it, `addressed: true`) and `player/<p>` (as
   delivered, with agent and ticket). Count player lines on `player/`, never on everything.
 - `say` resolves every audience and renders and checks every text before the first line goes out: a refused delivery
-  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (the profile cache, else the newest
-  `game/join`): GameTest servers have no profile cache.
+  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (the newest `game/join`, else the name
+  resolver when that player has `playerdata/<uuid>.dat`): the resolver alone invents profiles for unknown names
+  (offline mode, a name Mojang knows, 26.x GameTest's mock), and 1.21.1's GameTest server has none.
 - GM commands pass through `CommandEvent` (the streams skip them: only player commands, without private messages)
   and log an INFO line, "GM: /…"; operators receive no chat notification (`shouldInformAdmins` is false).
 - Functions: `CommandFunction.fromLines` + `ExecutionContext.queueInitialFunctionCall`, like `/function`, without

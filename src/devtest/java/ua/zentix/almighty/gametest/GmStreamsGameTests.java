@@ -140,6 +140,45 @@ public final class GmStreamsGameTests {
         h.succeed();
     }
 
+    /**
+     * G69: a player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
+     * world holds their player data, never before: the resolver invents a profile for any name (26.x GameTest's mock
+     * resolver, offline mode, a name Mojang knows). 1.21.1's GameTest server has no resolver: the name stays unknown.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_playerdata")
+    public static void aResolvedNameCountsOnlyWithPlayerData(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "wp1-datonly";
+        String to = "{\"deliveries\": [{\"to\": \"to/" + name + "\", \"text\": \"your plot is ready\"}]}";
+        check(refused404(gm, to), "a resolved name with no player data is unknown");
+        var resolved = ua.zentix.almighty.platform.Mc.cachedProfile(server, name);
+        if (resolved == null) {
+            h.succeed();
+            return;
+        }
+        java.nio.file.Path dat = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR)
+                .resolve(ua.zentix.almighty.platform.Mc.id(resolved) + ".dat");
+        java.nio.file.Files.createDirectories(dat.getParent());
+        java.nio.file.Files.write(dat, new byte[0]);
+        try {
+            JsonObject r = gm.dispatch().invoke(GM, "say", params(to)).join().getAsJsonObject();
+            check(r.getAsJsonArray("deliveries").get(0).getAsJsonObject().get("kept").getAsBoolean(), "kept once it has player data: " + r);
+        } finally {
+            java.nio.file.Files.deleteIfExists(dat);
+        }
+        h.succeed();
+    }
+
+    private static boolean refused404(GmServer gm, String params) throws Exception {
+        try {
+            gm.dispatch().invoke(GM, "say", params(params)).join();
+            return false;
+        } catch (java.util.concurrent.CompletionException e) {
+            return e.getCause() instanceof ua.zentix.almighty.bridge.RpcException x && x.status() == 404;
+        }
+    }
+
     /** C6: {@code to/@a[...]} is read by vanilla's selector parser; it reaches exactly the players it selects. */
     @GameTest(template = "floor", batch = "gm_streams_selector")
     public static void aSelectorPicksItsAudience(GameTestHelper h) throws Exception {

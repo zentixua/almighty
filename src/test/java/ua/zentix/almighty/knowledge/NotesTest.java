@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("8650309a70cb47c85c82ad6d02ddaeb90f327782aecf2b0120e2d46e64917753", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("a810e45ff81da4e49e87afeff33f794a894a3b422af594ddfb3c05cbfffbd642", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -258,7 +258,8 @@ class NotesTest {
         String base = Base.whole();
         Map<String, List<String>> commitments = new java.util.LinkedHashMap<>();
         commitments.put("within rights, act at once without needless questions",
-                List.of("Within the rights, do what is asked at once and fully", "Ask back only"));
+                List.of("Within the rights, do what is asked at once and fully", "Ask back only",
+                        "undo is the safety net,\n  not questions"));
         commitments.put("a refusal says who can allow it", List.of("what you cannot do and who can allow it"));
         commitments.put("no pretending about what was done, undo or costs",
                 List.of("Never pretend", "What undo restores is the server's answer", "rights, changes\n  and costs are never fiction"));

@@ -361,8 +361,15 @@ public final class Gate implements Dispatch.Check {
      */
     public String canAllow(String agent, MindCap cap, String power) {
         Node n = Nodes.node(ua.zentix.almighty.policy.rights.RightsCompiler.NODE + power);
-        return n == null ? null : asks.canAllow(capped(agent, null, cap), n);
+        if (n == null) return null;
+        Rights r = capped(agent, null, cap);
+        // A drop is structural, as a call on it is refused (check): no grant reaches it while this mind lives.
+        if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(n))) return DROPPED;
+        return asks.canAllow(r, n);
     }
+
+    /** {@link #canAllow(String, MindCap, String)} for a power the mind's opener dropped (the refusal's own words). */
+    public static final String DROPPED = "Its opener dropped it: nobody can give it back to this mind (its opener may open another mind without the drop).";
 
     /** As {@link #canAllow(String, MindCap, String)} for a person's own rights through {@code agent} ({@code lacks}). */
     public String canAllowPerson(String agent, UUID person, String power) {

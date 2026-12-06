@@ -64,7 +64,7 @@ class PowersTest {
 
             @Override
             public String canAllow(Gate.MindCap cap, String power) {
-                return "Ann can allow " + power + ".";
+                return cap.drop().contains(power) ? Gate.DROPPED : "Ann can allow " + power + ".";
             }
 
             @Override
@@ -112,7 +112,8 @@ class PowersTest {
         assertEquals(List.of(), strings(opens.get(2).getAsJsonArray("powers")), "a guest's mind holds none");
         // Principle 4: with each power it lacks, who can give it, so the mind's refusal names them.
         assertEquals(0, opens.get(0).getAsJsonObject("allow").size(), "nothing lacking: nothing to allow");
-        assertEquals("{\"web\":\"Ann can allow web.\"}", opens.get(1).getAsJsonObject("allow").toString());
+        assertEquals(Gate.DROPPED, opens.get(1).getAsJsonObject("allow").get("web").getAsString(), "a dropped power: nobody");
+        assertEquals("Ann can allow web.", opens.get(2).getAsJsonObject("allow").get("web").getAsString());
         assertEquals(Set.of("workspace", "web", "engine"), opens.get(2).getAsJsonObject("allow").keySet());
         JsonArray all = m.host().minds();
         assertEquals(List.of("workspace", "engine"), strings(named(all, "kids").getAsJsonArray("powers")));
@@ -128,7 +129,8 @@ class PowersTest {
         List<JsonObject> sets = kind(m, "set");
         assertEquals(1, sets.size());
         assertEquals(List.of("web", "engine"), strings(sets.getFirst().getAsJsonArray("powers")), "a dropped power goes at once");
-        assertEquals(Set.of("workspace"), sets.getFirst().getAsJsonObject("allow").keySet(), "and who can give it back");
+        assertEquals(Set.of("workspace"), sets.getFirst().getAsJsonObject("allow").keySet(), "and that nobody can give it back");
+        assertEquals(Gate.DROPPED, sets.getFirst().getAsJsonObject("allow").get("workspace").getAsString());
         // A rights-table edit: the next poll after the look interval tells the host.
         web.set(false);
         now.addAndGet(Host.POWERS_MS);

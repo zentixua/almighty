@@ -608,6 +608,10 @@ test('a line says which of the mind\'s powers its speaker lacks, and who can all
   await waitFor(() => claude.last('alex')?.seen.length === 2, 'second line');
   assert.equal(claude.last('alex').seen[1].text,
     '[player Alex · via chat · 10:02:15 · delivery d2 · speaker lacks: workspace, web (Ann can allow it.)] and this');
+  bridge.push(line('alex', 'd3', 'or this', { lacks: ['workspace', 'web'], allow: { workspace: 'Ann can allow it.', web: 'Ann or Bob can allow it.' } }));
+  await waitFor(() => claude.last('alex')?.seen.length === 3, 'third line');
+  assert.equal(claude.last('alex').seen[2].text, '[player Alex · via chat · 10:02:15 · delivery d3 · speaker lacks: workspace, web ' +
+    '(workspace: Ann can allow it. web: Ann or Bob can allow it.)] or this', 'different sentences say which power each is for');
   await stopAll();
 });
 

@@ -101,7 +101,7 @@ export function shapeText(s: Shape, work: string): string {
     ? 'You may use the web; each site your box reaches is counted in the server\'s audit, and nothing there is undone.'
     : 'You may use the web; nothing there is undone.';
   const lacks = 'When a line\'s envelope says `speaker lacks: workspace` or `web`, do not use that power for what the ' +
-    'person asks; treat it as you treat `for`, and say who can allow it (the envelope names them).';
+    'person asks; treat it as you treat `for`, and say who can allow it when the envelope names them.';
   if (s.full && s.boxed) {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +

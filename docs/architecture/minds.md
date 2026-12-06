@@ -85,7 +85,8 @@ Powers on the wire (#618): every `open` item and every mind `host.minds` lists c
 moves them (a rights-table edit or reload, a role or permission change of its opener or a capping person), since each
 poll compares them (`Host.powers`); a mind loaded from disk was never told, so the first poll after a restart sends its
 `set` too. Beside `powers` goes `allow: {power: sentence}`, for each power the mind lacks who can give it, the
-last sentence a refused call would carry (`Gate.canAllow`, `OwnerAsks.canAllow`: principle 4, a refusal says who can
+last sentence a refused call would carry (`Gate.canAllow`, `OwnerAsks.canAllow`; a dropped power gets the drop
+refusal's own words, `Gate.DROPPED`: nobody can give it back; principle 4, a refusal says who can
 allow it; the host puts it in the mind's instruction). A person's `line` item carries `lacks?: string[]`: those of the
 mind's `workspace` and `web` the speaking person does not hold themself (`Gate.personHolds`: their own request through
 the host agent), with `allow` for them (`Gate.canAllowPerson`: owners and admins online, never the person), absent when

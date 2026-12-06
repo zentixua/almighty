@@ -191,6 +191,8 @@ class GateTest {
             assertEquals("Artem can allow it.", g.canAllow("gm", guests, "workspace"), "a mind's own power: the owner");
             assertEquals("Artem can allow it.", g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of()), "engine"));
             assertNull(g.canAllow("gm", guests, "nope"));
+            assertEquals(Gate.DROPPED, g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of("web")), "web"),
+                    "a drop is structural: nobody can give it back, as a call on it is refused");
             String who = g.canAllowPerson("gm", guest, "web");
             assertTrue(who.contains("Artem") && who.contains("Carl") && who.endsWith("can allow it."), who);
             assertFalse(g.canAllowPerson("gm", carl, "workspace").contains("Carl"), "never the person themself");

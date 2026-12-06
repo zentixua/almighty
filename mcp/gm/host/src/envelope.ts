@@ -47,8 +47,11 @@ export function deliveryText(d: Delivery, at: Clock): string {
   if (touching) tail += ` · ${touching}`;
   const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];
   if (lacks.length) {
-    const who = [...new Set(lacks.map(p => d.allow?.[p]).filter((x): x is string => !!x))];
-    tail += ` · speaker lacks: ${lacks.join(', ')}${who.length ? ` (${who.join(' ')})` : ''}`;
+    // One sentence when every power has the same; otherwise each says which power it is for.
+    const said = lacks.filter(p => d.allow?.[p]);
+    const same = new Set(said.map(p => d.allow![p])).size === 1;
+    const who = same ? d.allow![said[0]] : said.map(p => `${p}: ${d.allow![p]}`).join(' ');
+    tail += ` · speaker lacks: ${lacks.join(', ')}${said.length ? ` (${who})` : ''}`;
   }
   if (d.redelivered) {
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);

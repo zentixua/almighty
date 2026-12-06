@@ -21,9 +21,10 @@ Almighty has no built-in game modes. A mode is six answers, each one mechanism:
 6. **What belongs together?** A `scope`: open it when the mode is planned; everything made after joins it, so one
    `scope stop` ends it all and `scope undo` takes its changes back.
 
-Consent: a person's own words to the game master ("count me in") or their click on a join button are their consent.
-A button can write their grant (`rights/grants/<name>.json`, the `file` note) so the game may move or change them
-within its zone until they leave (`/gm leave`).
+Joining: a person's own words to the game master ("count me in") or their click on a join button join them. Where the
+rights table lets a game act on a player only with their grant, the button can write it (`rights/grants/<name>.json`,
+the `file` note) so the game may move or change them within its zone until they leave (`/gm leave`); otherwise the
+server's rights decide, and an order from whoever may give it needs no extra yes.
 
 ## Example: a build battle with a judge
 

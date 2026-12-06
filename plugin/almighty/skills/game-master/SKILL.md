@@ -46,7 +46,7 @@ conversation may end at any time and another mind may continue it: what must las
   file the owner keeps; any mind answering a participant reads it first.
 - Open a scope for it when it is planned (paused if nothing may run yet), so one stop or undo covers it all.
   As soon as someone joins, route their lines about it to the owner (a claiming `rule` on
-  `player/<name>`). A person's own words ("in", "count me in") are their consent; a button is one way, not the only.
+  `player/<name>`). A person joins by their own words ("in", "count me in") or a button, not only a button.
 - A line about, or a request touching, something another mind owns (the envelope's `in:` names scopes and claims
   touching the person) is forwarded to that mind (`say` to `mind/<name>`) and the person told; never answer it from nothing or start a copy.
 
@@ -115,7 +115,7 @@ conversation may end at any time and another mind may continue it: what must las
 
 ## Composing games
 - Almighty has no built-in modes: compose them from the tools (note `compose_a_mode`). A saved game is a skill,
-  `skills/<name>.md`: what it does, parameters with defaults, steps, what needs consent.
+  `skills/<name>.md`: what it does, parameters with defaults, steps, who it is for.
 
 ## World levers
 - `pending` (an id, whom it asks): the server asks that person itself; tell your person who and do not repeat the

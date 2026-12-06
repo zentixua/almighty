@@ -65,7 +65,40 @@ class ToolsTest {
                 "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}");
         call("file", "{}", "file", "{\"action\":\"list\"}");
         call("file", "{\"action\":\"search\",\"query\":\"raid\",\"path\":\"skills/\"}", "file", "{\"action\":\"search\",\"path\":\"skills/\",\"query\":\"raid\"}");
-        call("call", "{\"method\":\"ships\",\"params\":{\"name\":\"Grand\"}}", "ships", "{\"name\":\"Grand\"}");
+        call("file", "{\"action\":\"search\",\"query\":\"stone\",\"path\":\"catalog/blocks\",\"offset\":40}", "file",
+                "{\"action\":\"search\",\"path\":\"catalog/blocks\",\"query\":\"stone\",\"offset\":40}");
+    }
+
+    /**
+     * gm-sessions WP7: the levers only call reached keep a home on the 15 tools, each as its own method so the gate
+     * checks that method's rights and friction: a web page under view, a resource pack, a player's role and a lift of
+     * a kind under file paths.
+     */
+    @Test
+    void leversOnceUnderCallHaveAHome() throws Tools.ToolError {
+        call("view", "{\"kind\":\"web\",\"url\":\"https://example.org\"}", "web.read", "{\"url\":\"https://example.org\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"files\\\":{\\\"pack.mcmeta\\\":\\\"{}\\\"},\\\"players\\\":\\\"all\\\"}\"}",
+                "pack", "{\"name\":\"sky\",\"action\":\"add\",\"files\":{\"pack.mcmeta\":\"{}\"},\"players\":\"all\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"\"}", "pack", "{\"name\":\"sky\",\"action\":\"remove\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"packs/\"}", "pack", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"{\\\"role\\\":\\\"builder\\\",\\\"duration\\\":\\\"3h\\\"}\",\"for\":\"Artem\"}",
+                "role", "{\"player\":\"Petya\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"Artem\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"\"}", "role", "{\"player\":\"Petya\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"{\\\"role\\\":\\\"member\\\",\\\"until\\\":\\\"tonight\\\"}\"}",
+                "grant", "{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"tonight\"}");
+        for (String bad : List.of("{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"[1]\"}",
+                "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"evil\\\":1}\"}",
+                "{\"action\":\"write\",\"path\":\"rights/roles/a/b\",\"text\":\"\"}",
+                "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}",
+                "{\"action\":\"history\",\"path\":\"rights/roles/Petya\"}",
+                "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{}\",\"readers\":[\"all\"]}")) {
+            assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);
+        }
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\"}"), "web needs a url");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"web\",\"url\":\"https://x\",\"center\":[0,0]}"));
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"map\",\"center\":[0,0],\"url\":\"https://x\"}"));
+        // An ordinary file under rights/ (the owner's table, grants) stays a file.
+        assertEquals("file", route("file", "{\"action\":\"read\",\"path\":\"rights/grants/alex/bb.json\"}").method());
     }
 
     @Test
@@ -81,7 +114,7 @@ class ToolsTest {
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
                 {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},
-                {"file", "{\"action\":\"search\"}"}, {"call", "{}"}}) {
+                {"file", "{\"action\":\"search\"}"}, {"view", "{\"kind\":\"web\"}"}}) {
             assertThrows(Tools.ToolError.class, () -> route(bad[0], bad[1]), bad[0] + " " + bad[1]);
         }
     }
@@ -92,14 +125,15 @@ class ToolsTest {
         call("say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}");
         call("build", "{\"undo\":3,\"for\":\"t1\"}", "undo", "{\"job\":3,\"for\":\"t1\"}");
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}", "command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}");
-        call("call", "{\"method\":\"changes\",\"params\":{\"limit\":3},\"for\":\"t1\"}", "changes", "{\"limit\":3,\"for\":\"t1\"}");
-        call("call", "{\"method\":\"changes\",\"params\":{\"for\":\"t2\"},\"for\":\"t1\"}", "changes", "{\"for\":\"t2\"}");
+        call("status", "{\"for\":\"t1\"}", "status", "{\"for\":\"t1\"}");
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"for\":5}"));
+        // S6: the tools with effects advertise for and summary; a read-only tool does not (a for given to one still passes).
         for (Profile profile : Profile.values()) {
             for (var e : Tools.list(profile)) {
                 JsonObject t = e.getAsJsonObject();
-                assertTrue(t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("for"), profile + " " + t.get("name") + " lacks for");
-                assertTrue(t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("summary"), profile + " " + t.get("name") + " lacks summary");
+                boolean effects = !Tools.readOnlyTool(t);
+                assertEquals(effects, t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("for"), profile + " " + t.get("name") + " for");
+                assertEquals(effects, t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("summary"), profile + " " + t.get("name") + " summary");
             }
         }
     }
@@ -115,7 +149,8 @@ class ToolsTest {
 
     @Test
     void definitionsCoverTheToolsWithHints() {
-        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "mind", "bot", "file", "call"),
+        // gm-sessions C6: the S6 surface, 15 tools; call is gone (what only it reached is on /rpc or has a home above).
+        assertEquals(Set.of("status", "entities", "command", "say", "script", "rule", "events", "view", "build", "area", "job", "scope", "mind", "bot", "file"),
                 Tools.names());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -137,7 +172,8 @@ class ToolsTest {
                 java.util.Map.entry("events", List.of("{\"after\":1}")),
                 java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
                         "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
-                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
+                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
+                        "{\"kind\":\"web\",\"url\":\"https://example.org\"}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
@@ -148,8 +184,7 @@ class ToolsTest {
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),
                 java.util.Map.entry("scope", List.of("{}", "{\"action\":\"stop\",\"name\":\"war\"}")),
                 java.util.Map.entry("mind", List.of("{}", "{\"action\":\"close\",\"name\":\"judge\"}")),
-                java.util.Map.entry("file", List.of("{}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\"}")),
-                java.util.Map.entry("call", List.of("{\"method\":\"players\"}", "{\"method\":\"give\",\"params\":{\"item\":\"bread\"}}")));
+                java.util.Map.entry("file", List.of("{}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\"}")));
         assertEquals(Tools.names(), samples.keySet(), "a sample for every tool");
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject t = e.getAsJsonObject();
@@ -180,7 +215,8 @@ class ToolsTest {
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"done\":true}"));
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"ok\"}],\"keep_private\":\"prank\"}"),
                 "WP5: privacy is a file's readers");
-        assertThrows(Tools.ToolError.class, () -> route("call", "{\"method\":\"host.poll\"}"), "host.* is the host's, on /rpc");
+        assertThrows(Tools.ToolError.class, () -> route("call", "{\"method\":\"host.poll\"}"), "no call tool: host.* is the host's, on /rpc");
+        for (String name : Tools.names()) assertFalse(name.startsWith("host"), name);
         assertEquals("Alex", route("command", "{\"commands\":[\"time set day\"],\"for\":\"Alex\"}").params().get("for").getAsString());
         for (var t : Tools.list(Profile.FULL)) {
             assertFalse(t.getAsJsonObject().getAsJsonObject("inputSchema").getAsJsonObject("properties").has("lease"), t.toString());

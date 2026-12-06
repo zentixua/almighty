@@ -628,7 +628,8 @@ public final class Rules {
         for (Rule r : ordered) {
             if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), lower) == null) continue;
-            if (person != null && ruleState.released(r.label()).contains(person)) continue;
+            // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
+            if (person != null && r.spec.file() == null && ruleState.released(r.label()).contains(person)) continue;
             out.add(r);
         }
         return out;

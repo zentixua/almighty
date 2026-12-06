@@ -169,7 +169,8 @@ public final class Host {
         if (e != null) {
             o.add("source", e.get("source").deepCopy());
             if (e.has("via")) o.add("via", e.get("via"));
-            if (e.has("touching")) o.add("touching", e.get("touching"));
+            // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
+            if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
             o.addProperty("time", e.get("time").getAsLong());
             String text = e.get("text") instanceof JsonPrimitive t ? t.getAsString()
                     : e.has("component") ? e.get("component").toString() : "";

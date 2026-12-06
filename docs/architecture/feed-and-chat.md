@@ -7,8 +7,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `ua.zentix.almighty.lib.adventure` (`gradle/adventure.gradle`, Shadow; adventure-platform-mod has no 1.21.1 build),
   non-strict with a resolver set per line: below owner only colours, b/i/u, br, hover show_text and open_url, copy and
   `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
-  one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines (a rule's say, filled from players' text) are never
-  parsed; each recipient reads it in their language (`Markup.Line.forPlayer`). Buttons (`ChatActions`): a delivery's
+  one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines are never parsed, except a rule's say to people: its creator's template renders with the creator's rights while each filled field value is escaped (`Declarative.fillText`, `Markup.line` with `rule`; it mints no actions, an untagged line is shown unescaped);
+  each recipient reads it in their language (`Markup.Line.forPlayer`). Buttons (`ChatActions`): a delivery's
   `buttons: [{label, call: {tool, args}, ttl_minutes}]` (C6) and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
   and `<action:undo>`; minted once per line, bound to its recipients (each once) and the sender, `ttl_minutes` (default
   10, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed

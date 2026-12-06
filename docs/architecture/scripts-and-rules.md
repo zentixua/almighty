@@ -63,7 +63,7 @@ actions carry event fields beyond who (a place, a dimension, what they hold; G78
 Declarative rules (`rules/Declarative`, plan 4.12; node `almighty.rules`, builder): `when` (conditions on the
 event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
 bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
-`{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: below owner plain text and no
+`{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
 buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
 a brief past 4000 characters; `speak.reply` below owner; `Minds.noted`); from a rule a person's request made, the

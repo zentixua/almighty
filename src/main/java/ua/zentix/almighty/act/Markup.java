@@ -103,6 +103,17 @@ public final class Markup {
         return new Parser(text, owner, clicks, lang == null ? "en_us" : lang, idFor).parse();
     }
 
+    /** A rule line's escaped field values as written ({@code Declarative.fillText} reversed), for a line not parsed. */
+    static String unescape(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\\' && i + 1 < text.length() && (text.charAt(i + 1) == '<' || text.charAt(i + 1) == '\\')) c = text.charAt(++i);
+            out.append(c);
+        }
+        return out.toString();
+    }
+
     /** Whether the text has anything that looks like a tag (plain text skips the parser and stays exactly as written). */
     public static boolean hasTags(String text) {
         return text.indexOf('<') >= 0 && text.indexOf('>') > text.indexOf('<');
@@ -155,14 +166,15 @@ public final class Markup {
 
     /**
      * {@code say}'s text as a line: plain text unchanged; marked-up text parsed with the speaker's rights, its actions
-     * minted for the line's {@code recipients} and the caller that spoke. Only an agent's own say is parsed: a rule's
-     * line is filled from event fields (a player's chat), and an in-process caller speaks as the owner, so markup there
-     * would turn a player's text into the owner's buttons. A rule's line ({@code rule}) is parsed with its creator's
-     * rights because its event fields were escaped when filled ({@code Declarative.fillText}), so only the creator's
-     * own template carries markup; it mints no actions (a rule's action tag stays literal).
+     * minted for the line's {@code recipients} and the caller that spoke. An agent's own say and a rule's line
+     * ({@code rule}) are parsed; any other in-process caller speaks as the owner, so markup there would turn a player's
+     * text into the owner's buttons. A rule's line is parsed with its creator's rights because its event fields were
+     * escaped when filled ({@code Declarative.fillText}), so only the creator's template carries markup; an untagged one
+     * is shown unescaped; it mints no actions (a rule's action and coords tags stay literal).
      */
     public static Line line(MinecraftServer server, ua.zentix.almighty.bridge.Caller caller, String text, List<UUID> recipients,
                             boolean owner, boolean clicks, boolean rule) {
+        if (rule && !hasTags(text)) return Line.plain(Component.literal(unescape(text)));
         if (!hasTags(text) || (caller.agent() == null && !rule)) return Line.plain(Component.literal(text));
         List<String> ids = new ArrayList<>();
         Function<Spec, String> mint = rule ? spec -> null : spec -> {

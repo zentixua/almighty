@@ -310,9 +310,14 @@ final class Rule {
         JsonArray out = new JsonArray();
         for (JsonElement d : deliveries) {
             JsonObject o = d.getAsJsonObject().deepCopy();
-            o.addProperty("to", Declarative.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true));
+            String to = Declarative.fill(o.get("to").getAsString(), fields == null ? new JsonObject() : fields, true);
+            o.addProperty("to", to);
             if (o.get("text") instanceof com.google.gson.JsonPrimitive t) {
-                o.addProperty("text", Declarative.fillText(t.getAsString(), fields == null ? new JsonObject() : fields));
+                // Escaped for people (Markup.line parses a rule's line there, and shows an untagged one unescaped):
+                // notes to minds and outside streams keep a player's words exactly as written.
+                boolean parsed = to.startsWith("to/");
+                JsonObject f = fields == null ? new JsonObject() : fields;
+                o.addProperty("text", parsed ? Declarative.fillText(t.getAsString(), f) : Declarative.fill(t.getAsString(), f, false));
             }
             out.add(o);
         }

@@ -6,11 +6,12 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`knowledge/Base`), one instruction for every GM and world that outranks the role, norms, notes and players' words;
   a jar resource read from the class path, never from server data (a datapack or mod note at its id is dropped,
   `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; the runner's cached
-  prefix; `NotesTest.basePinned` pins its hash: change it only after a character replay, `tools/replay`). Its core
-  (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the whole base, then the
-  asking agent's role, is the first note `almighty:game_master` (what a harness without the runner reads first); the
-  base alone is `almighty:base` (by id only: the runner's system prompt); the plugin's `game-master` skill is the base
-  alone with a pointer to `almighty:game_master` for the GM's own role (G26). Roles (E7.2,
+  prefix; `NotesTest.basePinned` pins its hash: change it only after the paper measurement and the live one,
+  `tools/live`, ran on it). Its core (the text before the first `## `, under 2,000 characters) is the MCP
+  instructions verbatim; the whole base, then the asking agent's role, is the first note `almighty:game_master` (what
+  a harness without the runner reads first); the base alone is `almighty:base` (by id only: the runner's system
+  prompt); the plugin's `game-master` skill is the base alone with a pointer to `almighty:game_master` for the GM's
+  own role (G26). Roles (E7.2,
   `knowledge/GmRoles`): templates `data/almighty/almighty/roles/{companion,chaos,helper,story,host}.md`, the owner's copy
   for one GM `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin, history and undo through
   the store, empty text: back to the Companion), none: the Companion. The templates are served as one note `almighty:roles`

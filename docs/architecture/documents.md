@@ -111,7 +111,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   grantor, the grantee's root, `owner`; writers: the grantor and `owner`; subject: the grantor). Writing, undoing or
   removing one (`write`, `undo`, the journal's undo through `mayRevert`) needs `FileAccess.mayWriteGrant`: the
   console, an owner, or the grantor's own act (`Who.own`: a ticket the server minted for their click,
-  `Tickets.own`), never a mind on their words; given `readers`/`writers`/`subject` are 400
+  `Tickets.own`), never a mind on their words, not even with their ticket; given `readers`/`writers`/`subject` are 400
   (`GrantsTest.onlyThePersonsOwnClickWritesTheirGrantFiledUnderThem`).
 - **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on

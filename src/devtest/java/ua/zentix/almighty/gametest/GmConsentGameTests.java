@@ -178,16 +178,153 @@ public final class GmConsentGameTests {
             check(ended.status() == 403, "past its end: refused: " + ended.getMessage());
         } finally {
             gm.grants().clock(null);
-            for (ServerPlayer p : them) {
-                for (String g : gm.grants().leaving(p.getUUID(), null)) {
-                    gm.fileTree().call(new ua.zentix.almighty.bridge.Args(params("{\"action\":\"purge\",\"path\":\"%s\"}", g)),
-                            ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
-                }
-            }
+            purgeGrants(gm, them);
             if (gm.minds().close(JUDGE, "test") && gm.scopes().exists("mind:" + JUDGE)) gm.scopes().stop("mind:" + JUDGE, null, "test", false);
             gm.policies().set(before);
             for (ServerPlayer p : them) server.getPlayerList().remove(p);
             if (outsider != null) server.getPlayerList().remove(outsider);
+        }
+        h.succeed();
+    }
+
+    private static void purgeGrants(GmServer gm, List<ServerPlayer> them) throws RpcException {
+        for (ServerPlayer p : them) {
+            for (String g : gm.grants().leaving(p.getUUID(), null)) {
+                gm.fileTree().call(new ua.zentix.almighty.bridge.Args(params("{\"action\":\"purge\",\"path\":\"%s\"}", g)),
+                        ua.zentix.almighty.documents.FileAccess.Who.SERVER).join();
+            }
+        }
+    }
+
+    /** The lines the host is handed for {@code mind} so far. */
+    private static List<JsonObject> lines(GmServer gm, String mind) {
+        List<JsonObject> out = new java.util.ArrayList<>();
+        JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", params("{\"wait\":0}"))).getAsJsonObject();
+        for (JsonElement e : r.getAsJsonArray("items")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("kind").getAsString().equals("line") && o.get("mind").getAsString().equals(mind)) out.add(o);
+        }
+        return out;
+    }
+
+    private static void say(GmServer gm, ServerPlayer p, String text) {
+        check(gm.inbox().gm(p, text, "gm", () -> {}), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
+    }
+
+    /**
+     * A person's join is their consent to the game hearing them (the rule and file tool descriptions, the base's "one
+     * owner"): a builder starts a game, so its owner is the builder's companion acting for them (rules, but no
+     * observe.lines, an admin's). It takes the lines of members who joined by their click on a join button (the game's,
+     * or one their own companion offers when they ask in words; words never write a grant, not even on their ticket),
+     * and of nobody else (403 naming the person who can allow it). /gm leave ends it at their next line, and a ticket
+     * from before the leave cannot write it back; their take-back (/gm who release) outlasts a renewed join; stopping
+     * the game's scope removes its claims.
+     */
+    @GameTest(template = "floor", batch = "gm_consent_join", timeoutTicks = 200)
+    public static void aGameHearsTheMembersWhoJoinedItUntilTheyLeave(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        List<ServerPlayer> them = new java.util.ArrayList<>();
+        UUID bossId = UUID.randomUUID();
+        String host = ua.zentix.almighty.mind.Minds.companionName("jn_boss");
+        String companionA = ua.zentix.almighty.mind.Minds.companionName("jn_a"), companionB = ua.zentix.almighty.mind.Minds.companionName("jn_b");
+        Caller game = GM.withMind(host);
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]\n"
+                    + "[agents.gm]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+            ServerPlayer boss = player(h, "jn_boss", bossId), a = player(h, "jn_a", UUID.randomUUID()), b = player(h, "jn_b", UUID.randomUUID());
+            them.addAll(List.of(boss, a, b));
+            check(gm.roles().set(bossId, "jn_boss", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test") == null, "jn_boss is a builder");
+            Nodes.refresh(server);
+            String claimA = "{\"on\":\"player/jn_a\",\"name\":\"jn-a\",\"claim\":true,\"priority\":10,\"for\":\"jn_boss\",\"then\":[{\"deliver\":\"mind/" + host + "\"}]}";
+            String claimB = "{\"on\":\"player/jn_b\",\"name\":\"jn-b\",\"claim\":true,\"priority\":10,\"for\":\"jn_boss\",\"then\":[{\"deliver\":\"mind/" + host + "\"}]}";
+
+            // The builder starts the game: their own companion owns it and acts for them.
+            say(gm, boss, "start a game, I host it");
+            check(lines(gm, host).size() == 1, "the builder's line reached their companion: " + lines(gm, host));
+
+            // Not joined: the game may not take a member's lines, and the refusal names the member first.
+            RpcException early = refused(as(gm, game, "rule.add", params(claimA)), "a claim before the join");
+            check(early.status() == 403 && early.details().get("grant_from") != null && early.details().get("grant_from").toString().contains("jn_a")
+                            && early.details().getAsJsonArray("who_can_allow").get(0).getAsString().equals("jn_a"),
+                    "refused, naming jn_a first: " + early.getMessage() + " " + early.details());
+
+            // jn_a asks in words: their companion may not write a grant on their line's ticket, but offers them a join button.
+            say(gm, a, "I want to join the game");
+            check(lines(gm, companionA).size() == 1, "the line went to jn_a's companion: " + lines(gm, companionA));
+            String grantA = "{\"action\":\"write\",\"path\":\"rights/grants/game.json\",\"for\":\"jn_a\","
+                    + "\"text\":\"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}";
+            RpcException words = refused(as(gm, GM.withMind(companionA), "file", params(grantA)), "a grant on words");
+            check(words.status() == 403, "words never write a grant: " + words.getMessage());
+            String joinA = "{\"for\": \"jn_a\", \"deliveries\": [{\"to\": \"to/jn_a\", \"text\": \"Join the game?\", \"buttons\": [{\"label\": \"Join\","
+                    + " \"call\": {\"tool\": \"file\", \"args\": {\"action\": \"write\", \"path\": \"rights/grants/game.json\", \"text\":"
+                    + " \"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}}}]}]}";
+            GmGameTests.now(as(gm, GM.withMind(companionA), "say", params(joinA)));
+            server.getCommands().performPrefixedCommand(a.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(a.getUUID()).size() == 1, "jn_a's click wrote their grant: " + gm.grants().all().keySet());
+
+            GmGameTests.now(as(gm, game, "rule.add", params(claimA)));
+            say(gm, a, "I am at the gate");
+            List<JsonObject> heard = lines(gm, host);
+            check(heard.size() == 2 && heard.get(1).get("text").getAsString().equals("I am at the gate"), "the game heard jn_a: " + heard);
+            check(lines(gm, companionA).size() == 1, "jn_a's companion got nothing more");
+            check(gm.minds().serves(host, a.getUUID()), "with jn_a's ticket: the game acts for them");
+
+            // jn_b joins by the game's button: their click writes their grant.
+            RpcException early2 = refused(as(gm, game, "rule.add", params(claimB)), "jn_b not joined yet");
+            check(early2.status() == 403, "jn_b not joined: " + early2.getMessage());
+            String join = "{\"for\": \"jn_boss\", \"deliveries\": [{\"to\": \"to/jn_b\", \"text\": \"The game starts: join?\", \"buttons\": [{\"label\": \"Join\","
+                    + " \"call\": {\"tool\": \"file\", \"args\": {\"action\": \"write\", \"path\": \"rights/grants/game.json\", \"text\":"
+                    + " \"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}}}]}]}";
+            GmGameTests.now(as(gm, game, "say", params(join)));
+            server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(b.getUUID()).size() == 1, "jn_b's click wrote their grant: " + gm.grants().all().keySet());
+            GmGameTests.now(as(gm, game, "rule.add", params(claimB)));
+            say(gm, b, "ready");
+            check(lines(gm, host).size() == 3 && lines(gm, host).get(2).get("text").getAsString().equals("ready"), "the game heard jn_b: " + lines(gm, host));
+
+            // jn_a leaves: their next line goes back to their companion; jn_b stays in the game.
+            server.getCommands().performPrefixedCommand(a.createCommandSourceStack(), "gm leave " + host);
+            check(gm.grants().of(a.getUUID()).isEmpty(), "leaving removed jn_a's grant");
+            // The game still holds jn_a's ticket from their last line: it cannot write their join back.
+            RpcException back = refused(as(gm, game, "file", params(grantA)), "a join written back with an old ticket");
+            check(back.status() == 403 && gm.grants().of(a.getUUID()).isEmpty(), "a leave is final: " + back.getMessage());
+            say(gm, a, "I left");
+            check(lines(gm, host).size() == 3, "the game no longer hears jn_a: " + lines(gm, host));
+            check(lines(gm, companionA).size() == 2, "jn_a's companion hears them again: " + lines(gm, companionA));
+            say(gm, b, "still here");
+            check(lines(gm, host).size() == 4, "jn_b's lines still go to the game: " + lines(gm, host));
+
+            // jn_b takes their lines back from the game's claim but stays joined: renewing the join does not override that.
+            check(gm.rules().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
+            GmGameTests.now(as(gm, game, "say", params(join)));
+            server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(b.getUUID()).size() == 1, "jn_b's grant renewed: " + gm.grants().all().keySet());
+            say(gm, b, "my own again");
+            check(lines(gm, host).size() == 4 && lines(gm, companionB).size() == 1, "the take-back holds: " + lines(gm, companionB));
+
+            // The game stops: its scope's claims go with it, and jn_b's lines go to their own companion.
+            gm.scopes().stop("mind:" + host, null, "test", false);
+            check(!gm.rules().describe().toString().contains("\"jn-b\""), "the stop removed the game's claim: " + gm.rules().describe());
+            say(gm, b, "the game ended?");
+            check(lines(gm, host).size() == 4, "the game hears nothing more");
+            check(gm.minds().isLive(companionB) && lines(gm, companionB).size() == 2, "jn_b's companion took the line: " + lines(gm, companionB));
+        } finally {
+            for (String r : List.of("jn-a", "jn-b")) {
+                try {
+                    gm.dispatch().invoke(GM, "rule.remove", params("{\"name\":\"%s\"}", r));
+                } catch (RpcException | RuntimeException ignored) {
+                    // Not there.
+                }
+            }
+            purgeGrants(gm, them);
+            for (String m : List.of(host, companionA, companionB)) {
+                if (gm.minds().close(m, "test") && gm.scopes().exists("mind:" + m)) gm.scopes().stop("mind:" + m, null, "test", false);
+            }
+            gm.roles().set(bossId, "jn_boss", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            for (ServerPlayer p : them) server.getPlayerList().remove(p);
         }
         h.succeed();
     }

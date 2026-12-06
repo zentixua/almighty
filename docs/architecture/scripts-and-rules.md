@@ -44,7 +44,9 @@ so the owner overrides or (with a file `{"rules": []}`) turns off the default ro
 again when the data or the folder changes (checked every 20 ticks), are the owner's, never saved in `rules.json`.
 Nobody takes the line: the person hears why in their language (`almighty.gm.nobody.route|host|mind|error`): no rule
 claims it, no host is connected (`RuleActions.hostPresent`), the companion cannot be opened, or the rule failed.
-`/gm who` lists the claims on a player's lines with a [Take back] button (`/gm who release <rule>`: the person's
+Who may claim: the creator for their own lines, one person's lines while that person's live `lines` grant reaches
+the creator (their join, [policy-gate](policy-gate.md#consent-grants); held at each line, `Rule.claimHeld`), anyone's
+with `observe.lines`. `/gm who` lists the claims on a player's lines with a [Take back] button (`/gm who release <rule>`: the person's
 release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (WP8's `Grants.onLeave`) releases
 the claims of every rule made in that scope or below (`Rules.left`, idempotent). `rule list` shows the caller's rules
 and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `GmClaimGameTests`.

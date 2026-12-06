@@ -63,6 +63,14 @@ final class RuleState {
         if (released.computeIfAbsent(rule, k -> new LinkedHashSet<>()).add(person)) save();
     }
 
+    /** The person joined again: the rule may take their lines again. */
+    void unrelease(String rule, UUID person) {
+        Set<UUID> people = released.get(rule);
+        if (people == null || !people.remove(person)) return;
+        if (people.isEmpty()) released.remove(rule);
+        save();
+    }
+
     /** A rule gone for good (removed, ended): its state goes too. */
     void forget(String rule) {
         boolean changed = next.remove(rule) != null;

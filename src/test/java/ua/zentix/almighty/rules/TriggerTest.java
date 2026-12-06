@@ -142,6 +142,65 @@ class TriggerTest {
         }
     }
 
+    /**
+     * A person's join lets a game take their lines (the rule tool's description: a claim on one person's lines stands
+     * on their live lines grant when its creator lacks observe.lines): the claim takes their lines only while the grant
+     * lives, without turning off between; a leave lets go, and a new join takes them again. A claim on everyone's lines
+     * still needs the right.
+     */
+    @Test
+    void aClaimOnAJoinersLinesHoldsWhileTheirGrantLives() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean joined = new java.util.concurrent.atomic.AtomicBoolean(true);
+        Guard builder = new Guard() {
+            public String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node) {
+                return node == ua.zentix.almighty.policy.Node.OBSERVE_LINES ? "no observe.lines" : null;
+            }
+
+            public String cancel(Declarative.Creator c, Object event) {
+                return null;
+            }
+
+            public void say(Declarative.Creator c, String rule, com.google.gson.JsonArray deliveries) {}
+
+            public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
+
+            @Override
+            public boolean linesGranted(Declarative.Creator c, String person) {
+                return joined.get() && person.equals("alex") && "mind:host".equals(c.scope());
+            }
+
+            public boolean owner(Declarative.Creator c) {
+                return false;
+            }
+        };
+        Rules rules = new Rules(null, null, new Streams(), new java.util.HashMap<>(), null);
+        rules.guard(builder, () -> NOW);
+        try {
+            Declarative.Creator host = new Declarative.Creator("gm", null, null, "mind:host");
+            rules.add(Rules.parse(new Args(event("{\"on\":\"player/alex\",\"name\":\"join-alex\",\"claim\":true,\"persist\":false,"
+                    + "\"then\":[{\"deliver\":\"mind/host\"}]}")), host, false, NOW));
+            UUID alex = UUID.randomUUID();
+            JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\"}");
+            assertEquals("host", rules.target("player/alex", line, alex), "joined: the game takes Alex's lines");
+            assertEquals(1, rules.claiming(alex, "alex").size(), "and /gm who lists it");
+            joined.set(false);
+            assertNull(rules.target("player/alex", line, alex), "the grant ended: the claim lets go at the next line");
+            assertTrue(rules.claiming(alex, "alex").isEmpty(), "and /gm who no longer lists it");
+            assertTrue(rules.describe().toString().contains("join-alex") && !rules.describe().toString().contains("\"state\":\"off\""),
+                    "the rule stays on for a join again: " + rules.describe());
+            joined.set(true);
+            assertEquals("host", rules.target("player/alex", line, alex), "joined again");
+            assertTrue(rules.release("join-alex", alex, "alex"));
+            assertNull(rules.target("player/alex", line, alex), "taken back");
+            assertEquals(0, rules.joined(alex, "alex", c -> "mind:other".equals(c.scope())), "a join of another game undoes nothing here");
+            assertNull(rules.target("player/alex", line, alex), "still taken back");
+            assertEquals(1, rules.joined(alex, "alex", c -> "mind:host".equals(c.scope())), "a new join undoes the taking back of the claims it reaches");
+            assertEquals("host", rules.target("player/alex", line, alex));
+        } finally {
+            rules.stop();
+        }
+    }
+
     /** G78 with streams: a glob that reaches game/ or chat, or others' lines, carries players' places (observe.players). */
     @Test
     void whichTriggersCarryPlaces() throws Exception {

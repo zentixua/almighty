@@ -632,9 +632,31 @@ public final class Rules {
             if (Trigger.bind(s.pattern(), lower) == null) continue;
             // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
             if (person != null && r.spec.file() == null && ruleState.released(r.label()).contains(person)) continue;
+            // A claim that stands on the person's join holds only while their lines grant lives.
+            if (!r.claimHeld()) continue;
             out.add(r);
         }
         return out;
+    }
+
+    /**
+     * A person joined again (a new {@code lines} grant, their own click): the claims on their lines that this grant
+     * reaches ({@code covers}: its creator acts where the new grant's grantee is) take them again if they had taken
+     * their lines back from them ({@link #release}, {@link #left}), so a leave and a new join of the same game hears them
+     * again; a join of another game never undoes a take-back from this one. Returns how many. Server thread.
+     */
+    public int joined(UUID person, String name, java.util.function.Predicate<Declarative.Creator> covers) {
+        if (person == null || name == null) return 0;
+        String stream = "player/" + name.toLowerCase(java.util.Locale.ROOT);
+        int n = 0;
+        for (Rule r : ordered) {
+            if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (Trigger.bind(s.pattern(), stream) == null || !ruleState.released(r.label()).contains(person)) continue;
+            if (!r.byGrant || !covers.test(r.spec.creator())) continue;
+            ruleState.unrelease(r.label(), person);
+            n++;
+        }
+        return n;
     }
 
     /** The fields a rule on a stream sees: the event (a copy), the pattern's bindings, and {@code from} on a person's line. */

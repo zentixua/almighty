@@ -659,17 +659,12 @@ public final class GmServer {
     }
 
     /**
-     * A player this server has seen, by name or by id (the other null): the game's profile cache, else the newest
-     * kept {@code game/join} (a server without a profile cache, as GameTest's). Null for someone never seen.
+     * A player this server has seen, by name or by id (the other null): the newest kept {@code game/join}, else the
+     * game's name resolver when the player it names has data in this world. The resolver alone is not proof: on a
+     * real server it looks an unknown name up (or makes an offline profile for it), and GameTest's 26.x resolver
+     * answers every name. Null for someone never seen.
      */
     public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
-        com.mojang.authlib.GameProfile cached = null;
-        if (name != null) cached = Mc.cachedProfile(server, name);
-        else {
-            String n = Mc.cachedName(server, id);
-            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
-        }
-        if (cached != null) return cached;
         List<JsonObject> joins = streams.stream("game/join", 0);
         for (int i = joins.size() - 1; i >= 0; i--) {
             JsonObject j = joins.get(i);
@@ -678,7 +673,19 @@ public final class GmServer {
             if (n == null || u == null) continue;
             if (name != null ? n.equalsIgnoreCase(name) : u.equals(id.toString())) return new com.mojang.authlib.GameProfile(java.util.UUID.fromString(u), n);
         }
-        return null;
+        com.mojang.authlib.GameProfile cached = null;
+        if (name != null) cached = Mc.cachedProfile(server, name);
+        else {
+            String n = Mc.cachedName(server, id);
+            if (n != null) cached = new com.mojang.authlib.GameProfile(id, n);
+        }
+        return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
+    }
+
+    /** Whether this world keeps data for the player (vanilla writes it at every leave and save). */
+    private boolean hasPlayerData(java.util.UUID id) {
+        return java.nio.file.Files.exists(server.getWorldPath(net.minecraft.world.level.storage.LevelResource.PLAYER_DATA_DIR)
+                .resolve(id + ".dat"));
     }
 
     /**

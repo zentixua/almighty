@@ -54,16 +54,6 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 - **Memory**: check `free -g`; each live Claude Code process is about 200-250 MB. Never `pkill -f`/`pgrep -f` a pattern
   from a shell (it matches that shell): stop the server with `server.py stop`, the host is the driver's child.
 
-## Whose account the minds spend
-
-A live run's minds spend the account of the agent session that runs the driver, and nothing else. Claude Code strips
-`CLAUDE_CODE_OAUTH_TOKEN` from its tools' subprocesses, and a `claude` process without a credential falls back to
-whatever account is logged in on the machine. So `HostProc` takes the token from the nearest ancestor process that has
-it (`common.executor_token`), passes it to the host (dropping `ANTHROPIC_API_KEY` and the other credentials that
-would outrank it), and refuses to start a real-model host when none is found (fail closed; stub runs need none).
-While the host runs, every mind process is checked every 2 s (`/proc/<pid>/environ`): one without the token ends the
-host at once and is counted in `host/auth.jsonl` (counts only, never the token), and `score.py valid` voids that run.
-
 ## The checks
 
 | Check | Command | Rubric | What it measures |

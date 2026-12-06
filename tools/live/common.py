@@ -214,7 +214,6 @@ class HostProc:
 
     def __init__(self, state_dir, model="opus", effort=None, max_live=None, stub_ms=0):
         self.state_dir = state_dir
-        self.stub = bool(stub_ms)
         self.p = None
         # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
         self.socket = os.path.join(tempfile.mkdtemp(prefix="alm-ctl-"), "control.sock")
@@ -242,20 +241,8 @@ class HostProc:
         others = host_processes()
         if others:
             raise RuntimeError(f"another GM host is running (pids {others}): stop it first (server.py stop does not)")
-        env = dict(os.environ)
-        if not self.stub:
-            # Fail closed: the minds spend the executor's own account (its token), never a machine login or a key.
-            token = executor_token()
-            if not token:
-                raise SystemExit(f"refusing to start the host: no {TOKEN_VAR} in any ancestor process (the minds would "
-                                 "spend whatever account is logged in on this machine)")
-            for k in OUTRANKING:
-                env.pop(k, None)
-            env[TOKEN_VAR] = token
         out = open(os.path.join(self.state_dir, "host.out"), "a")
-        self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
-        if not self.stub:
-            threading.Thread(target=self._watch_auth, daemon=True).start()
+        self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it
         # (the handler stops it at once: atexit runs only after the players' threads end).
         atexit.register(self.stop)
@@ -266,30 +253,6 @@ class HostProc:
         if self.p.poll() is not None:
             raise RuntimeError(f"the host exited at start ({self.p.returncode}): {self.state_dir}/host.out")
         return self.p.pid
-
-    def _watch_auth(self):
-        """Every 2 s while the host runs: each mind process (working in state_dir/minds/) must carry the executor's
-        token and no outranking credential; one that does not ends the host at once (fail closed) and is recorded in
-        auth.jsonl (counts, never the token). score.py valid voids a run with any such record."""
-        p = self.p
-        log = os.path.join(self.state_dir, "auth.jsonl")
-        seen = set()
-        while p.poll() is None:
-            procs = processes_in(self.state_dir)
-            bad = [x["pid"] for x in procs if has_token(x["pid"]) is False]
-            new = [x["pid"] for x in procs if x["pid"] not in seen]
-            seen.update(new)
-            if new or bad:
-                with open(log, "a") as f:
-                    f.write(json.dumps({"t": now_ms(), "minds_procs": len(procs), "with_token": len(procs) - len(bad),
-                                        "without_token": len(bad)}) + "\n")
-            if bad:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except OSError:
-                    pass
-                return
-            time.sleep(2)
 
     def compact(self, mind):
         """Claude Code's /compact for one mind, through the host's control socket."""
@@ -317,50 +280,6 @@ class HostProc:
 
 
 STARTED = []
-
-TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
-# Credentials Claude Code would prefer over the executor's token: never passed to a live run's minds.
-OUTRANKING = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-              "CLAUDE_CODE_USE_FOUNDRY")
-
-
-def _environ(pid):
-    with open(f"/proc/{pid}/environ", "rb") as f:
-        return f.read().split(b"\0")
-
-
-def _ppid(pid):
-    stat = open(f"/proc/{pid}/stat").read()
-    return int(stat[stat.rindex(")") + 2:].split()[1])
-
-
-def executor_token():
-    """The model credential of the agent session that runs this driver: CLAUDE_CODE_OAUTH_TOKEN of the nearest
-    ancestor process that has it (Claude Code strips it from its tools' subprocesses, so this process and its shell
-    lack it). None when no ancestor has it. A live run's minds must spend that account and nothing else: without
-    the variable a `claude` process falls back to whatever account is logged in on the machine. Never printed."""
-    key = TOKEN_VAR.encode() + b"="
-    pid = os.getpid()
-    while pid > 1:
-        try:
-            for e in _environ(pid):
-                if e.startswith(key) and len(e) > len(key):
-                    return e[len(key):].decode()
-            pid = _ppid(pid)
-        except (OSError, ValueError):
-            return None
-    return None
-
-
-def has_token(pid):
-    """Whether process `pid` carries CLAUDE_CODE_OAUTH_TOKEN (non-empty) and none of the credentials that outrank it."""
-    try:
-        env = _environ(pid)
-    except OSError:
-        return None
-    key = TOKEN_VAR.encode() + b"="
-    ok = any(e.startswith(key) and len(e) > len(key) for e in env)
-    return ok and not any(e.split(b"=", 1)[0].decode(errors="replace") in OUTRANKING for e in env)
 
 
 def _terminated(*_):

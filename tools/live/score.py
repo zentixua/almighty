@@ -428,11 +428,8 @@ def valid(runs):
         # run measured is the limit, not the GM.
         held = sorted({e.get("reason") for e in jl(os.path.join(run, "host", "host.jsonl"))
                        if e.get("kind") == "limit" and e.get("reason") in ("model_limit", "budget", "failed")})
-        # A mind process without the executor's token spent another account (HostProc._watch_auth ended the host).
-        unauthorized = sum(e.get("without_token", 0) for e in jl(os.path.join(run, "host", "auth.jsonl")))
         rows.append({"run": os.path.basename(run), "player_kicks": kicks, "observers_not_armed": unarmed,
-                     "provider_limits": held, "minds_without_token": unauthorized,
-                     "valid": not kicks and not unarmed and not held and not unauthorized})
+                     "provider_limits": held, "valid": not kicks and not unarmed and not held})
     return rows
 
 

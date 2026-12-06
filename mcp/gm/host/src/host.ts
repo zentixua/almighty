@@ -13,7 +13,7 @@ import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
-import { Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
+import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
@@ -666,8 +666,13 @@ export class Host implements MindEvents {
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
+    // The turn's last text goes with the ack of the one person's line it read: the mod says it to that person when the
+    // turn said and did nothing for them (a reply written as text, not `say`), so a line never ends in silence. A turn
+    // that read several lines names no addressee, and an interrupted one has no text: no reply (the mod tells them).
+    const lines = consumed.filter(p => p.kind === 'delivery' && !isNote(p));
+    const reply = lines.length === 1 && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
-      if (p.kind === 'delivery') this.ack(m.name, p.id);
+      if (p.kind === 'delivery') this.ack(m.name, p.id, lines[0] === p ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else if (p.kind === 'notice') st.lost = [];
     }
@@ -763,9 +768,9 @@ export class Host implements MindEvents {
 
   // ---- calls to the mod ------------------------------------------------------------------------------------------
 
-  private ack(mind: string, delivery: string) {
+  private ack(mind: string, delivery: string, reply?: string) {
     this.remember(`${mind}/${delivery}`);
-    this.call('ack', () => this.api.ack(mind, delivery));
+    this.call('ack', () => this.api.ack(mind, delivery, reply));
   }
 
   private remember(key: string) {

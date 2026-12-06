@@ -74,6 +74,9 @@ public final class Minds {
         /** The person's line reached no mind that will read it (closed): never silent, they are told. */
         default void unheard(UUID person) {}
 
+        /** The turn that read the person's line ended with nothing said or done for them, and no reply could go: they are told. */
+        default void unanswered(UUID person) {}
+
         /** A hold or limit changed: status lines may show another place in line. */
         default void limits() {}
     }
@@ -671,6 +674,16 @@ public final class Minds {
             if (d == null || d.effects.size() >= MAX_EFFECTS) return;
             d.effects.add(what);
             saveSoon();
+        }
+    }
+
+    /** A {@code say} of {@code mind} reached these people: their unacked lines to it are answered ({@link Host#ack}). */
+    public void spoke(String mind, java.util.Collection<UUID> people) {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            if (m == null) return;
+            for (Mind.Delivery d : m.inbox.values())
+                if (d.person != null && "line".equals(d.kind) && people.contains(d.person)) d.spokenTo = true;
         }
     }
 

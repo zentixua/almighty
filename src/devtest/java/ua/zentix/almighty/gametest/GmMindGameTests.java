@@ -186,6 +186,52 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
+    /**
+     * C5 (#618): a turn that read a person's line and said and did nothing for them (its answer written as text, not
+     * {@code say}) still answers them: the ack's {@code reply} goes to the person as the mind's own {@code say}. A
+     * line the mind did answer gets no second reply.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_reply", timeoutTicks = 200)
+    public static void aTurnsTextReachesAPersonItLeftUnanswered(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "mt-reply", UUID.randomUUID());
+        String name = Minds.companionName("mt-reply");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        long from = gm.streams().last();
+        Runnable cleanup = () -> {
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        };
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(gm.inbox().gm(alex, "op me", "gm", () -> {}), "the first line was accepted");
+            String first = items(gm, name, "line").getFirst().get("delivery").getAsString();
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"I can't op you <b>here</b>.\"}", name, first));
+            check(gm.inbox().gm(alex, "build a hut", "gm", () -> {}), "the second line was accepted");
+            String second = items(gm, name, "line").getFirst().get("delivery").getAsString();
+            GmGameTests.now(as(gm, GM.withMind(name), "say", "{\"deliveries\":[{\"to\":\"to/mt-reply\",\"text\":\"On it.\"}],\"for\":\"mt-reply\"}"));
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\",\"reply\":\"Built it.\"}", name, second));
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    List<String> said = gm.streams().stream("to/mt-reply", from).stream()
+                            .filter(e -> e.has("text")).map(e -> e.get("text").getAsString()).toList();
+                    // Plain text: markup in the reply is not read.
+                    if (!said.contains("I can't op you <b>here</b>.") || !said.contains("On it."))
+                        throw new GameTestAssertException("the unanswered line got the turn's text, the answered one its say: " + said);
+                    if (said.stream().anyMatch(s -> s.contains("Built it.")))
+                        throw new GameTestAssertException("an answered line got a second reply: " + said);
+                    if (gm.minds().host().waiting(alex.getUUID()) != null) throw new GameTestAssertException("nothing waits");
+                })
+                .thenExecute(cleanup)
+                .thenSucceed();
+    }
+
     /** C5: a stop that reaches a mind is a stop item for its host; the scope's fence holds until host.stopped confirms it. */
     @GameTest(template = "floor", batch = "gm_mind_stop")
     public static void aStopIsAStopItemAndFencesUntilConfirmed(GameTestHelper h) throws Exception {

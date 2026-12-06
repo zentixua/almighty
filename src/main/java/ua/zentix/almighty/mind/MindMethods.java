@@ -100,7 +100,10 @@ public final class MindMethods {
         });
         m.put("host.ack", a -> {
             hostOnly(gm, a);
-            host.ack(a.string("mind"), a.string("delivery"));
+            String mind = a.string("mind");
+            String reply = a.string("reply", null);
+            Host.Unanswered silent = host.ack(mind, a.string("delivery"));
+            if (silent != null) reply(gm, a.caller().withMind(mind), silent, reply);
             return ok();
         });
         m.put("host.report", a -> {
@@ -199,6 +202,40 @@ public final class MindMethods {
         JsonObject o = new JsonObject();
         o.addProperty("ok", true);
         return CompletableFuture.completedFuture(o);
+    }
+
+    /** The longest reply {@code host.ack} passes on (characters; a longer one is cut with an ellipsis). */
+    static final int MAX_REPLY = 2000;
+
+    /**
+     * A person's line its turn left with nothing said or done for them: the turn's last text (the host's {@code reply})
+     * goes to that person as the mind's own {@code say} {@code for} them, through {@code Dispatch.invoke} like any call
+     * of the mind (rights, deny list, pause, journal, audit), as plain text (a component: no markup is read). With no
+     * reply, or one the gate refuses, the person is told the mind finished without answering: never silent.
+     */
+    static void reply(GmServer gm, Caller mind, Host.Unanswered to, String reply) {
+        Host host = gm.minds().host();
+        if (reply == null || reply.isBlank()) {
+            host.answered(to.person(), false);
+            return;
+        }
+        String text = reply.strip();
+        if (text.length() > MAX_REPLY) text = text.substring(0, MAX_REPLY - 1) + "…";
+        JsonObject component = new JsonObject();
+        component.addProperty("text", text);
+        JsonObject line = new JsonObject();
+        line.addProperty("to", "to/" + to.name());
+        line.add("component", component);
+        JsonArray deliveries = new JsonArray();
+        deliveries.add(line);
+        JsonObject params = new JsonObject();
+        params.addProperty("for", to.name());
+        params.add("deliveries", deliveries);
+        try {
+            gm.dispatch().invoke(mind, "say", params).whenComplete((v, e) -> host.answered(to.person(), e == null));
+        } catch (RpcException e) {
+            host.answered(to.person(), false);
+        }
     }
 
     /** The host protocol is the host agent's: a mind's token or any other agent is refused (in-process calls pass). */

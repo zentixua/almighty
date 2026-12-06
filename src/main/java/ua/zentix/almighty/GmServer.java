@@ -308,7 +308,11 @@ public final class GmServer {
                 (caller, method, params) -> {
                     // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
                     if (!Api.readOnly(method, params) && !FENCE_ALLOWS.contains(method) && scopes.fenced(caller)) {
-                        throw ua.zentix.almighty.scope.Scopes.refusal(scopes.fencedAt(scopes.acting(caller)));
+                        String at = scopes.fencedAt(scopes.acting(caller));
+                        // The one short reply to the person who stopped it (no buttons): live check 6 saw it refused.
+                        if (!("say".equals(method) && ua.zentix.almighty.act.Deliveries.onlyTo(params, scopes.stopper(at)))) {
+                            throw ua.zentix.almighty.scope.Scopes.refusal(at);
+                        }
                     }
                 },
                 gate),
@@ -586,7 +590,8 @@ public final class GmServer {
     static String stopText(String path, String by, JsonObject removed) {
         StringBuilder out = new StringBuilder("Scope ").append(path).append(" was stopped");
         if (by != null) out.append(" by ").append(by);
-        out.append(": nothing more happens in it (new calls with effects there are refused until this stop is read).");
+        out.append(": nothing more happens in it (new calls with effects there are refused until this stop is read; a short"
+                + " reply to whoever stopped it still goes).");
         if (removed.isEmpty()) return out.append(" Nothing was running in it.").toString();
         out.append(" Turned off:");
         for (var e : removed.entrySet()) {

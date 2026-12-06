@@ -258,6 +258,19 @@ public final class Scopes {
         return false;
     }
 
+    /**
+     * The person whose own stop fenced {@code path} (or a scope above it), or null when an agent, the owner's console or
+     * a timer stopped it. The stopped work's one short reply to them still goes through the fence (gm-sessions C2: a stop
+     * gets one human line), nothing else.
+     */
+    public synchronized String stopper(String path) {
+        for (String p = path; p != null; p = ScopePaths.parent(p)) {
+            Scope s = tree.get(p);
+            if (s != null && s.fenced) return s.fenceFor == null ? null : s.stoppedBy;
+        }
+        return null;
+    }
+
     /** The 409 a fenced call gets. */
     public static RpcException refusal(String scope) {
         return new RpcException(409, "stopped", "Scope " + scope + " was stopped: nothing more happens in it (what it changed"

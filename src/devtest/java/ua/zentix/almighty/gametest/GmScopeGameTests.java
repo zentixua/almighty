@@ -274,6 +274,14 @@ public final class GmScopeGameTests {
                 check(e.status() == 409 && e.code().equals("stopped"), "the fence: " + e.status() + " " + e.getMessage());
             }
             check(!gm.scopes().fenced(bobMind), "Bob's companion has no fence");
+            // Through the fence: only the one short reply to the person who stopped it.
+            now(gm.dispatch().invoke(alexMind, "say", params("{\"deliveries\":[{\"to\":\"to/scope-alex\",\"text\":\"Stopped.\"}]}")));
+            try {
+                gm.dispatch().invoke(alexMind, "say", params("{\"deliveries\":[{\"to\":\"to/scope-bob\",\"text\":\"boo\"}]}"));
+                throw new GameTestAssertException("Alex's companion spoke to someone else through the fence");
+            } catch (RpcException e) {
+                check(e.status() == 409 && e.code().equals("stopped"), "a say to anyone else meets the fence: " + e.status() + " " + e.getMessage());
+            }
             ticket(h, gm, alex, "hello again");
             check(gm.scopes().fenced(alexMind), "the companion has yet to read the stop: still fenced");
             String stop = null;

@@ -51,7 +51,8 @@ paused, stopped or undone as a whole. Package `scope/`.
   `stopped` by a `Dispatch` check (`Scopes.fenced`); (2) a call already in flight is refused when it next reaches the
   server thread (`GmServer.onMain`: its change began at stop count `Change.scopeSeq` before a stop of its scope,
   `Scopes.stoppedSince`), whatever the fence's state since; so a build parsed before the stop and queued after it
-  places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`). The fence lifts with
+  places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`), and so does one `say` that only
+  speaks to the person whose own stop it was, without buttons (`Scopes.stopper`, `Deliveries.onlyTo`). The fence lifts with
   `Scopes.lift(path)` (WP3: `host.stopped`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
   `GmServer.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
   `Around.begin` reads the stop count before the acting scope, so a stop between the two fences the call. A bot's

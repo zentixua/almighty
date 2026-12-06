@@ -189,6 +189,19 @@ public final class Deliveries {
         return PLAYER.matcher(who).matches() ? who : null;
     }
 
+    /**
+     * Whether a {@code say}'s parameters only speak to {@code person} ({@code to/<person>}, case aside), with no buttons
+     * (a button is a deferred call): the reply a fence lets through to the person who stopped the work.
+     */
+    public static boolean onlyTo(JsonObject params, String person) {
+        if (person == null || !(params.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
+        for (JsonElement e : list) {
+            if (!(e instanceof JsonObject o) || o.has("buttons") || !(o.get("to") instanceof com.google.gson.JsonPrimitive to)
+                    || !to.isString() || !person.equalsIgnoreCase(personName(to.getAsString()))) return false;
+        }
+        return true;
+    }
+
     /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/@all}, {@code mind/<n>}, {@code out/<n>}. */
     static Audience audience(String to) throws RpcException {
         // Mind names are lowercase (Minds.companionName, a rule's deliver): mind/companion-Alex is Alex's companion.

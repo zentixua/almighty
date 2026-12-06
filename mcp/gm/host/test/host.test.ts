@@ -340,6 +340,22 @@ test('an empty result with no turn (Claude Code after a resume) acks nothing; th
   await stopAll();
 });
 
+test('after an empty result that consumed the line, a stop is still confirmed and the line acked (no re-echo)', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  claude.lateInterrupt = true;
+  bridge.push(line('alex', 'd1', 'build a tower'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.emptyResume({ consume: true });   // the real turn's result will not echo d1 again
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.seen.length === 2, 'stop line');
+  q.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'stop confirmed');
+  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1'], 'd1 acked by the real turn, by position');
+  await stopAll();
+});
+
 test('a turn that fails at the provider acks nothing; its line goes in again after a pause', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

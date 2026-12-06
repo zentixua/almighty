@@ -44,6 +44,8 @@ export class StubQuery {
   /** Read by the running turn (what started it, and people's lines folded in at a tool boundary). */
   turnRead: Seen[] = [];
   tasks: { task_id: string; description: string }[] = [];
+  /** Uuids an empty result already counted as delivered: a later result does not echo them (emptyResume). */
+  unechoed = new Set<string>();
   interrupts = 0;
   stopped: string[] = [];
   closed = false;
@@ -113,7 +115,7 @@ export class StubQuery {
     this.turn = false;
     this.total += this.ctl.costPerTurn;
     savedTotals.set(this.sessionId, this.total);
-    const echoed = read.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    const echoed = read.filter(s => s.origin?.kind === 'human' && !this.unechoed.has(s.uuid)).map(s => s.uuid);
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
       is_error: isError, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
@@ -126,8 +128,10 @@ export class StubQuery {
   apiError() { this.finish('success', true); }
 
   /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
-  emptyResume() {
+  emptyResume(opts: { consume?: boolean } = {}) {
     const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    // consume: Claude Code counts them as delivered and the real turn's result does not echo them again.
+    if (opts.consume) this.unechoed = new Set([...this.unechoed, ...echoed]);
     this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,
       duration_ms: 28, is_error: false, queued_turn_count: 0, result: '',
       ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}) });

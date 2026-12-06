@@ -24,6 +24,8 @@ export interface Pending {
   sent?: boolean;
   /** Order in which it was yielded to this process. */
   yieldIdx?: number;
+  /** Echoed by an empty (no-turn) result: Claude Code has it; the next real turn takes it by position. */
+  echoed?: boolean;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
 }
@@ -276,11 +278,30 @@ export class Mind {
   }
 
   private onResult(r: SDKResultMessage) {
+    const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
+    // A success with no model turn (Claude Code's empty result right after a resume, live check 5) answered nobody and
+    // is not the end of the running turn: the turn state, a pending interrupt and the lines stay. What it echoes is
+    // marked as read by Claude Code, so the next real turn takes it by position (it need not echo the uuid again);
+    // only a control command (`/compact`, which runs no turn) is done by it.
+    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0) {
+      const done: Pending[] = [];
+      for (const u of uuids ?? []) {
+        const p = this.outstanding.get(u);
+        if (!p) continue;
+        if (p.kind === 'control') { done.push(p); this.outstanding.delete(u); } else p.echoed = true;
+      }
+      // `/compact` need not echo its uuid: outside a turn, a control command handed over is done by position.
+      if (!this.inTurn)
+        for (const p of [...this.outstanding.values()])
+          if (p.kind === 'control' && p.sent && (p.yieldIdx ?? Infinity) < this.yielded) { done.push(p); this.outstanding.delete(p.msg.uuid); }
+      this.store.ev('result_empty', { mind: this.name, echoed: uuids?.length ?? 0 });
+      if (done.length) this.events.result(this, done, 0, r);
+      return;
+    }
     const mark = this.inTurn ? this.turnMark : this.yielded;
     this.inTurn = false;
     const interrupted = this.interrupted && r.subtype === 'error_during_execution';
     this.interrupted = false;
-    const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
     // A zeroed result (a failed start, a crashed worker) read nothing: what was handed over stays outstanding, and
     // comes back first when the process does.
     const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
@@ -290,24 +311,16 @@ export class Mind {
       this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
       return;
     }
-    // A result with no model turn (Claude Code's empty success right after a resume, live check 5) answered nobody:
-    // only a control command (`/compact`, which runs no turn) is done by it; lines and notes stay outstanding for the
-    // turn that really reads them, or a failure there would lose them.
-    const noTurn = r.num_turns === 0 && !interrupted;
     const consumed: Pending[] = [];
-    const take = (p: Pending) => {
-      if (noTurn && p.kind !== 'control') return;
-      consumed.push(p);
-      this.outstanding.delete(p.msg.uuid);
-    };
+    const take = (p: Pending) => { consumed.push(p); this.outstanding.delete(p.msg.uuid); };
     for (const u of uuids ?? []) {
       const p = this.outstanding.get(u);
       if (p) take(p);
     }
     // A note is a scheduled run, which Claude Code need not echo: it belongs to the turn that began after it was
-    // handed over. A person's line is matched by its uuid only.
+    // handed over. A person's line is matched by its uuid, or by position once an empty result echoed it.
     for (const p of [...this.outstanding.values()])
-      if (p.sent && (isNote(p) || !uuids) && (p.yieldIdx ?? Infinity) < mark) take(p);
+      if (p.sent && (isNote(p) || !uuids || p.echoed) && (p.yieldIdx ?? Infinity) < mark) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).

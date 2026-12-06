@@ -4,6 +4,7 @@
 // mind ends every process in its box, U3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -210,10 +211,13 @@ test('a real box, where this machine can build one: the canary holds, and ending
     const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec));
     const child = startRunner(file, spec.cwd, () => {});
+    let err = '';
+    (child as unknown as { stderr?: NodeJS.ReadableStream }).stderr?.on('data', (c: Buffer) => { err += c.toString(); });
     const until = Date.now() + 15_000;
     while (!boxProcesses(d.root).some(x => x.comm === 'sleep') && Date.now() < until) await new Promise(r => setTimeout(r, 100));
     const procs = boxProcesses(d.root);
-    assert.ok(procs.some(x => x.comm === 'sleep'), 'the box runs');
+    const ps = (() => { try { return execFileSync('ps', ['-eo', 'pid,ppid,comm,args'], { encoding: 'utf8' }); } catch { return ''; } })();
+    assert.ok(procs.some(x => x.comm === 'sleep'), `the box runs: ${JSON.stringify(procs)} | stderr: ${err.slice(-800)} | ps: ${ps.split('\n').filter(l => /sleep|bwrap|box-run|sh -c/.test(l)).join(' / ').slice(0, 1500)}`);
     assert.ok(procs.some(x => x.runner) && procs.some(x => x.machinery), 'the runner and bubblewrap are known as such');
     child.kill('SIGKILL');
     const gone = Date.now() + 5000;

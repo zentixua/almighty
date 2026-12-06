@@ -21,9 +21,9 @@ public final class Base {
     public static final String NOTE_ID = "almighty:game_master";
     /** The base alone, served by id only (every mind's system prompt). */
     public static final String BASE_ID = "almighty:base";
-    static final String DESCRIPTION = "The base every game master follows, then the owner's role for it: answering with say, "
-            + "one owner for shared things, rights and words, stop and undo, honesty, files, composing games, the world levers. "
-            + "Read first in every session.";
+    static final String DESCRIPTION = "The base every game master follows, then the owner's role for it: its situation, answering "
+            + "with say, looking before answering, one owner for shared things, rights and words, stop and undo, what happens "
+            + "without a model, honesty, secrets, the world levers. Read first in every session.";
     private static final String WHOLE = read("/data/almighty/almighty/gm/base.md");
     private static final String CORE = WHOLE.substring(0, WHOLE.indexOf("\n## "));
 

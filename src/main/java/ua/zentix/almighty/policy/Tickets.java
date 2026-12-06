@@ -145,10 +145,27 @@ public final class Tickets {
         return t == null || !alive(t, clockMillis.getAsLong()) ? null : t;
     }
 
+    /** Tickets of a person's own act (their click on a button, run as them), not of a line a game master reads. */
+    private final java.util.Set<String> own = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Mark {@code id} as the person's own act: a call with it is what they did themselves, so it may write their consent
+     * (a grant, {@code policy/Grants}); a line's ticket never may (words never grant rights).
+     */
+    public void own(String id) {
+        if (byId.containsKey(id)) own.add(id);
+    }
+
+    /** Whether {@code id} is a live ticket of the person's own act ({@link #own}). */
+    public boolean isOwn(String id) {
+        return id != null && own.contains(id) && peek(id) != null;
+    }
+
     /** End a ticket before its time (a chat button's ticket lives only for its one call). */
     public void forget(String id) {
         byId.remove(id);
         held.remove(id);
+        own.remove(id);
     }
 
     public int size() {

@@ -158,6 +158,8 @@ public final class FileTree {
 
     /** Whether {@code path} is one of the owner's tables (handed to {@code ConfigFiles}). */
     public static boolean table(String path) {
+        // A person's consent lives in the world's tree beside the owner's rights tables, as a file they write themself.
+        if (path.startsWith(ua.zentix.almighty.policy.Grants.DIR)) return false;
         if (TABLE_FILES.contains(path)) return true;
         for (String d : TABLE_DIRS) if (path.startsWith(d)) return true;
         return false;
@@ -212,7 +214,8 @@ public final class FileTree {
     public CompletableFuture<JsonElement> call(Args a, FileAccess.Who who) throws RpcException {
         String action = a.string("action", "list");
         boolean folderAction = action.equals("list") || action.equals("search");
-        String path = clean(a.has("path") ? a.string("path") : "", folderAction);
+        String given = clean(a.has("path") ? a.string("path") : "", folderAction);
+        String path = folderAction ? given : grantPath(given, action, a, who);
         try {
             if (!path.isEmpty() && table(path)) return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
@@ -323,7 +326,7 @@ public final class FileTree {
             } catch (IOException e) {
                 throw new RpcException(500, "io", e.getMessage());
             }
-            if (FileAccess.mayWrite(who, meta) && mayRead(who, path, meta)) continue;
+            if (writable(who, path, meta) && mayRead(who, path, meta)) continue;
             boolean seen = mayRead(who, path, meta);
             throw new RpcException(403, "policy", "Change " + id + " wrote " + (seen ? path : "a file that is not yours")
                     + ": putting it back needs one of its writers (its readers and writers say who), or the owner's console");
@@ -361,6 +364,10 @@ public final class FileTree {
         }
         String subject = a.has("subject") ? a.string("subject").strip() : null;
         if (subject != null && !subject.isEmpty() && !subject.matches("[A-Za-z0-9_.-]{1,64}")) throw RpcException.badRequest("subject: a person's name");
+        boolean grant = ua.zentix.almighty.policy.Grants.isGrant(path);
+        if (grant && (readers != null || writers != null || subject != null)) {
+            throw RpcException.badRequest("A grant's readers and writers are fixed: its grantor, its grantee and the owner");
+        }
         String why = check(path, text);
         if (why != null) throw RpcException.badRequest(why);
         FileAccess.Meta meta, next;
@@ -371,7 +378,21 @@ public final class FileTree {
             meta = meta(path);
             String now = store.read(doc(path));
             boolean exists = !now.isEmpty();
-            if ((exists || meta != null) && !FileAccess.mayWrite(who, meta) || !mayRead(who, path, meta)) {
+            if (grant) {
+                if (!FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
+                if (!text.isEmpty()) {
+                    // The grantor is whoever writes it (from the request), never a name in the text; the console names one.
+                    var written = consent(text, who);
+                    if (!path.startsWith(ua.zentix.almighty.policy.Grants.DIR + written.grantor().toLowerCase(Locale.ROOT) + "/")) {
+                        throw RpcException.badRequest("A grant is filed under its grantor's folder: " + ua.zentix.almighty.policy.Grants.DIR
+                                + written.grantor().toLowerCase(Locale.ROOT) + "/<name>.json (or " + ua.zentix.almighty.policy.Grants.DIR + "<name>.json)");
+                    }
+                    text = written.text();
+                    readers = List.of(written.grantor(), ua.zentix.almighty.scope.ScopePaths.root(written.grantee()), FileAccess.OWNER);
+                    writers = List.of(written.grantor(), FileAccess.OWNER);
+                    subject = written.grantor();
+                }
+            } else if ((exists || meta != null) && !FileAccess.mayWrite(who, meta) || !mayRead(who, path, meta)) {
                 throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)")
                         .detail("who_can_allow", "its writers, or the owner by purging it");
             }
@@ -390,7 +411,11 @@ public final class FileTree {
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
             next = meta;
-            if (meta == null && (exists || !text.isEmpty())) {
+            if (grant && subject != null) {
+                // A grant's file is its grantor's: readers and writers fixed each write (a rewrite by the owner hands it over).
+                next = new FileAccess.Meta(readers, writers, subject, "person:" + subject,
+                        meta != null && subject.equalsIgnoreCase(meta.subject()) ? meta.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+            } else if (meta == null && (exists || !text.isEmpty())) {
                 // A new file records who made it, when, and (under memory/<person>/) whom it is about.
                 String about = subject;
                 if (about == null && path.startsWith("memory/") && path.indexOf('/', 7) > 7) about = path.substring(7, path.indexOf('/', 7));
@@ -425,6 +450,57 @@ public final class FileTree {
         return out;
     }
 
+    /**
+     * A grant is filed under its grantor's folder, {@code rights/grants/<grantor>/<name>.json} (WP8), so one join button
+     * sent to many people gives each their own file: a person's {@code rights/grants/<name>.json} is theirs
+     * ({@link FileAccess.Who#person}); the console's write names the grantor in its text. Any other path as given.
+     */
+    private static String grantPath(String path, String action, Args a, FileAccess.Who who) {
+        if (!ua.zentix.almighty.policy.Grants.isGrant(path) || path.indexOf('/', ua.zentix.almighty.policy.Grants.DIR.length()) >= 0) return path;
+        String grantor = who.person();
+        if (grantor == null && action.equals("write") && a.raw().get("text") instanceof JsonPrimitive t) {
+            try {
+                grantor = com.google.gson.JsonParser.parseString(t.getAsString()).getAsJsonObject().get("grantor").getAsString();
+            } catch (RuntimeException e) {
+                grantor = null;
+            }
+        }
+        if (grantor == null || !grantor.matches("[A-Za-z0-9_]{1,16}")) return path;
+        return ua.zentix.almighty.policy.Grants.DIR + grantor.toLowerCase(Locale.ROOT) + "/" + path.substring(ua.zentix.almighty.policy.Grants.DIR.length());
+    }
+
+    /** Whether {@code who} may change {@code path} now: a grant's own rule ({@link FileAccess#mayWriteGrant}), else its writers. */
+    private static boolean writable(FileAccess.Who who, String path, FileAccess.Meta meta) {
+        return ua.zentix.almighty.policy.Grants.isGrant(path) ? FileAccess.mayWriteGrant(who, meta) : FileAccess.mayWrite(who, meta);
+    }
+
+    private static RpcException grantRefusal(FileAccess.Meta meta) {
+        String grantor = meta != null ? meta.subject() : null;
+        JsonArray who = new JsonArray();
+        if (grantor != null) who.add(grantor);
+        who.add("the owner");
+        return new RpcException(403, "policy", "A grant is written, changed or removed only by the person who grants it, by their own click "
+                + "(a button whose call writes it), or by the owner; never on someone's words" + (grantor != null ? " (" + grantor + " can)" : ""))
+                .detail("who_can_allow", who);
+    }
+
+    /** A grant's text as stored, its grantor the writer: the person whose own click this is, or the one the console names. */
+    private static ua.zentix.almighty.policy.Grants.Written consent(String text, FileAccess.Who who) throws RpcException {
+        long now = System.currentTimeMillis();
+        if (who.person() != null && who.personId() != null) return ua.zentix.almighty.policy.Grants.normalize(text, who.person(), who.personId(), now);
+        // The console or an in-process call (the owner): it names the grantor in the text.
+        String name;
+        java.util.UUID id;
+        try {
+            JsonObject o = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+            name = o.get("grantor").getAsString();
+            id = java.util.UUID.fromString(o.get("grantor_id").getAsString());
+        } catch (RuntimeException e) {
+            throw RpcException.badRequest("A grant the console writes names its grantor and grantor_id (their UUID)");
+        }
+        return ua.zentix.almighty.policy.Grants.normalize(text, name, id, now);
+    }
+
     /** Why a text cannot be this file, or null: a skill needs its front matter (name and description). */
     static String check(String path, String text) {
         if (path.startsWith("skills/") && path.endsWith(".md") && !text.isEmpty()) {
@@ -442,7 +518,8 @@ public final class FileTree {
         synchronized (lock) {
             meta = meta(path);
             if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours)");
-            if (!FileAccess.mayWrite(who, meta)) throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)");
+            if (ua.zentix.almighty.policy.Grants.isGrant(path) && !FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
+            if (!writable(who, path, meta)) throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)");
             try {
                 r = store.undo(doc(path));
             } catch (DocumentStore.Invalid e) {

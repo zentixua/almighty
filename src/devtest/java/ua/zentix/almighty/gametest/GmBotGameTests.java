@@ -186,7 +186,7 @@ public final class GmBotGameTests {
         check(p.getDisplayName().getString().contains("[bot]"), "chat name: " + p.getDisplayName().getString());
         // G76: the nametag over its head carries the marker too (the team prefix clients draw), never twice in chat.
         check(p.getTeam() != null && p.getTeam().getName().equals("almighty_bots")
-                && ((net.minecraft.world.scores.PlayerTeam) p.getTeam()).getPlayerPrefix().getString().equals("[bot] "), "nametag team: " + p.getTeam());
+                && p.getTeam() instanceof net.minecraft.world.scores.PlayerTeam team && team.getPlayerPrefix().getString().equals("[bot] "), "nametag team: " + p.getTeam());
         check(p.getDisplayName().getString().indexOf("[bot]") == p.getDisplayName().getString().lastIndexOf("[bot]"), "marked once: " + p.getDisplayName().getString());
         check(p.getUUID().equals(Bots.uuid("GmTestWalker")) && !p.getUUID().equals(UUIDUtil.createOfflinePlayerUUID("GmTestWalker")), "bot UUID: " + p.getUUID());
         Vec3 start = p.position();
@@ -669,7 +669,7 @@ public final class GmBotGameTests {
                 .thenExecuteAfter(25, () -> {
                     var team = bot.player().getTeam();
                     check(team != null && team.getName().equals("almighty_bots"), "back in the marker team: " + team);
-                    check(((net.minecraft.world.scores.PlayerTeam) team).getPlayerPrefix().getString().equals("[bot] "), "the marker is back");
+                    check(team instanceof net.minecraft.world.scores.PlayerTeam marker && marker.getPlayerPrefix().getString().equals("[bot] "), "the marker is back");
                     check(bot.player().getDisplayName().getString().contains("[bot]"), "chat marks it again: " + bot.player().getDisplayName().getString());
                 })
                 .thenExecute(() -> {

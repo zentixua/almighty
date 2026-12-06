@@ -92,9 +92,10 @@ if (!minecraft_version.startsWith('1.21.1')) {
 // Bridge and build-plan unit tests keep data in game classes (Gson, BlockPos).
 neoForge.addModdingDependenciesTo(sourceSets.test)
 
-// A fresh GameTest world each run, as in CI.
+// A fresh GameTest world each run, as in CI. The action holds only the directory, not the project (configuration cache).
 tasks.matching { it.name == 'runGameTestServer' }.configureEach { task ->
-    doFirst { project.delete(new File(task.gameDirectory.get().asFile, 'world')) }
+    def world = task.gameDirectory.dir('world')
+    doFirst { def dir = world.get().asFile; if (dir.exists() && !dir.deleteDir()) throw new GradleException("cannot delete the GameTest world " + dir) }
 }
 
 dependencies {

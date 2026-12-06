@@ -82,9 +82,10 @@ loom {
     }
 }
 
-// A fresh GameTest world each run, as in CI.
-tasks.matching { it.name == 'runGametest' }.configureEach { task ->
-    doFirst { project.delete(rootProject.file("run/${project.name}/gametest/world")) }
+// A fresh GameTest world each run, as in CI. The action holds only the directory, not the project (configuration cache).
+def gameTestWorld = rootProject.file("run/${project.name}/gametest/world")
+tasks.matching { it.name == 'runGametest' }.configureEach {
+    doFirst { if (gameTestWorld.exists() && !gameTestWorld.deleteDir()) throw new GradleException("cannot delete the GameTest world " + gameTestWorld) }
 }
 tasks.register('runGameTestServer') {
     group = 'verification'

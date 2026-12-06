@@ -61,7 +61,7 @@ the organiser wants it back.
 A raid that worked is written down once, with its parameters and their defaults:
 
 ```
-file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "# Raid\nWaves of mobs at a place for the players who joined.\n\nParameters: center (default: the asker), waves (3), mob (zombie), per_wave (6).\nConsent: every target joined (their words or the Join button).\n\nSteps:\n1. scope open raid; area prepare around center.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. rule on game/death for that mob: count kills in games/raid/score.json.\n4. After the last wave: say the score to the players who joined; scope stop raid."}
+file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "# Raid\nWaves of mobs at a place for the players who joined.\n\nParameters: center (default: the asker), waves (3), mob (zombie), per_wave (6).\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. rule on game/death for that mob: count kills in games/raid/score.json.\n4. After the last wave: say the score to the players who joined; scope stop raid."}
 ```
 
 Next week someone says "do the raid again, but skeletons, 5 waves": find it and run it with the new parameters.
@@ -71,4 +71,4 @@ file {"action": "search", "path": "skills/", "query": "raid"}
 file {"action": "read", "path": "skills/raid.md"}
 ```
 
-Then follow its steps with `mob: skeleton, waves: 5`, after the consent it names.
+Then follow its steps with `mob: skeleton, waves: 5`, for the players it names.

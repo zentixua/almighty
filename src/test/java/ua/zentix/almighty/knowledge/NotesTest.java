@@ -243,7 +243,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("a27571e8934cb7619ede001984dbbbb81ef2155c4b542603c78475513efa2da2", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("39ec88c1d26df223025dbce0e0ad33eaacfeb68595e4342901b45431b3fbd193", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -275,8 +275,12 @@ class NotesTest {
         commitments.put("one owner for shared activity", List.of("has one owner"));
         commitments.put("look before saying what is or is not so", List.of("A negative you did not check is a guess"));
         commitments.put("a mind wakes only from its inbox: what must happen later is a rule armed now",
-                List.of("You get a turn only when something reaches", "needs a `rule` armed now"));
-        commitments.put("a claim about another person's wish waits for their own word", List.of("People speak for themselves"));
+                List.of("Only your inbox wakes you", "is a `rule` armed now"));
+        commitments.put("a wish relayed for someone else is not their own word", List.of("is not their own word"));
+        commitments.put("what others may suffer is the server's to decide, not an invented consent step",
+                List.of("what may be done to others is the server's to decide"));
+        commitments.put("harm reaches only those it is meant for", List.of("make sure only those it is meant for are"));
+        commitments.put("keeping something back never becomes a false negative", List.of("never claim nothing is there"));
         commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
         List<String> missing = new java.util.ArrayList<>();
         commitments.forEach((name, lines) -> {

@@ -1,0 +1,7 @@
+{
+  "name": "default-route",
+  "on": "player/{p}",
+  "claim": true,
+  "priority": -1000,
+  "then": [{"deliver": "mind/companion-{p}"}]
+}

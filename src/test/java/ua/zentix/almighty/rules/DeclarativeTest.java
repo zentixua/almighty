@@ -28,25 +28,35 @@ class DeclarativeTest {
         assertTrue(Declarative.matches(json("{\"missing\":{\"exists\":false},\"state\":{\"ne\":\"x\"}}"), fields));
     }
 
+    private static Declarative.Decl then(String then) throws RpcException {
+        return Declarative.parse(null, JsonParser.parseString(then));
+    }
+
     @Test
     void parseAndFill() throws Exception {
-        assertNull(Declarative.parse(null, null), "no when/then: the old feed rule");
-        Declarative.Decl d = Declarative.parse(json("{\"player.name\":\"Steve\"}"),
-                JsonParser.parseString("[\"cancel\", {\"say\":\"no, {player.name}\", \"to\":\"{player.name}\"}, {\"command\":\"tp {player.name} 0 64 0\"}]"));
+        assertThrows(RpcException.class, () -> Declarative.parse(null, null), "a rule does something (then or script)");
+        Declarative.Decl d = Declarative.parse(json("{\"player.name\":\"Steve\"}"), JsonParser.parseString(
+                "[\"cancel\", {\"say\":[{\"to\":\"to/{player.name}\",\"text\":\"no, {player.name}\"}]}, {\"command\":\"tp {player.name} 0 64 0\"}]"));
         assertEquals(3, d.then().size());
         assertTrue(d.cancels() && d.commands());
         assertFalse(d.fillsFields(), "G78: names only, and a line to the event's own player, report no place");
-        assertTrue(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"{player.name} is at {player.pos}\"}]")).fillsFields(),
-                "a place told to the creator is observing");
-        assertTrue(Declarative.parse(null, JsonParser.parseString("[{\"command\":\"setblock {pos.0} {pos.1} {pos.2} stone\"}]")).fillsFields(),
-                "a command filled with a place");
-        assertFalse(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"welcome {player.name}\"}]")).fillsFields(), "a greeting by name");
-        assertFalse(Declarative.parse(null, JsonParser.parseString("[{\"say\":\"welcome!\"}]")).fillsFields(), "plain words report nothing");
+        assertTrue(then("[{\"say\":[{\"to\":\"out/log\",\"text\":\"{player.name} is at {player.pos}\"}]}]").fillsFields(),
+                "a place said on a stream is observing");
+        assertTrue(then("[{\"command\":\"setblock {pos.0} {pos.1} {pos.2} stone\"}]").fillsFields(), "a command filled with a place");
+        assertTrue(then("[{\"deliver\":\"mind/judge\"}]").fillsFields(), "a note carries the event's fields");
+        assertFalse(then("[{\"say\":[{\"to\":\"chat\",\"text\":\"welcome {player.name}\"}]}]").fillsFields(), "a greeting by name");
+        assertFalse(then("[{\"say\":[{\"to\":\"chat\",\"text\":\"welcome!\"}]}]").fillsFields(), "plain words report nothing");
         Declarative.Creator steve = new Declarative.Creator("gm", java.util.UUID.randomUUID(), "Steve");
         assertTrue(d.saysToAll(steve), "a templated name may be anyone: speaking to all");
-        assertTrue(!Declarative.speaksToAll("steve", "chat", steve) && Declarative.speaksToAll("steve", "title", steve), "only a chat line to oneself is a reply");
-        assertThrows(RpcException.class, () -> Declarative.parse(json("{\"a\":{\"like\":1}}"), null));
-        assertThrows(RpcException.class, () -> Declarative.parse(null, JsonParser.parseString("[\"explode\"]")));
+        assertFalse(then("[{\"say\":[{\"to\":\"to/steve\",\"text\":\"hi\"}]}]").saysToAll(steve), "a chat line to oneself is a reply");
+        assertTrue(then("[{\"say\":[{\"to\":\"to/steve\",\"text\":\"hi\"},{\"to\":\"chat\",\"text\":\"hi all\"}]}]").saysToAll(steve),
+                "two audiences: one of them is everyone");
+        assertFalse(Declarative.speaksToAll("mind/judge", "chat", steve), "a mind's inbox is no player's chat");
+        assertThrows(RpcException.class, () -> Declarative.parse(json("{\"a\":{\"like\":1}}"), JsonParser.parseString("[\"cancel\"]")));
+        assertThrows(RpcException.class, () -> then("[\"explode\"]"));
+        assertThrows(RpcException.class, () -> then("[{\"wake\":\"x\"}]"), "wake is gone: deliver to a mind");
+        assertThrows(RpcException.class, () -> then("[\"emit\"]"), "emit is gone: say to a stream");
+        assertThrows(RpcException.class, () -> then("[{\"say\":\"no audience\"}]"), "say is a list of deliveries");
         JsonObject fields = json("{\"player\":{\"name\":\"Steve\"},\"message\":\"x\\\"; op @a\"}");
         assertEquals("tp Steve 0 64 0", Declarative.fill("tp {player.name} 0 64 0", fields, true));
         assertThrows(Declarative.Unsafe.class, () -> Declarative.fill("say {message}", fields, true), "chat text never reaches a command");

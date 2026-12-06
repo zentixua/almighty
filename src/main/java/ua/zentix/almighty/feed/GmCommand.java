@@ -22,10 +22,12 @@ public final class GmCommand {
     private GmCommand() {}
 
     /**
-     * The player's own controls: {@code /gm stop|undo|restore|mute|unmute}, each the whole text (a longer text is a
+     * The player's own controls: {@code /gm stop|undo|restore|mute|unmute|who}, each the whole text (a longer text is a
      * message). {@code restore}: what was done to them, with [Restore] ({@link Restore}).
      */
-    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute");
+    static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute", "who");
+    /** {@code /gm who release <rule>}: the person takes their lines back from a claiming rule (the [Take back] button). */
+    private static final java.util.regex.Pattern RELEASE = java.util.regex.Pattern.compile("who release ([A-Za-z0-9_.:#-]{1,64})");
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         // One greedy argument, as before: a literal "stop" child would make "/gm stop the music" unparsable (brigadier
@@ -53,14 +55,17 @@ public final class GmCommand {
         ServerPlayer player = typing(source);
         if (player == null) return 0;
         String control = text.strip().toLowerCase(java.util.Locale.ROOT);
-        if (CONTROLS.contains(control)) {
+        java.util.regex.Matcher release = RELEASE.matcher(text.strip());
+        if (CONTROLS.contains(control) || release.matches()) {
             GmServer gm = GmServer.of(source.getServer());
             if (gm == null) {
                 source.sendFailure(GmMessages.unavailable(GmMessages.language(player)));
                 return 0;
             }
+            if (release.matches()) return release(gm, player, release.group(1));
             return switch (control) {
                 case "stop" -> stop(gm, player);
+                case "who" -> who(gm, player);
                 case "undo" -> undo(gm, source, player);
                 case "restore" -> Restore.list(gm, player);
                 default -> mute(gm, player, control.equals("mute"));
@@ -178,6 +183,33 @@ public final class GmCommand {
         player.sendSystemMessage(t(any ? "almighty.gm.stopped" : "almighty.gm.stopped_none", player, name())
                 .copy().withStyle(ChatFormatting.GRAY));
         return any ? 1 : 0;
+    }
+
+    /**
+     * {@code /gm who}: the rules that take this player's lines to the game master (claiming rules, the owner's default
+     * route among them), the first that matches taking each line, each with [Take back]: a person may always take their
+     * own lines back from a rule (their consent), which leaves everyone else's as they were.
+     */
+    static int who(GmServer gm, ServerPlayer player) {
+        java.util.List<String[]> claims = gm.rules().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
+        if (claims.isEmpty()) {
+            player.sendSystemMessage(t("almighty.gm.who.none", player).copy().withStyle(ChatFormatting.GRAY));
+            return 0;
+        }
+        player.sendSystemMessage(t("almighty.gm.who.head", player).copy().withStyle(ChatFormatting.GRAY));
+        for (String[] c : claims) {
+            net.minecraft.network.chat.MutableComponent line = t("almighty.gm.who.rule", player, c[0], c[3], c[2]).copy().withStyle(ChatFormatting.GRAY);
+            line.append(button(t("almighty.gm.who.release", player), t("almighty.gm.who.release_hint", player), Mc.runCommand("/gm who release " + c[0])));
+            player.sendSystemMessage(line);
+        }
+        return claims.size();
+    }
+
+    /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */
+    static int release(GmServer gm, ServerPlayer player, String rule) {
+        boolean done = gm.rules().release(rule, player.getUUID(), Mc.name(player.getGameProfile()));
+        player.sendSystemMessage(t(done ? "almighty.gm.who.released" : "almighty.gm.who.not_found", player, rule).copy().withStyle(ChatFormatting.GRAY));
+        return done ? 1 : 0;
     }
 
     /**

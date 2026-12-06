@@ -234,9 +234,28 @@ public final class Deliveries {
      */
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
-        MinecraftServer server = gm.server();
         boolean owner = Chat.owner(gm, caller, raw);
-        boolean clicks = owner || Chat.clicksLifted(gm, caller, raw);
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw));
+    }
+
+    /**
+     * A rule's deliveries ({@code rules/RuleActions}): in-process, with the owner's markup only when the rule's creator is
+     * the owner (below the owner: the forgery check, no clicks that act as the clicker, no buttons, no speaking as a
+     * player's name), whatever the in-process caller would get.
+     */
+    public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner)
+            throws RpcException {
+        if (!owner) {
+            for (Delivery d : deliveries) {
+                if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
+            }
+        }
+        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner);
+    }
+
+    private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
+                                      boolean owner, boolean clicks) throws RpcException {
+        MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
             // A note goes to a live mind's inbox (C4): a name nobody answers to is the sender's 404, before anything goes out.

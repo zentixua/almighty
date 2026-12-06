@@ -158,7 +158,7 @@ public final class GmCapsGameTests {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             gm.roles().set(id, "cap-bea", Role.BUILDER, null, Role.OWNER, "test");
             String t = GmDecideGameTests.ticket(h, gm, bea, "a rule");
-            JsonObject p = com.google.gson.JsonParser.parseString(String.format(Locale.ROOT, "{\"event\":\"%s\",\"name\":\"cap-lag-rule\","
+            JsonObject p = com.google.gson.JsonParser.parseString(String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"cap-lag-rule\","
                     + "\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}],\"for\":\"%s\"}", Gt.BREAK_EVENT,
                     mark.getX(), mark.getY(), mark.getZ(), t)).getAsJsonObject();
             GmDecideGameTests.run(gm, "rule.add", p);

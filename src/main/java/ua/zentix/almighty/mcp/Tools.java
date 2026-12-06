@@ -296,28 +296,29 @@ public final class Tools {
     }
 
     private static Call rule(A a) throws ToolError {
-        a.allow("action", "event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist",
-                "ttl_hours", "wakes_per_hour", "id", "query");
+        List<String> adds = List.of("on", "when", "then", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+                "ttl_hours", "name");
+        List<String> all = new ArrayList<>(adds);
+        all.add("query");
+        List<String> known = new ArrayList<>(all);
+        known.add("action");
+        a.allow(known.toArray(String[]::new));
         String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of(
-                "add", List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms", "persist", "ttl_hours",
-                        "wakes_per_hour"),
-                "remove", List.of("id", "name"), "list", List.of(), "types", List.of("query"));
+        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of(), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
-        List<String> not = new ArrayList<>(List.of("event", "script", "when", "then", "name", "every", "limit", "priority", "canceled", "budget_ms",
-                "persist", "ttl_hours", "wakes_per_hour", "id", "query"));
+        List<String> not = new ArrayList<>(all);
         not.removeAll(takes.get(action));
         a.only("rule " + action, not.toArray(String[]::new));
         return switch (action) {
             case "add" -> {
-                a.need("event");
+                a.need("on");
                 JsonObject p = new JsonObject();
-                for (String k : takes.get("add")) if (a.has(k)) p.add(k, a.get(k));
+                for (String k : adds) if (a.has(k)) p.add(k, a.get(k));
                 yield new Call("rule.add", p);
             }
             case "remove" -> {
-                if (!a.has("id") && !a.has("name")) throw new ToolError("rule remove: needs id or name");
-                yield call("rule.remove", "id", a.get("id"), "name", a.get("name"));
+                a.need("name");
+                yield call("rule.remove", "name", a.get("name"));
             }
             case "list" -> call("rules");
             default -> call("event.types", "query", a.get("query"));

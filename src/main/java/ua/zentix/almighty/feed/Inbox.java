@@ -87,20 +87,9 @@ public final class Inbox {
      */
     public boolean gm(ServerPlayer player, String text, String input, Runnable accepted) {
         String agent = defaultAgent();
-        boolean byName = false;
+        // Which agent or mind takes a line is the rules' (gm-sessions WP4: claims and the owner's default route), not
+        // the addressing's: "/gm @name text" is plain text.
         String body = text.strip();
-        if (body.startsWith("@")) {
-            // "@<agent> …" routes to that agent; "@everyone …" or any other word is just text for the default agent.
-            String[] parts = body.substring(1).split("\\s+", 2);
-            String named = parts[0].toLowerCase(java.util.Locale.ROOT);
-            Agents known = agents.get();
-            if (known == null || known.get(named) != null) {
-                agent = named;
-                body = parts.length > 1 ? parts[1] : "";
-                // A message the player addressed to an agent by name stays with that agent (no handover).
-                byName = known != null;
-            }
-        }
         // Below the agent's trust floor (private: anyone but an owner): the agent would act on it with more than the
         // player's rights, so the message never reaches it; the server answers.
         if (!heard(player, agent)) {
@@ -114,10 +103,9 @@ public final class Inbox {
         JsonObject d = FeedListeners.where(player);
         d.addProperty("text", body);
         d.add("untrusted", untrusted("text"));
-        if (byName) d.addProperty("named", true);
         if (input != null && !input.equals("gm")) d.addProperty("input", input);
         if (accepted != null) accepted.run();
-        deliver(player, "gm", d, Addressing.Via.GM, agent, byName);
+        deliver(player, "gm", d, Addressing.Via.GM, agent);
         return true;
     }
 
@@ -161,18 +149,6 @@ public final class Inbox {
             via = null;
         }
         String to = defaultAgent();
-        // E7.3: a line that calls another agent by its own name ("Chaos, …") is that agent's, as /gm @chaos is, and
-        // stays with it (no handover); the default agent's names route as before.
-        boolean byName = false;
-        if (via == Addressing.Via.NAME) {
-            String named = addressing.named(text);
-            Agents known = agents.get();
-            if (named != null && !named.isEmpty() && !named.equals(GmConfig.FEED_DEFAULT_AGENT.get())
-                    && (known == null || known.get(named) != null)) {
-                to = named;
-                byName = known != null;
-            }
-        }
         if (via != null && !heard(player, to)) {
             // Named, the player clearly meant the GM: told (throttled), not left in silence (P19). A conversation line
             // stays quiet here: the GM's own line to a player it does not hear (a rule's welcome) opens one, and the
@@ -185,8 +161,7 @@ public final class Inbox {
         // All public chat (C3), also lines not meant for the GM; an addressed one is a person's line on player/<p> too.
         streams.append("chat", source(player), ua.zentix.almighty.GmServer.typed("chat", line));
         if (via == null) return;
-        if (byName) d.addProperty("named", true);
-        deliver(player, "chat", d, via, to, byName);
+        deliver(player, "chat", d, via, to);
     }
 
     /** The agent that gets messages not addressed to one by name ({@link Agents#route}). */
@@ -218,7 +193,7 @@ public final class Inbox {
      * goes on to the mind that takes it (gm-sessions C4: {@code mind/Minds#route}, by default the person's companion),
      * named on the line ({@code mind}); other agents read it from the streams.
      */
-    private void deliver(ServerPlayer player, String type, JsonObject d, Addressing.Via via, String agentName, boolean named) {
+    private void deliver(ServerPlayer player, String type, JsonObject d, Addressing.Via via, String agentName) {
         if (via != Addressing.Via.CONVERSATION) addressing.opened(player.getUUID());
         waiting.add(player.getUUID());
         String id = Tickets.newId();
@@ -235,14 +210,25 @@ public final class Inbox {
         // The person spoke again after their /gm stop: its fence lifts (unless a mind's host has still to read the stop).
         if (gm != null) gm.scopes().heard(player.getUUID());
         boolean toMinds = gm != null && agentName.equals(gm.minds().hostAgent());
-        String mind = toMinds ? gm.minds().route(player.getUUID(), name) : null;
-        if (mind != null) d.addProperty("mind", mind);
+        String stream = "player/" + name;
+        if (toMinds) {
+            // The mind the taking rule hands it to is named on the line, so the streams' reader knows whose it is.
+            JsonObject line = ua.zentix.almighty.GmServer.typed(type, d.deepCopy());
+            line.addProperty("stream", stream);
+            String mind = gm.rules().target(stream, line, player.getUUID());
+            if (mind != null) d.addProperty("mind", mind);
+        }
         if (!bot) d.addProperty("ticket", id);
-        long seq = streams.append("player/" + name, source(player), ua.zentix.almighty.GmServer.typed(type, d));
-        if (!bot) tickets.mint(id, player.getUUID(), name, agentName, seq, verified, named);
+        long seq = streams.append(stream, source(player), ua.zentix.almighty.GmServer.typed(type, d));
+        if (!bot) tickets.mint(id, player.getUUID(), name, agentName, seq, verified, false);
         if (!bot) friction.asked(player.getUUID(), name, id);
-        // To the host's agent: the line reaches its mind's inbox, or the person is told nobody takes it (never silent).
-        if (toMinds && gm.heard(player, d, seq, id, mind, viaName) == null) return;
+        // To the host's agent: the one rule that claims it takes it (the owner's default route: the person's companion
+        // mind), or the person is told nobody is listening and why (never silent, never double). A rule that took it
+        // without a mind answers by itself: no "thinking" line.
+        if (toMinds) {
+            ua.zentix.almighty.rules.Rules.Taken taken = gm.heard(player, d, seq, id, viaName);
+            if (taken.rule() == null || taken.delivery() == null) return;
+        }
         Agents known = agents.get();
         // A solo player's every line reaches the GM unasked: no "thinking", away or paused line for chatting. /gm, its
         // name and an open conversation (the player is talking to the GM) are told as one (G37).
@@ -273,6 +259,11 @@ public final class Inbox {
     /** What a player hears when no bridge runs (G58): nothing in GameTest (taken there), else that no GM is connected. */
     static String noBridge(boolean gameTest) {
         return gameTest ? null : "almighty.gm.unconnected";
+    }
+
+    /** Whether {@code agent} can answer now (any thread); no bridge (GameTest): presence unknown, counted as present. */
+    public boolean present(String agent) {
+        return present(agents.get(), agent);
     }
 
     /** Whether the agent can answer now; no bridge (GameTest): presence unknown, counted as present. */

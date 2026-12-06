@@ -14,16 +14,17 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Declarative rules (plan 4.12): conditions on event fields ({@code when}) and actions ({@code then}) instead of
- * Groovy, for holders of {@code almighty.rules}. Event fields are those of {@code Json.fields(event)} (what a rule
- * without a script writes to the feed); a path is dotted ({@code entity.name}, {@code pos.1}).
+ * Declarative rules (plan 4.12, gm-sessions WP4): conditions on an event's fields ({@code when}) and actions in order
+ * ({@code then}). A loader event's fields are those of {@code Json.fields(event)}; a stream event's are the event itself
+ * (with the bindings of its {@code on} pattern); a path is dotted ({@code entity.name}, {@code pos.1}).
  * <ul>
  * <li>{@code when}: {@code {"path": value}} (equal), or {@code {"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}};
  * all must hold.</li>
- * <li>{@code then}: a list of {@code "cancel"}, {@code "emit"}, {@code {"wake": note}} (E5.3), {@code "script"} (the rule's script, E5.1: one rule lever,
- * {@code rule.add {script}} alone is {@code then: ["script"]}), {@code {"say": text, "to"?: name, "style"?}},
- * {@code {"command": text}}. {@code {path}} in say text is the field's text; in {@code to} and commands only values
- * of letters, digits and {@code _ : . -} are filled in (no command injection through chat text or names).</li>
+ * <li>{@code then}: {@code "cancel"} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
+ * {@code {"say": [deliveries as in say]}}, {@code {"deliver": "mind/<m>", "note"?: text}},
+ * {@code {"file": {"path": p, "set"|"append": text}}}. {@code {path}} in shown text (say text, a note, a file's
+ * text) is the field's text; in addresses ({@code to}, a mind, a file's path) and commands only values of letters,
+ * digits and {@code _ : . -} are filled in (no command injection through chat text or names).</li>
  * </ul>
  * Pure: no world access, unit-tested.
  */
@@ -33,9 +34,13 @@ public final class Declarative {
     static final int MAX_ACTIONS = 8;
     static final int MAX_CONDITIONS = 16;
     static final int MAX_TEXT = 256;
+    /** A note, a file's text and a say's text may be longer than a command. */
+    static final int MAX_NOTE = 4000;
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
     private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
+    private static final String THEN = "then: \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
+            + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}";
 
     /**
      * Who a rule acts for: an agent unasked ({@code player} null), a player's request, or the owner ({@code agent} null);
@@ -80,20 +85,41 @@ public final class Declarative {
 
         public String describe() {
             if (agent == null) return "the owner";
-            return player == null ? "agent " + agent + " (unasked)" : name + " (through agent " + agent + ")";
+            String who = player == null ? "agent " + agent + " (unasked)" : name + " (through agent " + agent + ")";
+            return mind() != null ? who.replace("agent " + agent, "mind " + mind()) : who;
         }
     }
 
-    public record Action(String kind, String text, String to, String style) {}
+    /**
+     * One action. {@code text}: a command, a script's code, a note, a file's text; {@code target}: a deliver's
+     * {@code mind/<m>}, a file's path; {@code mode}: a file's {@code set} or {@code append}; {@code deliveries}: a say's
+     * list as given; {@code script}: the compiled script (set by {@code Rules} on the bridge thread).
+     */
+    public record Action(String kind, String text, String target, String mode, JsonArray deliveries, ua.zentix.almighty.script.Scripts.Compiled script) {
+        Action(String kind, String text) {
+            this(kind, text, null, null, null, null);
+        }
+
+        public Action compiled(ua.zentix.almighty.script.Scripts.Compiled s) {
+            return new Action(kind, text, target, mode, deliveries, s);
+        }
+    }
 
     public record Decl(JsonObject when, List<Action> then) {
         public boolean cancels() {
             return then.stream().anyMatch(a -> a.kind.equals("cancel"));
         }
 
-        /** Whether any say action speaks to everyone for this creator (see {@link #speaksToAll}). */
+        /** Whether any say speaks to anyone but the creator themself (see {@link #speaksToAll}). */
         public boolean saysToAll(Creator c) {
-            return then.stream().anyMatch(a -> a.kind.equals("say") && speaksToAll(a.to, a.style, c));
+            for (Action a : actions("say")) {
+                for (JsonElement d : a.deliveries) {
+                    JsonObject o = d.getAsJsonObject();
+                    String style = o.get("style") instanceof com.google.gson.JsonPrimitive s ? s.getAsString().toLowerCase(Locale.ROOT) : "chat";
+                    if (speaksToAll(o.get("to").getAsString(), style, c)) return true;
+                }
+            }
+            return false;
         }
 
         public List<Action> actions(String kind) {
@@ -104,21 +130,35 @@ public final class Declarative {
             return then.stream().anyMatch(a -> a.kind.equals("command"));
         }
 
-        public boolean emits() {
-            return then.stream().anyMatch(a -> a.kind.equals("emit"));
-        }
-
         /**
-         * G78: a say or command filled from the event's fields beyond who it is (a name, UUID, id or type: what every
-         * player sees in the tab list) hands its creator where a player is or what they hold, as emit does. A say sent
-         * to the event's own player (a {@code to} that is a field) tells that player only about themself.
+         * G78: an action that hands its creator where a player is or what they hold: a say, a file's text or a command
+         * filled from fields beyond who it is (a name, UUID, id or type: what every player sees in the tab list), or a
+         * deliver (it hands the mind the whole event). A say sent to the event's own player (a {@code to} that is a
+         * field) tells that player only about themself.
          */
         public boolean fillsFields() {
-            return then.stream().anyMatch(a -> a.kind.equals("command") && observes(a.text)
-                    || a.kind.equals("say") && observes(a.text) && (a.to == null || !hasFields(a.to)));
+            for (Action a : then) {
+                boolean fills = switch (a.kind) {
+                    case "deliver" -> true;
+                    case "command" -> observes(a.text);
+                    case "file" -> observes(a.text) || observes(a.target);
+                    case "say" -> {
+                        boolean any = false;
+                        for (JsonElement d : a.deliveries) {
+                            JsonObject o = d.getAsJsonObject();
+                            String text = o.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+                            any |= observes(text) && !hasFields(o.get("to").getAsString());
+                        }
+                        yield any;
+                    }
+                    default -> false;
+                };
+                if (fills) return true;
+            }
+            return false;
         }
 
-        /** Whether the rule's script runs as one of the actions (E5.1). */
+        /** Whether a script runs as one of the actions (E5.1). */
         public boolean scripts() {
             return then.stream().anyMatch(a -> a.kind.equals("script"));
         }
@@ -130,14 +170,16 @@ public final class Declarative {
     }
 
     /**
-     * Whether a say speaks to everyone: anything but a chat line to the creator player themself (G133: by who it reaches).
-     * Deliberately not {@code MethodNodes.replyToRequester}, which also counts an actionbar line to the requester as a
-     * private reply: that reads one call's parameters, this a rule's stored action that speaks at every matching event,
-     * and a creator's rule saying to their own actionbar has needed {@code speak.all} since rules were bound to their
-     * creator (#58). Folding them would change which rules a member may add.
+     * Whether a delivery speaks to everyone: anything but a chat line to the creator player themself, or a note to a
+     * mind (G133: by who it reaches; a note to a mind is {@code speak.reply}'s, as in {@code say}). Deliberately not
+     * {@code MethodNodes.replyToRequester}, which also counts an actionbar line to the requester as a private reply:
+     * that reads one call's parameters, this a rule's stored action that speaks at every matching event, and a creator's
+     * rule saying to their own actionbar has needed {@code speak.all} since rules were bound to their creator (#58).
      */
     public static boolean speaksToAll(String to, String style, Creator c) {
-        return to == null || !style.equals("chat") || c.name() == null || !ua.zentix.almighty.policy.Nodes.isSelf(c.player(), c.name(), to);
+        if (to != null && to.startsWith("mind/")) return false;
+        String person = ua.zentix.almighty.act.Deliveries.personName(to);
+        return person == null || !style.equals("chat") || c.name() == null || !ua.zentix.almighty.policy.Nodes.isSelf(c.player(), c.name(), person);
     }
 
     /** Whether events of this type have a place in the world (a block's, or an entity's): cancels can be zone-limited. */
@@ -145,9 +187,8 @@ public final class Declarative {
         return ua.zentix.almighty.platform.Platform.get().events().placed(type);
     }
 
-    /** Null when neither is given (a rule that writes event fields to the feed, as before). */
+    /** {@code when} and {@code then} as given; no {@code then} is a 400 (a rule does something). */
     public static Decl parse(JsonElement when, JsonElement then) throws RpcException {
-        if (when == null && then == null) return null;
         JsonObject w = new JsonObject();
         if (when != null) {
             if (!when.isJsonObject()) throw RpcException.badRequest("when: an object of field conditions, such as {\"entity.name\": \"Steve\"}");
@@ -163,73 +204,77 @@ public final class Declarative {
                 }
             }
         }
-        List<Action> actions = new ArrayList<>();
+        if (then == null) throw RpcException.badRequest("then: what the rule does (or script: code)");
         JsonArray list;
-        if (then == null) {
-            list = new JsonArray();
-            list.add("emit");
-        } else if (then.isJsonArray()) {
+        if (then.isJsonArray()) {
             list = then.getAsJsonArray();
         } else {
             list = new JsonArray();
             list.add(then);
         }
         if (list.isEmpty() || list.size() > MAX_ACTIONS) throw RpcException.badRequest("then: 1 to " + MAX_ACTIONS + " actions");
-        for (JsonElement a : list) {
-            if (a.isJsonPrimitive() && Set.of("cancel", "emit", "script").contains(a.getAsString())) {
-                actions.add(new Action(a.getAsString(), null, null, null));
-                continue;
-            }
-            if (!a.isJsonObject()) throw RpcException.badRequest("then: \"cancel\", \"emit\", \"script\", {\"say\": text}, {\"command\": text}");
-            JsonObject o = a.getAsJsonObject();
-            if (o.has("say")) {
-                String text = string(o, "say");
-                String style = o.has("style") ? string(o, "style").toLowerCase(Locale.ROOT) : "chat";
-                if (!Set.of("chat", "title", "subtitle", "actionbar").contains(style)) throw RpcException.badRequest("say style: chat, title, subtitle or actionbar");
-                actions.add(new Action("say", text, o.has("to") ? string(o, "to") : null, style));
-            } else if (o.has("command")) {
-                actions.add(new Action("command", string(o, "command"), null, null));
-            } else if (o.has("wake")) {
-                // Wake the creator's agent to think (E5.3): a system request keyed by the rule, the creator's rights.
-                actions.add(new Action("wake", string(o, "wake"), null, null));
-            } else {
-                throw RpcException.badRequest("then: \"cancel\", \"emit\", \"script\", {\"say\": text}, {\"command\": text}");
-            }
-        }
+        List<Action> actions = new ArrayList<>();
+        for (JsonElement a : list) actions.add(action(a));
         return new Decl(w, List.copyOf(actions));
     }
 
-    private static String string(JsonObject o, String key) throws RpcException {
-        String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
-        if (s == null || s.isBlank() || s.length() > MAX_TEXT) throw RpcException.badRequest(key + ": text of 1 to " + MAX_TEXT + " characters");
-        return s;
+    private static Action action(JsonElement a) throws RpcException {
+        if (a.isJsonPrimitive() && a.getAsString().equals("cancel")) return new Action("cancel", null);
+        if (!a.isJsonObject() || a.getAsJsonObject().size() < 1) throw RpcException.badRequest(THEN);
+        JsonObject o = a.getAsJsonObject();
+        if (o.has("command")) {
+            only(o, "command");
+            return new Action("command", string(o, "command", MAX_TEXT));
+        }
+        if (o.has("script")) {
+            only(o, "script");
+            String code = ua.zentix.almighty.platform.JsonFields.string(o, "script");
+            if (code == null || code.isBlank()) throw RpcException.badRequest("then: {\"script\": groovy code}");
+            return new Action("script", code);
+        }
+        if (o.has("say")) {
+            only(o, "say");
+            if (!(o.get("say") instanceof JsonArray d) || d.isEmpty() || d.size() > 8) {
+                throw RpcException.badRequest("then: {\"say\": [deliveries as in say: {to, text, style?, as?}]}, 1 to 8");
+            }
+            for (int i = 0; i < d.size(); i++) {
+                if (!(d.get(i) instanceof JsonObject x) || !(x.get("to") instanceof com.google.gson.JsonPrimitive to) || !to.isString()) {
+                    throw RpcException.badRequest("say[" + i + "]: {to, text, style?, as?}");
+                }
+                if (x.get("text") instanceof com.google.gson.JsonPrimitive t && t.getAsString().length() > MAX_NOTE) {
+                    throw RpcException.badRequest("say[" + i + "].text: at most " + MAX_NOTE + " characters");
+                }
+            }
+            return new Action("say", null, null, null, d.deepCopy(), null);
+        }
+        if (o.has("deliver")) {
+            only(o, "deliver", "note");
+            String to = string(o, "deliver", MAX_TEXT);
+            if (!to.startsWith("mind/") || to.length() < 6) throw RpcException.badRequest("deliver: \"mind/<name>\" (the mind that gets the event)");
+            return new Action("deliver", o.has("note") ? string(o, "note", MAX_NOTE) : null, to, null, null, null);
+        }
+        if (o.has("file")) {
+            only(o, "file");
+            if (!(o.get("file") instanceof JsonObject f)) throw RpcException.badRequest("then: {\"file\": {\"path\": p, \"set\" or \"append\": text}}");
+            only(f, "path", "set", "append");
+            if (f.has("set") == f.has("append")) throw RpcException.badRequest("file: exactly one of set or append");
+            String mode = f.has("set") ? "set" : "append";
+            String text = ua.zentix.almighty.platform.JsonFields.string(f, mode);
+            if (text == null || text.length() > MAX_NOTE) throw RpcException.badRequest("file." + mode + ": text of at most " + MAX_NOTE + " characters");
+            return new Action("file", text, string(f, "path", MAX_TEXT), mode, null, null);
+        }
+        throw RpcException.badRequest(THEN);
     }
 
-    /**
-     * Who and where an event is about, as one compact line for a wake (E5.3): each player or entity field's name and
-     * UUID, then the place (its {@code pos} and {@code dimension}, or the event's own); never free text.
-     */
-    public static String key(JsonObject fields) {
-        List<String> who = new ArrayList<>();
-        String pos = null, dim = null;
-        if (fields != null) {
-            for (var e : fields.entrySet()) {
-                if (!e.getValue().isJsonObject()) continue;
-                JsonObject o = e.getValue().getAsJsonObject();
-                if (!o.has("uuid")) continue;
-                String name = o.has("name") ? o.get("name").getAsString() : null;
-                who.add(e.getKey() + " " + (name != null ? name + " " : "") + o.get("uuid").getAsString());
-                if (pos == null && o.has("pos")) pos = o.get("pos").toString();
-                if (dim == null && o.has("dimension")) dim = o.get("dimension").getAsString();
-            }
-            if (fields.has("pos")) pos = fields.get("pos").toString();
-            if (fields.has("dimension") && fields.get("dimension").isJsonPrimitive()) dim = fields.get("dimension").getAsString();
-            else if (fields.has("level") && fields.get("level").isJsonPrimitive()) dim = fields.get("level").getAsString();
-        }
-        String line = who.isEmpty() ? "an event" : String.join(", ", who);
-        if (pos != null) line += " at " + pos;
-        if (dim != null) line += " in " + dim;
-        return ua.zentix.almighty.platform.PlainText.clip(line, 200);
+    private static void only(JsonObject o, String... keys) throws RpcException {
+        Set<String> allowed = Set.of(keys);
+        for (String k : o.keySet()) if (!allowed.contains(k)) throw RpcException.badRequest("then: " + k + " does not go with " + keys[0]);
+    }
+
+    private static String string(JsonObject o, String key, int max) throws RpcException {
+        String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
+        if (s == null || s.isBlank() || s.length() > max) throw RpcException.badRequest(key + ": text of 1 to " + max + " characters");
+        return s;
     }
 
     /** The field at a dotted path (array elements by index); null if absent. */
@@ -299,11 +344,11 @@ public final class Declarative {
 
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */
     public static boolean hasFields(String template) {
-        return FIELD.matcher(template).find();
+        return template != null && FIELD.matcher(template).find();
     }
 
     /** Field names that say who, not where or with what (G78). */
-    private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity");
+    private static final java.util.Set<String> WHO = java.util.Set.of("name", "uuid", "id", "type", "player", "entity", "from", "p");
 
     /** Whether a template fills in a field beyond who it is (a place, a dimension, an inventory, health, …). */
     static boolean observes(String template) {

@@ -1,0 +1,130 @@
+package ua.zentix.almighty.rules;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.stream.Streams;
+
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * A rule's {@code on} (gm-sessions WP4, the rule tool's description): streams and patterns with bindings, clocks and
+ * ticks; {@code when} on a stream event's fields; and the claim order of the exactly-one-taker invariant (highest
+ * priority first, ties to the newest).
+ */
+class TriggerTest {
+    private static final long NOW = 1_796_000_000_000L;
+
+    private static Trigger parse(String on) throws RpcException {
+        return Trigger.parse(on, null, NOW, n -> {
+            throw new IllegalStateException("not a stream: " + n);
+        });
+    }
+
+    private static JsonObject event(String json) {
+        return JsonParser.parseString(json).getAsJsonObject();
+    }
+
+    @Test
+    void streamsAndBindings() throws Exception {
+        Trigger.Stream p = assertInstanceOf(Trigger.Stream.class, parse("player/{p}"));
+        assertEquals(Map.of("p", "alex"), p.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
+        assertNull(p.match(event("{\"stream\":\"chat\",\"type\":\"line\"}")));
+        assertNull(p.person(), "a pattern is no one person's");
+        assertTrue(p.lines());
+        Trigger.Stream alex = assertInstanceOf(Trigger.Stream.class, parse("player/Alex"));
+        assertEquals("alex", alex.person(), "streams are lowercase");
+        assertEquals(Map.of(), alex.match(event("{\"stream\":\"player/alex\",\"type\":\"line\"}")));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("player/*")).match(event("{\"stream\":\"player/bob\",\"type\":\"line\"}")));
+        assertEquals(Map.of("m", "judge"), ((Trigger.Stream) parse("out/{m}")).match(event("{\"stream\":\"out/judge\",\"type\":\"x\"}")));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("file/arena/*")).match(event("{\"stream\":\"file/arena/score.json\",\"type\":\"changed\"}")));
+        assertThrows(RpcException.class, () -> parse("player/x{p}"), "a binding is a whole part");
+        assertThrows(RpcException.class, () -> parse("player//x"), "an empty part");
+    }
+
+    @Test
+    void flatStreamsMatchTheirTypes() throws Exception {
+        // system/<kind> and game/<type>-like names on a flat stream match its event's type; server/restart is the server's start.
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"rule.off\"}")));
+        assertNull(((Trigger.Stream) parse("system/rule.off")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
+        assertEquals(Map.of(), ((Trigger.Stream) parse("system")).match(event("{\"stream\":\"system\",\"type\":\"pause\"}")));
+        Trigger.Stream restart = (Trigger.Stream) parse("server/restart");
+        assertEquals(Map.of(), restart.match(event("{\"stream\":\"server\",\"type\":\"start\",\"down_since\":1}")));
+        assertNull(restart.match(event("{\"stream\":\"server\",\"type\":\"stop\"}")));
+    }
+
+    @Test
+    void clocksAndTicks() throws Exception {
+        Trigger.Clock c = assertInstanceOf(Trigger.Clock.class, parse("clock:every 90s"));
+        assertEquals(Schedule.Missed.SKIP, c.missed());
+        Trigger.Clock once = assertInstanceOf(Trigger.Clock.class, Trigger.parse("clock:cron 0 20 * * SAT UTC", "once", NOW, n -> null));
+        assertEquals(Schedule.Missed.ONCE, once.missed());
+        assertEquals("clock:at " + java.time.Instant.ofEpochMilli(NOW + 300_000), Trigger.text(parse("clock:at +5m"), "clock:at +5m"),
+                "a relative time is kept as the time it named");
+        assertEquals(20, assertInstanceOf(Trigger.Ticks.class, parse("tick:20")).every());
+        assertThrows(RpcException.class, () -> parse("tick:0"));
+        assertThrows(RpcException.class, () -> Trigger.parse("player/{p}", "once", NOW, n -> null), "missed only for clocks");
+        assertThrows(RpcException.class, () -> Trigger.parse("clock:every 1m", "sometimes", NOW, n -> null));
+    }
+
+    @Test
+    void whenOnAStreamEvent() throws Exception {
+        // The fields a rule on a stream sees: the event, its bindings, and from (the speaker) on a person's line.
+        JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"let's play a duel\"}");
+        JsonObject f = Rules.fields(line, Map.of("p", "alex"));
+        assertTrue(Declarative.matches(event("{\"p\":\"alex\",\"from\":\"Alex\",\"text\":{\"contains\":\"duel\"}}"), f));
+        assertTrue(!Declarative.matches(event("{\"text\":{\"contains\":\"trade\"}}"), f));
+        assertTrue(!line.has("p"), "the event itself is not changed");
+    }
+
+    private static Rules.Spec claim(String name, int priority, String mind, String when) throws RpcException {
+        JsonObject p = event("{\"on\":\"player/{p}\",\"claim\":true,\"then\":[{\"deliver\":\"mind/" + mind + "\"}]}");
+        p.addProperty("name", name);
+        p.addProperty("priority", priority);
+        p.addProperty("persist", false);
+        if (when != null) p.add("when", event(when));
+        return Rules.parse(new Args(p));
+    }
+
+    @Test
+    void claimOrder() throws Exception {
+        Rules rules = new Rules(null, null, new Streams(), new java.util.HashMap<>(), null);
+        try {
+            JsonObject alex = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"hello\"}");
+            UUID id = UUID.randomUUID();
+            rules.add(claim("default", -1000, "companion-{p}", null));
+            assertEquals("companion-alex", rules.target("player/alex", alex, id), "the default route fills the person's companion");
+            rules.add(claim("arena", 10, "arena", null));
+            rules.add(claim("judge", 50, "judge", "{\"text\":{\"contains\":\"duel\"}}"));
+            assertEquals("arena", rules.target("player/alex", alex, id), "the highest whose when holds takes it");
+            JsonObject duel = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\",\"text\":\"a duel!\"}");
+            assertEquals("judge", rules.target("player/alex", duel, id), "the highest priority first");
+            rules.add(claim("arena2", 10, "arena2", null));
+            assertEquals("arena2", rules.target("player/alex", alex, id), "a tie goes to the newest");
+            assertEquals(4, rules.claiming(id, "alex").size());
+            assertEquals("judge", rules.claiming(id, "alex").get(0)[0], "claims are listed highest first");
+            // The person takes their lines back from a claim: the next one takes them, others' lines stay claimed.
+            assertTrue(rules.release("arena2", id, "alex"));
+            assertEquals("arena", rules.target("player/alex", alex, id));
+            assertEquals("arena2", rules.target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), UUID.randomUUID()));
+        } finally {
+            rules.stop();
+        }
+    }
+
+    @Test
+    void claimsOnlyOnLines() {
+        RpcException e = assertThrows(RpcException.class, () -> Rules.parse(new Args(event(
+                "{\"on\":\"chat\",\"claim\":true,\"then\":[{\"deliver\":\"mind/x\"}]}"))));
+        assertEquals(400, e.status());
+    }
+}

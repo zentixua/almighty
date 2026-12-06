@@ -1,11 +1,14 @@
 package ua.zentix.almighty.rules;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
 
 /**
  * What a declarative rule's creator may do, asked again at every fire (plan 4.12), so a rule stops working when its
- * creator loses the right. Implemented by {@code GmServer} over the gate, zones and claims; the default (no bridge,
- * scripts and rules of the owner) allows everything.
+ * creator loses the right; and what its actions do in the world. Implemented by {@code RuleActions} over the gate,
+ * zones, claims, the streams, the minds and the file tree; the default (no server: unit tests) allows everything and
+ * does nothing.
  */
 public interface Guard {
     /**
@@ -14,20 +17,48 @@ public interface Guard {
      */
     String TURNS_OFF = "turns_off";
 
+    /**
+     * Why a claimed line found nobody (a detail of a {@link #deliver} refusal): {@code host} (no host agent connected),
+     * {@code mind} (no mind may be opened for the person: a limit) or absent (another error).
+     */
+    String NOBODY = "nobody";
+
     /** Null if the creator still holds {@code node} (rules, engine for script rules, command); else why the rule turns off. */
     String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node);
 
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
 
-    /** Say as the rule {@code rule} (text already filled in): to the player {@code to}, or everyone (null). */
-    void say(Declarative.Creator c, String rule, String text, String to, String style) throws RpcException;
+    /** Say as rule {@code rule}: {@code deliveries} as in {@code say}, already filled in. */
+    void say(Declarative.Creator c, String rule, JsonArray deliveries) throws RpcException;
 
     /**
-     * Run a command as the creator (deny list, zones, the creator's own permission level). {@code rule} names the
-     * rule (its name, else {@code #id}): its block writes go to that rule's journal change, so they can be undone.
+     * Run a command as the creator (deny list, zones, the creator's own permission level), at the event's place
+     * ({@code event} a loader event, or null: the place in {@code fields}, else the world's spawn). {@code rule} names
+     * the rule: its block writes go to that rule's journal change, so they can be undone.
      */
-    void command(Declarative.Creator c, Object event, String command, String rule) throws RpcException;
+    void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+
+    /**
+     * Hand the event to mind {@code mind} (C4): a person's own line when {@code line} is the line this rule claimed
+     * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.
+     * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took a claimed line.
+     */
+    default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, Rules.Line line) throws RpcException {
+        return null;
+    }
+
+    /** Write a world file as the creator ({@code mode} set or append), in the rule's change. */
+    default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
+
+    /**
+     * Whether the creator may read this stream event (C3's {@code events} reader, for a rule): a person's line or what
+     * they were shown only their own or with {@code observe.lines}, a mind's inbox only that mind's, a file's change only
+     * a reader's. The default reads everything (no server).
+     */
+    default boolean reads(Declarative.Creator c, JsonObject event) {
+        return true;
+    }
 
     /**
      * Runs one fire of rule {@code rule} recording into that rule's journal change (E3.5: a script rule's writes are
@@ -37,15 +68,6 @@ public interface Guard {
     default <T> T recorded(Declarative.Creator c, String rule, java.util.function.Supplier<T> work) {
         return work.get();
     }
-
-    /**
-     * Wake the creator to think (E5.3, ADR-5): a note on the inbox of the mind that made the rule (gm-sessions C4), else a
-     * {@code system} {@code wake} event for the agent that made it. {@code note} is filled from the event; {@code key} is
-     * who and where ({@link Declarative#key}); {@code used} of {@code perHour} wakes this hour (E5.4) travel with it. The
-     * default does nothing (no server).
-     */
-    default void wake(Declarative.Creator c, String rule, String note, String key, com.google.gson.JsonObject fields, int used, int perHour)
-            throws RpcException {}
 
     /**
      * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose. The
@@ -65,9 +87,9 @@ public interface Guard {
             return null;
         }
 
-        public void say(Declarative.Creator c, String rule, String text, String to, String style) {}
+        public void say(Declarative.Creator c, String rule, JsonArray deliveries) {}
 
-        public void command(Declarative.Creator c, Object event, String command, String rule) {}
+        public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
 
         public boolean owner(Declarative.Creator c) {
             return true;

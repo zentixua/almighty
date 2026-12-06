@@ -170,21 +170,22 @@ final class Rule {
     }
 
     /**
-     * Turns the rule off past its budget; true when it did. The owner's rule files are the owner's policy, as the
-     * settings are, and the default route among them carries every person's line to their companion: a burst of
-     * lines (one player flooding /gm) must not switch the game master off for everyone. Past its budget an owner's
-     * file stays on and is told once a minute ({@code system} {@code rule.slow}, the log).
+     * Turns the rule off past its budget; true when it did. The owner's declarative rule files are the owner's
+     * policy, as the settings are, and the default route among them carries every person's line to their companion: a
+     * burst of lines (one player flooding /gm) must not switch the game master off for everyone. Past its budget such a
+     * file stays on and is told once a minute ({@code system} {@code rule.slow}, the log). A file with a script is code
+     * that can hold the tick: it turns off as any rule does.
      */
     private boolean overBudget() {
         if (timeNanos <= spec.budgetMs() * 1e6 * Rules.WINDOW) return false;
-        if (spec.file() != null) {
+        if (spec.file() != null && !spec.scripts()) {
             if (timeTick - slowTick >= SLOW_EVERY) {
                 slowTick = timeTick;
                 String reason = String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)",
                         timeNanos / 1e6, Rules.WINDOW, spec.budgetMs());
-                LOG.warn("GM rule {} (the owner's file {}) is slow: {}; it stays on", label(), spec.file(), reason);
+                LOG.warn("GM rule {} (the owner's file {}) is slow: {}; it stays on (edit or remove the file to change it)", label(), spec.file(), reason);
                 JsonObject d = who();
-                d.addProperty("reason", reason);
+                d.addProperty("reason", reason + "; it stays on: edit or remove " + spec.file() + " to change it");
                 d.addProperty("file", spec.file());
                 post("system", "rule.slow", d);
             }

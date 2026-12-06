@@ -29,7 +29,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `lag_guard`),
-  `system` (`rule.off`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
+  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded

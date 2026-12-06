@@ -594,28 +594,38 @@ public final class GmRuleGameTests {
     }
 
     /**
-     * An owner's rule file past its budget stays on and is told on system as rule.slow: the default route is one, and a
-     * burst of lines must not switch routing off for everyone (found on CI: a flood test turned the default route off).
+     * An owner's declarative rule file past its budget stays on and is told on system as rule.slow: the default route
+     * is one, and a burst of lines must not switch routing off for everyone (found on CI: a flood test turned the default
+     * route off). A scripted owner file still turns off (the owner's code can hold the tick; aRulePastItsBudgetTurnsOff).
      */
     @GameTest(template = "floor", batch = "gm_rules_budget_file", timeoutTicks = RELOAD_TICKS)
     public static void anOwnersRuleFilePastItsBudgetStaysOn(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         long after = gm.streams().last();
         java.nio.file.Path file = gm.rulesDir().resolve("slow-file.json");
-        // A run that failed here left its file behind (it loads at start, stays on and only says rule.slow): rewritten.
+        java.nio.file.Files.deleteIfExists(file);
+        // The folder is read at most every 2 s of wall-clock time, while an idle GameTest server runs ticks unthrottled:
+        // the timeout is the reload tests' (RELOAD_TICKS). Four fills of 1024 air blocks with air above the floor:
+        // nothing changes, each tick costs well past 0.1 ms.
+        BlockPos a = h.absolutePos(new BlockPos(0, 6, 0)), b = h.absolutePos(new BlockPos(15, 9, 15));
+        String fill = "{\"command\": \"fill " + a.getX() + " " + a.getY() + " " + a.getZ() + " " + b.getX() + " " + b.getY() + " " + b.getZ()
+                + " minecraft:air replace minecraft:air\"}";
         java.nio.file.Files.createDirectories(file.getParent());
-        java.nio.file.Files.writeString(file, "{\"name\": \"slow-file\", \"on\": \"tick:1\", \"budget_ms\": 0.1,"
-                + " \"script\": \"long t = System.nanoTime(); while (System.nanoTime() - t < 1_000_000L) {}\"}");
+        java.nio.file.Files.writeString(file, "{\"name\": \"slow-file\", \"on\": \"tick:1\", \"budget_ms\": 0.1, \"then\": ["
+                + String.join(", ", fill, fill, fill, fill) + "]}");
         Runnable cleanup = () -> {
             try {
                 java.nio.file.Files.deleteIfExists(file);
             } catch (java.io.IOException ignored) {
-                // The next test run's folder check reads it again; nothing else depends on it.
+                // Deleted again at the next run's start.
             }
         };
         h.startSequence()
-                .thenWaitUntil(() -> check(gm.streams().stream("system", after).stream()
-                        .anyMatch(o -> o.get("type").getAsString().equals("rule.slow") && o.toString().contains("slow-file")), "no rule.slow yet"))
+                .thenWaitUntil(() -> {
+                    boolean slow = gm.streams().stream("system", after).stream()
+                            .anyMatch(o -> o.get("type").getAsString().equals("rule.slow") && o.toString().contains("slow-file"));
+                    check(slow, "no rule.slow yet");
+                })
                 .thenExecute(() -> {
                     try {
                         check("on".equals(state(gm, "slow-file")), "the owner's file stays on: " + state(gm, "slow-file"));
@@ -839,8 +849,7 @@ public final class GmRuleGameTests {
                 shipped = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             }
             check(shipped.contains("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", "), "members hold blocks in the shipped profile");
-            // A run that failed here left its file behind (it loads at start, stays on and only says rule.slow): rewritten.
-        java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.createDirectories(file.getParent());
             java.nio.file.Files.writeString(file, shipped.replace("[\"read\", \"chat.reply\", \"chat.all\", \"blocks\", ", "[\"read\", \"chat.reply\", \"chat.all\", "));
             GmDecideGameTests.byEffect(h, gm, "rules-test", UUID.randomUUID());
             h.getLevel().setBlockAndUpdate(gold, Blocks.AIR.defaultBlockState());

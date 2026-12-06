@@ -61,3 +61,4 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
   `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
   200 events in a second, or its event fires off the server thread. Bots it drove stop. Fix it and add it again.
+  The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on.

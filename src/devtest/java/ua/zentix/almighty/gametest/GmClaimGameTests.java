@@ -107,6 +107,53 @@ public final class GmClaimGameTests {
     }
 
     /**
+     * A person's lines are theirs to hand over: their own companion, acting for them on their line's ticket, claims them
+     * for a game's mind (a member's join needs no admin); the same claim on someone else's lines is refused without
+     * observe.lines. The base and compose_a_mode tell the joiner's companion to make it.
+     */
+    @GameTest(template = "floor", batch = "gm_claim_for", timeoutTicks = 100)
+    public static void aPersonsCompanionClaimsTheirLinesForThem(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer eli = player(h, "cl-eli", UUID.randomUUID());
+        String companion = Minds.companionName("cl-eli");
+        Policy before = gm.policies().current();
+        try {
+            // The game master unasked is a member (no observe.lines); Eli's own rights (an owner here) come only with his
+            // ticket: the claim is made for him or not at all.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + eli.getUUID()
+                    + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"member\"\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            gm.minds().open(opening("cl-story"));
+            long after = gm.streams().last();
+            check(gm.inbox().gm(eli, "im in", "gm", () -> {}), "accepted");
+            String ticket = null;
+            for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.has("ticket") && "cl-eli".equals(o.has("player") ? o.get("player").getAsString() : null)) ticket = o.get("ticket").getAsString();
+            }
+            check(ticket != null, "Eli's line carries his ticket");
+            Caller mind = GM.withMind(companion);
+            GmGameTests.now(gm.dispatch().invoke(mind, "rule.add", params("{\"on\":\"player/cl-eli\",\"name\":\"cl-eli-story\",\"claim\":true,"
+                    + "\"priority\":10,\"for\":\"%s\",\"then\":[{\"deliver\":\"mind/cl-story\"}]}", ticket)));
+            check(gm.inbox().gm(eli, "where is the key?", "gm", () -> {}), "accepted");
+            check(lines(gm, "cl-story").size() == 1, "the claim made for Eli took his line: " + lines(gm, "cl-story"));
+            try {
+                GmGameTests.now(gm.dispatch().invoke(mind, "rule.add", params("{\"on\":\"player/cl-someone\",\"name\":\"cl-other\","
+                        + "\"claim\":true,\"then\":[{\"deliver\":\"mind/cl-story\"}]}")));
+                throw new GameTestAssertException("someone else's lines were claimed without observe.lines");
+            } catch (RpcException e) {
+                check(e.status() == 403, "another's lines need observe.lines: " + e.getMessage());
+            }
+        } finally {
+            remove(gm, "cl-eli-story", "cl-other");
+            for (String m : List.of("cl-story", companion)) close(gm, m);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(eli);
+        }
+        h.succeed();
+    }
+
+    /**
      * Exactly one taker: a claiming rule takes Alex's line (as Alex's own line with their ticket: the mind serves Alex)
      * and the companion gets nothing; with two claimers only the higher priority takes it; with no claim left, the
      * owner's default route takes it to Alex's companion.

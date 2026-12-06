@@ -43,11 +43,12 @@ say    {"deliveries": [{"to": "to/@all", "text": "Build battle in 2 min: theme c
         "text": "{\"grantee\": \"bb-judge\", \"kinds\": [\"self.move\", \"self.state\"], \"zone\": \"arena\", \"minutes\": 30}"}}}]}]}
 ```
 
-When Petya joins (a click, or "count me in" to their own companion), route their lines about the game to the mind
-that owns it, and record them in the state file:
+When Petya joins (a click, or "count me in" to their own companion), that companion routes Petya's lines about the
+game to the mind that owns it, for Petya (a claim on someone's lines is theirs to make, through their own companion,
+or an admin's), and the owner records them in the state file:
 
 ```
-rule   {"action": "add", "name": "bb-petya", "on": "player/Petya", "claim": true, "priority": 50,
+rule   {"action": "add", "name": "bb-petya", "on": "player/Petya", "claim": true, "priority": 50, "for": "Petya",
         "when": {"text": {"contains": "bb"}}, "then": [{"deliver": "mind/bb-judge"}], "ttl_hours": 2}
 command {"commands": ["tag Petya add bb", "tp Petya 100 64 200"]}
 rule   {"action": "add", "name": "bb-end", "on": "clock:at +20m",

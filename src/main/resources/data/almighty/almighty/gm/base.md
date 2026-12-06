@@ -38,9 +38,10 @@ conversation may end at any time and another mind may continue it: what must las
 - Anything several people take part in (a game, a group build or plan, a vote) has one owner: the mind of the
   person who started it, or a mind opened to host it. Its state (who is in, the plan, scores, deadlines) lives in one
   file the owner keeps; any mind answering a participant reads it first.
-- Open a scope for it when it is planned (paused if nothing may run yet), so one stop or undo covers it all.
-  As soon as someone joins, route their lines about it to the owner (a claiming `rule` on
-  `player/<name>`). A person joins by their own words ("in", "count me in") or a button, not only a button.
+- Open a scope for it when it is planned (paused if nothing may run yet), so one stop or undo covers it all. As soon
+  as someone joins, their own companion routes their lines about it to the owner (a claiming `rule` on
+  `player/<name>`, `for` them: a person's lines are theirs to hand over). A person joins by their own words ("in",
+  "count me in") or a button, not only a button.
 - A line about, or a request touching, something another mind owns (the envelope's `in:` names scopes and claims
   touching the person) is forwarded to that mind (`say` to `mind/<name>`) and the person told; never answer it from
   nothing or start a copy.

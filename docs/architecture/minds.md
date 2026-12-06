@@ -81,12 +81,16 @@ into one `other` entry with the counts summed (a refused report would leave ever
 
 Powers on the wire (#618): every `open` item and every mind `host.minds` lists carries `powers: string[]`, the subset of
 `["workspace", "web", "engine"]` the mind holds now (`Minds.info`). When they change while it lives, the host gets a
-`set` item `{mind, powers}`: at once for a `mind.set` drop, and within `Host.POWERS_MS` (2 s) of anything else that
+`set` item `{mind, powers, allow}`: at once for a `mind.set` drop, and within `Host.POWERS_MS` (2 s) of anything else that
 moves them (a rights-table edit or reload, a role or permission change of its opener or a capping person), since each
 poll compares them (`Host.powers`); a mind loaded from disk was never told, so the first poll after a restart sends its
-`set` too. A person's `line` item carries `lacks?: string[]`: those of the mind's `workspace`
-and `web` the speaking person does not hold themself (`Gate.personHolds`: their own request through the host agent),
-absent when none and on notes, kept on a redelivery; the mind treats it like `for`. Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
+`set` too. Beside `powers` goes `allow: {power: sentence}`, for each power the mind lacks who can give it, the
+last sentence a refused call would carry (`Gate.canAllow`, `OwnerAsks.canAllow`; a dropped power gets the drop
+refusal's own words, `Gate.DROPPED`: nobody can give it back; principle 4, a refusal says who can
+allow it; the host puts it in the mind's instruction). A person's `line` item carries `lacks?: string[]`: those of the
+mind's `workspace` and `web` the speaking person does not hold themself (`Gate.personHolds`: their own request through
+the host agent), with `allow` for them (`Gate.canAllowPerson`: owners and admins online, never the person), absent when
+none and on notes, kept on a redelivery; the mind treats it like `for` and says who can allow it. Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
 scope's `budget_usd` with everything below it (`scope open {budget_usd}`; opening again changes it); a budget hold is
 written once to `system` as `limit` (reason `budget`, the scope). `host.limit {reason: budget|model_limit|limit|failed|workspace,
 mind?, detail?}` goes to `system` and shows on the person's status line until an ack or report of that mind (a global
@@ -107,7 +111,7 @@ line does not lift it before), then lifts.
 hold keeps it back (budget, capacity), and plain words when no host took it within the hold. Never silent.
 
 Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
-`open`/`host.minds`, `set` on a change, `lacks`, the workspace limit), `EgressTest`, `GateTest.aMindsPowersAreItsRights`, `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
+`open`/`host.minds`, `set` on a change, `lacks`, `allow`, the workspace limit), `GateTest.aWithheldPowerSaysWhoCanAllowIt`, `EgressTest`, `GateTest.aMindsPowersAreItsRights`, `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
 `TicketsTest`, `StatusTest`, `ToolsTest.mindActionsAreMethods`; GameTests `GmMindGameTests`, `GmStatusGameTests`
 (thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the
 host's confirmation), `GmMindGameTests.aMindsPowersComeFromTheRightsTable` and `egressIsAuditedAndAWorkspaceLimitIsShown`.

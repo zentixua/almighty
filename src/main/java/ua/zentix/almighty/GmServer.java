@@ -552,6 +552,16 @@ public final class GmServer {
             public boolean personHolds(java.util.UUID person, String power) {
                 return gate.personHolds(minds.hostAgent(), person, power);
             }
+
+            @Override
+            public String canAllow(Gate.MindCap cap, String power) {
+                return gate.canAllow(minds.hostAgent(), cap, power);
+            }
+
+            @Override
+            public String canAllowPerson(java.util.UUID person, String power) {
+                return gate.canAllowPerson(minds.hostAgent(), person, power);
+            }
         });
         dispatch.binder((caller, method, params) -> {
             if (caller.mind() == null || !params.has("for") || params.get("for").isJsonNull()) return params;

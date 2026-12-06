@@ -175,6 +175,34 @@ class GateTest {
     }
 
     /**
+     * #618, principle 4: what the GM host withholds without a call to refuse (a mind's missing power, one a speaker
+     * lacks) comes with who can allow it, the same names a refused call gives: the owners for a mind's own power (its
+     * floor and caps are the owner's), the owners and the admins online for a verified person's (never the person).
+     */
+    @Test
+    void aWithheldPowerSaysWhoCanAllowIt() throws Exception {
+        UUID artem = UUID.randomUUID(), carl = UUID.randomUUID();
+        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
+        try {
+            Nodes.start(null, () -> friends);
+            Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
+            Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
+            Gate.MindCap guests = new Gate.MindCap(null, Set.of(guest), Set.of());
+            assertEquals("Artem can allow it.", g.canAllow("gm", guests, "workspace"), "a mind's own power: the owner");
+            assertEquals("Artem can allow it.", g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of()), "engine"));
+            assertNull(g.canAllow("gm", guests, "nope"));
+            assertEquals(Gate.DROPPED, g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of("web")), "web"),
+                    "a drop is structural: nobody can give it back, as a call on it is refused");
+            String who = g.canAllowPerson("gm", guest, "web");
+            assertTrue(who.contains("Artem") && who.contains("Carl") && who.endsWith("can allow it."), who);
+            assertFalse(g.canAllowPerson("gm", carl, "workspace").contains("Carl"), "never the person themself");
+        } finally {
+            Nodes.snapshot(Map.of(), Map.of(), true);
+            Nodes.start(null, Policy::defaults);
+        }
+    }
+
+    /**
      * #590: whether a refusal is the agent's ceiling (only the owner can change it) is read from the compiled table, not
      * the node's default role: an agent's own {@code deny} row on {@code build} makes a guest's build request "beyond what
      * this game master may ever do", decided by the owner alone, though its admin ceiling is above build's default.

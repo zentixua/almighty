@@ -19,6 +19,9 @@ export interface MindInfo {
    * rights capped by the persons it serves, minus `drop`). `workspace`: a box with the full toolset; `web`: the web
    * from the box; `engine`: only with the host's `isolation = "none"`, the full toolset without a box. */
   powers?: string[];
+  /** For each power the mind lacks: who can give it, as the last sentence of a refusal ("Ann can allow it."), so
+   * the mind answers a request for it as the bridge answers a refused call. */
+  allow?: Record<string, string>;
 }
 
 /** Who a delivery is from, stamped by the mod (C3 `source`). */
@@ -58,6 +61,8 @@ export interface Delivery {
   touching?: Touch[];
   /** On a person's line: those of the mind's powers (`workspace`, `web`) the person does not hold. */
   lacks?: string[];
+  /** With `lacks`: who can give the person each power they lack, as a refusal's last sentence. */
+  allow?: Record<string, string>;
   effects?: Effect[];
 }
 

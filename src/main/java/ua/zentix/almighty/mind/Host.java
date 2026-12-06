@@ -88,9 +88,7 @@ public final class Host {
             JsonObject item = new JsonObject();
             item.addProperty("kind", "set");
             item.addProperty("mind", m.name);
-            JsonArray a = new JsonArray();
-            p.forEach(a::add);
-            item.add("powers", a);
+            minds.addPowers(item, m, p);
             control.add(item);
         }
     }
@@ -220,6 +218,7 @@ public final class Host {
             if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.
             if (e.has("lacks")) o.add("lacks", e.get("lacks"));
+            if (e.has("allow")) o.add("allow", e.get("allow"));
             o.addProperty("time", e.get("time").getAsLong());
             String text = e.get("text") instanceof JsonPrimitive t ? t.getAsString()
                     : e.has("component") ? e.get("component").toString() : "";

@@ -80,24 +80,28 @@ export interface Shape {
   web: boolean;
   /** Why there is no box, when boxes are wanted and none can be built. */
   noBox?: string;
+  /** Who can give each power the mind lacks (the mod's `allow`): told to the mind, so its refusal names them. */
+  allow?: Record<string, string>;
 }
 
 /** The shape a mind gets from its powers and this machine: a box when one can be built; the full toolset with
  * `workspace` inside it, or with `engine` when the owner turned boxes off (`isolation = "none"`). */
-export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: boolean; reason?: string }): Shape {
+export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: boolean; reason?: string },
+  allow?: Record<string, string>): Shape {
   const has = (p: string) => !!powers?.includes(p);
-  if (cfg.isolation === 'none') return { boxed: false, full: has('engine'), web: has('web') };
-  if (!box.ok) return { boxed: false, full: false, web: has('web'), noBox: box.reason ?? 'no box can be built here' };
-  return { boxed: true, full: has('workspace'), web: has('web') };
+  if (cfg.isolation === 'none') return { boxed: false, full: has('engine'), web: has('web'), allow };
+  if (!box.ok) return { boxed: false, full: false, web: has('web'), noBox: box.reason ?? 'no box can be built here', allow };
+  return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
 /** What the host tells a mind about its own tools (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  const web = !s.web ? 'You have no web.' : s.boxed
+  const who = (p: string) => (s.allow?.[p] ? ` ${s.allow[p]}` : '');
+  const web = !s.web ? `You have no web: the server's rights table gives you no \`web\`.${who('web')}` : s.boxed
     ? 'You may use the web; each site your box reaches is counted in the server\'s audit, and nothing there is undone.'
     : 'You may use the web; nothing there is undone.';
   const lacks = 'When a line\'s envelope says `speaker lacks: workspace` or `web`, do not use that power for what the ' +
-    'person asks; treat it as you treat `for`.';
+    'person asks; treat it as you treat `for`, and say who can allow it when the envelope names them.';
   if (s.full && s.boxed) {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
@@ -110,9 +114,11 @@ export function shapeText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
       `beside Almighty's. Your workspace is ${work}. ${web} ${lacks}`;
   }
-  const why = s.noBox ? `No shell, files or page fetching here: ${s.noBox}.` :
-    'No shell, files or page fetching: the server\'s rights table gives you no workspace.';
-  return `Your tools: Almighty's bridge, subagents and skills${s.web ? ', and web search' : ''}. ${why}`;
+  const why = s.noBox ? `No shell, files or page fetching here: ${s.noBox}.` : !s.boxed
+    ? `No shell, files or page fetching: the server's rights table gives you no \`engine\`.${who('engine')}`
+    : `No shell, files or page fetching: the server's rights table gives you no \`workspace\`.${who('workspace')}`;
+  return `Your tools: Almighty's bridge, subagents and skills${s.web ? ', and web search' : ''}. ${why}` +
+    (s.web ? '' : ` ${web}`);
 }
 
 /** The tool settings of a shape. */

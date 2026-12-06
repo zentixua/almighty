@@ -248,6 +248,7 @@ export class Host implements MindEvents {
       m.info.powers = [...fields.powers];
       restart = true;
     }
+    if (fields.allow !== undefined) m.info.allow = { ...fields.allow };
     for (const k of ['drop', 'delivery', 'batch_s', 'scope'] as const)
       if (fields[k] !== undefined) (m.info as unknown as Record<string, unknown>)[k] = fields[k];
     if (fields.session_id && !m.info.session_id) m.info.session_id = fields.session_id;
@@ -443,7 +444,7 @@ export class Host implements MindEvents {
       base = this.baseText;
     }
     if (m.state !== 'starting' || m.closed) return;
-    const shape = shapeOf(this.cfg, m.info.powers, this.boxes);
+    const shape = shapeOf(this.cfg, m.info.powers, this.boxes, m.info.allow);
     if (!shape.boxed) return m.start(base, shape);
     let relay = this.relays.get(m.name);
     if (!relay) {

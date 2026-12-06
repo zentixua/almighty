@@ -98,8 +98,10 @@ brings its own Claude Code and the sandbox runtime comes with the host's package
   setting is read (`settingSources: []`), auto memory is off, and the skills are the plugin's and Claude Code's own.
 - **Speakers' powers.** A shared mind lends its box and web to everyone it serves (it cannot raise world rights: the
   bridge uses the mind's capped rights and the speaker's `for`). A person's line whose speaker lacks one of them says
-  so (the mod's `lacks`): `[player Alex · via chat · 10:02:15 · delivery d7 · speaker lacks: workspace, web] text`,
-  and the mind treats it as it treats `for`.
+  so (the mod's `lacks`), with who can allow them (the mod's `allow`): `[player Alex · via chat · 10:02:15 · delivery
+  d7 · speaker lacks: workspace, web (Ann can allow it.)] text`, and the mind treats it as it treats `for`. A mind
+  without a power is told the same in its instruction ("…gives you no `workspace`. Ann can allow it."), so a refusal
+  names who can allow it, as the bridge's refusals do.
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
   the skills, and the `worker` subagent (Sonnet at medium effort by default, background; a mind may pick another model
   and effort per task) for long world work, so the conversation stays free to answer.

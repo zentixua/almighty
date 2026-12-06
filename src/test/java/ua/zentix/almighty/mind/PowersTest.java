@@ -61,6 +61,16 @@ class PowersTest {
             public boolean personHolds(UUID person, String power) {
                 return person.equals(alex) && power.equals("workspace");
             }
+
+            @Override
+            public String canAllow(Gate.MindCap cap, String power) {
+                return cap.drop().contains(power) ? Gate.DROPPED : "Ann can allow " + power + ".";
+            }
+
+            @Override
+            public String canAllowPerson(UUID person, String power) {
+                return "Ann or Bob can allow " + power + ".";
+            }
         });
         m.load();
         return m;
@@ -100,6 +110,11 @@ class PowersTest {
         assertEquals(List.of("workspace", "web", "engine"), strings(opens.get(0).getAsJsonArray("powers")), "an owner's mind holds them all");
         assertEquals(List.of("workspace", "engine"), strings(opens.get(1).getAsJsonArray("powers")), "drop web: no web");
         assertEquals(List.of(), strings(opens.get(2).getAsJsonArray("powers")), "a guest's mind holds none");
+        // Principle 4: with each power it lacks, who can give it, so the mind's refusal names them.
+        assertEquals(0, opens.get(0).getAsJsonObject("allow").size(), "nothing lacking: nothing to allow");
+        assertEquals(Gate.DROPPED, opens.get(1).getAsJsonObject("allow").get("web").getAsString(), "a dropped power: nobody");
+        assertEquals("Ann can allow web.", opens.get(2).getAsJsonObject("allow").get("web").getAsString());
+        assertEquals(Set.of("workspace", "web", "engine"), opens.get(2).getAsJsonObject("allow").keySet());
         JsonArray all = m.host().minds();
         assertEquals(List.of("workspace", "engine"), strings(named(all, "kids").getAsJsonArray("powers")));
         assertEquals(List.of(), strings(named(all, "guests").getAsJsonArray("powers")));
@@ -114,6 +129,8 @@ class PowersTest {
         List<JsonObject> sets = kind(m, "set");
         assertEquals(1, sets.size());
         assertEquals(List.of("web", "engine"), strings(sets.getFirst().getAsJsonArray("powers")), "a dropped power goes at once");
+        assertEquals(Set.of("workspace"), sets.getFirst().getAsJsonObject("allow").keySet(), "and that nobody can give it back");
+        assertEquals(Gate.DROPPED, sets.getFirst().getAsJsonObject("allow").get("workspace").getAsString());
         // A rights-table edit: the next poll after the look interval tells the host.
         web.set(false);
         now.addAndGet(Host.POWERS_MS);
@@ -161,13 +178,16 @@ class PowersTest {
             if (o.get("kind").getAsString().equals("note")) noteItem = o;
         }
         assertEquals(List.of("web"), strings(line.getAsJsonArray("lacks")), "Alex holds the workspace, not the web: engine is never lent");
+        assertEquals("{\"web\":\"Ann or Bob can allow web.\"}", line.getAsJsonObject("allow").toString(), "who can give Alex the web");
         assertNull(kidsLine.get("lacks"), "nothing the mind holds is missing: absent");
+        assertNull(kidsLine.get("allow"));
         assertNull(noteItem.get("lacks"), "notes carry none");
         m.host().minds();
         for (var e : m.host().poll(null, 0).getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();
             if (o.get("kind").getAsString().equals("line") && o.get("mind").getAsString().equals("judge")) {
                 assertEquals(List.of("web"), strings(o.getAsJsonArray("lacks")), "kept on a redelivery");
+                assertTrue(o.has("allow"), "with who can allow it");
             }
         }
     }

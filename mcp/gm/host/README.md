@@ -43,7 +43,10 @@ brings its own Claude Code and the sandbox runtime comes with the host's package
   `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope mind:raid-host/raid (paused), claim
   raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the result of the turn that read
   it arrives (a person's line by the uuid the result echoes; a note, whose uuid Claude Code need not echo, by the
-  turn that began after it was handed over); a delivery handed over twice (a redelivery while the mind still holds
+  turn that began after it was handed over). A turn that read one person's line alone sends its last text with the
+  ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so an answer written as
+  text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
+  person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
   it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
   and a zeroed result (a failed start) ack nothing: the delivery goes in again after a pause, or comes back from the
   mod after a restart.

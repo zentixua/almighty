@@ -353,10 +353,18 @@ public final class Host {
         }
     }
 
-    /** The turn that read {@code delivery} ended: it leaves the inbox (a repeat is answered the same: an ack may be lost). */
-    public void ack(String mind, String delivery) throws RpcException {
+    /** A person whose line a turn read and ended with nothing said or done for them ({@link #ack}). */
+    public record Unanswered(UUID person, String name) {}
+
+    /**
+     * The turn that read {@code delivery} ended: it leaves the inbox (a repeat is answered the same: an ack may be lost).
+     * A person's line that the turn left with nothing for them (no line of the mind reached them, no call made for it)
+     * comes back as {@link Unanswered}: the caller answers them ({@link MindMethods}), so a line never ends in silence.
+     */
+    public Unanswered ack(String mind, String delivery) throws RpcException {
         seen();
         UUID person = null;
+        Unanswered silent = null;
         synchronized (minds.lock) {
             Mind m = mind(mind);
             Mind.Delivery d = m.inbox.remove(delivery);
@@ -364,12 +372,22 @@ public final class Host {
             limits.remove("");
             if (d != null) {
                 if (d.item > 0) sent.remove(d.item);
-                if ("line".equals(d.kind)) person = d.person;
+                if ("line".equals(d.kind) && d.person != null) {
+                    if (d.effects.isEmpty() && !d.spokenTo && d.personName != null) silent = new Unanswered(d.person, d.personName);
+                    else person = d.person;
+                }
                 minds.saveSoon();
             }
         }
         if (person != null) minds.told.acked(person);
         minds.told.limits();
+        return silent;
+    }
+
+    /** How an {@link Unanswered} line ended: the mind's reply reached the person, or they were told it did not. */
+    public void answered(UUID person, boolean replied) {
+        if (replied) minds.told.acked(person);
+        else minds.told.unanswered(person);
     }
 
     /** {@code host.report}: the mind's live tasks (the full set) and what it spent since the last report (USD). */

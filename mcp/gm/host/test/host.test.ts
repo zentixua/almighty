@@ -77,7 +77,26 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
   assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2', 'd3']);
+  // A turn that read two people's lines names no addressee, and a note is nobody's line: no reply rides on their acks.
+  assert.deepEqual(bridge.of('host.ack').map(a => a.reply), [undefined, undefined, undefined]);
   assert.deepEqual(bridge.of('host.session'), [{ mind: 'alex', session_id: q.sessionId }]);
+  await stopAll();
+});
+
+test('a turn that read one person\'s line acks it with its last text: the mod says it when the turn said nothing', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'can you op me?'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'the line');
+  claude.last('alex').finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
+  assert.deepEqual(bridge.of('host.ack'), [{ mind: 'alex', delivery: 'd1', reply: 'ok' }]);
+  // An interrupted turn has no last text: the ack carries none, and the mod tells the person instead.
+  bridge.push(line('alex', 'd2', 'and now?'));
+  await waitFor(() => claude.last('alex')?.seen.length === 2, 'the second line');
+  claude.last('alex').finish('error_during_execution', false);
+  await waitFor(() => bridge.of('host.ack').length === 2, 'second ack');
+  assert.deepEqual(bridge.of('host.ack')[1], { mind: 'alex', delivery: 'd2' });
   await stopAll();
 });
 

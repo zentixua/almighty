@@ -598,6 +598,15 @@ public final class GmServer {
             }
 
             @Override
+            public void unanswered(java.util.UUID person) {
+                server.execute(() -> {
+                    var p = server.getPlayerList().getPlayer(person);
+                    status.end(person, true);
+                    if (p != null) inbox.noticeAlways(p, "almighty.gm.unanswered");
+                });
+            }
+
+            @Override
             public void unheard(java.util.UUID person) {
                 server.execute(() -> {
                     var p = server.getPlayerList().getPlayer(person);

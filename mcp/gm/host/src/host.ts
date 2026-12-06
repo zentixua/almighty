@@ -51,7 +51,8 @@ export class Host implements MindEvents {
   private modelLimitUntil = 0;
   private told = new Set<string>();
   /** Minds whose box the disk cap stopped: the mod shows it until the box starts again (an empty `host.limit`). */
-  private diskStopped = new Set<string>();
+  /** Minds whose box was stopped over the disk cap: the bytes their folder held then, until it is back under the cap. */
+  private diskHeld = new Map<string, number>();
   private recent = new Set<string>();
   private baseText?: string;
   private stopping = false;
@@ -264,6 +265,7 @@ export class Host implements MindEvents {
     this.minds.delete(name);
     this.store.forget(name);
     this.readStops.delete(name);
+    this.diskHeld.delete(name);
     const relay = this.relays.get(name);
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
@@ -463,7 +465,6 @@ export class Host implements MindEvents {
     }
     if (m.state !== 'starting' || m.closed) return;
     const spawner = this.boxes.spawner ?? boxSpawner;
-    if (this.diskStopped.delete(m.name)) this.call('limit', () => this.api.limit('workspace', m.name));
     m.start(base, shape, {
       relayPort: relay.port,
       relayKey: relay.key,
@@ -540,16 +541,24 @@ export class Host implements MindEvents {
     const cap = this.cfg.workspace.disk_mb;
     if (cap <= 0) return;
     for (const m of this.minds.values()) {
-      if (m.state === 'down' || !m.shape?.boxed) continue;
+      const held = this.diskHeld.get(m.name);
+      if ((m.state === 'down' && held === undefined) || !m.shape?.boxed) continue;
       const used = diskBytes(mindDirs(this.store.dir, m.name).root);
-      if (used <= cap * 1024 * 1024) continue;
+      if (used <= cap * 1024 * 1024) {
+        // Back under the cap: the owner's `/almighty minds` stops showing the limit.
+        if (held !== undefined) { this.diskHeld.delete(m.name); this.call('limit', () => this.api.limit('workspace', m.name)); }
+        continue;
+      }
+      // Stopping the box again frees no byte: only a folder that grew since its box was stopped is stopped again.
+      // Otherwise every minute would restart the box for one more paid turn on the same notice (#618 live).
+      if (m.state === 'down' || (held !== undefined && used <= held)) continue;
       const mb = Math.round(used / 1024 / 1024);
       this.store.ev('box_disk', { mind: m.name, used_mb: mb, cap_mb: cap });
       // The box stops; the mind resumes with the notice and frees space first.
       m.kill();
       this.tell('workspace', m, `the workspace holds ${mb} MiB, over its cap of ${cap} MiB; the box was stopped`);
       this.told.delete(`workspace:${m.name}`);
-      this.diskStopped.add(m.name);
+      this.diskHeld.set(m.name, used);
       m.backlog.push({ kind: 'notice', id: 'disk', msg: noteMessage(hostText(
         `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what you no longer need ` +
         'from your workspace before anything else.', this.now(), this.at), 'disk') });

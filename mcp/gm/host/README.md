@@ -148,7 +148,9 @@ unattended runs.
   the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
   over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
-  a note to free space first. Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
+  a note to free space first. Stopping it again frees nothing, so a folder still over the cap stops the box again only
+  once it grows past the size it was stopped at (no paid turn every minute on the same note); back under the cap, the
+  limit clears. Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
 - **The runtime's sockets:** the sandbox runtime keeps its proxy sockets in the runner's temp folder; one under a
   denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when

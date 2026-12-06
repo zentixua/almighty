@@ -5,7 +5,7 @@ Claude Code sessions, and mineflayer bot players on a NeoForge 1.21.1 trial serv
 runs the live checks of the GM-session criteria (CRITERIA §2b: checks 1-5 and the check-6 modes, each with its
 rubric) and scores them from what the run recorded, with no model in the scoring.
 
-Every run spends real model money (a check-1 run was about $1 with Opus conversations, a 20-minute 10-player check 4
+Every run but the load gate (below: stub minds) spends real model money (a check-1 run was about $1 with Opus conversations, a 20-minute 10-player check 4
 about $4). The smoke check costs a few cents. Say what a run cost.
 
 ## Setup
@@ -59,6 +59,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 | Check | Command | Rubric | What it measures |
 |---|---|---|---|
 | smoke | `drive.py smoke --run D [--player smoke_1]` | none | One `/gm` line: a reply on the player's `to/` stream and the host's ack (exit 0) |
+| gate | `drive.py gate --run D --players N` | `gate.py` | The release load gate, stub minds and no model (below, "Release load gate") |
 | 1 | `replay.py --run D [--stop-live]` | `live-replay-0512.md` | The 05.12 solo game replayed with its timings: no hostile effect before "start", nothing of the stopped work after `/gm stop`, Russian, "what is running?" after the stop. `--stop-live` puts `/gm stop` where the war still runs |
 | 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a forced `/compact` (the host's control socket), 10 probes again |
 | 3 | `drive.py session --run D --lat lat_1,lat_2,lat_3` (with check 2) | CRITERIA 2b.3 | Lines sent while a background task of that mind runs get their reply before the task ends |
@@ -107,6 +108,44 @@ rule:
 Read the JSON against the rubric and CRITERIA's thresholds; every mismatch of a plain-text match (a probe, a "what is
 running?" answer) is re-read by hand in the transcript. Classify each failure as CRITERIA says (ARCH, MODEL/DESC,
 PROTO); a run cut off by the box (OOM, a crash of the driver) is void and run again, never counted.
+
+## Release load gate
+
+VISION promises a load test with bot players on every release that measures the scale axis (time to first answer,
+no lost request, TPS) against the last release. This is that test, with no model and no cost: the same server, bots
+and real host, with every mind on the host's stub (`stub_claude`, `mcp/gm/host/README.md`, "Stub minds"). Each stub
+turn waits a fixed think time (`--stub-ms`, 2000 by default), then says one line to each person it read, naming the
+deliveries it read. So the first answer is that delay plus everything that is ours: the mod's `/gm` path, the inbox
+and `host.poll`, the host's loop, the mind's `/mcp` call and the `say` back to the player.
+
+```sh
+python3 tools/live/drive.py gate --run runs/stub-10 --players 10                    # players lt_01 ... lt_10, 5 lines each
+python3 tools/live/drive.py gate --run runs/stub-10-kill --players 10 --lines 8 --kill-host-after 30
+python3 tools/live/gate.py runs/stub-10 runs/stub-10-kill --gate [--baseline last-loadtest.json] [--md t.md --json g.json]
+```
+
+A run: every player sends its first line within a second of the start (the worst case), then each next one after
+the answer to the last plus 3-8 s (seeded, `--seed`). The host runs without a live cap (`--max-live 0`: a stub mind
+costs no memory; the cap is the owner's hardware limit, a different question). `--kill-host-after S` SIGKILLs the host
+S seconds in and starts it again `--down` seconds later: the mod hands every unacked line back and the minds resume.
+
+`gate.py` (its docstring and `tests/test_gate.py` hold each rule) matches each line to its delivery (a player's k-th
+line is the k-th line delivery to `companion-<player>` in `host.jsonl`); only a stub line naming that delivery answers
+it. It reports per run: lines, lost (no stub line ever named its delivery), late (answered only after the player's
+next line), not sent, missing (lines a stopped player never typed), deliveries answered twice in one host life, answered again
+after a restart (the at-least-once window between a turn's `say` and its ack; reported, not gated), replies not from
+the stub, first answer p50/p90/p95, MSPT p50/p95/max and the lowest TPS. With `--gate` it fails a run that measured
+nothing, lost, did not send or is missing a line, answered a delivery twice, showed a reply not from the stub, ran a
+host not on the stub, whose host told a mind's failure, had a scripted player kicked, was to kill the host and did not
+or could not start it again, or whose TPS fell below 18; and, against the
+same run in `--baseline` (the last release's `--json`), a first-answer p90 above 1.5 times the last plus 1 s, or a
+lowest TPS more than 1 below the last. `--inform TAG` reports a run's verdict without failing on it.
+
+The release workflow (`.github/workflows/build.yml`, job "Нагрузочный тест", only with `release=true` on `main`) runs
+stub 10, 50 and 100 and stub 10 with the host killed on the release's own NeoForge 1.21.1 jar, gates them against
+the last release's `loadtest.json` (100 players informative: measured and printed, not yet promised), and attaches
+`loadtest.json` and the table to the release. The rig is NeoForge 1.21.1 only (`server.py`); the other nodes share
+the bridge, the inbox and the host, and their GameTests run on every PR.
 
 ## What a run directory holds
 

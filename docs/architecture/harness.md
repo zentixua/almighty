@@ -34,8 +34,12 @@ file holds new turns and stops background tasks (`host.limit budget`); a provide
 control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
 that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
-records `compact_request` and each `compact_boundary`. Tests: `npm test` in `mcp/gm/host/` (fake bridge over HTTP,
-fake Claude Code; no model, no server).
+records `compact_request` and each `compact_boundary`. Stub minds (`stub_claude` > 0, test runs only): every mind
+is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
+waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
+`stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick
+as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
+`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
@@ -48,3 +52,12 @@ run's lines would be redelivered and its notes would reach new sessions). Scores
 results naming the delivery (`result.read`), background work the host's task sets, tool calls and reads Claude Code's
 transcripts. `score.py` and `modes_score.py` turn them into the checks' numbers and the judge's facts. Tests:
 `python3 -m unittest discover -s tools/live/tests` (the scores on made-up runs; CI).
+The release load gate (VISION's scale axis; CI job "Нагрузочный тест" on a release) is the same rig without a model:
+`drive.py gate` runs the host with stub minds and N players `lt_NN` (each line within a second of the start, then
+after the answer plus 3-8 s; optionally the host SIGKILLed and restarted mid-run), and `gate.py` scores it: first
+answer p50/p90/p95 (a player's k-th line is the k-th line delivery to its companion in `host.jsonl`, answered only by
+a stub `to/<p>` line naming that delivery), late and lost lines, deliveries answered twice in one host life (answered
+again after a restart is counted apart), replies not from the stub, MSPT and the lowest TPS. It fails a run on a lost,
+unsent or missing line, a double answer, a foreign reply, a host not on the stub, a mind failure the host told, a
+kicked bot, a killed host not started again, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
+answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.

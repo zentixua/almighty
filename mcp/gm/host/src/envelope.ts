@@ -39,6 +39,20 @@ export function deliveryText(d: Delivery, at: Clock): string {
   return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text}`;
 }
 
+/** What a head `deliveryText` wrote says: its kind (`player`, `rule`, `mind`, `host`, `event`), the name after it,
+ * the delivery id and whether it was handed over again after a restart. Null for anything else (a stop line, a host
+ * notice). The stub (stub.ts) reads a line as a model would, by its envelope, to know whom to answer. */
+export function readHead(text: string): { kind: string; name?: string; delivery: string; redelivered: boolean } | null {
+  if (!text.startsWith('[')) return null;
+  const parts = text.slice(1).split(' · ');
+  const at = parts.findIndex(p => p.startsWith('delivery '));
+  if (at < 1) return null;
+  const [kind, ...name] = parts[0].split(' ');
+  const delivery = parts[at].slice('delivery '.length).split(/[\] ]/)[0];
+  if (!delivery) return null;
+  return { kind, name: name.join(' ') || undefined, delivery, redelivered: !!parts[at + 1]?.startsWith('redelivered after a restart') };
+}
+
 export function stopText(s: Stop, tasks: string[], at: Clock): string {
   const who = s.by ? `player ${s.by} · via /gm stop` : 'host · stop';
   const bg = tasks.length ? ` Background tasks stopped: ${tasks.join('; ')}.` : ' No background task was running.';

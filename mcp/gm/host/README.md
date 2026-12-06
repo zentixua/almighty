@@ -98,6 +98,7 @@ Node.js 20 or newer. The Agent SDK brings its own Claude Code; nothing else is i
 | `poll_wait_s`, `model_limit_pause_s` | | 25, 30 | Long poll; pause after a rate limit with no reset time |
 | `worker` | | `host` | The name the bridge counts this host by |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local control socket (below) |
+| `stub_claude` | | 0 (Claude Code) | Test runs only: every mind on the stub (below), answering after this many ms |
 
 The config file is `--config <file>` or `ALMIGHTY_HOST_CONFIG`. The bridge over TLS (`https://`) must present a
 certificate Node.js trusts (`NODE_EXTRA_CA_CERTS` for your own CA).
@@ -107,6 +108,13 @@ for one JSON command per line: `{"compact": "<mind>"}` hands that mind's session
 it already holds; `host.jsonl` records `compact_request` and the session's `compact_boundary`). The live measurement
 (`tools/live`, check 2) forces a compaction this way; the mod's protocol has no such lever, since compaction is the
 session's own. Off by default.
+
+**Stub minds.** With `stub_claude` above 0 (milliseconds) no Claude Code process starts: every mind is the host's
+stub (`src/stub.ts`, the same stand-in `npm test` drives by hand). Each turn waits that long, then says one line to
+each person whose line it read, through the mind's own MCP server (`say` to `to/<player>`, the text naming the
+deliveries it read), and ends; notes and stop lines get no answer, and nothing is spent. The release load gate
+(`tools/live`, "Release load gate") runs the host this way to measure the server, the bridge and the host without a
+model. Never set it on a server people play on: nobody would answer them.
 
 ## Credentials
 

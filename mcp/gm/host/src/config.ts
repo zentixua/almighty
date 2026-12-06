@@ -34,6 +34,9 @@ export interface Config {
   model_limit_pause_s: number;
   /** The local control socket (`control.ts`, `/compact` on demand); empty: none. */
   control_socket: string;
+  /** Test runs only (the release load gate, tools/live/gate.py): > 0 runs every mind on the stub (stub.ts), no model,
+   * each turn saying one line to each person it read after this many milliseconds. 0 (the default): Claude Code. */
+  stub_claude: number;
 }
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +58,7 @@ export function defaults(): Config {
     poll_wait_s: 25,
     model_limit_pause_s: 30,
     control_socket: '',
+    stub_claude: 0,
   };
 }
 

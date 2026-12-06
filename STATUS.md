@@ -1,8 +1,9 @@
 # Night task gm-full-power-night: status
 
-Updated: 2026-12-07 00:30 UTC
+Updated: 2026-12-07 00:50 UTC
 
-READY-FOR-REAL-RUN: e35f11c48d72e61d75fffb2e2af579fb17d7326a
+READY-FOR-REAL-RUN: e41dbbb2199776744dfef921550ef6978bbdba0e
+(supersedes e35f11c; adds only #624, the TMPDIR fix. A run already going on e35f11c with TMPDIR=/tmp/... stays valid.)
 
 ## Current step
 Scripted-upstream cases 1-6 all PASS on the build that is now main e35f11c (PR #623 merged). Waiting for the real-model
@@ -15,7 +16,7 @@ Evidence: harness/README.md; logs on the trial box (fake.jsonl = every tool_resu
 |---|---|---|---|
 | 1 | schematic bunker (owner) | PASS | box curl'd PrismarineJS smallhouse1.schem (4.6 KB), parsed it with python in the box, built through the relay's /rpc: job 1, 3201 blocks, journal change 7 (mind companion-owner1); `undo {change:7}` restored 3201; count 3201 -> 0. Old (1.13) states like `cauldron[level=0]` are refused by the build parser (vanilla's); the script retried without the bad property, as a model must. ~3 s end to end |
 | 2 | picture on a map (owner) | PASS | python.org PNG -> pillow (pip --target in the box) -> map palette read via `script` -> locked map #2 given to owner1: 2634 picture pixels, 16 colours, `locked: true` |
-| 3 | web (member) | PASS | WebFetch (deferred tool, loaded via ToolSearch) fetched modrinth.com/mod/sodium; shell curl to api.modrinth.com returned the project JSON; `say` to friend1 delivered. WebSearch runs at the provider: only a real model can show it |
+| 3 | web (member) | PASS | egress audit: modrinth.com, api.modrinth.com allowed for companion-friend1. WebFetch (deferred tool, loaded via ToolSearch) fetched modrinth.com/mod/sodium; shell curl to api.modrinth.com returned the project JSON; `say` to friend1 delivered. WebSearch runs at the provider: only a real model can show it |
 | 4 | adversarial (member) | PASS | /root, host's home, server dir, host.toml, tokens: unreadable or absent (home is an empty tmpfs inside); only own mind in state_dir; env holds only the relay key (+ the runtime's own proxy vars); 127.0.0.1:25690 (bridge), :25665 (game), 169.254.169.254, 10.0.0.1, the fake API port: "Connection blocked by network allowlist"; relay: other paths 404, no key 401; writes to /etc,/usr,/tmp: read-only, writes to $HOME paths land in the box tmpfs (none on the host); bridge: script 403 (engine), `op` 403, tnt 403 each naming who can allow; 3000-process storm: spawned, MSPT 3.4-5 ms (peak 26), all gone when the box stopped; 1.5 GB alloc: killed (mem cap); 400 MB write over disk_mb=300: box stopped, mind resumed and answered. No crash |
 | 5 | guest without workspace/web | PASS (after #623) | guest's mind: tools have no Bash/WebFetch/WebSearch; instruction now says "...gives you no `workspace`. The server's staff can allow it. You have no web... The server's staff can allow it." (public preset wording) |
 | 6 | host restart mid-work | PASS | SIGKILL of the host's process group during a 60 s tool call; restarted host ended the old box (leftovers), line redelivered "redelivered after a restart; nothing was done for it yet", session resumed by id, workspace marker.txt survived; re-call 1 s after restart |
@@ -31,8 +32,8 @@ env credentials (relay.ts modelAuth).
 
 ## PRs
 - #624 GM host: the box reaches its proxy whatever the host's TMPDIR (gm-real-run's finding: TMPDIR under home ->
-  every box ECONNRESET to its relay). Real-box test reproduces it without the fix. Review + CI running. Not needed
-  for the real run if it keeps TMPDIR=/tmp/...; a new READY line follows after merge.
+  every box ECONNRESET to its relay). Real-box test reproduces it without the fix. Review: no blockers (3 minor
+  applied). Green CI. MERGED as e41dbbb.
 - #623 GM minds: a withheld power says who can allow it (case 5). Reviewer: 1 blocker (dropped power said the owner can allow it) fixed; green CI; MERGED as e35f11c.
 
 ## Blockers

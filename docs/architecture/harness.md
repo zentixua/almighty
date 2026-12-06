@@ -41,7 +41,8 @@ denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifac
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
 process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's `/dev/shm` over it, or
-its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`).
+its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`,
+cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
 removed once the box's last process has ended after the mind closes. A line's `lacks`
 shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`

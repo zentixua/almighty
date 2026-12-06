@@ -574,6 +574,37 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   await stopAll();
 });
 
+test('over the disk cap the box stops once and the mind is told once; only growth stops it again', async () => {
+  const { boxes } = fakeBoxes();
+  const { bridge, claude, host, dir, stopAll } = await setup({ boxes, cfg: { workspace: { ...defaults().workspace, disk_mb: 1 } },
+    minds: [info('full', { powers: ['workspace'] })] });
+  const watch = () => (host as unknown as { watchDisk(): void }).watchDisk();
+  const notices = () => claude.of('full').flatMap(q => q.seen).filter(s => s.text.includes('over its cap')).length;
+  const stops = () => bridge.of('host.limit').filter(l => l.reason === 'workspace' && l.detail).length;
+  bridge.push(line('full', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
+  const big = path.join(dir, 'minds', 'full', 'work', 'big');
+  fs.writeFileSync(big, Buffer.alloc(2 << 20, 1));
+  watch();
+  await waitFor(() => notices() === 1 && stops() === 1, 'stopped and told');
+  await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the notice turn ended');
+  // Claude Code's own transcript grows with every turn: that is not the mind filling its folder.
+  fs.mkdirSync(path.join(dir, 'minds', 'full', 'claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'minds', 'full', 'claude', 'transcript.jsonl'), Buffer.alloc(200 << 10, 1));
+  watch();
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(notices(), 1, 'stopping again frees nothing: no second notice, no paid turn per minute');
+  assert.equal(stops(), 1);
+  fs.writeFileSync(big, Buffer.alloc(4 << 20, 1));
+  watch();
+  await waitFor(() => notices() === 2 && stops() === 2, 'it grew: stopped and told again');
+  await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the second notice turn ended');
+  fs.rmSync(big);
+  watch();
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'workspace' && l.mind === 'full' && !l.detail), 'back under the cap: the limit clears');
+  await stopAll();
+});
+
 test('no box: fail closed for everyone, told once; isolation none gives the full toolset only to engine', async () => {
   const { bridge, claude, stopAll } = await setup({ boxes: { ok: false, reason: 'bubblewrap (bwrap) not found: install it' },
     minds: [info('owner', { powers: ['workspace', 'web', 'engine'] })] });

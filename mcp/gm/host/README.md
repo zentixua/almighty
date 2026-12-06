@@ -136,7 +136,8 @@ unattended runs.
   a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" -d '{"method":"status","params":{}}'`, so a 5 MB build
   plan never passes through the model, and every call goes through the gate, the journal and undo as any other.
 - **Network:** the box has no network of its own; everything leaves through the runtime's proxy. The relay is the
-  only listed destination. With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
+  only listed destination, and Claude Code's own telemetry, error reports and update checks are off
+  (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`). With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
   WebSearch are denied (WebSearch runs at the provider, so only the tool list can stop it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
@@ -150,7 +151,10 @@ unattended runs.
   the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
   over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
-  a note to free space first. Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
+  a note to free space first. Stopping it again frees nothing, so a folder still over the cap stops the box again only
+  once it grew by a tenth of the cap (at least 1 MiB; Claude Code's transcript grows every turn) since it was stopped:
+  no paid turn every minute on the same note. Back under the cap (or at the host's first check), the limit clears.
+  Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
 - **The runtime's sockets:** the sandbox runtime keeps its proxy sockets in the runner's temp folder; one under a
   denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when

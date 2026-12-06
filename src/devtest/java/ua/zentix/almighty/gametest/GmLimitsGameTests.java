@@ -300,7 +300,6 @@ public final class GmLimitsGameTests {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + extra));
     }
 
-    /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
     /** The key naming an inline loot function's type: 26.3 renamed {@code function} to {@code type}. */
     private static final String LOOT_FUNCTION =
             //? if >=26.3 {
@@ -318,6 +317,7 @@ public final class GmLimitsGameTests {
         //?}
     }
 
+    /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
     private static String clicked(String text, String action) {
         //? if >=26.1 {
         /*return "{text:\"" + text + "\",click_event:{action:\"" + action + "\",command:\"/op x\",url:\"https://example.org\"}}";

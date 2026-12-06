@@ -1,5 +1,5 @@
 {
-  "_comment": "Effect kinds of vanilla commands (feedback F4, design 2.2-2.3). Keys are the literal path of the command that runs (after execute ... run; aliases resolved: tp -> teleport, xp -> experience, tell/w -> msg, tm -> teammsg), dotted; the longest prefix decides. A value is a kind, or kinds by whom the command's targets are: self (the requester and what they own), others (another player or what they own), entities (other entities, bots), none (no targets). Mods and datapacks add data/<namespace>/almighty/effects/<name>.json; a command no file names is mods (never raised above the player's own level). undoable (E3.8): what an undo of the command's change brings back, journal (all of it, while nothing changed since), partial or none; the top-level object gives each kind's default, an entry overrides it (\"undoable\": a value, or values by target); every kind marked journal somewhere has a GameTest that performs and reverts it (GmUndoKindGameTests). Conflicts (E8.6): lane names the kinds whose commands change one setting the whole server shares (the global lane; an entry's \"lane\": false keeps it out, a number n names the setting by its first n parsed nodes as typed, else the root), holds the kinds whose commands hold the box they act in for their request (an entry's \"holds\" overrides). claims (G95) names the kinds that change what is at a place: claims guard the entities their commands target and where they summon or set off. box names the coordinate arguments of the box a command writes (two corners, a third the destination of a copy; alternatives by | where a game version names the argument differently), at the argument where it spawns entities: the journal records exactly those (a box copied before and after, the entities found new there) and nothing else a command does.",
+  "_comment": "Effect kinds of vanilla commands (feedback F4, design 2.2-2.3). Keys are the literal path of the command that runs (after execute ... run; aliases resolved: tp -> teleport, xp -> experience, tell/w -> msg, tm -> teammsg), dotted; the longest prefix decides. A value is a kind, or kinds by whom the command's targets are: self (the requester and what they own), others (another player or what they own), entities (other entities, bots), none (no targets). Mods and datapacks add data/<namespace>/almighty/effects/<name>.json; a command no file names is mods (never raised above the player's own level). undoable (E3.8): what an undo of the command's change brings back, journal (all of it, while nothing changed since), partial or none; the top-level object gives each kind's default, an entry overrides it (\"undoable\": a value, or values by target); every kind marked journal somewhere has a GameTest that performs and reverts it (GmUndoKindGameTests). Conflicts (E8.6): lane names the kinds whose commands change one setting the whole server shares (the global lane; an entry's \"lane\": false keeps it out, a number n names the setting by its first n parsed nodes as typed, else the root), holds the kinds whose commands hold the box they act in for their request (an entry's \"holds\" overrides). claims (G95) names the kinds that change what is at a place: claims guard the entities their commands target and where they summon or set off. box names the coordinate arguments of the box a command writes (two corners, a third the destination of a copy; alternatives by | where a game version names the argument differently), at the argument where it spawns entities: the journal records exactly those (a box copied before and after, the entities found new there) and nothing else a command does. consent (WP8): false keeps the entry's act on another player out of what that player's grant covers (a grant is what they may do to themselves, never being killed or hurt).",
   "undoable": {
     "read": "journal", "others.observe": "journal",
     "chat.reply": "none", "chat.all": "none",
@@ -16,7 +16,7 @@
   "claims": {"spawn": true, "world.explosive": true, "others.take": true, "others.harm": true, "others.prank": true},
   "commands": {
     "advancement": {"self": "self.state", "others": "others.take", "none": "self.state", "undoable": "none"},
-    "attribute": {"self": "self.creative", "others": "others.harm", "entities": "spawn", "none": "read", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
+    "attribute": {"consent": false, "self": "self.creative", "others": "others.harm", "entities": "spawn", "none": "read", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
     "attribute.get": "read",
     "attribute.base.get": "read",
     "attribute.modifier.value.get": "read",
@@ -29,7 +29,7 @@
     "bossbar.list": "read",
     "clear": {"self": "self.items", "others": "others.take", "none": "self.items"},
     "clone": {"kind": "blocks", "box": ["begin", "end", "destination"], "undoable": "partial"},
-    "damage": {"self": "self.state", "others": "others.harm", "entities": "spawn", "none": "spawn", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
+    "damage": {"consent": false, "self": "self.state", "others": "others.harm", "entities": "spawn", "none": "spawn", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
     "data.get": {"self": "read", "others": "others.observe", "entities": "read", "none": "read"},
     "data.merge.block": {"kind": "blocks", "box": ["targetPos|target", "targetPos|target"]},
     "data.modify.block": {"kind": "blocks", "box": ["targetPos|target", "targetPos|target"]},
@@ -72,7 +72,7 @@
     "item.modify.entity": {"self": "self.items", "others": "others.take", "entities": "spawn", "none": "self.items", "undoable": {"self": "journal", "others": "journal", "entities": "none", "none": "journal"}},
     "jfr": "server.admin",
     "kick": "server.admin",
-    "kill": {"self": "self.state", "others": "others.harm", "entities": "spawn", "none": "self.state", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
+    "kill": {"consent": false, "self": "self.state", "others": "others.harm", "entities": "spawn", "none": "self.state", "undoable": {"self": "none", "others": "none", "entities": "none", "none": "none"}},
     "list": "read",
     "locate": "read",
     "loot.give": {"self": "self.items", "others": "others.give", "none": "self.items"},

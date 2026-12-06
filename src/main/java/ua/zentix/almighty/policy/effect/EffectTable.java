@@ -54,6 +54,10 @@ import java.util.TreeMap;
  * {@code "claims": {"<kind>": true}} names the kinds that change what is at a place (summon, kill or rewrite entities,
  * explode, take, harm): claims guard the entities their commands target and where they summon or set off (G95).
  *
+ * <p>{@code "consent": false} (gm-sessions WP8) keeps an entry's act on another player out of what a person's grant
+ * covers ({@code policy/Grants}): a grant lets a game do to someone what they may do to themselves, but never what
+ * undo cannot give back to them however it is named (kill, damage, a lethal attribute); default true.
+ *
  * <p>Prior art: datapack JSON read through the resource manager, as tags and the mod's notes are; Brigadier's literal
  * path written dotted as FTB Ranks and Vanilla Permissions name command nodes.
  */
@@ -100,15 +104,15 @@ public final class EffectTable {
      * (empty: the default).
      */
     public record Entry(String kind, Map<Target, String> byTarget, String size, int reach, Map<Target, Undoable> undoable, Integer lane,
-                        Boolean holds, Map<String, Double> caps, String asOthers, List<String> box, String at) {
+                        Boolean holds, Map<String, Double> caps, String asOthers, List<String> box, String at, boolean consent) {
         public Entry(String kind, Map<Target, String> byTarget) {
-            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null, null);
+            this(kind, byTarget, null, 0, Map.of(), null, null, Map.of(), null, null, null, true);
         }
 
         /** The box and spawn place an earlier file named, where this entry names none (an override keeps them). */
         Entry keeping(Entry earlier) {
             return new Entry(kind, byTarget, size, reach, undoable, lane, holds, caps, asOthers, box != null ? box : earlier.box,
-                    at != null ? at : earlier.at);
+                    at != null ? at : earlier.at, consent);
         }
 
         /**
@@ -400,8 +404,8 @@ public final class EffectTable {
         if (v.getAsJsonObject().has("kind")) {
             JsonObject o = v.getAsJsonObject();
             for (String k : o.keySet()) {
-                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box", "at").contains(k)) {
-                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box, at)");
+                if (!Set.of("kind", "size", "reach", "undoable", "lane", "holds", "caps", "as_others", "box", "at", "consent").contains(k)) {
+                    throw new IllegalArgumentException("unknown key " + k + " (kind, size, reach, undoable, lane, holds, caps, as_others, box, at, consent)");
                 }
             }
             if (!o.get("kind").isJsonPrimitive()) throw new IllegalArgumentException("kind: a kind");
@@ -420,7 +424,7 @@ public final class EffectTable {
             return new Entry(kind(o.get("kind").getAsString()), Map.of(), size, reach, o.has("undoable") ? undoable(o.get("undoable")) : Map.of(),
                     o.has("lane") ? lane(o.get("lane")) : null, o.has("holds") ? holds(o.get("holds")) : null,
                     o.has("caps") ? caps(o.get("caps")) : Map.of(), o.has("as_others") ? asOthers(o.get("as_others")) : null,
-                    o.has("box") ? box(o.get("box")) : null, o.has("at") ? at(o.get("at")) : null);
+                    o.has("box") ? box(o.get("box")) : null, o.has("at") ? at(o.get("at")) : null, !o.has("consent") || consent(o.get("consent")));
         }
         Map<Target, String> by = new java.util.EnumMap<>(Target.class);
         Map<Target, Undoable> undo = Map.of();
@@ -430,7 +434,12 @@ public final class EffectTable {
         String asOthers = null;
         List<String> box = null;
         String at = null;
+        boolean consent = true;
         for (Map.Entry<String, JsonElement> t : v.getAsJsonObject().entrySet()) {
+            if (t.getKey().equals("consent")) {
+                consent = consent(t.getValue());
+                continue;
+            }
             if (t.getKey().equals("box")) {
                 box = box(t.getValue());
                 continue;
@@ -464,7 +473,12 @@ public final class EffectTable {
             by.put(target, kind(t.getValue().getAsString()));
         }
         if (by.isEmpty()) throw new IllegalArgumentException("no kinds");
-        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box, at);
+        return new Entry(null, by, null, 0, undo, lane, holds, caps, asOthers, box, at, consent);
+    }
+
+    private static boolean consent(JsonElement v) {
+        if (!(v instanceof com.google.gson.JsonPrimitive p) || !p.isBoolean()) throw new IllegalArgumentException("consent: true or false");
+        return p.getAsBoolean();
     }
 
     /**

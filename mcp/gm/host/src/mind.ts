@@ -15,8 +15,9 @@ export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options:
 
 /** A message the host gave this mind, until the result of the turn that read it. */
 export interface Pending {
-  kind: 'delivery' | 'stop' | 'notice';
-  /** The delivery id, the stop id, or the notice's own name. */
+  /** `control`: a command the owner asked for on the local control socket (`/compact`), not a delivery. */
+  kind: 'delivery' | 'stop' | 'notice' | 'control';
+  /** The delivery id, the stop id, the notice's own name, or the control command. */
   id: string;
   msg: Msg;
   /** Handed to Claude Code (yielded on the input stream). */
@@ -237,6 +238,9 @@ export class Mind {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
+        } else if (m.subtype === 'compact_boundary') {
+          const c = m.compact_metadata;
+          this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;

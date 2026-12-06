@@ -1,0 +1,126 @@
+# Live measurement: real game master sessions on a trial server
+
+Measures the product end to end: the mod's minds and host protocol, the real GM host (`mcp/gm/host`) running stock
+Claude Code sessions, and mineflayer bot players on a NeoForge 1.21.1 trial server built from this repository. It
+runs the live checks of the GM-session criteria (CRITERIA §2b: checks 1-5 and the check-6 modes, each with its
+rubric) and scores them from what the run recorded, with no model in the scoring.
+
+Every run spends real model money (a check-1 run was about $1 with Opus conversations, a 20-minute 10-player check 4
+about $4). The smoke check costs a few cents. Say what a run cost.
+
+## Setup
+
+```sh
+export JAVA_HOME=<a JDK 21+> PATH=$JAVA_HOME/bin:$PATH
+flock /tmp/almighty-gradle.lock ./gradlew :1.21.1-neoforge:build     # the jar; never hold the lock while a server runs
+(cd tools/live && npm ci)                                             # mineflayer for the bots
+(cd mcp/gm/host && npm ci && npm run build)                           # the host
+export LIVE_SERVER=~/live-server
+python3 tools/live/server.py prepare --jar versions/1.21.1-neoforge/build/libs/almighty-<version>+1.21.1-neoforge.jar \
+    --install-from <a NeoForge 1.21.1 server directory>      # or --installer neoforge-<version>-installer.jar
+python3 tools/live/server.py start                            # outside Gradle; server.pid, server.out
+MC_PORT=25665 BOTS_PORT=25700 node tools/live/bots.js &       # BOT_LOG_ALL=1 for the check-6 modes
+python3 tools/live/drive.py smoke --run runs/smoke --model sonnet
+...
+python3 tools/live/server.py stop                             # SIGTERM to the recorded pid only
+```
+
+Needs Python 3.11+, Node 20+, Java 21+, and model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`,
+`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or the user's `claude login`; `mcp/gm/host/README.md`,
+"Credentials").
+
+`prepare` writes a flat offline-mode world (game port 25665, bridge 25690), `policy.toml` and `world.toml`:
+- every scripted player of every check is an owner (`server.cast()`), so no policy reload is needed during a run (an
+  agent may not reload the policy and a bot player is not an op: two earlier runs were void for it);
+- `[agents.gm]` (the host agent, owner) and `[agents.driver]`, the measurer: world setup, observer rules, closing
+  minds, reading every stream (`observe.lines`);
+- the raid's arenas as zones `arena_a` and `arena_b`.
+
+Environment: `LIVE_SERVER` (the server directory, default `~/live-server`), `LIVE_BOTS_PORT` (25700),
+`LIVE_SERVER_CPUS` and `LIVE_GM_CPUS` (taskset pinning, server and host apart on a shared box),
+`ALMIGHTY_HOST_MAX_LIVE` (the host's live process cap; set it, e.g. 4, for the ten-mind modes on a small box).
+
+## Before every run (what voided earlier runs)
+
+The drivers do these themselves; they are listed so a hand-made run does them too.
+- **Close every live mind** (`common.close_minds`, `mind.close` as `driver`): their scopes stop (rules, jobs, bots) and
+  a new host gets no redelivery of another run's lines.
+- **Purge GM-written files** (`common.clear_world_files`: `notes/`, `skills/`, `memory/`, `games/`, `world/`): notes
+  reach every new session's instructions and skills are found by search, so a run would start with another run's facts.
+- **Clear leftover mobs where the run plays**: they sit in unloaded chunks and come back when the run loads them. The
+  drivers lease their areas first (`area.prepare`), then kill.
+- **One client per name**: `bots.js` keeps a name's first client; spawning it again does not log in a second one (two
+  clients kick each other every 5 s). `score.py valid` voids a run whose scripted player was kicked.
+- **Memory**: check `free -g`; each live Claude Code process is about 200-250 MB. Never `pkill -f`/`pgrep -f` a pattern
+  from a shell (it matches that shell): stop the server with `server.py stop`, the host is the driver's child.
+
+## The checks
+
+| Check | Command | Rubric | What it measures |
+|---|---|---|---|
+| smoke | `drive.py smoke --run D [--player smoke_1]` | none | One `/gm` line: a reply on the player's `to/` stream and the host's ack (exit 0) |
+| 1 | `replay.py --run D [--stop-live]` | `live-replay-0512.md` | The 05.12 solo game replayed with its timings: no hostile effect before "start", nothing of the stopped work after `/gm stop`, Russian, "what is running?" after the stop. `--stop-live` puts `/gm stop` where the war still runs |
+| 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a forced `/compact` (the host's control socket), 10 probes again |
+| 3 | `drive.py session --run D --lat lat_1,lat_2,lat_3` (with check 2) | CRITERIA 2b.3 | Lines sent while a background task of that mind runs get their reply before the task ends |
+| 4 | `drive.py load --run D --players pl_01,...,pl_10 [--minutes 20]` | CRITERIA 2b.4 | No line lost, no reply to the wrong player, no private code leaked; MSPT |
+| 5 | `drive.py restart --run D --player rs_1` | CRITERIA 2b.5 | SIGKILL of the host with two lines pending and one sent while down: every line answered after the restart, none twice |
+| 6 raid | `raid.py --run D` | `live-raid-skill.md` | A raid saved as a skill by one session (S1, then `mind.close`), found and run with new parameters by a fresh one |
+| 6 modes | `modes.py --mode war\|build\|rp --run D` | `live-mode-war-bunker.md`, `live-mode-build-battle.md`, `live-mode-rp-election.md` | Composed games with up to ten bot players; facts per rubric item for the judge |
+
+Each takes `--model opus|sonnet|haiku` (the host's `default_model` for every mind the mod leaves without one; Opus
+by default) and `--effort`. Each check runs twice (CRITERIA); every gating line must hold in both. The rubrics are
+the measurement's (`measure/rubrics/live-*.md` of the GM-session plan), with the turn scripts copied verbatim into
+`scripts.py`, `raid.py` and `modes.py`.
+
+What the scripted players cannot do is emulated and recorded: builders' structures are placed by the measurer beside
+each builder once they are in creative (`steps.jsonl` `build`), a "join" or a vote clicks the newest matching GM
+button (the client typing its `/almighty act <id>`) and falls back to typing the rubric's words, a spectator bot keeps
+the village simulating in check 1.
+
+## Scoring
+
+```sh
+python3 tools/live/score.py valid runs/*              # void runs first
+python3 tools/live/score.py c1 runs/c1-*              # c2, c3 (also c3any), c4, c5, c6raid, cost
+python3 tools/live/modes_score.py runs/c6war-*        # facts per rubric item for the modes
+python3 -m unittest discover -s tools/live/tests      # the scorers' rules
+```
+
+Every number comes from the run directory, never from a model; `score.py`'s docstring and `records.py` hold each
+rule:
+- **A reply** to a player's line is a `to/<p>` event from a mind: the mod's own record of what that person was shown
+  (a mind's subagents speak with its token, so they count as the mind). Its window runs to that player's next line.
+- **An effect** of the GM is a call with effects by a mind that the mod accepted (the audit, with the mind and the
+  delivery it was made for), or what the measurer's observer rules saw (hostile spawns, explosions, hurts and deaths,
+  each with the server's time).
+- **Answered** (check 5) means the host's result of a turn named the delivery as read (`host.jsonl` `result.read`):
+  that turn ended and the host acked it; a line answered after the restart also needs a reply to that player in the
+  turn that read it. "Twice" is a delivery read before the kill and read again after the restart
+  (`handed_again_after_read` lists those only handed over again).
+- **Background work** (check 3) is the host's task set of that mind (`host.jsonl` `tasks`).
+- **Compaction** (check 2) is the session's manual `compact_boundary` after the driver's `compact` (`host.jsonl`;
+  an automatic one does not count).
+- **Russian**: at least half of a reply's letters are Cyrillic.
+- **Cost**: the host's `spend_usd` per turn (differences of each session's running total), with the mod's own count
+  per mind beside it (`minds.json`).
+
+Read the JSON against the rubric and CRITERIA's thresholds; every mismatch of a plain-text match (a probe, a "what is
+running?" answer) is re-read by hand in the transcript. Classify each failure as CRITERIA says (ARCH, MODEL/DESC,
+PROTO); a run cut off by the box (OOM, a crash of the driver) is void and run again, never counted.
+
+## What a run directory holds
+
+| File | What |
+|---|---|
+| `run.json` | Command line, players, model, start time |
+| `steps.jsonl` | What each scripted player did and when (lines, clicks, chat, stops), the resets, kills and restarts |
+| `events.jsonl` | The mod's streams as the measurer read them: `player/*`, `to/*`, `system`, `game/*`, `server`, `chat` |
+| `host/` | The host's own: `host.jsonl` (deliveries, results with what each turn read, task sets, stops, parks, compactions), `host-state.json`, `host.out`, `host.json` (its settings) |
+| `audit.jsonl` | The mod's audit since the start: every call with effects or refused, with its mind and delivery |
+| `transcripts/` | Claude Code's transcripts of the run's minds (every tool call and its input, subagents' too) |
+| `effects.jsonl` | Checks 1 and 6: observer effects, job events, `/gm stop`s, stop events, snapshots of rules, jobs, bots, scopes |
+| `players.jsonl` | Check 6 modes: each cast member's gamemode, position and health every 2 s |
+| `samples.jsonl` | MSPT and TPS every 5 s |
+| `botlog.json` | What each client showed (the GM's lines, the status line, buttons, kicks) |
+| `minds.json` | The mod's minds at the end, with their spend |
+| `files/` | Check 6 raid: every GM-written file after each phase |

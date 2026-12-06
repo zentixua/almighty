@@ -1,6 +1,6 @@
-# Plugin, GM host and load test
+# Plugin, GM host and live measurement
 
-What ships beside the mod for agents and owners: the plugin, the GM host and the load-test rig.
+What ships beside the mod for agents and owners: the plugin and the GM host; and for us, the live measurement.
 
 Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`):
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
@@ -30,11 +30,21 @@ note naming the background tasks the restart ended; a dead process is resumed wi
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`). Tests: `npm test` in
-`mcp/gm/host/` (fake bridge over HTTP, fake Claude Code; no model, no server).
-`tools/loadtest/` (README, scaling X7; still written for the deleted Python runner and the request queue: it drives
-nothing until it is moved onto the host, the GM-session plan's WP9): the GM on a real dedicated server with mineflayer players (a fresh flat
-world per run, server and GM pinned apart, host sampled by ancestry), a synthetic five-request scenario graded without
-a model, stub sessions that log their own reply times (the rig's self-check), and `analyze.py` (first reply from the
-audit and the client, done, silent, lost, recall, $ by request type from the ledger, host figures). Tests:
-`python3 -m unittest discover -s tools/loadtest/tests`.
+(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`). An optional local
+control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
+that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
+check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
+records `compact_request` and each `compact_boundary`. Tests: `npm test` in `mcp/gm/host/` (fake bridge over HTTP,
+fake Claude Code; no model, no server).
+`tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
+a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
+every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
+button clicks as `/almighty act <id>`, a name spawned twice keeps one client), the real host (`mcp/gm/host`, started
+as `node dist/src/main.js` so a SIGKILL hits it) and the drivers (`drive.py` smoke and checks 2-5, `replay.py` check 1,
+`raid.py` and `modes.py` check 6). Each run starts by closing every live mind and purging GM-written files (another
+run's lines would be redelivered and its notes would reach new sessions). Scores read only what the run recorded
+(`records.py`): the GM's replies are the mod's `to/<p>` events from a mind (the tap of `events` as `driver`, who holds
+`observe.lines`), effects the audit's calls by minds plus the measurer's observer rules, answered lines the host's
+results naming the delivery (`result.read`), background work the host's task sets, tool calls and reads Claude Code's
+transcripts. `score.py` and `modes_score.py` turn them into the checks' numbers and the judge's facts. Tests:
+`python3 -m unittest discover -s tools/live/tests` (the scores on made-up runs; CI).

@@ -218,7 +218,8 @@ class NotesTest {
     /**
      * ADR-9 (VISION layer 3): the base is the runner's cached prefix, so it is byte-stable: no timestamps, no per-server
      * text, no template fields. Its core (before the first heading) is the MCP instructions verbatim and stays under
-     * 2,000 characters. A change is deliberate: update the pinned hash and rerun the character replay (tools/replay).
+     * 2,000 characters. A change is deliberate: pin the new hash only after the base's acceptance checks ran on it: the
+     * paper measurement of the tool surface (gm-sessions, CRITERIA 2a) and the live measurement (tools/live, 2b).
      */
     @Test
     void basePinned() throws IOException {
@@ -241,7 +242,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertEquals("8ff9261e8e6e68de43e29a8bbd3c5ae75f8944db93d2e0802bbe38643f08450d", java.util.HexFormat.of().formatHex(sha256(bytes)),
-                "the base changed: pin the new hash only after a character replay (tools/replay)");
+                "the base changed: pin the new hash only after the paper and live measurements (tools/live) ran on it");
     }
 
     /**

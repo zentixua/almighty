@@ -46,6 +46,7 @@ import ua.zentix.almighty.gametest.GmMindGameTests;
 import ua.zentix.almighty.gametest.GmScopeGameTests;
 import ua.zentix.almighty.gametest.GmStreamsGameTests;
 import ua.zentix.almighty.gametest.GmClaimGameTests;
+import ua.zentix.almighty.gametest.GmConsentGameTests;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -75,7 +76,7 @@ public final class GmTestRegistry {
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
-            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class);
+            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmConsentGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.
     public record Entry(Identifier id, Method method, GameTest test, String namespace) {

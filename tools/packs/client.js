@@ -1,5 +1,5 @@
 // E6.6 check: a real protocol client gets the pack push, downloads it (SHA-1), and sees pops. Args: host port name stayMs
-const mineflayer = require(process.env.MINEFLAYER || '../loadtest/node_modules/mineflayer');
+const mineflayer = require(process.env.MINEFLAYER || '../live/node_modules/mineflayer');
 const crypto = require('crypto');
 const [host, port, name, stay] = [process.argv[2], +process.argv[3], process.argv[4], +process.argv[5]];
 const log = (o) => console.log(JSON.stringify({who: name, t: Date.now(), ...o}));

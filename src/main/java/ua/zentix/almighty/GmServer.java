@@ -80,6 +80,8 @@ public final class GmServer {
     private final ua.zentix.almighty.mind.Minds minds;
     /** WP5: the world's file tree (memory, games, skills, notes, world facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
+    /** WP8: people's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
+    private volatile ua.zentix.almighty.policy.Grants grants;
     private final Inbox inbox;
     private final ua.zentix.almighty.feed.Status status;
     private final ua.zentix.almighty.feed.Receipts receipts = new ua.zentix.almighty.feed.Receipts(System::currentTimeMillis);
@@ -201,7 +203,20 @@ public final class GmServer {
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
-        ua.zentix.almighty.documents.DocumentStore.listen(documents);
+        ua.zentix.almighty.documents.DocumentStore.listen(new ua.zentix.almighty.documents.DocumentStore.Listener() {
+            @Override
+            public void changed(ua.zentix.almighty.documents.DocumentStore store, String path, String before, String after) {
+                documents.changed(store, path, before, after);
+                // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
+                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
+            }
+
+            @Override
+            public void purged(ua.zentix.almighty.documents.DocumentStore store, String path, java.util.Set<String> shas) {
+                documents.purged(store, path, shas);
+                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
+            }
+        });
         // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
         this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
         rules.undoLog(ruleUndo);
@@ -481,9 +496,15 @@ public final class GmServer {
         this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
-                .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this));
+                .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
+                .minds(minds::openedAt);
+        this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
+        grants.reload();
+        // WP4: leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
+        grants.onLeave(rules::left);
         // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
+            if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
             JsonObject d = new JsonObject();
             d.addProperty("path", path);
             if (version != null) d.addProperty("version", version);
@@ -515,6 +536,8 @@ public final class GmServer {
             }
             // A confirmed call runs again with the parameters it was bound with: its ticket stands.
             if (minds.holdsTicket(caller.mind(), f.getAsString())) return params;
+            // A click on a button this mind sent runs as the clicker with the ticket the server minted for that click.
+            if (tickets.isOwnBy(f.getAsString(), caller.mind())) return params;
             var b = minds.resolveFor(caller.mind(), f.getAsString());
             JsonObject bound = params.deepCopy();
             bound.addProperty("for", b.ticket());
@@ -576,15 +599,20 @@ public final class GmServer {
         ua.zentix.almighty.bridge.Caller c = a.caller();
         if (c.agent() == null && c.mind() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
         String person = null;
-        boolean owner = false;
+        java.util.UUID personId = null;
+        boolean owner = false, own = false;
         if (c.requester() != null) {
             ua.zentix.almighty.policy.Gate.Rights r = gate.rights(c, a.raw());
             if (r.ticket() != null) {
                 person = r.ticket().name();
+                personId = r.ticket().player();
                 owner = r.owner();
+                // The person's own click (its ticket the server minted for it), not a line a mind serves.
+                own = tickets.isOwn(r.ticket().id(), a.raw());
             }
         }
-        return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner);
+        return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
+                personId, own);
     }
 
     /**
@@ -924,6 +952,48 @@ public final class GmServer {
 
     public ua.zentix.almighty.documents.FileTree fileTree() {
         return fileTree;
+    }
+
+    public ua.zentix.almighty.policy.Grants grants() {
+        return grants;
+    }
+
+    /**
+     * A grant's file was written, undone or purged (WP8): the gate reads the grants again at once, the grantor reads
+     * the server's own words of what they allowed (never the button's label), and a grant gone tells the leave
+     * listeners (claims on their lines for it end, WP4).
+     */
+    private void granted(String path) {
+        // What the gate knew before this change (the store's write already marked the grants stale; reading them
+        // through at() would read the change itself, and a grant removed would never tell its leave listeners).
+        var before = grants.cached(path);
+        grants.reload();
+        var after = grants.at(path);
+        server.execute(() -> {
+            if (after != null && after.live(System.currentTimeMillis())) {
+                var p = server.getPlayerList().getPlayer(after.grantorId());
+                if (p == null) return;
+                String lang = ua.zentix.almighty.feed.GmMessages.language(p);
+                net.minecraft.network.chat.MutableComponent what = net.minecraft.network.chat.Component.empty();
+                boolean first = true;
+                for (String k : after.kinds()) {
+                    if (!first) what.append(", ");
+                    first = false;
+                    what.append(ua.zentix.almighty.feed.GmMessages.get("almighty.consent.kind." + k, lang));
+                }
+                net.minecraft.network.chat.Component where = after.zone() != null
+                        ? ua.zentix.almighty.feed.GmMessages.get("almighty.consent.zone", lang, after.zone())
+                        : net.minecraft.network.chat.Component.empty();
+                java.time.ZonedDateTime end = java.time.Instant.ofEpochMilli(after.until()).atZone(policies.current().timezone());
+                String until = end.toLocalDate().equals(java.time.LocalDate.now(end.getZone()))
+                        ? end.toLocalTime().withSecond(0).withNano(0).toString() : end.toLocalDateTime().withSecond(0).withNano(0).toString().replace('T', ' ');
+                String grantee = ua.zentix.almighty.policy.Grants.shortName(after.grantee());
+                p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.consent.given", lang, grantee, what, where, until, grantee)
+                        .copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+            } else if (before != null) {
+                grants.left(before.grantorId(), before.grantor(), before.grantee());
+            }
+        });
     }
 
     public Jobs jobs() {

@@ -112,4 +112,25 @@ class TicketsTest {
         for (int i = 0; i < Tickets.MAX + 50; i++) tickets.mint(Tickets.newId(), alex, "Alex", "gm", i, true);
         assertEquals(alex, tickets.check(id, "gm").player());
     }
+
+    /**
+     * A click's ticket is the person's own act only for the call they clicked (WP8: only their own click writes their
+     * grant): the mind that sent the button, with exactly its parameters; another call or mind reusing the id is not.
+     */
+    @Test
+    void aClickTicketIsOwnOnlyForTheCallClicked() {
+        String id = Tickets.newId();
+        tickets.mint(id, alex, "Alex", "gm", 0, true);
+        com.google.gson.JsonObject call = com.google.gson.JsonParser.parseString("{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"x\"}").getAsJsonObject();
+        tickets.own(id, "judge", call);
+        com.google.gson.JsonObject withFor = call.deepCopy();
+        withFor.addProperty("for", id);
+        assertTrue(tickets.isOwn(id, withFor) && tickets.isOwnBy(id, "judge"), "the clicked call itself");
+        com.google.gson.JsonObject other = call.deepCopy();
+        other.addProperty("text", "wider");
+        org.junit.jupiter.api.Assertions.assertFalse(tickets.isOwn(id, other), "another text under the same ticket");
+        org.junit.jupiter.api.Assertions.assertFalse(tickets.isOwnBy(id, "thief"), "another mind");
+        tickets.forget(id);
+        org.junit.jupiter.api.Assertions.assertFalse(tickets.isOwn(id, withFor), "a spent ticket");
+    }
 }

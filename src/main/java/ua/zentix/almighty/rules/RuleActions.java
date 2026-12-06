@@ -119,6 +119,9 @@ public final class RuleActions implements Guard {
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
+        if (Declarative.grants(clean) || ua.zentix.almighty.policy.Grants.isGrant(clean)) {
+            throw new RpcException(403, "policy", "A rule never writes people's consent (" + clean + "): only their own click does");
+        }
         if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
             throw new RpcException(403, "policy", "A rule writes the world's files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }

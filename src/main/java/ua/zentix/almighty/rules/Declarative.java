@@ -261,9 +261,23 @@ public final class Declarative {
             String mode = f.has("set") ? "set" : "append";
             String text = ua.zentix.almighty.platform.JsonFields.string(f, mode);
             if (text == null || text.length() > MAX_NOTE) throw RpcException.badRequest("file." + mode + ": text of at most " + MAX_NOTE + " characters");
-            return new Action("file", text, string(f, "path", MAX_TEXT), mode, null, null);
+            String path = string(f, "path", MAX_TEXT);
+            if (grants(path)) throw new RpcException(403, "policy", "A rule never writes people's consent (" + ua.zentix.almighty.policy.Grants.DIR + "): only their own click does");
+            return new Action("file", text, path, mode, null, null);
         }
         throw RpcException.badRequest(THEN);
+    }
+
+    /**
+     * Whether a rule's file path lands under people's grants (WP8): a rule writing as the server could forge consent.
+     * Checked on the path as given (add) and as filled (each fire, {@code RuleActions#file}).
+     */
+    public static boolean grants(String path) {
+        if (path == null) return false;
+        String p = path.strip().replace('\\', '/').toLowerCase(Locale.ROOT);
+        while (p.startsWith("/") || p.startsWith("./")) p = p.substring(p.startsWith("/") ? 1 : 2);
+        String dir = ua.zentix.almighty.policy.Grants.DIR;
+        return p.startsWith(dir) || p.equals(dir.substring(0, dir.length() - 1)) || p.startsWith("rights/{") || p.equals("rights");
     }
 
     private static void only(JsonObject o, String... keys) throws RpcException {

@@ -25,3 +25,9 @@ Gradle runs put Groovy on `additionalRuntimeClasspath`, so they do not test the 
 4. Call `script` through `mcp/almighty.py call script '{"code": "1 + 1"}'` with that server's token.
 
 Stop the server when done; nothing in `run/` is committed.
+
+## With the GM host and bot players
+
+`tools/live` (README) prepares and starts such a server outside Gradle (`server.py prepare|start|stop`), logs in
+mineflayer players and runs the real host against it: `drive.py smoke` sends one `/gm` line and checks the reply and
+the host's ack. It uses real models, so it costs money.

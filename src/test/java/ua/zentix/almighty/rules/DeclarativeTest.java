@@ -57,6 +57,9 @@ class DeclarativeTest {
         assertThrows(RpcException.class, () -> then("[{\"wake\":\"x\"}]"), "wake is gone: deliver to a mind");
         assertThrows(RpcException.class, () -> then("[\"emit\"]"), "emit is gone: say to a stream");
         assertThrows(RpcException.class, () -> then("[{\"say\":\"no audience\"}]"), "say is a list of deliveries");
+        assertThrows(RpcException.class, () -> then("[{\"file\":{\"path\":\"rights/grants/alex/duel.json\",\"set\":\"{}\"}}]"),
+                "WP8: a rule never writes people's consent");
+        assertTrue(Declarative.grants("/Rights/Grants/x.json") && Declarative.grants("rights/{who}/x") && !Declarative.grants("world/rights/grants"));
         JsonObject fields = json("{\"player\":{\"name\":\"Steve\"},\"message\":\"x\\\"; op @a\"}");
         assertEquals("tp Steve 0 64 0", Declarative.fill("tp {player.name} 0 64 0", fields, true));
         assertThrows(Declarative.Unsafe.class, () -> Declarative.fill("say {message}", fields, true), "chat text never reaches a command");

@@ -121,6 +121,27 @@ class TriggerTest {
         }
     }
 
+    /** WP8's /gm leave: leaving a game ends the claims its rules have on the leaver's lines, theirs only, twice harmlessly. */
+    @Test
+    void leavingAGameEndsItsClaims() throws Exception {
+        Rules rules = new Rules(null, null, new Streams(), new java.util.HashMap<>(), null);
+        try {
+            JsonObject p = event("{\"on\":\"player/{p}\",\"name\":\"duel\",\"claim\":true,\"persist\":false,\"then\":[{\"deliver\":\"mind/judge\"}]}");
+            Declarative.Creator judge = new Declarative.Creator("gm", null, null, "mind:judge/round");
+            rules.add(Rules.parse(new Args(p), judge, true, NOW));
+            UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
+            JsonObject line = event("{\"stream\":\"player/alex\",\"type\":\"line\",\"player\":\"Alex\"}");
+            assertEquals(0, rules.left(alex, "alex", "mind:arena"), "another game's leave changes nothing");
+            assertEquals("judge", rules.target("player/alex", line, alex));
+            assertEquals(1, rules.left(alex, "alex", "mind:judge"), "a rule made below the left scope lets go");
+            assertNull(rules.target("player/alex", line, alex));
+            assertEquals(0, rules.left(alex, "alex", "mind:judge"), "a second call finds nothing more");
+            assertEquals("judge", rules.target("player/bob", event("{\"stream\":\"player/bob\",\"type\":\"line\",\"player\":\"Bob\"}"), bob));
+        } finally {
+            rules.stop();
+        }
+    }
+
     @Test
     void claimsOnlyOnLines() {
         RpcException e = assertThrows(RpcException.class, () -> Rules.parse(new Args(event(

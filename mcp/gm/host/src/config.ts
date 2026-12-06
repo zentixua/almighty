@@ -32,6 +32,8 @@ export interface Config {
   poll_wait_s: number;
   /** Seconds no new turn starts after the provider's rate limit or overload, when the provider names no reset time. */
   model_limit_pause_s: number;
+  /** The local control socket (`control.ts`, `/compact` on demand); empty: none. */
+  control_socket: string;
 }
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -52,6 +54,7 @@ export function defaults(): Config {
     worker: 'host',
     poll_wait_s: 25,
     model_limit_pause_s: 30,
+    control_socket: '',
   };
 }
 
@@ -62,6 +65,7 @@ const ENV: Record<string, keyof Config> = {
   ALMIGHTY_HOST_MAX_LIVE: 'max_live',
   ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: 'budget_usd_per_hour',
   ALMIGHTY_HOST_PLUGIN_DIR: 'plugin_dir',
+  ALMIGHTY_HOST_CONTROL_SOCKET: 'control_socket',
 };
 
 export class ConfigError extends Error {}

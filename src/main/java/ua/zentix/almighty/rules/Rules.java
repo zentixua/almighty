@@ -693,6 +693,24 @@ public final class Rules {
         return false;
     }
 
+    /**
+     * A person left a game or mind ({@code /gm leave}, WP8's {@code Grants.onLeave}): every claiming rule made in
+     * {@code target} (a scope path) or below it no longer takes their lines, as if they had taken them back
+     * ({@link #release}); rules made elsewhere and other people's lines stay. Repeated calls change nothing more.
+     * Returns how many rules let go. Server thread.
+     */
+    public int left(UUID person, String name, String target) {
+        if (person == null || name == null || target == null) return 0;
+        int n = 0;
+        for (Rule r : claimers("player/" + name, person)) {
+            String scope = r.spec.creator().scope();
+            if (scope == null || !(scope.equals(target) || scope.startsWith(target + "/"))) continue;
+            ruleState.release(r.label(), person);
+            n++;
+        }
+        return n;
+    }
+
     // ---- the tick ----------------------------------------------------------------------------------------------
 
     /**

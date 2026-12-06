@@ -91,3 +91,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.
+- Live measurement (`tools/live`, README): CRITERIA §2b checks 1-6 with real models through the real host on a trial
+  server, run by hand (it costs money). Its scores are unit-tested on made-up runs: `tests/test_score.py` (check 2's
+  probes, check 3's reply before the work ended, check 4's lost lines, wrong player and leaks, check 5's every pending
+  line answered and none twice, cost, void runs) and `tests/test_records.py` (what counts as a GM reply, Russian, the
+  host log's deliveries and reads, the audit's effects, transcripts, the trial server's policy).

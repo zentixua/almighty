@@ -44,6 +44,22 @@ class Auth(unittest.TestCase):
         self.assertEqual(out.stdout.strip(), "True", out.stderr)
 
 
+class ModelEnv(unittest.TestCase):
+    """model_env: a model-spawning child gets the token and nothing that outranks it or links to the executor's own
+    session; mind_roots: only the host's direct mind processes are checked, not their (token-stripped) tools."""
+
+    def test_outranking_credentials_and_session_links_are_dropped(self):
+        env = common.model_env("t", {"PATH": "/bin", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_USE_BEDROCK": "1",
+                                     "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR": "3", "CLAUDE_CODE_SESSION_ID": "s",
+                                     "CLAUDECODE": "1", "CLAUDE_CODE_OAUTH_TOKEN": "other"})
+        self.assertEqual(env, {"PATH": "/bin", "CLAUDE_CODE_OAUTH_TOKEN": "t"})
+
+    def test_only_roots_among_the_procs_are_checked(self):
+        parents = {10: 1, 11: 10, 12: 11, 20: 1}
+        procs = [{"pid": p} for p in (10, 11, 12, 20)]
+        self.assertEqual([x["pid"] for x in common.mind_roots(procs, parents.get)], [10, 20])
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "/proc")
 class WithToken(unittest.TestCase):
     """with_token.py: the command gets the ancestor's token (and no outranking key); without one nothing runs."""

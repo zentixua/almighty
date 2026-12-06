@@ -5,7 +5,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from './bridge.js';
-import { authMode, loadConfig, readToken } from './config.js';
+import { authMode, loadConfig, NO_CREDENTIAL, readToken } from './config.js';
 import { serveControl } from './control.js';
 import { Host } from './host.js';
 import { endLeftovers } from './leftovers.js';
@@ -39,11 +39,14 @@ async function main() {
       say(false, `base instruction: ${(e as Error).message}`);
     }
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
-    console.log(`     models are paid with ${auth}`);
+    if (cfg.stub_claude > 0) console.log(`     STUB minds: no model, no credential needed`);
+    else say(auth !== undefined, auth ? `models are paid with ${auth}` : NO_CREDENTIAL);
     process.exitCode = ok ? 0 : 1;
     return;
   }
 
+  // Fail closed: real minds only on a credential given to this host (config.ts, NO_CREDENTIAL).
+  if (cfg.stub_claude === 0 && auth === undefined) throw new Error(NO_CREDENTIAL);
   const store = new Store(cfg.state_dir);
   // Minds' processes a killed host left running would act beside the sessions this host resumes (leftovers.ts).
   const left = cfg.stub_claude > 0 ? [] : await endLeftovers(path.join(store.dir, 'minds'));

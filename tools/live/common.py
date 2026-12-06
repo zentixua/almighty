@@ -216,6 +216,8 @@ class HostProc:
         self.state_dir = state_dir
         self.stub = bool(stub_ms)
         self.p = None
+        if not self.stub:
+            executor_token()   # found while the launching session is still an ancestor (kept for start())
         # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
         self.socket = os.path.join(tempfile.mkdtemp(prefix="alm-ctl-"), "control.sock")
         cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir, "default_model": model,
@@ -249,9 +251,7 @@ class HostProc:
             if not token:
                 raise SystemExit(f"refusing to start the host: no {TOKEN_VAR} in any ancestor process (the minds would "
                                  "spend whatever account is logged in on this machine)")
-            for k in OUTRANKING:
-                env.pop(k, None)
-            env[TOKEN_VAR] = token
+            env = model_env(token)
         out = open(os.path.join(self.state_dir, "host.out"), "a")
         self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=env)
         if not self.stub:
@@ -275,7 +275,7 @@ class HostProc:
         log = os.path.join(self.state_dir, "auth.jsonl")
         seen = set()
         while p.poll() is None:
-            procs = processes_in(self.state_dir)
+            procs = mind_roots(processes_in(self.state_dir))
             bad = [x["pid"] for x in procs if has_token(x["pid"]) is False]
             new = [x["pid"] for x in procs if x["pid"] not in seen]
             seen.update(new)
@@ -319,9 +319,27 @@ class HostProc:
 STARTED = []
 
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
-# Credentials Claude Code would prefer over the executor's token: never passed to a live run's minds.
-OUTRANKING = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
-              "CLAUDE_CODE_USE_FOUNDRY")
+# Credentials or providers Claude Code would prefer over the executor's token: never passed to a live run's minds.
+OUTRANKING = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+              "ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK")
+# The executor's own session links: a mind must not attach to (or pose as) the agent session that started the run.
+SESSION_LINKS = ("CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_CHILD_SESSION",
+                 "CLAUDE_CODE_SESSION_ID", "CLAUDECODE")
+
+
+def outranking(name):
+    """Whether environment variable `name` would make Claude Code use another credential or provider than the token:
+    the keys above, any CLAUDE_CODE_USE_* provider switch and any *_FILE_DESCRIPTOR credential."""
+    return name in OUTRANKING or name.startswith("CLAUDE_CODE_USE_") or name.endswith("_FILE_DESCRIPTOR")
+
+
+def model_env(token, base=None):
+    """The environment for a process that may start `claude`: `base` (os.environ) without anything that outranks the
+    token or links to the executor's session, plus the token."""
+    env = {k: v for k, v in (os.environ if base is None else base).items()
+           if not outranking(k) and k not in SESSION_LINKS}
+    env[TOKEN_VAR] = token
+    return env
 
 
 def _environ(pid):
@@ -334,18 +352,33 @@ def _ppid(pid):
     return int(stat[stat.rindex(")") + 2:].split()[1])
 
 
+_TOKEN = []
+
+
 def executor_token():
     """The model credential of the agent session that runs this driver: CLAUDE_CODE_OAUTH_TOKEN of the nearest
     ancestor process that has it (Claude Code strips it from its tools' subprocesses, so this process and its shell
     lack it). None when no ancestor has it. A live run's minds must spend that account and nothing else: without
-    the variable a `claude` process falls back to whatever account is logged in on the machine. Never printed."""
+    the variable a `claude` process falls back to whatever account is logged in on the machine. Never printed.
+    Found once and kept: a driver whose launching shell exits loses its ancestors, so a later host (check 5's
+    restart) still starts on the same account."""
+    if not _TOKEN:
+        tok = _find_token()
+        if tok:
+            _TOKEN.append(tok)
+    return _TOKEN[0] if _TOKEN else None
+
+
+def _find_token():
     key = TOKEN_VAR.encode() + b"="
     pid = os.getpid()
-    while pid > 1:
+    while pid >= 1:
         try:
             for e in _environ(pid):
                 if e.startswith(key) and len(e) > len(key):
                     return e[len(key):].decode()
+            if pid == 1:
+                return None
             pid = _ppid(pid)
         except (OSError, ValueError):
             return None
@@ -360,7 +393,31 @@ def has_token(pid):
         return None
     key = TOKEN_VAR.encode() + b"="
     ok = any(e.startswith(key) and len(e) > len(key) for e in env)
-    return ok and not any(e.split(b"=", 1)[0].decode(errors="replace") in OUTRANKING for e in env)
+    return ok and not any(outranking(e.split(b"=", 1)[0].decode(errors="replace")) for e in env if e)
+
+
+def mind_roots(procs, parent=None):
+    """The processes the host started in the minds' directories: those with no ancestor among `procs`. Their
+    descendants (a mind's Bash and other tools, which Claude Code strips of the token by design, wherever they work)
+    are not checked."""
+    parent = parent or _parent
+    pids = {x["pid"] for x in procs}
+
+    def nested(pid):
+        q, hops = parent(pid), 0
+        while q and q > 1 and hops < 64:
+            if q in pids:
+                return True
+            q, hops = parent(q), hops + 1
+        return False
+    return [x for x in procs if not nested(x["pid"])]
+
+
+def _parent(pid):
+    try:
+        return _ppid(pid)
+    except (OSError, ValueError):
+        return None
 
 
 def _terminated(*_):

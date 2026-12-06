@@ -30,7 +30,7 @@ note naming the background tasks the restart ended; a dead process is resumed wi
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`). An optional local
+(`host.limit model_limit`). Auth is Claude Code's own, given explicitly (API key, `setup-token` token, gateway or cloud provider): without one the host refuses to start real minds, never falling back to a machine's `claude login` (`config.ts` `authMode`). An optional local
 control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
 that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`

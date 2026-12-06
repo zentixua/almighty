@@ -51,7 +51,7 @@ node dist/src/main.js --config host.toml
 | Чем платить | Что сделать |
 |---|---|
 | Кредиты API ([Claude Console](https://platform.claude.com)) | Создайте ключ; задайте `ANTHROPIC_API_KEY` |
-| Ваша подписка Claude (Pro, Max, Team, Enterprise) | `claude login` от пользователя хоста или один раз `claude setup-token` (он выдаёт токен на год) и `CLAUDE_CODE_OAUTH_TOKEN` (нужно для юнита systemd: своего входа у него нет) |
+| Ваша подписка Claude (Pro, Max, Team, Enterprise) | один раз `claude setup-token` (он выдаёт токен на год) от отдельного аккаунта для сервера и `CLAUDE_CODE_OAUTH_TOKEN`; без явного ключа или токена хост не запускается (вход `claude login` он не использует) |
 | Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Собственные переменные Claude Code, например `CLAUDE_CODE_USE_BEDROCK=1` |
 
 Ключ API в окружении важнее подписки. `--check` и первая строка журнала хоста показывают, какой доступ будут

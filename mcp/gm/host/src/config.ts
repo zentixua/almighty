@@ -137,11 +137,18 @@ export function modelId(cfg: Config, model: string | undefined): string {
   return cfg.models[m] ?? m;
 }
 
-/** Which credential Claude Code will use, as its own order decides (never the secret). */
-export function authMode(env: NodeJS.ProcessEnv = process.env): string {
+/** Which credential Claude Code will use, as its own order decides (never the secret); undefined when none is given
+ * explicitly and Claude Code would fall back to whatever `claude login` this machine's user has. */
+export function authMode(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return 'a cloud provider';
   if (env.ANTHROPIC_AUTH_TOKEN) return 'a gateway token (ANTHROPIC_AUTH_TOKEN)';
   if (env.ANTHROPIC_API_KEY) return 'API credits (ANTHROPIC_API_KEY)';
   if (env.CLAUDE_CODE_OAUTH_TOKEN) return 'a subscription token (CLAUDE_CODE_OAUTH_TOKEN, claude setup-token)';
-  return 'the login of this user (claude login), if there is one';
+  return undefined;
 }
+
+/** Why the host refuses to start real minds without an explicit credential: a login fallback spends whichever account
+ * happens to be signed in on the machine (an owner's personal account), silently and against its own limits. */
+export const NO_CREDENTIAL =
+  'no model credential: set ANTHROPIC_API_KEY (Claude Console credits) or CLAUDE_CODE_OAUTH_TOKEN (`claude setup-token` ' +
+  'of an account kept for this server) in the host\'s environment; the host never falls back to a `claude login`';

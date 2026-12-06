@@ -6,7 +6,7 @@
 The token is CLAUDE_CODE_OAUTH_TOKEN of the nearest ancestor process that has it (common.executor_token): the agent
 session that runs this. It is resolved here, while that session is still an ancestor, and exported only into the
 command's environment (never printed or written). Without it nothing runs (exit 3). Credentials that would outrank it
-(ANTHROPIC_API_KEY, ...) are removed. --background detaches after the token is resolved, so a batch that outlives the
+(ANTHROPIC_API_KEY, provider switches, ...) and links to the executor's own session are removed. --background detaches after the token is resolved, so a batch that outlives the
 shell that started it (and so loses its ancestors) still runs on the same account; its output goes to LOG.
 """
 import argparse
@@ -29,8 +29,7 @@ def main(argv=None):
     if not token:
         print(f"with_token: no {common.TOKEN_VAR} in any ancestor process: refusing to run", file=sys.stderr)
         return 3
-    env = {k: v for k, v in os.environ.items() if k not in common.OUTRANKING}
-    env[common.TOKEN_VAR] = token
+    env = common.model_env(token)
     if a.background:
         if os.fork():
             return 0

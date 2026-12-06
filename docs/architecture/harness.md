@@ -10,10 +10,29 @@ streaming input) per mind the mod opens; the mod owns routing, rights, scopes, f
 host only keeps processes. It is the mod's host agent on `/rpc` (`host.minds`, then a long poll `host.poll {after,
 wait}` with `open|set|close|line|note|stop` items; the cursor is the mod's, the last one also in the host's state
 file). Each mind connects the bridge's `/mcp` with its own token from the mod; its system prompt is the `claude_code`
-preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped) and the mind's brief appended (not recorded, so a new
-brief or base applies at the next start); `settingSources: []`, `permissionMode: dontAsk`, built-ins only `Agent`,
-`TaskStop`, `TaskOutput`, `SendMessage`, `Skill`, with shell, file, web, cron, wake-up, remote trigger, push and
-monitor denied; the plugin loaded by path without its own MCP server (`skipMcpDiscovery`), its skills only, and its
+preset with the base instruction (`file` `notes/almighty/base.md`, front matter stripped), the mind's brief and a
+line on its own tools appended (not recorded, so a new brief or base applies at the next start); `settingSources: []`,
+auto memory off. **Boxes (#618, FINAL.en.md):** each mind's whole Claude Code runs in a box of its own
+(`box.ts`, `box-run.ts`, `box-spec.ts`): Anthropic's sandbox runtime (bubblewrap: own mount, PID and network
+namespace, same uid, no root) as a library in one runner process per mind, started through the SDK's
+`spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>/{work,home,
+claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable: the host user's home, `state_dir`,
+`[workspace] deny_read`, except the host's packages, Node, the plugin and `~/.local/bin`. The only listed destination
+is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind: `/mcp`, `/rpc` with the mind's token, the rest to the
+model API with the host's credential; the box holds dummies); with `web` the runtime's ask callback allows any public
+host or `[workspace] domains`, private and local addresses never; every destination asked for is counted and sent
+as `host.report {egress}`. Inside, `NO_PROXY` is emptied (the box's loopback is its own). Shapes (`mind.ts`
+`shapeOf`, from `powers` in `open`/`set`): box + `workspace` = the `claude_code` tools preset with
+`bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
+`WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
+denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
+`AskUserQuestion`; without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
+`unshare -Ur true`, bwrap, socat, rg, a canary box (no secret file readable, no other loopback port, the relay
+reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
+workspace` with the fix. Memory over `[workspace] mem_mb`: the largest work process ends; disk over `disk_mb`: the box
+stops, `host.limit workspace`, a note to free space. The workspace is removed when the mind closes. A line's `lacks`
+shows as `speaker lacks: …` in the envelope. The plugin is loaded by path without its own MCP server
+(`skipMcpDiscovery`), its skills and Claude Code's own, and its
 `worker` subagent (Sonnet at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
@@ -30,7 +49,7 @@ note naming the background tasks the restart ended; a dead process is resumed wi
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit holds new turns
-(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`). An optional local
+(`host.limit model_limit`). Auth is Claude Code's own (API key, `setup-token`, `claude login`); boxed minds need a credential in the host's environment for the relays (API key, `ANTHROPIC_AUTH_TOKEN`, `setup-token`). An optional local
 control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
 that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`

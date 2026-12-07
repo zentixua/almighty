@@ -26,8 +26,8 @@ final class ApiDetail {
     private static final List<String> JOB_DETAIL = List.of("dimension", "from", "to");
     /**
      * And for a list row: what one job's own answer says at length (a script's value and output, the partial-undo
-     * sentence) and its peak timings ({@code *_ms_max}). {@code job {id}} or {@code detail} keeps them (07.12b E: a
-     * list of 39 jobs answered 32,033 characters, 13,075 of them values).
+     * sentence); its peak timings ({@code *_ms_max}) go by suffix in {@link #jobs}. {@code job {id}} or {@code detail}
+     * keeps them (07.12b E: a list of 39 jobs answered 32,033 characters, 13,075 of them values).
      */
     private static final List<String> JOB_LIST_DETAIL = List.of("value", "output", "undo_partial");
     /** And for one job asked by id (the caller's own, or one it named): who made it. A list keeps whose each job is. */

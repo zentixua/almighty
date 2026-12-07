@@ -442,5 +442,12 @@ class MindsTest {
         JsonObject bot = com.google.gson.JsonParser.parseString("{\"type\": \"bot\", \"bot\": \"Scout\", \"event\": \"left\","
                 + " \"reason\": \"bot minutes spent\", \"scope\": \"" + w + "\"}").getAsJsonObject();
         assertEquals("bot Scout in " + w + " left: bot minutes spent", Minds.said(bot, w));
+        // work.held: Held.Item.json() with the person's name GmCommand.held puts in; the held work is the subject.
+        JsonObject held = com.google.gson.JsonParser.parseString("{\"type\": \"work.held\", \"kind\": \"rule\", \"id\": \"chaos-autopilot\","
+                + " \"scope\": \"" + w + "\", \"name\": \"ZentixUA\", \"reason\": \"ZentixUA may no longer have this rule: build\"}").getAsJsonObject();
+        assertEquals("rule chaos-autopilot in " + w + " held: ZentixUA may no longer have this rule: build", Minds.said(held, w));
+        JsonObject resumed = com.google.gson.JsonParser.parseString("{\"type\": \"rule.resumed\", \"rule\": 16, \"name\": \"chaos-autopilot\","
+                + " \"scope\": \"" + w + "\"}").getAsJsonObject();
+        assertEquals("rule chaos-autopilot in " + w + " resumed", Minds.said(resumed, w));
     }
 }

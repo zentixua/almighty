@@ -181,7 +181,8 @@ public final class Minds {
     /**
      * What an unasked event says, from its own fields with no per-type table (07.12b C: "rule.off in …" left the mind
      * guessing which rule): the type's head and the subject ({@code name}, else the field named after the head:
-     * {@code job}, {@code rule}, {@code bot}), the scope, what happened ({@code state}, else {@code event}, else the
+     * {@code job}, {@code rule}, {@code bot}; a head with no field of its own and a {@code kind} and {@code id}, as
+     * {@code work.held}: that kind and id), the scope, what happened ({@code state}, else {@code event}, else the
      * type's tail), then {@code reason} or {@code error} and its {@code line}. "rule chaos-autopilot in …/worker off:
      * 203.8 ms over 20 ticks", "job 38 in …/surprise-nuke failed: NullPointerException … (line 5)".
      */
@@ -190,8 +191,15 @@ public final class Minds {
         if (type == null) type = "event";
         int dot = type.indexOf('.');
         String head = dot < 0 ? type : type.substring(0, dot);
-        String subject = text(event, "name");
-        if (subject == null) subject = text(event, head);
+        String subject;
+        if (!event.has(head) && text(event, "kind") != null && text(event, "id") != null) {
+            // Work of some kind (work.held: kind and id, its name the person's): the work, not the person.
+            head = text(event, "kind");
+            subject = text(event, "id");
+        } else {
+            subject = text(event, "name");
+            if (subject == null) subject = text(event, head);
+        }
         String what = text(event, "state");
         if (what == null) what = text(event, "event");
         if (what == null && dot >= 0) what = type.substring(dot + 1);

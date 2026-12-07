@@ -38,9 +38,9 @@ reading and writing files or fetching web pages, are outside Almighty: the app a
 them. Actions in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app
 where those tools can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn
 them off. The [GM host](../../mcp/gm/host/README.md) does the first by default: each mind gets Claude Code's full toolset
-inside a box of its own (only its workspace, no host secrets, none of the server's files when the host reads its token
-from the server's `config/almighty/` or you name the server's folder in `deny_read`, the network you allow, capped
-memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights table decide
+inside a box of its own (only its workspace and the system's program folders, no host secrets, no other folder of the
+machine: not the server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network you
+allow, capped memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights table decide
 who gets that: `workspace` (the box with shell and files) and `web` (the web from it). A mind lends them to everyone it
 serves, so drop them (`drop`) for a mind that serves strangers. Where no box can be built, minds keep only the
 bridge and the host says why (`--check`). The sites each box reaches are counted in the audit (a web search runs at

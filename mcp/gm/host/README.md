@@ -125,8 +125,10 @@ network namespace, same user, no root), started through the Agent SDK's `spawnCl
 unattended runs.
 
 - **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
-  `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. The system
-  is read-only; the host user's home, `state_dir` (every other mind), the host's secrets wherever they live (the token
+  `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. A box reads
+  only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/proc`, `/dev`,
+  `/sys`, `/tmp`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
+  `/root`, other servers) is closed, and a folder a mind needs there goes in `[workspace] read_only`. The host user's home, `state_dir` (every other mind), the host's secrets wherever they live (the token
   file, the host config, systemd's credentials folder), the server the token file belongs to (the folder holding
   `config/almighty/token`), `[workspace] deny_read` and whatever lies under them are unreadable, except the host's
   packages, Node, the plugin and `~/.local/bin` (read-only). Name any other secret folder in `deny_read`.
@@ -202,7 +204,7 @@ that cannot be had, run the host on another machine (a VPS or a home PC) and poi
 | `isolation` | | `box` | `box`: a box per mind where one can be built; `none`: no boxes, the full toolset for `engine` holders |
 | `[workspace] mem_mb`, `disk_mb` | | 1024, 2048 | One box's memory and folder caps, MiB (0: none) |
 | `[workspace] domains` | | `[]` (any public host) | With `web`: the hosts a box may reach |
-| `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders under them it may read |
+| `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders outside the program roots (or under a denied path) it may read |
 
 The config file is `--config <file>` or `ALMIGHTY_HOST_CONFIG`. The bridge over TLS (`https://`) must present a
 certificate Node.js trusts (`NODE_EXTRA_CA_CERTS` for your own CA).

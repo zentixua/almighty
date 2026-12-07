@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
-import { allowedBy, buildSpec, mindDirs, quote, runtimeTmp } from '../src/box-spec.js';
+import { allowedBy, buildSpec, closedCanary, closedRoots, mindDirs, quote, runtimeTmp } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { modelAuth, Relay, type Usage } from '../src/relay.js';
@@ -63,6 +63,43 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   assert.equal(env.TMPDIR, d.tmp);
   assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1', 'no telemetry or update traffic out of a box');
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
+});
+
+test('a box reads only what it is given: every top-level folder but the program roots is closed, by its own name (VISION, Limits)', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-root-'));
+  try {
+    for (const d of ['srv', 'mnt', 'usr/lib', 'etc', 'tmp', 'run/systemd/resolve', 'home/mc/state/minds/alex/work', 'lib64'])
+      fs.mkdirSync(path.join(root, d), { recursive: true });
+    fs.writeFileSync(path.join(root, 'run/systemd/resolve/stub-resolv.conf'), 'nameserver 127.0.0.53\n');
+    fs.symlinkSync(path.join(root, 'run/systemd/resolve/stub-resolv.conf'), path.join(root, 'etc/resolv.conf'));
+    // Merged usr: /lib is a link into /usr, judged by its own name, so it cannot deny /usr.
+    fs.symlinkSync('usr/lib', path.join(root, 'lib'));
+    // A closed name: closed by its name wherever it points, unless it points into a kept root (denying it would deny
+    // the target where the runtime follows links).
+    fs.symlinkSync('srv', path.join(root, 'data'));
+    fs.symlinkSync('usr', path.join(root, 'opt'));
+    const { deny, open } = closedRoots(root);
+    const j = (p: string) => path.join(root, p);
+    for (const p of ['srv', 'mnt', 'run', 'home', 'data']) assert.ok(deny.includes(j(p)), `${p} closed`);
+    for (const p of ['usr', 'etc', 'tmp', 'lib', 'lib64', 'opt']) assert.ok(!deny.includes(j(p)), `${p} kept`);
+    assert.deepEqual(open, [fs.realpathSync(j('run/systemd/resolve'))], 'the resolver\'s folder re-opened under the closed /run');
+    // The spec: the mind's own folders and the resolver are re-opened under what is closed.
+    const d = mindDirs(j('home/mc/state'), 'alex');
+    const s = buildSpec({ dirs: d, stateDir: j('home/mc/state'), relayPort: 1, web: { open: false, domains: [] }, command: 'claude',
+      args: [], env: {}, denyRead: deny, readOnly: open, home: j('home/mc') });
+    for (const p of [d.work, d.home, d.claude, d.tmp, ...open]) assert.ok(s.allow_read.includes(p), p);
+    // The probe's canary: a closed folder the host can list and no re-opened folder lies under (not /home, not /run).
+    const canary = closedCanary(deny, [d.work, ...open]);
+    assert.ok(['data', 'mnt', 'srv'].map(j).includes(canary!), `a closed folder outside every re-opened one: ${canary}`);
+    assert.equal(closedCanary([j('home')], [d.work]), undefined, 'a parent of a re-opened folder is no canary');
+    // Every box's list holds them: the probe checks the same one.
+    const cfg = defaults();
+    const listed = boxDenyRead(cfg, [], root);
+    for (const p of ['srv', 'mnt', 'run', 'home', 'data']) assert.ok(listed.includes(j(p)), `boxDenyRead: ${p}`);
+    assert.ok(boxReadOnly(cfg, root).includes(fs.realpathSync(j('run/systemd/resolve'))), 'boxReadOnly: the resolver');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('no box reads the host\'s secrets or the server it serves, wherever they live; the probe checks this same list', () => {

@@ -167,7 +167,7 @@ public final class Deliveries {
         }
         // The clicker's own request: the sender's for never rides along.
         routed.params().remove("for");
-        long ttl = Math.round(b.number("ttl_minutes", 10, 0.1, 10_080) * 60_000);
+        long ttl = Math.round(b.number("ttl_minutes", ChatActions.TTL_MS / 60_000.0, 0.1, 10_080) * 60_000);
         JsonObject c = new JsonObject();
         c.addProperty("label", label);
         c.addProperty("tool", tool.getAsString());

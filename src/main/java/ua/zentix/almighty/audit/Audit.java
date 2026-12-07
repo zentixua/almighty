@@ -149,6 +149,25 @@ public final class Audit {
     }
 
     /**
+     * A chat button's click the server refused (06.12 session B10): who clicked, whose button (agent, mind), its label
+     * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call.
+     */
+    public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason) {
+        JsonObject e = new JsonObject();
+        e.addProperty("n", seq.incrementAndGet());
+        e.addProperty("time", Instant.now().toString());
+        e.addProperty("agent", agent == null ? "server" : agent);
+        if (mind != null) e.addProperty("mind", mind);
+        e.addProperty("requester", uuid.toString());
+        e.addProperty("player", player);
+        e.addProperty("method", "click");
+        e.addProperty("params", label);
+        e.addProperty("outcome", "refused");
+        e.addProperty("reason", reason);
+        record(e);
+    }
+
+    /**
      * #618: where a mind's harness reached outside the world (the host's {@code host.report egress}, counted at the
      * network edge of the mind's box): one entry per report, attributed to the mind, its destinations summarised in
      * {@code params} and listed whole in {@code egress}. Outside actions are visible here and never undone.

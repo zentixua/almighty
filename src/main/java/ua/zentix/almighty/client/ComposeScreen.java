@@ -36,6 +36,11 @@ final class ComposeScreen extends Screen {
         ClientMc.setScreen(mc, new ComposeScreen(max));
     }
 
+    /** Leaving a server forgets the draft: it was written for that server. */
+    static void forget() {
+        draft = null;
+    }
+
     /** The server's answer to the box's {@code ask}: said on the status line; a refused text stays as the draft. */
     static void result(UiProtocol.Message m) {
         boolean ok = m.body().has("ok") && m.body().get("ok").getAsBoolean();

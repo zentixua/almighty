@@ -93,6 +93,7 @@ class UiProtocolTest {
     void longTextKeepsLinesAndIsCapped() throws Exception {
         assertEquals("first line\nsecond  line\nthird", UiProtocol.longText("  first line\r\nsecond\u0000 line\rthird \n"));
         assertEquals("a b", UiProtocol.longText("a§b"));
+        assertEquals("a\nb\nc", UiProtocol.longText("a\u2028b\u2029c"), "a separator is a line break, one character on the wire");
         assertNull(UiProtocol.longText(" \n\t "));
         assertEquals("empty", UiProtocol.longTextRefusal(" \n "));
         assertEquals("empty", UiProtocol.longTextRefusal(null));

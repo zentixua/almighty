@@ -236,13 +236,13 @@ public final class UiProtocol {
 
     /**
      * A message written in the long-text box (the client's on 1.21.1, the vanilla dialog's on 26.x): line breaks kept
-     * as {@code \n} (the box is where a long, structured request is written), every other control character and § a
+     * as {@code \n} (the Unicode line and paragraph separators too: Gson would write each as six characters) (the box is where a long, structured request is written), every other control character and § a
      * space, outer blanks stripped; null if empty or null. Its length is not checked here ({@link #MAX_ASK} is the
      * caller's: a longer text is refused whole, never cut).
      */
     public static String longText(String t) {
         if (t == null) return null;
-        String s = t.replace("\r\n", "\n").replace('\r', '\n').replace('§', ' ');
+        String s = t.replace("\r\n", "\n").replace('\r', '\n').replace('\u2028', '\n').replace('\u2029', '\n').replace('§', ' ');
         StringBuilder out = new StringBuilder(s.length());
         s.codePoints().forEach(c -> out.appendCodePoint(c != '\n' && Character.isISOControl(c) ? ' ' : c));
         String r = out.toString().strip();

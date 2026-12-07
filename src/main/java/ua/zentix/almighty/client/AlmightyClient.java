@@ -85,6 +85,7 @@ public final class AlmightyClient {
         welcomed = null;
         StatusLine.clear(NOTICE);
         helloUntil = 0;
+        ComposeScreen.forget();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
     }

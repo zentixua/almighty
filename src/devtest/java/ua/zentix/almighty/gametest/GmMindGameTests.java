@@ -404,11 +404,17 @@ public final class GmMindGameTests {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]\n");
             GmDecideGameTests.ticket(h, gm, alex, "a gold block here");
             check(gm.minds().isLive(name), "the line opened Alex's companion");
+            // The host takes the line; the turn that answers it ends after the ask, so the outcome note later starts
+            // new work on an idle mind (where the mind's actors are worked out afresh).
+            List<JsonObject> handed = items(gm, name, "line");
+            check(handed.size() == 1, "the line is handed to the host: " + handed);
             RpcException asked = refused(as(gm, GM.withMind(name), "command", "{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"mt-confirm\"}",
                     at.getX(), at.getY(), at.getZ()), "asked first");
             check(asked.status() == 202, "confirm_first asks Alex: " + asked.status() + " " + asked.getMessage());
             ua.zentix.almighty.policy.Confirmations.Pending p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
             check(gm.decisions().decide(p.nonce(), alex, true).decided(), "Alex allows it");
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, handed.getFirst().get("delivery").getAsString()));
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", name));
         } catch (Exception | AssertionError e) {
             GmDecideGameTests.restore(h, gm, before);
             close(gm, name);
@@ -422,19 +428,15 @@ public final class GmMindGameTests {
                             && e.has("confirmation") && "done".equals(e.getAsJsonObject("confirmation").get("state").getAsString()));
                     if (!noted) throw new GameTestAssertException("the mind's inbox has the outcome note: " + gm.streams().stream("mind/" + name, from));
                 })
+
                 .thenExecute(() -> {
                     try {
-                        // The host takes the line, answers it, then takes the outcome note.
-                        List<JsonObject> handed = new ArrayList<>(items(gm, name, "line"));
-                        for (JsonObject l : handed) {
-                            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, l.get("delivery").getAsString()));
-                        }
-                        GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", name));
+                        // The outcome note, handed to the idle mind, starts its next work: as Alex once. (The re-run's own
+                        // result is the command's list, which carries no `as`: Dispatch labels object results only.)
                         List<JsonObject> notes = items(gm, name, "note");
-                        check(!notes.isEmpty(), "the outcome note is handed to the host");
+                        check(notes.size() == 1, "the outcome note is handed to the host alone: " + notes);
                         String who = GmGameTests.now(as(gm, GM.withMind(name), "status", "{}")).getAsJsonObject().get("as").getAsString();
-                        check(who.contains("mt-confirm") && who.indexOf("mt-confirm") == who.lastIndexOf("mt-confirm"),
-                                "after the confirmed run the mind acts as Alex once: " + who);
+                        check(once(who, "mt-confirm"), "after the confirmed run the mind acts as Alex once: " + who);
                     } finally {
                         GmDecideGameTests.restore(h, gm, before);
                         close(gm, name);
@@ -442,6 +444,10 @@ public final class GmMindGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    private static boolean once(String text, String name) {
+        return text.contains(name) && text.indexOf(name) == text.lastIndexOf(name);
     }
 
     private static List<String> powers(JsonObject mind) {

@@ -144,7 +144,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (their coordinates where `execute positioned` moved them), builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
   Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,
-  bus listeners, sleeping, JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
+  bus listeners, sleeping, file IO (Java's file classes, Groovy's Path and File shortcuts, `getWorldPath`; refused for the
+  owner's approved scripts too, and in-memory uses of `NbtIo` with it), JVM exit, processes), read from the Groovy parse (`script/ScriptGuard`, a compilation
   customizer at conversion, so a comment or string naming a call is not refused; E2.9). Below the crash cap, `tick
   rate` is decided by effect as any command (kind `world.rules`). Checked in `Dispatch` (403 `denied`; scripts,
   builds and spawns on the bridge thread, `DenyList.commands` for command, function and bot.act lines on the server

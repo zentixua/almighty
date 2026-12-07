@@ -522,6 +522,18 @@ public final class Api {
                 if (!r.output().isEmpty()) out.addProperty("output", r.output());
                 out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
                 if (capped) out.addProperty("timeout_ms", belowOwner);
+                String over = overBudget(r.nanos(), compiled.timeoutMs());
+                if (over != null) {
+                    // 06.12 session B2: the deadline stops Groovy code only; a run past its cap froze the world, said to the
+                    // caller and on the server stream (lag watchers see who held the tick).
+                    out.addProperty("over_budget", over);
+                    LOG.warn("Almighty: a script held the server thread {} ms against its {} ms cap", Math.round(r.nanos() / 1e6), compiled.timeoutMs());
+                    JsonObject d = new JsonObject();
+                    d.addProperty("ms", Math.round(r.nanos() / 1e6));
+                    d.addProperty("cap_ms", compiled.timeoutMs());
+                    d.addProperty("by", a.caller().mind() != null ? "mind:" + a.caller().mind() : a.caller().name());
+                    gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("script_overrun", d));
+                }
                 // G13: a command inside another request's hold did not run: the result says busy, naming the holder.
                 ua.zentix.almighty.audit.Journal.Change ch = ua.zentix.almighty.audit.Journal.current();
                 if (ch != null && ch.heldOff() != null) {
@@ -535,6 +547,17 @@ public final class Api {
                 compiled.close();
             }
         });
+    }
+
+    /**
+     * Why a script run that took {@code nanos} is past its cap of {@code capMs}, or null: the deadline interrupts Groovy
+     * code at loops, methods and closures, never a Java call it made (B2).
+     */
+    static String overBudget(long nanos, long capMs) {
+        long ms = Math.round(nanos / 1e6);
+        if (ms <= capMs + 50) return null;
+        return "held the server thread " + ms + " ms against its " + capMs + " ms cap: the deadline cannot stop a Java call or"
+                + " command the script made, so the whole server waited meanwhile. Split long work into a job or a rule";
     }
 
     /** Whether this call may read the audit (node audit); in-process calls may. */

@@ -23,3 +23,4 @@ Design: REVIEW.md, Step 3 "P1, rights" (branch claude/game-1206-review). Work br
 ## Progress
 
 - 07.12 08:30 UTC: PR 1 in progress (Gate principal, Minds acting set, host `busy`).
+- 07.12 08:54 UTC: PR 1 is #642 (all 319 GameTests and unit tests green locally; merged with P3 #638); review and CI running. Next: PR 2.

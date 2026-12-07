@@ -11,6 +11,7 @@ Updated 2026-12-07.
 
 ## Merged PRs
 - #638 P3 layer 1: a person's lines in quick succession reach the mind as one turn (`[minds] quiet_s` 3 s; `host.ack also`)
+- #639 P3 long-text box: `/gm` alone opens a vanilla dialog (26.x, multiline up to 2000) or the client part's box (1.21.1, `compose`); text marked `input: box`; the host marks continuation lines so no line forges an envelope
 
 ## Log
 - started; reading code
@@ -51,3 +52,4 @@ from one still working, so it clears too early. With a progress readout or a com
 - #638 merged (CI green, review: no blockers, lesser points fixed). P3 dialog/client box in progress (separate PR); P4 coded, testing
 - P4 PR #641 opened (1.21.1 build + 319 GameTests green locally); review round running. P3 dialog/client box PR in CI (fork)
 - #641 review blockers fixed (Brief from the cut result, file read whole, hints route, jobs owner, area) with tests; #639 review blocker fixed (envelope forging by a line break, host marks continuation lines); both in CI
+- #639 merged (review blocker fixed; one flaky lag-guard GameTest on 26.1.2-fabric passed on re-run). #641: size GameTest dropped minds/scopes (they hold every earlier test's); main merged, CI running

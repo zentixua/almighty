@@ -26,3 +26,4 @@ Design: REVIEW.md, Step 3 "P1, rights" (branch claude/game-1206-review). Work br
 - 07.12 08:54 UTC: PR 1 is #642 (all 319 GameTests and unit tests green locally; merged with P3 #638); review and CI running. Next: PR 2.
 - 07.12 09:27 UTC: PR 1 #642 merged (after review: a turn holds only what every person it carries may; notes carry quoted authors and button minters). PR 2 (held work, /gm adopt) on claude/p1-held, GameTest running.
 - 09:51 UTC: PR2 #643 (held work, /gm adopt) open; GameTest 324/324 green locally; review and CI running. Next: PR3 (rights-table rows naming minds, with until).
+- 10:10 UTC: PR2 #643 merged (held work, /gm adopt; review fixes: adoption on the adopter's own rights, only the moved pieces' scopes). PR3 #644 open (rights-table rows through one mind with until, shown in /gm who); GameTest 325/325 locally; review and CI running.

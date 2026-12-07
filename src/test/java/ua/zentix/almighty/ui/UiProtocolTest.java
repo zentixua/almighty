@@ -84,4 +84,30 @@ class UiProtocolTest {
         assertEquals("build a bridge here c", UiProtocol.askText(UiProtocol.parse(UiProtocol.ask("  build\n a \u0000bridge\t here §c ", "voice"))));
         assertNull(UiProtocol.askText(UiProtocol.parse(UiProtocol.ask(" \n\t ", "voice"))));
     }
+
+    /**
+     * 06.12 P3: the long-text box (the 26.x dialog, the 1.21.1 client's screen) keeps line breaks, is refused whole
+     * past 2000 characters (never cut) and when empty; other control characters and § are spaces.
+     */
+    @Test
+    void longTextKeepsLinesAndIsCapped() throws Exception {
+        assertEquals("first line\nsecond  line\nthird", UiProtocol.longText("  first line\r\nsecond\u0000 line\rthird \n"));
+        assertEquals("a b", UiProtocol.longText("a§b"));
+        assertNull(UiProtocol.longText(" \n\t "));
+        assertEquals("empty", UiProtocol.longTextRefusal(" \n "));
+        assertEquals("empty", UiProtocol.longTextRefusal(null));
+        String full = "x".repeat(1000) + "\n" + "y".repeat(999);
+        assertNull(UiProtocol.longTextRefusal(full), "2000 characters, a line break among them: whole");
+        assertEquals("too_long", UiProtocol.longTextRefusal(full + "z"), "one past the cap: refused, not cut");
+        // The client's ask: via box goes as written; its answer names the via, so the client tells it from voice.
+        UiProtocol.Message ask = UiProtocol.parse(UiProtocol.ask(full, UiProtocol.VIA_BOX));
+        assertEquals(full, ask.string("text"));
+        assertEquals(UiProtocol.VIA_BOX, UiProtocol.parse(UiProtocol.askResult("limit", UiProtocol.VIA_BOX)).string("via"));
+        assertEquals(UiProtocol.VIA_VOICE, UiProtocol.parse(UiProtocol.askResult(null)).string("via"));
+        assertEquals(2000, UiProtocol.parse(UiProtocol.compose(UiProtocol.MAX_ASK)).number("max", 0));
+        assertTrue(UiProtocol.features(UiProtocol.parse(UiProtocol.hello(List.of("voice", "compose")))).contains(UiProtocol.FEATURE_COMPOSE));
+        assertTrue(UiProtocol.features(UiProtocol.parse("{\"type\":\"hello\",\"features\":7}")).isEmpty(), "a malformed list: none");
+        String worst = "\"\n".repeat(UiProtocol.MAX_ASK / 2);
+        assertTrue(UiProtocol.ask(worst, UiProtocol.VIA_BOX).length() <= UiProtocol.MAX_CHARS, "a box message at the cap fits one payload, escaped");
+    }
 }

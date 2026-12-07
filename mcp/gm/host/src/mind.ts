@@ -31,7 +31,7 @@ export interface Pending {
 }
 
 /** A note (scheduled run) rather than a person's words: Claude Code may not echo its uuid on the result. */
-const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
+export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 

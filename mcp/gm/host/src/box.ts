@@ -55,6 +55,9 @@ export function boxEnv(d: MindDirs, relayPort: number, key: string, sdkEnv: Reco
     CLAUDE_CODE_TMPDIR: d.tmp,
     CLAUDE_CONFIG_DIR: d.claude,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    // Claude Code's own telemetry, error reports and update checks go straight to their services, not through the
+    // relay: a box's only traffic out is the model (the relay) and what its web power reaches (#618 live egress).
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     ANTHROPIC_BASE_URL: relay,
     ANTHROPIC_API_KEY: key,
     ALMIGHTY_URL: relay,

@@ -77,7 +77,26 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
   assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2', 'd3']);
+  // A turn that read two people's lines names no addressee, and a note is nobody's line: no reply rides on their acks.
+  assert.deepEqual(bridge.of('host.ack').map(a => a.reply), [undefined, undefined, undefined]);
   assert.deepEqual(bridge.of('host.session'), [{ mind: 'alex', session_id: q.sessionId }]);
+  await stopAll();
+});
+
+test('a turn that read one person\'s line acks it with its last text: the mod says it when the turn said nothing', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'can you op me?'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'the line');
+  claude.last('alex').finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
+  assert.deepEqual(bridge.of('host.ack'), [{ mind: 'alex', delivery: 'd1', reply: 'ok' }]);
+  // An interrupted turn has no last text: the ack carries none, and the mod tells the person instead.
+  bridge.push(line('alex', 'd2', 'and now?'));
+  await waitFor(() => claude.last('alex')?.seen.length === 2, 'the second line');
+  claude.last('alex').finish('error_during_execution', false);
+  await waitFor(() => bridge.of('host.ack').length === 2, 'second ack');
+  assert.deepEqual(bridge.of('host.ack')[1], { mind: 'alex', delivery: 'd2' });
   await stopAll();
 });
 
@@ -552,6 +571,37 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.ok(guest.disallowedTools!.includes('Bash') && guest.disallowedTools!.includes('WebFetch'));
   assert.equal(typeof guest.spawnClaudeCodeProcess, 'function', 'every mind runs boxed where boxes work');
   assert.ok(starts.every(b => b.relayPort > 0) && new Set(starts.map(b => b.relayPort)).size === 3, 'one relay per mind');
+  await stopAll();
+});
+
+test('over the disk cap the box stops once and the mind is told once; only growth stops it again', async () => {
+  const { boxes } = fakeBoxes();
+  const { bridge, claude, host, dir, stopAll } = await setup({ boxes, cfg: { workspace: { ...defaults().workspace, disk_mb: 1 } },
+    minds: [info('full', { powers: ['workspace'] })] });
+  const watch = () => (host as unknown as { watchDisk(): void }).watchDisk();
+  const notices = () => claude.of('full').flatMap(q => q.seen).filter(s => s.text.includes('over its cap')).length;
+  const stops = () => bridge.of('host.limit').filter(l => l.reason === 'workspace' && l.detail).length;
+  bridge.push(line('full', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
+  const big = path.join(dir, 'minds', 'full', 'work', 'big');
+  fs.writeFileSync(big, Buffer.alloc(2 << 20, 1));
+  watch();
+  await waitFor(() => notices() === 1 && stops() === 1, 'stopped and told');
+  await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the notice turn ended');
+  // Claude Code's own transcript grows with every turn: that is not the mind filling its folder.
+  fs.mkdirSync(path.join(dir, 'minds', 'full', 'claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'minds', 'full', 'claude', 'transcript.jsonl'), Buffer.alloc(200 << 10, 1));
+  watch();
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(notices(), 1, 'stopping again frees nothing: no second notice, no paid turn per minute');
+  assert.equal(stops(), 1);
+  fs.writeFileSync(big, Buffer.alloc(4 << 20, 1));
+  watch();
+  await waitFor(() => notices() === 2 && stops() === 2, 'it grew: stopped and told again');
+  await waitFor(() => claude.last('full') && !claude.last('full').turn, 'the second notice turn ended');
+  fs.rmSync(big);
+  watch();
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'workspace' && l.mind === 'full' && !l.detail), 'back under the cap: the limit clears');
   await stopAll();
 });
 

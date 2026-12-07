@@ -13,7 +13,7 @@ import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
-import { Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
+import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
@@ -50,8 +50,10 @@ export class Host implements MindEvents {
   private budget: Budget;
   private modelLimitUntil = 0;
   private told = new Set<string>();
-  /** Minds whose box the disk cap stopped: the mod shows it until the box starts again (an empty `host.limit`). */
-  private diskStopped = new Set<string>();
+  /** Minds whose box was stopped over the disk cap: the bytes their folder held then, until it is back under the cap. */
+  private diskHeld = new Map<string, number>();
+  /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
+  private diskSwept = false;
   private recent = new Set<string>();
   private baseText?: string;
   private stopping = false;
@@ -264,6 +266,7 @@ export class Host implements MindEvents {
     this.minds.delete(name);
     this.store.forget(name);
     this.readStops.delete(name);
+    this.diskHeld.delete(name);
     const relay = this.relays.get(name);
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
@@ -463,7 +466,6 @@ export class Host implements MindEvents {
     }
     if (m.state !== 'starting' || m.closed) return;
     const spawner = this.boxes.spawner ?? boxSpawner;
-    if (this.diskStopped.delete(m.name)) this.call('limit', () => this.api.limit('workspace', m.name));
     m.start(base, shape, {
       relayPort: relay.port,
       relayKey: relay.key,
@@ -539,17 +541,31 @@ export class Host implements MindEvents {
   private watchDisk() {
     const cap = this.cfg.workspace.disk_mb;
     if (cap <= 0) return;
+    const first = !this.diskSwept;
+    this.diskSwept = true;
+    // The owner's `/almighty minds` stops showing the limit (an empty `host.limit workspace`).
+    const clear = (name: string) => { this.diskHeld.delete(name); this.call('limit', () => this.api.limit('workspace', name)); };
+    // Claude Code writes its transcript in the folder every turn: only growth past this margin is the mind's doing.
+    const margin = Math.max(1, cap / 10) * 1024 * 1024;
     for (const m of this.minds.values()) {
-      if (m.state === 'down' || !m.shape?.boxed) continue;
+      const held = this.diskHeld.get(m.name);
+      if (!m.shape?.boxed) { if (held !== undefined) clear(m.name); continue; }
+      if (m.state === 'down' && held === undefined && !first) continue;
       const used = diskBytes(mindDirs(this.store.dir, m.name).root);
-      if (used <= cap * 1024 * 1024) continue;
+      if (used <= cap * 1024 * 1024) {
+        if (held !== undefined || first) clear(m.name);
+        continue;
+      }
+      // Stopping the box again frees no byte: a folder still over the cap stops it again only once it grew by the
+      // margin since. Otherwise every minute would restart the box for one more paid turn on the same notice (#618).
+      if (m.state === 'down' || (held !== undefined && used <= held + margin)) continue;
       const mb = Math.round(used / 1024 / 1024);
       this.store.ev('box_disk', { mind: m.name, used_mb: mb, cap_mb: cap });
       // The box stops; the mind resumes with the notice and frees space first.
       m.kill();
       this.tell('workspace', m, `the workspace holds ${mb} MiB, over its cap of ${cap} MiB; the box was stopped`);
       this.told.delete(`workspace:${m.name}`);
-      this.diskStopped.add(m.name);
+      this.diskHeld.set(m.name, used);
       m.backlog.push({ kind: 'notice', id: 'disk', msg: noteMessage(hostText(
         `Your box was stopped: your folder holds ${mb} MiB, over its cap of ${cap} MiB. Delete what you no longer need ` +
         'from your workspace before anything else.', this.now(), this.at), 'disk') });
@@ -666,8 +682,14 @@ export class Host implements MindEvents {
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
+    // The turn's last text goes with the ack of a person's line when that line was all the turn read: the mod says it
+    // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
+    // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
+    // has no text: no reply (the mod tells the person instead).
+    const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
+    const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
-      if (p.kind === 'delivery') this.ack(m.name, p.id);
+      if (p.kind === 'delivery') this.ack(m.name, p.id, p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else if (p.kind === 'notice') st.lost = [];
     }
@@ -763,9 +785,9 @@ export class Host implements MindEvents {
 
   // ---- calls to the mod ------------------------------------------------------------------------------------------
 
-  private ack(mind: string, delivery: string) {
+  private ack(mind: string, delivery: string, reply?: string) {
     this.remember(`${mind}/${delivery}`);
-    this.call('ack', () => this.api.ack(mind, delivery));
+    this.call('ack', () => this.api.ack(mind, delivery, reply));
   }
 
   private remember(key: string) {

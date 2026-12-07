@@ -377,7 +377,7 @@ public final class MindMethods {
                 drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
         // What its own turns may do (B4, P1: they act as its owner): the opener sees a missing right before the brief relies on it.
         Gate.Actor owner = person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
-        opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll))));
+        opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll), name)));
         return CompletableFuture.completedFuture(opened);
     }
 

@@ -373,6 +373,15 @@ class GateTest {
         }
     }
 
+    /** P1: a mind's call carries the mind's name into the table's subject, where its own rows ({@code ForMind}) match. */
+    @Test
+    void aMindsRightsNameTheMind() throws Exception {
+        Gate g = gate("preset = \"private\"");
+        g.minds(m -> m.equals("god") ? new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of(), m) : null);
+        assertEquals("god", Gate.subject(g.rights(gm.withMind("god"), new JsonObject())).mind());
+        assertNull(Gate.subject(g.rights(gm, new JsonObject())).mind(), "the agent's own call names no mind");
+    }
+
     /**
      * P1 (review): two people of one role, one of them holding a right of their own (a permission plugin's node): a
      * turn carrying both holds only what both may, whoever it is recorded as and whatever for names.

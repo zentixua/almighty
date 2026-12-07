@@ -554,7 +554,7 @@ public final class GmServer {
     private void wireMinds() {
         gate.minds(name -> {
             var c = minds.caps(name);
-            return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop());
+            return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop(), name);
         });
         gate.acting(minds::acting);
         // #618: the powers the host enforces (box, web, unboxed engine), computed by the gate like every right of the mind.

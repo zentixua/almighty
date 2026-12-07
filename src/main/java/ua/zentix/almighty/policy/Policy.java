@@ -229,10 +229,10 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      */
     public record AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom,
                              Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn,
-                             List<String> names, List<String> typoNames, String displayName) {
+                             List<String> names, List<String> typoNames, String displayName, Map<String, MindRules> minds) {
         public AgentRules(Role ceiling, Role floor, String profile, Boolean images, List<AddressRange> allowFrom,
                           Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn) {
-            this(ceiling, floor, profile, images, allowFrom, deny, grant, denyIn, List.of(), List.of(), null);
+            this(ceiling, floor, profile, images, allowFrom, deny, grant, denyIn, List.of(), List.of(), null, Map.of());
         }
 
         public AgentRules(Role ceiling, Role floor) {
@@ -256,12 +256,28 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
+     * {@code [agents.<agent>.minds.<mind>]} (06.12 P1): rows that hold only for calls through that one mind of the agent
+     * (all minds run under the host's agent, so an agent's rows cannot single one out): {@code deny}, {@code grant} and
+     * {@code deny_in} as an agent's own, and {@code until} (epoch milliseconds; 0: no end) after which they are gone.
+     * "Players may ask the event's mind for explosives until 23:00" is one such section.
+     */
+    public record MindRules(Set<String> deny, Map<Role, Set<String>> grant, Map<String, Set<String>> denyIn, long until) {
+        /** Whether its rows still hold at {@code now}. */
+        public boolean live(long now) {
+            return until == 0 || now < until;
+        }
+    }
+
+    /**
      * Whether any zone guards places (a command's coordinates are then checked and a moving execute refused): a zone's
      * own deny or agent_may of kinds or build/command, or an agent's {@code deny_in} naming it (E2.11).
      */
     public boolean guardsPlaces() {
         if (Zone.guards(zones.values())) return true;
-        for (AgentRules a : agents.values()) if (!a.denyIn().isEmpty()) return true;
+        for (AgentRules a : agents.values()) {
+            if (!a.denyIn().isEmpty()) return true;
+            for (MindRules m : a.minds().values()) if (!m.denyIn().isEmpty()) return true;
+        }
         return false;
     }
 
@@ -366,6 +382,15 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 errors.add("identity: auto, mojang, proxy or offline, not " + id);
             }
         }
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        Object tz = c.get("timezone");
+        if (tz != null) {
+            try {
+                zone = java.time.ZoneId.of(String.valueOf(tz));
+            } catch (java.time.DateTimeException e) {
+                errors.add("timezone: a zone such as \"Europe/Warsaw\" or \"UTC\", not " + tz);
+            }
+        }
         Map<String, AgentRules> agents = new LinkedHashMap<>();
         Object a = c.get("agents");
         if (a instanceof Config table) {
@@ -377,7 +402,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 }
                 for (Config.Entry k : t.entrySet()) {
                     if (!Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in", "names", "typo_names",
-                            "display_name").contains(k.getKey())) {
+                            "display_name", "minds").contains(k.getKey())) {
                         errors.add("agents." + name + ": unknown key " + k.getKey());
                     }
                 }
@@ -413,27 +438,26 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 }
                 // E2.11: the agent's own rows.
                 Set<String> deny = agentKinds(t.get("deny"), "agents." + name + ".deny", errors);
-                Map<Role, Set<String>> grant = new java.util.EnumMap<>(Role.class);
-                Object g = t.get("grant");
-                if (g instanceof Config gt) {
-                    for (Config.Entry ge : gt.entrySet()) {
-                        Role r = role(ge.getKey(), "agents." + name + ".grant", errors);
-                        if (r == null) continue;
-                        if (r == Role.OWNER) {
-                            errors.add("agents." + name + ".grant.owner: the owner holds every kind already");
+                Map<Role, Set<String>> grant = grants(t.get("grant"), "agents." + name, errors);
+                Map<String, Set<String>> denyIn = denyIn(t.get("deny_in"), "agents." + name, errors);
+                // 06.12 P1: rows through one of its minds.
+                Map<String, MindRules> minds = new LinkedHashMap<>();
+                Object ms = t.get("minds");
+                if (ms instanceof Config mt) {
+                    for (Config.Entry me : mt.entrySet()) {
+                        String at = "agents." + name + ".minds." + me.getKey();
+                        if (!(me.getValue() instanceof Config m)) {
+                            errors.add(at + ": a table such as [" + at + "]");
                             continue;
                         }
-                        grant.put(r, agentKinds(ge.getValue(), "agents." + name + ".grant." + ge.getKey(), errors));
+                        for (Config.Entry k : m.entrySet()) {
+                            if (!Set.of("deny", "grant", "deny_in", "until").contains(k.getKey())) errors.add(at + ": unknown key " + k.getKey());
+                        }
+                        minds.put(me.getKey(), new MindRules(agentKinds(m.get("deny"), at + ".deny", errors), grants(m.get("grant"), at, errors),
+                                denyIn(m.get("deny_in"), at, errors), until(m.get("until"), at + ".until", zone, errors)));
                     }
-                } else if (g != null) {
-                    errors.add("agents." + name + ".grant: a table such as [agents." + name + ".grant] member = [\"others.give\"]");
-                }
-                Map<String, Set<String>> denyIn = new LinkedHashMap<>();
-                Object di = t.get("deny_in");
-                if (di instanceof Config dt) {
-                    for (Config.Entry de : dt.entrySet()) denyIn.put(de.getKey(), agentKinds(de.getValue(), "agents." + name + ".deny_in." + de.getKey(), errors));
-                } else if (di != null) {
-                    errors.add("agents." + name + ".deny_in: a table such as [agents." + name + ".deny_in] spawn = [\"world.explosive\"]");
+                } else if (ms != null) {
+                    errors.add("agents." + name + ".minds: tables such as [agents." + name + ".minds.event-god]");
                 }
                 // E7.3: what players call this agent in chat, and its name in its own lines.
                 List<String> names = words(t.get("names"), "agents." + name + ".names", errors);
@@ -445,7 +469,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     else errors.add("agents." + name + ".display_name: 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter or digit");
                 }
                 agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom), deny, Map.copyOf(grant), Map.copyOf(denyIn),
-                        names, typoNames, display));
+                        names, typoNames, display, Map.copyOf(minds)));
             }
         } else if (a != null) {
             errors.add("agents: tables such as [agents.gm]");
@@ -531,16 +555,12 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         } else if (df != null) {
             errors.add("defaults: a table [defaults]");
         }
-        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
-        Object tz = c.get("timezone");
-        if (tz != null) {
-            try {
-                zone = java.time.ZoneId.of(String.valueOf(tz));
-            } catch (java.time.DateTimeException e) {
-                errors.add("timezone: a zone such as \"Europe/Warsaw\" or \"UTC\", not " + tz);
-            }
-        }
         for (Map.Entry<String, AgentRules> e : agents.entrySet()) {
+            for (Map.Entry<String, MindRules> m : e.getValue().minds().entrySet()) {
+                for (String named : m.getValue().denyIn().keySet()) {
+                    if (!zones.containsKey(named)) errors.add("agents." + e.getKey() + ".minds." + m.getKey() + ".deny_in: no zone " + named + " (define it as [zones." + named + "])");
+                }
+            }
             for (String named : e.getValue().denyIn().keySet()) {
                 if (!zones.containsKey(named)) errors.add("agents." + e.getKey() + ".deny_in: no zone " + named + " (define it as [zones." + named + "])");
             }
@@ -625,6 +645,57 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             else out.add(n);
         }
         return Set.copyOf(out);
+    }
+
+    /** {@code grant} of an agent or one of its minds: kinds given through it to a role and up. */
+    private static Map<Role, Set<String>> grants(Object g, String at, List<String> errors) {
+        Map<Role, Set<String>> grant = new java.util.EnumMap<>(Role.class);
+        if (g instanceof Config gt) {
+            for (Config.Entry ge : gt.entrySet()) {
+                Role r = role(ge.getKey(), at + ".grant", errors);
+                if (r == null) continue;
+                if (r == Role.OWNER) {
+                    errors.add(at + ".grant.owner: the owner holds every kind already");
+                    continue;
+                }
+                grant.put(r, agentKinds(ge.getValue(), at + ".grant." + ge.getKey(), errors));
+            }
+        } else if (g != null) {
+            errors.add(at + ".grant: a table such as [" + at + ".grant] member = [\"others.give\"]");
+        }
+        return Map.copyOf(grant);
+    }
+
+    /** {@code deny_in} of an agent or one of its minds: kinds refused through it where a named zone meets the call. */
+    private static Map<String, Set<String>> denyIn(Object di, String at, List<String> errors) {
+        Map<String, Set<String>> denyIn = new LinkedHashMap<>();
+        if (di instanceof Config dt) {
+            for (Config.Entry de : dt.entrySet()) denyIn.put(de.getKey(), agentKinds(de.getValue(), at + ".deny_in." + de.getKey(), errors));
+        } else if (di != null) {
+            errors.add(at + ".deny_in: a table such as [" + at + ".deny_in] spawn = [\"world.explosive\"]");
+        }
+        return Map.copyOf(denyIn);
+    }
+
+    /**
+     * An {@code until}: a TOML date-time ({@code 2026-12-07T23:00:00}, in the policy's {@code timezone} unless it names
+     * an offset) or the same as a string; epoch milliseconds, 0 when absent.
+     */
+    private static long until(Object v, String key, java.time.ZoneId zone, List<String> errors) {
+        if (v == null) return 0;
+        try {
+            if (v instanceof java.time.OffsetDateTime o) return o.toInstant().toEpochMilli();
+            if (v instanceof java.time.LocalDateTime l) return l.atZone(zone).toInstant().toEpochMilli();
+            String s = String.valueOf(v).strip();
+            try {
+                return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli();
+            } catch (java.time.format.DateTimeParseException local) {
+                return java.time.LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli();
+            }
+        } catch (java.time.DateTimeException e) {
+            errors.add(key + ": a date and time such as 2026-12-07T23:00:00, not " + v);
+            return 0;
+        }
     }
 
     /** An agent's row keys (E2.11): effect kinds, content kinds, or node names. */

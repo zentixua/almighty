@@ -38,6 +38,17 @@ public final class PolicyEdits {
      * what a verified player gets without a grant (friends: member) and who can address the agents at all (leaving
      * private lets players in).
      */
+    /** A kind given to a role that {@code was} did not give it to (that role or one below). */
+    private static void gives(java.util.List<String> out, String who, Map<Role, Set<String>> was, Map<Role, Set<String>> now) {
+        for (Map.Entry<Role, Set<String>> g : now.entrySet()) {
+            for (String k : g.getValue()) {
+                boolean before = false;
+                for (Map.Entry<Role, Set<String>> w : was.entrySet()) if (w.getValue().contains(k) && g.getKey().atLeast(w.getKey())) before = true;
+                if (!before) out.add(who + " gives " + k + " to " + g.getKey().id() + " (grant)");
+            }
+        }
+    }
+
     public static String grants(Policy old, Policy neu) {
         java.util.List<String> out = new java.util.ArrayList<>();
         if (openness(neu.preset()) > openness(old.preset())) out.add("preset " + old.preset().id() + " → " + neu.preset().id());
@@ -76,18 +87,37 @@ public final class PolicyEdits {
             if (!java.util.Objects.equals(ro == null ? null : ro.displayName(), rn == null ? null : rn.displayName())) {
                 out.add("agent " + a + " display name changed");
             }
-            Map<Role, Set<String>> gWas = ro == null ? Map.of() : ro.grant(), gNow = rn == null ? Map.of() : rn.grant();
-            for (Map.Entry<Role, Set<String>> g : gNow.entrySet()) {
-                for (String k : g.getValue()) {
-                    boolean before = false;
-                    for (Map.Entry<Role, Set<String>> w : gWas.entrySet()) if (w.getValue().contains(k) && g.getKey().atLeast(w.getKey())) before = true;
-                    if (!before) out.add("agent " + a + " gives " + k + " to " + g.getKey().id() + " (grant)");
+            gives(out, "agent " + a, ro == null ? Map.of() : ro.grant(), rn == null ? Map.of() : rn.grant());
+            // 06.12 P1: rows through one of its minds widen as the agent's own do, and also by lasting longer.
+            Map<String, Policy.MindRules> mWas = ro == null ? Map.of() : ro.minds(), mNow = rn == null ? Map.of() : rn.minds();
+            for (Map.Entry<String, Policy.MindRules> m : mNow.entrySet()) {
+                String who = "agent " + a + " mind " + m.getKey();
+                Policy.MindRules mw = mWas.get(m.getKey()), mn = m.getValue();
+                if (mw == null) {
+                    gives(out, who, Map.of(), mn.grant());
+                    continue;
+                }
+                if (!mn.deny().containsAll(mw.deny())) out.add(who + " refuses less (deny)");
+                for (Map.Entry<String, Set<String>> z : mw.denyIn().entrySet()) {
+                    if (!mn.denyIn().getOrDefault(z.getKey(), Set.of()).containsAll(z.getValue())) out.add(who + " refuses less in zone " + z.getKey() + " (deny_in)");
+                }
+                gives(out, who, mw.grant(), mn.grant());
+                if (!mn.grant().isEmpty() && (mn.until() == 0 ? mw.until() != 0 : mw.until() != 0 && mn.until() > mw.until())) {
+                    out.add(who + " gives for longer (until)");
+                }
+            }
+            for (Map.Entry<String, Policy.MindRules> m : mWas.entrySet()) {
+                if (!mNow.containsKey(m.getKey()) && (!m.getValue().deny().isEmpty() || !m.getValue().denyIn().isEmpty())) {
+                    out.add("agent " + a + " mind " + m.getKey() + " refuses less (removed)");
                 }
             }
         }
         // A zone an agent's deny_in names guards as the agent's own rows do (E2.11): moving or removing it narrows them.
         Set<String> agentZones = new LinkedHashSet<>();
-        for (Policy.AgentRules r : old.agents().values()) agentZones.addAll(r.denyIn().keySet());
+        for (Policy.AgentRules r : old.agents().values()) {
+            agentZones.addAll(r.denyIn().keySet());
+            for (Policy.MindRules m : r.minds().values()) agentZones.addAll(m.denyIn().keySet());
+        }
         for (String z : agentZones) {
             Policy.Zone was = old.zones().get(z), now = neu.zones().get(z);
             if (was != null && (now == null || !sameBox(was, now))) out.add("zone " + z + " moved (an agent's deny_in names it)");

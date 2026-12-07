@@ -361,11 +361,44 @@ class GateTest {
             acting.set(List.of(owner, newcomer));
             assertThrows(RpcException.class, () -> g.check(god, "script", engine), "the owner's later line in the same work: still the newcomer");
             RpcException wider = assertThrows(RpcException.class, () -> g.check(god, "script", json("{\"code\":\"1\",\"for\":\"Artem\"}")));
-            assertEquals("for", wider.code(), "for never widens");
+            assertEquals("policy", wider.code(), "for never widens: naming the owner keeps the newcomer's limits");
+            RpcException stranger = assertThrows(RpcException.class, () -> g.check(god, "status", json("{\"for\":\"Carl\"}")));
+            assertEquals("for", stranger.code(), "for names only someone whose words the turn carries");
             assertDoesNotThrow(() -> g.check(god, "status", json("{\"for\":\"newcomer\"}")), "for may name the weakest");
-            assertEquals("Newcomer (member)", g.as(god, new JsonObject()));
+            assertEquals("Newcomer (member) with Artem (owner)", g.as(god, new JsonObject()));
             acting.set(List.of(Gate.Actor.FLOOR, owner));
             assertTrue(g.as(god, new JsonObject()).startsWith("nobody (agent gm at its floor: member)"), "the floor is weaker than the owner");
+        } finally {
+            Nodes.snapshot(Map.of(), Map.of(), true);
+        }
+    }
+
+    /**
+     * P1 (review): two people of one role, one of them holding a right of their own (a permission plugin's node): a
+     * turn carrying both holds only what both may, whoever it is recorded as and whatever for names.
+     */
+    @Test
+    void aTurnCarryingTwoPeopleHoldsOnlyWhatBothMay() throws Exception {
+        UUID artem = UUID.randomUUID(), ann = UUID.randomUUID(), bob = UUID.randomUUID();
+        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
+        try {
+            Nodes.start(null, () -> friends);
+            Nodes.snapshot(Map.of(artem, "Artem", ann, "Ann", bob, "Bob"), Map.of(), true);
+            Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> id.equals(ann) || id.equals(artem) || Role.MEMBER.atLeast(node.defaultRole()),
+                    name -> false);
+            Gate.Actor a = new Gate.Actor(ann, "Ann"), b = new Gate.Actor(bob, "Bob");
+            java.util.concurrent.atomic.AtomicReference<List<Gate.Actor>> acting = new java.util.concurrent.atomic.AtomicReference<>(List.of(a));
+            g.minds(m -> m.equals("god") ? new Gate.MindCap(null, new Gate.Actor(artem, "Artem"), Set.of()) : null);
+            g.acting(m -> acting.get());
+            Caller god = gm.withMind("god");
+            JsonObject area = json("{\"x\":0,\"z\":0,\"radius\":1}");
+            assertDoesNotThrow(() -> g.check(god, "area.prepare", area), "Ann's own node, her turn alone");
+            acting.set(List.of(a, b));
+            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", area), "Bob's words in the same work: only what both may");
+            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", json("{\"x\":0,\"z\":0,\"radius\":1,\"for\":\"Ann\"}")),
+                    "for picks whom the call is recorded as, never the rights");
+            acting.set(List.of(b, a));
+            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", area), "in any order");
         } finally {
             Nodes.snapshot(Map.of(), Map.of(), true);
         }

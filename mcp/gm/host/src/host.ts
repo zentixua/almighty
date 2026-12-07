@@ -10,7 +10,7 @@ import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import type { Config } from './config.js';
-import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
+import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
@@ -21,6 +21,8 @@ import type { Store } from './state.js';
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** Delivery ids acked in this process, kept to answer a duplicate with the ack again (bounded). */
 const RECENT = 5000;
+/** A report the mod did not take is sent again after this long (its busy word must arrive). */
+const REPORT_RETRY_MS = 2_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
 /** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
@@ -316,8 +318,10 @@ export class Host implements MindEvents {
     if (!ds.length) return;
     for (const d of ds)
       this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    const [first, ...rest] = ds;
-    const msg = rest.length ? humanMessage(ds.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
+    // Each envelope with its person's in: and speaker lacks only when they changed (06.12 P4).
+    const told = ds.map(d => onlyChanges(d, m.said));
+    const [first, ...rest] = told;
+    const msg = rest.length ? humanMessage(told.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
     this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
@@ -854,6 +858,8 @@ export class Host implements MindEvents {
         // Not accepted: the counts wait for the next report.
         if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
+        // A lost busy word would let the mod reset whom the work acts for while a task still runs (P1): try again.
+        if (!this.stopping) setTimeout(() => { if (this.minds.has(name)) this.report(this.minds.get(name)!); }, REPORT_RETRY_MS).unref?.();
       }
     });
     this.reports.set(name, next);

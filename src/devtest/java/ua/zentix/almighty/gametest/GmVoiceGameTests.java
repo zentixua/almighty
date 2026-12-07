@@ -209,6 +209,67 @@ public final class GmVoiceGameTests {
         h.succeed();
     }
 
+    /**
+     * 06.12 P3: a message written in the long-text box is the player's own /gm message, whole up to 2000 characters,
+     * line breaks kept, marked input box: the 26.x dialog's submit (its custom click action, handled with the player)
+     * and the 1.21.1 client's ask {via: box}. /gm alone opens the client's box only for a client that offers it, and
+     * never on 26.x (the vanilla dialog is the box there). Not covered: the dialog and the client screen themselves
+     * (no client in GameTest); the custom click's arrival with its player is the loader's event (NeoForge) or
+     * CustomClickMixin (Fabric), exercised by players, not here.
+     */
+    @GameTest(template = "floor", batch = "gm_voice_box")
+    public static void theLongTextBoxIsTheSameGmEventMarkedBox(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UiChannel.Transport real = UiChannel.transport();
+        Policy before = gm.policies().current();
+        ServerPlayer p = player(h, "voice_box", UUID.randomUUID());
+        Recording rec = new Recording(real, List.of(p.getUUID()));
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\""));
+            UiChannel.transport(rec);
+            UiChannel.receive(p, UiProtocol.hello(List.of("voice")));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm");
+            check(rec.last(UiProtocol.COMPOSE) == null, "a client without the box is not told to open one");
+            UiChannel.receive(p, UiProtocol.hello(List.of("voice", UiProtocol.FEATURE_COMPOSE)));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm");
+            JsonObject compose = rec.last(UiProtocol.COMPOSE);
+            if (ua.zentix.almighty.platform.Mc.hasDialogs()) check(compose == null, "26.x: the vanilla dialog, not the client's box");
+            else check(compose != null && compose.get("max").getAsInt() == UiProtocol.MAX_ASK, "1.21.1: the client's box opens: " + compose);
+
+            long after = gm.streams().last();
+            String letter = "Dear Almighty,\n" + "please build a harbour. ".repeat(60).strip() + "\nThanks";
+            String full = "x".repeat(1000) + "\n" + "y".repeat(UiProtocol.MAX_ASK - 1001);
+            net.minecraft.nbt.CompoundTag payload = new net.minecraft.nbt.CompoundTag();
+            payload.putString(ua.zentix.almighty.feed.LongText.KEY, letter);
+            check(ua.zentix.almighty.feed.LongText.click(p, ua.zentix.almighty.feed.LongText.action(), payload), "the dialog's submit is ours");
+            check(!ua.zentix.almighty.feed.LongText.click(p, net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("other", "thing"), payload),
+                    "another action is left to vanilla and its mod");
+            UiChannel.receive(p, UiProtocol.ask(full, UiProtocol.VIA_BOX));
+            UiChannel.receive(p, UiProtocol.ask(full + "z", UiProtocol.VIA_BOX));
+            payload.putString(ua.zentix.almighty.feed.LongText.KEY, full + "z");
+            ua.zentix.almighty.feed.LongText.click(p, ua.zentix.almighty.feed.LongText.action(), payload);
+            List<JsonObject> events = new ArrayList<>();
+            for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
+                JsonObject o = e.getAsJsonObject();
+                if (o.get("type").getAsString().equals("gm") && "voice_box".equals(o.has("player") ? o.get("player").getAsString() : null)) events.add(o);
+            }
+            check(events.size() == 2, "the dialog's and the client's message; the two past the cap never reach the feed: " + events.size());
+            check(events.get(0).get("text").getAsString().equals(letter), "the dialog's text whole, line breaks kept");
+            check(events.get(1).get("text").getAsString().equals(full), "the client's 2000 characters whole");
+            for (JsonObject e : events) {
+                check(e.get("via").getAsString().equals("gm") && e.get("input").getAsString().equals("box"), "a /gm message marked box: " + e.keySet());
+                check(e.has("ticket") && e.get("untrusted").toString().contains("text"), "the player's own, untrusted");
+            }
+            JsonObject result = rec.last(UiProtocol.ASK_RESULT);
+            check(result != null && result.get("refusal").getAsString().equals("too_long") && result.get("via").getAsString().equals("box"), "refused whole: " + result);
+        } finally {
+            UiChannel.transport(real);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
     /** Live: the owner sets the key after the player joined; the player's client is told at once, and told why when off. */
     @GameTest(template = "floor", batch = "gm_voice_live")
     public static void aKeySetAfterJoinReachesTheClient(GameTestHelper h) throws Exception {

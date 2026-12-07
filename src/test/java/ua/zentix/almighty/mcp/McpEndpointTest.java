@@ -149,7 +149,7 @@ class McpEndpointTest {
         assertEquals(15, codexFull, "the URL overrides it");
         HttpResponse<String> events = post("/mcp", "secret-gm", legacy,
                 "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"events\",\"arguments\":{\"after\":5}}}");
-        assertTrue(events.body().contains("\\\"after\\\": 5"), events.body());
+        assertTrue(events.body().contains("\\\"after\\\":5"), events.body());
     }
 
     @Test

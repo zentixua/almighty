@@ -10,7 +10,7 @@ player's game language.
 | Command | What it does |
 |---|---|
 | `/gm <text>` | A private message to the game master. Other players and operators do not see it; you see it echoed as "You → Almighty: <text>" in your game language. |
-| `/gm` | A one-line menu: `[Ask]`, `[Stop]`, `[Undo last]`, `[Done to me]`, `[Mute]`. |
+| `/gm` | A box for a long message (up to 2000 characters, several lines; the chat box stops at 256) with the menu's actions: `[Stop]`, `[Undo last]`, `[Done to me]`, `[Mute]`. On 26.x it is a game dialog; on 1.21.1 it opens with the optional Almighty client, and without it `/gm` shows the one-line menu with `[Ask]`. |
 | `/gm stop` | Stop everything the game master runs for you (its rules, jobs, bots and the minds opened for you); the minds working for you are interrupted. Nothing of it acts again until you write to the game master. Other players' games go on. |
 | `/gm undo` | Undo your latest change, made at your request. |
 | `/gm who` | Which rules take your lines to the game master (your companion mind by default, a game while you play it), each but the owner's with `[Take back]`: your lines go past that rule from then on. |

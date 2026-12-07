@@ -103,24 +103,24 @@ class MindsTest {
         String d = line(m, "judge", "judge my build");
         assertEquals(List.of("Artem"), acting(m, "judge"), "not handed yet: the work it runs is still the owner's");
         poll(m, null);
-        assertEquals(List.of("Alex"), acting(m, "judge"), "handed while idle: new work, Alex's alone");
+        assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "handed while idle: new work, Alex's, bounded by its owner too");
         assertEquals(d, m.deliveryOf("judge", alex), "the delivery a call for Alex serves");
         assertNull(m.deliveryOf("judge", UUID.randomUUID()));
         // Alex's turn starts a background task, and ends.
         m.host().report("judge", tasks("t1"), 0, true);
         m.host().ack("judge", List.of(d));
         now.addAndGet(24 * 3_600_000L);
-        assertEquals(List.of("Alex"), acting(m, "judge"), "a day later the task still acts as Alex: no clock ends it");
+        assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "a day later the task still acts as Alex: no clock ends it");
         UUID bob = UUID.randomUUID();
         String d2 = line(m, "judge", bob, "Bob", "and mine");
         poll(m, null);
-        assertEquals(List.of("Alex", "Bob"), acting(m, "judge"), "busy: Bob's line joins Alex's work");
+        assertEquals(List.of("Artem", "Alex", "Bob"), acting(m, "judge"), "busy: Bob's line joins Alex's work");
         m.host().report("judge", new JsonArray(), 0, false);
-        assertEquals(List.of("Alex", "Bob"), acting(m, "judge"), "idle changes nothing until new work starts");
+        assertEquals(List.of("Artem", "Alex", "Bob"), acting(m, "judge"), "idle changes nothing until new work starts");
         m.host().ack("judge", List.of(d2));
         line(m, "judge", "next");
         poll(m, null);
-        assertEquals(List.of("Alex"), acting(m, "judge"), "idle, then a line: new work");
+        assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "idle, then a line: new work");
         m.host().report("judge", new JsonArray(), 0, false);
         assertTrue(m.serves("judge", alex));
         assertTrue(m.serves("judge", ARTEM), "its owner");
@@ -139,7 +139,7 @@ class MindsTest {
         UUID q = UUID.randomUUID();
         m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(alex, "Alex"), new Gate.Actor(q, "Q")));
         JsonObject n = kind(poll(m, null), "note").getFirst();
-        assertEquals(List.of("Alex", "Q"), acting(m, "judge"), "both: the turn acts as the weaker");
+        assertEquals(List.of("Artem", "Alex", "Q"), acting(m, "judge"), "both, and its owner: the turn acts as all of them");
         m.host().report("judge", new JsonArray(), 0, false);
         m.host().ack("judge", List.of(n.get("delivery").getAsString()));
         m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
@@ -290,7 +290,7 @@ class MindsTest {
         JsonObject again = kind(items, "line").getFirst();
         assertEquals(d, again.get("delivery").getAsString());
         assertTrue(again.get("redelivered").getAsBoolean());
-        assertEquals(List.of("Alex"), acting(after, "judge"), "its work still acts as Alex");
+        assertEquals(List.of("Artem", "Alex"), acting(after, "judge"), "its work still acts as Alex");
     }
 
     /**

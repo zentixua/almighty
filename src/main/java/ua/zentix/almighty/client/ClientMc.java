@@ -54,6 +54,23 @@ public final class ClientMc {
         return mc.screen;
     }
 
+    public static void setScreen(Minecraft mc, net.minecraft.client.gui.screens.Screen screen) {
+        //? if >=26.3 {
+        /*mc.gui.setScreen(screen);
+        *///?} else
+        mc.setScreen(screen);
+    }
+
+    /** A multiline text box (the long-text box's), {@code placeholder} shown while empty. */
+    static net.minecraft.client.gui.components.MultiLineEditBox multiLineBox(net.minecraft.client.gui.Font font, int x, int y,
+                                                                            int width, int height, Component placeholder, Component message) {
+        //? if >=26.1 {
+        /*return net.minecraft.client.gui.components.MultiLineEditBox.builder().setX(x).setY(y).setPlaceholder(placeholder)
+                .build(font, width, height, message);
+        *///?} else
+        return new net.minecraft.client.gui.components.MultiLineEditBox(font, x, y, width, height, placeholder, message);
+    }
+
     public static void closeScreen(Minecraft mc) {
         //? if >=26.3 {
         /*mc.gui.setScreen(null);

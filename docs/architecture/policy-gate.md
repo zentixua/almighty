@@ -14,8 +14,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
-  by the ceiling (a ticket only narrows); a mind's call → its principal, the weakest person whose words or request
-  its current work carries (`Gate.principal`, P1, [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
+  by the ceiling (a ticket only narrows); a mind's call → every person whose words or request its current work
+  carries, at once (`Gate.acting`, `RightsTable.Subject.also`: allowed only what all of them may; P1,
+  [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); driving or removing another agent's bot needs `bots.admin` (`Bots.mine`),
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.

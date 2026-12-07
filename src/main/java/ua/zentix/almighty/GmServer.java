@@ -787,17 +787,22 @@ public final class GmServer {
         streams.append("to/" + name, ua.zentix.almighty.stream.Streams.Source.SERVER, shown);
     }
 
-    /** A call's ticket ({@code for}), or null. */
     /**
      * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, everyone its work acts for; an
      * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
      * owner).
      */
     public java.util.List<Gate.Actor> actors(ua.zentix.almighty.bridge.Caller c) {
-        if (c.mind() != null) return minds.acting(c.mind());
+        // A writer's limits travel with its words (P1): its opener agent and drops for a mind, its own agent otherwise.
+        if (c.mind() != null) {
+            ua.zentix.almighty.mind.Minds.Caps caps = minds.caps(c.mind());
+            java.util.List<Gate.Actor> out = new java.util.ArrayList<>();
+            for (Gate.Actor a : minds.acting(c.mind())) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            return out;
+        }
         if (c.agent() == null) return java.util.List.of();
-        if (c.requester() == null) return java.util.List.of(Gate.Actor.FLOOR);
-        return java.util.List.of(new Gate.Actor(c.requester(), Mc.cachedName(server, c.requester())));
+        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), nameOf(c.requester()));
+        return java.util.List.of(a.through(c.name(), null));
     }
 
     /**
@@ -807,6 +812,17 @@ public final class GmServer {
     private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
         if (caller.mind() != null) return minds.lineTicket(caller.mind(), caller.requester());
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+    }
+
+    /** A person's name for what people read (an actor, a notice): online or seen since start, else the newest join, else the profile cache, else the id. */
+    public String nameOf(java.util.UUID id) {
+        // The snapshots first: callers run on the bridge threads too, which never read the server's lists.
+        String seen = ua.zentix.almighty.policy.Nodes.nameOf(id);
+        if (seen != null) return seen;
+        com.mojang.authlib.GameProfile known = knownPlayer(null, id);
+        if (known != null) return Mc.name(known);
+        String cached = Mc.cachedName(server, id);
+        return cached != null ? cached : id.toString();
     }
 
     public ua.zentix.almighty.act.Reloads reloads() {

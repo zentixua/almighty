@@ -127,7 +127,11 @@ public final class GmCommand {
         return GmMessages.get(key, GmMessages.language(player), args);
     }
 
-    /** {@code /gm} alone: a one-line menu, "Almighty · [Ask] [Stop] [Undo last] [Done to me] [Mute]". */
+    /**
+     * {@code /gm} alone: the long-text box ({@link LongText}): on 26.x a dialog holding it and the menu's actions; on
+     * 1.21.1 the client part's box (when the player has it) and the one-line chat menu,
+     * "Almighty · [Ask] [Stop] [Undo last] [Done to me] [Mute]".
+     */
     static int menu(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = typing(source);
         if (player == null) return 0;
@@ -136,7 +140,11 @@ public final class GmCommand {
             source.sendFailure(GmMessages.unavailable(GmMessages.language(player)));
             return 0;
         }
-        player.sendSystemMessage(menu(player, gm.mutes().muted(player.getUUID())));
+        boolean muted = gm.mutes().muted(player.getUUID());
+        // 26.x: the dialog with the long-text box and the menu's actions. 1.21.1 with the client part: its box opens,
+        // and the chat menu still comes (its actions are not in the client's box).
+        if (LongText.open(player, muted) && Mc.hasDialogs()) return 1;
+        player.sendSystemMessage(menu(player, muted));
         return 1;
     }
 

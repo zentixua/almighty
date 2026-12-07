@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
  * <p>Inbox (C4): a line to a mind is an event on {@code mind/<m>} with delivery id {@code d<seq>}; until the host acks
  * it the registry keeps it (and redelivers it after a host or server restart, with what calls made for it already did).
  * Every delivery carries whose authority it is (P1, {@link Gate.Actor}): a line its speaker's, a note its writer's;
- * the mind's calls act as the weakest of those its current work carries ({@link #acting}), however long the work
+ * the mind's calls act as all of those its current work carries at once ({@link #acting}), however long the work
  * lives. The host protocol is {@link Host}.
  *
  * <p>Thread-safe: the bridge's threads (mind and host methods) and the server thread (lines, stops) share one lock.
@@ -268,15 +268,29 @@ public final class Minds {
         }
     }
 
+    /** Under the lock: whom its work acts for ({@link #acting}). */
+    static List<Gate.Actor> actingOf(Mind m) {
+        // Its owner, a person, always bounds it (the mind never acts above whoever's request opened it or whom it
+        // serves, whoever's note woke it); first, so the newest delivery's person is the one a tie records.
+        Gate.Actor owner = m.owner();
+        if (m.acting.isEmpty()) return List.of(owner);
+        if (owner.person() == null || m.acting.contains(owner)) return List.copyOf(m.acting);
+        List<Gate.Actor> out = new ArrayList<>();
+        out.add(owner);
+        out.addAll(m.acting);
+        return out;
+    }
+
     /**
      * Whom {@code mind}'s current work acts for (P1, the gate's {@code acting}): the actors of the deliveries handed to
-     * its host since it was last idle, else its owner. Empty for a mind not live.
+     * its host since it was last idle, and its owner when a person (always: the mind never acts above them). Empty for a mind
+     * not live.
      */
     public List<Gate.Actor> acting(String mind) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return List.of();
-            return m.acting.isEmpty() ? List.of(m.owner()) : List.copyOf(m.acting);
+            return actingOf(m);
         }
     }
 
@@ -293,7 +307,7 @@ public final class Minds {
             m.acting.remove(a);
             m.acting.add(a);
         }
-        // No bound but the people themselves: dropping one could drop the weakest while their work still runs.
+        // No bound but the people themselves: dropping one could drop a limit while their work still runs.
         saveSoon();
     }
 
@@ -807,10 +821,10 @@ public final class Minds {
         if (m.scope != null) o.addProperty("scope", m.scope);
         if (m.state == Mind.State.LIVE) {
             o.addProperty("inbox", m.inbox.size());
-            // P1: whom its work acts for now (its calls act as the weakest), and how many people's lines it has read:
+            // P1: whom its work acts for now (its calls hold only what all of them may), and how many people's lines it has read:
             // a mind that read several people's words may be steered by any of them, whoever wakes it.
             JsonArray acting = new JsonArray();
-            (m.acting.isEmpty() ? List.of(m.owner()) : m.acting).forEach(a -> acting.add(a.toString()));
+            actingOf(m).forEach(a -> acting.add(a.toString()));
             o.add("acting_for", acting);
             if (m.readFrom.size() > 1) o.addProperty("read_lines_from", m.readFrom.size());
             if (!m.tasks.isEmpty()) o.add("tasks", m.tasks.deepCopy());

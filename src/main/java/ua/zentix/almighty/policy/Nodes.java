@@ -50,6 +50,12 @@ public final class Nodes {
         dedicated = s.isDedicatedServer() || s instanceof net.minecraft.gametest.framework.GameTestServer;
     }
 
+    /** A player's name from the snapshots (online now, or seen since the server started), or null; any thread. */
+    public static String nameOf(UUID id) {
+        String n = names.get(id);
+        return n != null ? n : seen.get(id);
+    }
+
     /** Tests: the online names and op levels the snapshots would hold, and whether the server is dedicated. */
     static void snapshot(Map<UUID, String> onlineNames, Map<UUID, Integer> opLevels, boolean isDedicated) {
         names = Map.copyOf(onlineNames);

@@ -230,9 +230,13 @@ public final class GmLimitsGameTests {
             }
             RpcException sync = refused(gm, "script", params("{\"code\":\"gm.sync { server -> server.tickCount }\",\"for\":\"%s\"}", t));
             check(sync.status() == 403 && sync.getMessage().contains("owner"), "gm.sync below the owner: " + sync.getMessage());
-            JsonObject started = gm.dispatch().invoke(GM, "script", params("{\"code\":\"1 + 1\",\"wait\":0,\"for\":\"%s\"}", t))
+            JsonObject started = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.sleep(60000)\",\"wait\":0,\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
             check(started.get("kind").getAsString().equals("script"), "a script without gm.sync runs as a job: " + started);
+            // live_scripts = 1 (every shipped profile): one player's requests never hold every script thread.
+            RpcException second = refused(gm, "script", params("{\"code\":\"1 + 1\",\"wait\":0,\"for\":\"%s\"}", t));
+            check(second.status() == 429 && second.code().equals("limit"), "a second script for the same player: " + second.getMessage());
+            gm.jobs().cancel(started.get("id").getAsLong());
         } finally {
             Nodes.handler(null);
             gm.policies().set(before);

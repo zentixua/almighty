@@ -29,6 +29,7 @@ blocks = 5000
 summons = 10
 live_mobs = 30
 live_mobs_area = 30
+live_scripts = 1
 
 [style]
 replies = "private"

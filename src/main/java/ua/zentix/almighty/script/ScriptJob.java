@@ -41,6 +41,9 @@ public final class ScriptJob extends Job {
     private volatile Scripts.Result result;
     private volatile JsonElement value;
     private volatile boolean held;
+    /** Since when it is held, and how long it was held before (server thread). */
+    private long heldSince;
+    private long heldTotal;
     private volatile boolean timedOut;
     private final AtomicLong count = new AtomicLong();
     /** The longest {@code gm.sync} block, ns (server thread). */
@@ -96,12 +99,22 @@ public final class ScriptJob extends Job {
         }
         Scripts.Result r = result;
         if (r != null) {
+            // Its change closes before the job answers, so an undo right after the result is never refused as running.
+            releaseChange();
             if (timedOut) fail("Script ran past its timeout_s of " + timeoutNanos / 1_000_000_000L + " s and was stopped; what it did up to then stays");
             else if (r.ok()) finish();
             else fail(r.message());
             return;
         }
-        if (timeoutNanos > 0 && !timedOut && System.nanoTime() - started > timeoutNanos) {
+        if (worker.abandoned) {
+            // Stopped by its timeout and stuck in a Java call past ABANDON_MS: the job ends; the thread keeps its slot.
+            releaseChange();
+            fail("Script ran past its timeout_s of " + timeoutNanos / 1_000_000_000L + " s and did not stop: its thread is stuck in a"
+                    + " Java call and was given up (it keeps a script slot until that call returns); what it did up to then stays");
+            return;
+        }
+        long now = System.nanoTime();
+        if (timeoutNanos > 0 && !timedOut && now - started - heldNanos(now) > timeoutNanos) {
             timedOut = true;
             stopWorker();
         }
@@ -142,7 +155,15 @@ public final class ScriptJob extends Job {
 
     @Override
     protected void held(boolean held) {
+        long now = System.nanoTime();
+        if (held && !this.held) heldSince = now;
+        if (!held && this.held) heldTotal += now - heldSince;
         this.held = held;
+    }
+
+    /** Time spent paused so far (its timeout_s counts only running time). Server thread. */
+    private long heldNanos(long now) {
+        return heldTotal + (held ? now - heldSince : 0);
     }
 
     /**

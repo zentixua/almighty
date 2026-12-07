@@ -36,7 +36,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
 - A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
   (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile
-  `[limits]` key, per requester) bounds how many run at once (429 `limit`). The call answers within `wait` seconds
+  `[limits]` key, per requester, 1 in every shipped profile) bounds how many run at once (429 `limit`), so nobody
+  below the owner holds every thread. The call answers within `wait` seconds
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
   most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`) or the running job.
 - One change, one undo: the job holds the `script` call's change open while its thread lives (`Change.joinsCalls`), and
@@ -46,12 +47,14 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
 - Stop: `cancel`, a scope stop (`/gm stop`, `scope stop`) and `timeout_s` end the job and set its thread's flag, which
   `Scripts.expired` reads at every Groovy loop, method and closure entry, and interrupt the thread (a `gm.sleep` or a
   call's wait ends); the next call refuses. A pause of its agent or scope holds the script before its next call
-  (`Job.held`). The JVM cannot kill a thread (`Thread.stop` throws since JDK 20): a thread still running
+  (`Job.held`; paused time does not count toward `timeout_s`). `gm.emit` is held the same way and refused past a
+  rule's `Rules.EMITS_PER_SECOND` a second. The job releases its own hold on the change before it answers, so an undo
+  right after the result is never refused as running. The JVM cannot kill a thread (`Thread.stop` throws since JDK 20): a thread still running
   `ScriptWorkers.ABANDON_MS` (8.5 s) after its stop is abandoned, said once as `script_abandoned` on `server`, its
-  change closed, and it keeps its slot until its Java call returns. Server stop stops every script (daemon threads).
+  change closed, its job failed (a `timeout_s` stop too), and it keeps its slot until its Java call returns. Server stop stops every script (daemon threads).
 - Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot),
   `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
-  `GmJournalGameTests.scriptWritesAreRecorded`.
+  `GmJournalGameTests.scriptWritesAreRecorded`, `GmLimitsGameTests` (the `live_scripts` 429).
 
 Rules stay synchronous: a rule on a loader event decides `cancel` inside the event, so its script runs on the server
 thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget (below).

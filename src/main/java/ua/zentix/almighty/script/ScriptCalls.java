@@ -119,8 +119,26 @@ public final class ScriptCalls {
         return call("command", p);
     }
 
-    /** Write an {@code emit} event on {@code game/emit} with this data. */
+    /** Emits in the current second and when it began (the script's thread). */
+    private int windowEmits;
+    private long windowStart;
+
+    /**
+     * Write an {@code emit} event on {@code game/emit} with this data. A pause holds it like a call; past
+     * {@value ua.zentix.almighty.rules.Rules#EMITS_PER_SECOND} a second (a rule's bound) it is refused, so a loop of
+     * emits never pushes players' lines out of the streams.
+     */
     public void emit(Object data) {
+        job.ready();
+        long now = System.nanoTime();
+        if (now - windowStart > 1_000_000_000L) {
+            windowStart = now;
+            windowEmits = 0;
+        }
+        if (++windowEmits > ua.zentix.almighty.rules.Rules.EMITS_PER_SECOND) {
+            throw new CallError("gm.emit: more than " + ua.zentix.almighty.rules.Rules.EMITS_PER_SECOND
+                    + " emits a second; emit what changed, or gm.sleep between them");
+        }
         emit.accept(Json.from(data));
     }
 

@@ -29,6 +29,7 @@ blocks = 500000
 summons = 300
 live_mobs = 300
 live_mobs_area = 150
+live_scripts = 1
 
 [style]
 replies = "auto"

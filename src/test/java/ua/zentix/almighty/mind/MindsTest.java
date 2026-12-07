@@ -369,7 +369,7 @@ class MindsTest {
         streams.append("system", Streams.Source.SERVER, off);
         List<JsonObject> notes = kind(poll(m, null), "note");
         assertEquals(1, notes.size(), "one note: " + notes);
-        assertTrue(notes.getFirst().toString().contains("budget_ms") && notes.getFirst().toString().contains("rule.off"), notes.toString());
+        assertTrue(notes.getFirst().toString().contains("budget_ms") && notes.getFirst().toString().contains("rule 7 in mind:judge/screen off: "), notes.toString());
         assertEquals(List.of("Artem"), acting(m, "judge"), "nobody wrote the server's note: the mind's owner stands");
         m.host().report("judge", new JsonArray(), 0, false);
         m.host().ack("judge", List.of(notes.getFirst().get("delivery").getAsString()));
@@ -421,5 +421,26 @@ class MindsTest {
         Set<String> out = new java.util.HashSet<>();
         for (var v : a) out.add(v.getAsString());
         return out;
+    }
+
+    /**
+     * 07.12b C (docs/architecture/minds.md, the server's own changes): a note's text says what changed, from the
+     * event's own fields, for the real shapes of the 07.12 evening game: a rule turned off, a failed job, a bot gone.
+     */
+    @Test
+    void anUnaskedNoteSaysWhatChanged() {
+        String w = "mind:companion-zentixua/worker-a740dbe8";
+        JsonObject off = com.google.gson.JsonParser.parseString("{\"type\": \"rule.off\", \"rule\": 16, \"name\": \"chaos-autopilot\","
+                + " \"scope\": \"" + w + "\", \"reason\": \"203.8 ms over 20 ticks\"}").getAsJsonObject();
+        assertEquals("rule chaos-autopilot in " + w + " off: 203.8 ms over 20 ticks", Minds.said(off, w));
+        off.remove("name");
+        assertEquals("rule 16 in " + w + " off: 203.8 ms over 20 ticks", Minds.said(off, w), "an unnamed rule: its number");
+        String s = "mind:companion-zentixua/surprise-nuke";
+        JsonObject job = com.google.gson.JsonParser.parseString("{\"type\": \"job\", \"job\": 38, \"kind\": \"script\", \"agent\": \"gm\","
+                + " \"scope\": \"" + s + "\", \"state\": \"failed\", \"error\": \"NullPointerException: pos is null\", \"line\": 5}").getAsJsonObject();
+        assertEquals("job 38 in " + s + " failed: NullPointerException: pos is null (line 5)", Minds.said(job, s));
+        JsonObject bot = com.google.gson.JsonParser.parseString("{\"type\": \"bot\", \"bot\": \"Scout\", \"event\": \"left\","
+                + " \"reason\": \"bot minutes spent\", \"scope\": \"" + w + "\"}").getAsJsonObject();
+        assertEquals("bot Scout in " + w + " left: bot minutes spent", Minds.said(bot, w));
     }
 }

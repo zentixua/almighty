@@ -34,7 +34,10 @@ When the server changes the state of work by itself, not in reply to a call, the
 `work.held` (held for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a
 `job` that ended `failed` with no call waiting on it (`Job.unwatched`), a `bot` the server removed (kicked, its bot
 minutes spent). One listener on the streams (`Minds.unasked`) routes each marked event to the live mind whose tree
-holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody. Replies to calls and
+holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody. The text is built from the
+event's own fields with no per-type table (`Minds.said`): the subject (`name`, else the field named after the type's
+head), the scope, what happened (`state`, `event` or the type's tail) and `reason` or `error` with its `line`:
+"rule chaos-autopilot in … off: 203.8 ms over 20 ticks", "job 38 in … failed: NullPointerException … (line 5)". Replies to calls and
 planned ends (`Rule.end`: limit, expiry, a stop someone asked for), `rule.error` and `rule.slow` carry no mark. A
 budget hold keeps the mind's deliveries waiting, so it stays on `system` and the status line. Not marked yet, each a known gap: a held job acting again (its `job` description shows it), a
 bot program the server ended, the lag guard pausing rules, and a bot the mind's own `command` kicked (read as the

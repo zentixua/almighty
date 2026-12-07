@@ -780,17 +780,22 @@ public final class GmServer {
         streams.append("to/" + name, ua.zentix.almighty.stream.Streams.Source.SERVER, shown);
     }
 
-    /** A call's ticket ({@code for}), or null. */
     /**
      * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, everyone its work acts for; an
      * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
      * owner).
      */
     public java.util.List<Gate.Actor> actors(ua.zentix.almighty.bridge.Caller c) {
-        if (c.mind() != null) return minds.acting(c.mind());
+        // A writer's limits travel with its words (P1): its opener agent and drops for a mind, its own agent otherwise.
+        if (c.mind() != null) {
+            ua.zentix.almighty.mind.Minds.Caps caps = minds.caps(c.mind());
+            java.util.List<Gate.Actor> out = new java.util.ArrayList<>();
+            for (Gate.Actor a : minds.acting(c.mind())) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            return out;
+        }
         if (c.agent() == null) return java.util.List.of();
-        if (c.requester() == null) return java.util.List.of(Gate.Actor.FLOOR);
-        return java.util.List.of(new Gate.Actor(c.requester(), Mc.cachedName(server, c.requester())));
+        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), Mc.cachedName(server, c.requester()));
+        return java.util.List.of(a.through(c.name(), null));
     }
 
     /**

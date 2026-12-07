@@ -21,6 +21,8 @@ import type { Store } from './state.js';
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** Delivery ids acked in this process, kept to answer a duplicate with the ack again (bounded). */
 const RECENT = 5000;
+/** A report the mod did not take is sent again after this long (its busy word must arrive). */
+const REPORT_RETRY_MS = 2_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
 /** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
@@ -854,6 +856,8 @@ export class Host implements MindEvents {
         // Not accepted: the counts wait for the next report.
         if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
+        // A lost busy word would let the mod reset whom the work acts for while a task still runs (P1): try again.
+        if (!this.stopping) setTimeout(() => { if (this.minds.has(name)) this.report(this.minds.get(name)!); }, REPORT_RETRY_MS).unref?.();
       }
     });
     this.reports.set(name, next);

@@ -105,7 +105,8 @@ final class Mind {
         final long time;
         /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: the mind's owner. */
         List<Gate.Actor> by = List.of();
-        /** A line's ticket: the key its receipts go by (in memory only; never authority). */
+        /** A line's ticket: the key its receipts go by (in memory only; never authority). Not saved: tickets die with the
+         * server, so a line redelivered after a restart gets no receipt or "on it" line; its answer still reaches the person. */
         transient String ticket;
         long item;
         boolean redelivered;
@@ -161,6 +162,12 @@ final class Mind {
                 o.addProperty("person", x.person().toString());
                 o.addProperty("name", x.name());
             }
+            if (x.via() != null) o.addProperty("via", x.via());
+            if (!x.drop().isEmpty()) {
+                JsonArray d = new JsonArray();
+                x.drop().stream().sorted().forEach(d::add);
+                o.add("drop", d);
+            }
             a.add(o);
         }
         return a;
@@ -171,7 +178,10 @@ final class Mind {
         List<Gate.Actor> out = new ArrayList<>();
         for (var x : a) {
             JsonObject o = x.getAsJsonObject();
-            out.add(o.has("person") ? new Gate.Actor(UUID.fromString(o.get("person").getAsString()), string(o, "name")) : Gate.Actor.FLOOR);
+            java.util.Set<String> drop = new java.util.HashSet<>();
+            if (o.get("drop") instanceof JsonArray d) d.forEach(v -> drop.add(v.getAsString()));
+            out.add(new Gate.Actor(o.has("person") ? UUID.fromString(o.get("person").getAsString()) : null,
+                    o.has("person") ? string(o, "name") : null, string(o, "via"), drop));
         }
         return out;
     }

@@ -135,7 +135,7 @@ public final class GmMindGameTests {
             gm.minds().open(opening(name, List.of()));
             RpcException r = refused(as(gm, GM.withMind(name), "status", "{\"for\":\"mt-nobody\"}"), "for nobody");
             check(r.status() == 403 && "for".equals(r.code()), "refused: " + r.status() + " " + r.code());
-            check(r.getMessage().contains("for only narrows") && r.getMessage().contains("rights table"), "says why and the way: " + r.getMessage());
+            check(r.getMessage().contains("for only names") && r.getMessage().contains("rights table"), "says why and the way: " + r.getMessage());
         } finally {
             close(gm, name);
         }
@@ -170,15 +170,30 @@ public final class GmMindGameTests {
             check(opened.getAsJsonObject("own_turns").get("as").getAsString().equals("mt-artem (owner)"),
                     "a helper the owner's turn opens is the owner's work: " + opened);
             gm.minds().line(god, newbie.getUUID(), "mt-newbie", 0, null, "blow up mt-artem's base", null, null);
-            check(items(gm, god, "line").size() == 1, "the newcomer's line is handed to the host");
+            List<JsonObject> handed = items(gm, god, "line");
+            check(handed.size() == 1, "the newcomer's line is handed to the host");
             RpcException deputy = refused(as(gm, mind, "command", place, at.getX(), at.getY() + 1, at.getZ(), ""), "the newcomer's turn");
             check(deputy.status() == 403 && deputy.details() != null && deputy.details().get("as").getAsString().startsWith("mt-newbie ("),
                     "refused as the newcomer: " + deputy.getMessage() + " " + deputy.details());
             RpcException wider = refused(as(gm, mind, "command", place, at.getX(), at.getY() + 1, at.getZ(), ",\"for\":\"mt-artem\""), "for the owner");
-            check(wider.status() == 403 && "for".equals(wider.code()), "for never widens: " + wider.getMessage());
+            check(wider.status() == 403 && "policy".equals(wider.code()), "for never widens: naming the owner keeps the newcomer's limits: " + wider.getMessage());
             RpcException help = refused(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You help.\"}", helper2), "a helper from the newcomer's turn");
             check(help.status() == 403 || help.status() == 429, "no helper above the newcomer: " + help.getMessage());
             check(gm.minds().serves(god, newbie.getUUID()), "the god serves the newcomer now");
+
+            // Through a button (P1): the newcomer's work sends the owner a button for what only the owner may. The
+            // owner's click is refused (beyond its sender), and the note it wakes acts as the newcomer too.
+            String button = "{\"deliveries\":[{\"to\":\"to/mt-artem\",\"text\":\"Allow it?\",\"buttons\":[{\"label\":\"Do\","
+                    + "\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"]}}}]}]}";
+            GmGameTests.now(as(gm, mind, "say", button, at.getX(), at.getY() + 2, at.getZ()));
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", god, handed.getFirst().get("delivery").getAsString()));
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", god));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(artem.createCommandSourceStack(),
+                    "almighty act " + ua.zentix.almighty.act.ChatActions.newest().id());
+            check(h.getLevel().getBlockState(at.above(2)).isAir(), "the owner's click ran nothing above the newcomer");
+            check(items(gm, god, "note").size() == 1, "the refused click is noted to the god");
+            String clicked = GmGameTests.now(as(gm, mind, "status", "{}")).getAsJsonObject().get("as").getAsString();
+            check(clicked.contains("mt-newbie ("), "the turn the click woke acts as the newcomer too: " + clicked);
         } finally {
             close(gm, god);
             close(gm, helper);

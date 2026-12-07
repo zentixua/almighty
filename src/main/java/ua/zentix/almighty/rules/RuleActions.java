@@ -118,22 +118,30 @@ public final class RuleActions implements Guard {
 
     /**
      * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and, when the event that
-     * fired it carries a person's words, that speaker's too (words carry their speaker): the turn it wakes acts as the
-     * weaker of them.
+     * fired it carries words someone else wrote (a field its {@code untrusted} marker lists: a line, a typed command, a
+     * death message's names), their author's too: the event's player ({@code uuid}), else nobody (the agent at its
+     * floor) when the author is unknown (a named mob). Words carry their speaker; the turn it wakes acts as all of them.
      */
     static java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteActors(Declarative.Creator c, JsonObject fields) {
         java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
         // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
         if (c.player() != null) by.add(new ua.zentix.almighty.policy.Gate.Actor(c.player(), c.name()));
         else if (c.agent() != null) by.add(ua.zentix.almighty.policy.Gate.Actor.FLOOR);
-        if (fields != null && fields.has("text") && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
-                && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
+        if (fields == null || !(fields.get("untrusted") instanceof com.google.gson.JsonArray marked)) return by;
+        boolean words = false;
+        for (com.google.gson.JsonElement f : marked) {
+            if (f.isJsonPrimitive() && fields.has(f.getAsString()) && !fields.get(f.getAsString()).isJsonNull()) words = true;
+        }
+        if (!words) return by;
+        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.FLOOR;
+        if (fields.get("uuid") instanceof com.google.gson.JsonPrimitive u && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
             try {
-                by.add(new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString()));
+                author = new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString());
             } catch (IllegalArgumentException notAPerson) {
-                // Not a player's id: no speaker to carry.
+                // Not a player's id: an unknown author, at the floor.
             }
         }
+        if (!by.contains(author)) by.add(author);
         return by;
     }
 

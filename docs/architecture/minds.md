@@ -35,8 +35,10 @@ One rule (P1, the 06.12 review): every call of a mind is checked, when it happen
 - Every delivery records whose authority it carries (`Mind.Delivery.by`, `Gate.Actor`): a line its speaker; a note
   its writer (a `say` to the mind: the calling mind's actors, or the agent's ticket person, else the agent at its
   floor, `GmServer.actors`; a rule's `deliver`: its creator, plus the speaker when the firing event carries a person's
-  words, `RuleActions.noteActors`; a refused click: the clicker; a confirmation's outcome: whom the asked call acted
-  as). A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
+  words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
+  else nobody; a refused click: the clicker and the button's minter; a confirmation's outcome: whom the asked call
+  acted as). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
+  writing mind's opener agent and drops). A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
 - Its current work acts for `Mind.acting`: a fresh mind for its owner; a delivery handed to the host while the mind
@@ -44,11 +46,17 @@ One rule (P1, the 06.12 review): every call of a mind is checked, when it happen
   or one just ended: `host.report busy`) each handed delivery's actors join (`Minds.handed`). The host says idle only
   after its turns and tasks have ended (`Mind.busy` in the host, `timing.settleMs` after a task ends), so a background
   task keeps the authority of the turn that started it; no clock ends work (the 30-minute `ticket_minutes` is gone).
-- A call acts as the weakest of those actors (`Gate.principal`: the lowest role under the mind's ceiling; a tie goes
-  to a person, then the newest). `for: "<name>"` only narrows: it must name one of them no stronger than the
-  weakest, else 403 `for`; `for: null` changes nothing. A call re-run after a confirmation acts as whom it was asked
+- A mind whose owner is a person always counts them among its actors (`Minds.acting`): it never acts above whoever
+  opened it or whom it serves, whoever's note woke it.
+- A call acts as all of those actors at once (`Gate.acting`, `Gate.Rights.with`, `RightsTable.Subject.also`): every
+  row is read for each of them (their roles, per-person rows, plugin nodes and grants), a kind passes only when every
+  one is allowed it, each amount (quotas, the command level) is the smallest of theirs. It is recorded as one of them
+  (the requester: receipts, the journal, quotas): the lowest role, a tie going to a person, then the newest.
+  `for: "<name>"` picks another of them to record it as and never widens; naming anyone else is 403 `for`;
+  `for: null` changes nothing. A call re-run after a confirmation acts as whom it was asked
   for (`Confirmations.running`). A click on a button the mind sent runs with that click's ticket (`ChatActions`).
-- The result of every mind call names its principal: `as: "Ann (member)"` (`Dispatch.As`, `Gate.as`), and so does
+- The result of every mind call names its principal: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
+  several) (`Dispatch.As`, `Gate.as`), and so does
   every 403 to a mind, whichever layer refused it (the error's `as` detail, `Dispatch.explained`); `status`
   shows it too. A refusal says `this call acts as Ann (member), whose words or request this turn carries` and who can
   allow it.

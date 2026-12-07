@@ -268,9 +268,19 @@ public final class EffectDecisions {
         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(r.ticket().player());
         if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
+        // A turn carrying several people's words (P1, Gate.Rights.with): the lowest level of them all.
+        for (ua.zentix.almighty.policy.Gate.Rights w : r.with()) level = Math.min(level, levelOf(w));
         return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), p);
     }
 
+
+    /** The command level another person whose words a call carries would run with (online: their op level too). */
+    private int levelOf(ua.zentix.almighty.policy.Gate.Rights w) {
+        if (w.ticket() == null) return w.floor().commandLevel();
+        net.minecraft.server.level.ServerPlayer o = server.getPlayerList().getPlayer(w.ticket().player());
+        int op = o == null ? 0 : Mc.opLevel(server, o.getGameProfile());
+        return Math.min(Math.max(op, Nodes.role(w.ticket().player()).commandLevel()), w.ceiling().commandLevel());
+    }
 
     /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
     public record ByEffect(ua.zentix.almighty.act.CommandRunner.As as, ua.zentix.almighty.policy.ContentLimits.Amounts takes,
@@ -390,7 +400,8 @@ public final class EffectDecisions {
                 // from the inbox, whose run carries the deciding owner's ticket. Otherwise only an owner's yes to this very
                 // call passes (a requester's or an admin's answer to another question does not).
                 Confirmations.Pending running = Confirmations.running();
-                boolean ownersOwn = r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER;
+                boolean ownersOwn = r.ticket() != null && Nodes.role(r.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER
+                        && r.with().stream().allMatch(w -> w.ticket() != null && Nodes.role(w.ticket().player()) == ua.zentix.almighty.policy.Role.OWNER);
                 boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
                         && running.confirmer != null && Nodes.role(running.confirmer) == ua.zentix.almighty.policy.Role.OWNER;
                 if (!ownersOwn && !ownersYes) {

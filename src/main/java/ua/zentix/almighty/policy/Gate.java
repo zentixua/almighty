@@ -98,10 +98,13 @@ public final class Gate implements Dispatch.Check {
 
     /** The table's subject for these rights: the requester's role under the ceiling, or the agent unasked at its floor. */
     public static ua.zentix.almighty.policy.rights.RightsTable.Subject subject(Rights r) {
-        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop);
+        // The others whose words the call carries bound it too (P1): every row is read for each of them.
+        java.util.List<ua.zentix.almighty.policy.rights.RightsTable.Subject> also = r.with.isEmpty() ? java.util.List.of()
+                : r.with.stream().map(Gate::subject).toList();
+        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also);
         UUID p = r.ticket.player();
         return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent,
-                r.ceiling, 0, r.drop);
+                r.ceiling, 0, r.drop, also);
     }
 
     /**
@@ -299,18 +302,28 @@ public final class Gate implements Dispatch.Check {
      * The rights a call runs with. {@code drop}: the table's keys a mind's opener took away (gm-sessions WP3), refused
      * whatever else allows them, for its own calls and those it makes for a person.
      */
-    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop) {
+    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with) {
         public Rights {
             drop = drop == null ? Set.of() : Set.copyOf(drop);
+            with = with == null ? java.util.List.of() : java.util.List.copyOf(with);
+        }
+
+        public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop) {
+            this(agent, ceiling, floor, ticket, drop, java.util.List.of());
         }
 
         public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket) {
-            this(agent, ceiling, floor, ticket, Set.of());
+            this(agent, ceiling, floor, ticket, Set.of(), java.util.List.of());
         }
 
-        /** The role this call acts with on the ladder (requester capped by the ceiling, or the floor). */
+        /**
+         * The role this call acts with on the ladder (requester capped by the ceiling, or the floor); with others
+         * ({@code with}, P1: a turn carrying several people's words), the lowest of them all.
+         */
         public Role effective() {
-            return ticket == null ? floor : Role.min(Nodes.role(ticket.player()), ceiling);
+            Role r = ticket == null ? floor : Role.min(Nodes.role(ticket.player()), ceiling);
+            for (Rights w : with) r = Role.min(r, w.effective());
+            return r;
         }
 
         /**
@@ -330,8 +343,28 @@ public final class Gate implements Dispatch.Check {
      * speaker, a note's writer) and as each mind's owner (the person whose request opened it; a companion's, the person
      * it serves). Words carry their speaker; the model never names a stronger one.
      */
-    public record Actor(UUID person, String name) {
+    public record Actor(UUID person, String name, String via, Set<String> drop) {
         public static final Actor FLOOR = new Actor(null, null);
+
+        /**
+         * {@code via}: the agent another writer acted through (a note from another agent or a mind with its own
+         * opener agent), whose ceiling and floor bound this actor too; {@code drop}: what that writing mind dropped
+         * (P1: a note never carries more than its writer could do). Null and empty for a person's own words.
+         */
+        public Actor {
+            drop = drop == null ? Set.of() : Set.copyOf(drop);
+        }
+
+        public Actor(UUID person, String name) {
+            this(person, name, null, Set.of());
+        }
+
+        /** This actor bounded by a writer's agent and drops as well. */
+        public Actor through(String agent, Set<String> dropped) {
+            Set<String> d = new java.util.HashSet<>(drop);
+            if (dropped != null) d.addAll(dropped);
+            return new Actor(person, name, via != null ? via : agent, d);
+        }
 
         /** {@code Ann} for a person, {@code nobody} for the floor. */
         @Override
@@ -470,46 +503,71 @@ public final class Gate implements Dispatch.Check {
         if (caller.mind() == null) return capped(agent, given == null ? null : tickets.check(given, agent), (String) null);
         // A click on a button this mind sent: the ticket the server minted for that click (ChatActions).
         if (given != null && tickets.isOwnBy(given, caller.mind())) return capped(agent, tickets.check(given, agent), caller.mind());
-        Actor actor;
         if (running != null && running.caller.mind() != null) {
-            // A confirmed call runs again as whom it was asked for, whatever the mind does since.
-            actor = running.requester == null ? Actor.FLOOR : new Actor(running.requester, running.requesterName);
-        } else {
-            actor = principal(agent, caller.mind(), given);
+            // A confirmed call runs again recorded as whom it was asked for, still bounded by the mind's work now.
+            Actor asked = running.requester == null ? Actor.FLOOR : new Actor(running.requester, running.requesterName);
+            return acting(agent, caller.mind(), null, asked);
         }
-        return capped(agent, ticket(actor, agent), caller.mind());
+        return acting(agent, caller.mind(), given, null);
     }
 
     /**
-     * Whom a mind's call acts as (P1): the weakest of the actors its current work carries (a tie goes to the newest
-     * person). {@code named} ({@code for}) only narrows: it must name one of them no stronger than the weakest.
+     * The rights of a mind's call (P1): those of every actor its current work carries at once (a row is read for each
+     * of them, the smallest amount wins), so the model never borrows a stronger person's rights by mixing their words
+     * with a weaker one's. Whom the call is recorded as (its requester: receipts, the journal, quotas) is the weakest
+     * of them by role, a tie going to the newest person; {@code named} ({@code for}) picks another of them instead,
+     * which only narrows: the rights stay all of theirs.
      */
-    private Actor principal(String agent, String mind, String named) throws RpcException {
+    private Rights acting(String agent, String mind, String named, Actor asked) throws RpcException {
         MindCap cap = minds.apply(mind);
         if (cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
-        java.util.List<Actor> all = acting.apply(mind);
-        if (all.isEmpty()) all = java.util.List.of(cap.owner());
-        Actor weakest = null;
+        java.util.List<Actor> all = new java.util.ArrayList<>(acting.apply(mind));
+        if (all.isEmpty()) all.add(cap.owner());
+        if (asked != null && !all.contains(asked)) all.add(asked);
+        Actor first = null;
         Role low = null;
         for (Actor a : all) {
-            Role r = capped(agent, ticket(a, agent), cap).effective();
+            Role r = capped(agent, a, cap).effective();
             // A person wins a tie with the floor: a call "for me" then has someone to mean.
-            if (low == null || r.ordinal() < low.ordinal() || r == low && (a.person() != null || weakest.person() == null)) {
-                weakest = a;
+            if (low == null || r.ordinal() < low.ordinal() || r == low && (a.person() != null || first.person() == null)) {
+                first = a;
                 low = r;
             }
         }
-        if (named == null) return weakest;
-        for (Actor a : all) {
-            if (a.person() == null || !a.name().equalsIgnoreCase(named)) continue;
-            if (capped(agent, ticket(a, agent), cap).effective() == low) return a;
-            break;
+        if (named != null) {
+            Actor pick = null;
+            for (Actor a : all) if (a.person() != null && a.name().equalsIgnoreCase(named)) pick = a;
+            if (pick == null) {
+                java.util.List<String> names = all.stream().map(Actor::toString).toList();
+                throw new RpcException(403, "for", "Not allowed: for " + named + ": this turn acts for " + String.join(", ", names)
+                        + ". for only names one of the people whose words this turn carries, and the call keeps every one of"
+                        + " their limits; whoever else wants it asks you themself, or the owner grants the right through this"
+                        + " mind in the rights table").detail("for", named);
+            }
+            first = pick;
         }
-        java.util.List<String> names = all.stream().map(Actor::toString).toList();
-        throw new RpcException(403, "for", "Not allowed: for " + named + ": this turn acts for " + String.join(", ", names)
-                + " (the weakest of them: " + weakest + "). for only narrows a call to one of the people whose words this turn"
-                + " carries, never to someone stronger; whoever is stronger asks you themself, or the owner grants the right"
-                + " through this mind in the rights table").detail("for", named);
+        if (asked != null) first = asked;
+        Rights main = capped(agent, first, cap);
+        java.util.List<Rights> others = new java.util.ArrayList<>();
+        for (Actor a : all) if (!a.equals(first)) others.add(capped(agent, a, cap));
+        return others.isEmpty() ? main
+                : new Rights(main.agent(), main.ceiling(), main.floor(), main.ticket(), main.drop(), others);
+    }
+
+    /** An actor's rights in a mind: the mind's caps, and the writer's agent and drops it came through. */
+    private Rights capped(String agent, Actor a, MindCap cap) {
+        Rights r = capped(agent, ticket(a, agent), cap);
+        if (a == null || a.via() == null && a.drop().isEmpty()) return r;
+        Policy policy = policies.current();
+        Role ceiling = r.ceiling(), floor = r.floor();
+        if (a.via() != null && !a.via().equals(r.agent())) {
+            ceiling = Role.min(ceiling, policy.ceiling(a.via()));
+            floor = Role.min(floor, policy.floor(a.via()));
+        }
+        floor = Role.min(floor, ceiling);
+        Set<String> drop = new java.util.HashSet<>(r.drop());
+        drop.addAll(dropKeys(a.drop()));
+        return new Rights(r.agent(), ceiling, floor, r.ticket(), drop);
     }
 
     /** A principal as the gate's ticket: who it is, never a capability (no id: it reaches no other call). */
@@ -525,8 +583,15 @@ public final class Gate implements Dispatch.Check {
 
     /** {@code Ann (member)} or {@code nobody (agent gm at its floor: guest)}: whom a call acts as, for results and refusals. */
     public static String as(Rights r) {
+        StringBuilder out = new StringBuilder(alone(r));
+        // Several people's words: the call holds only what every one of them may (P1).
+        for (Rights w : r.with()) out.append(" with ").append(alone(w));
+        return out.toString();
+    }
+
+    private static String alone(Rights r) {
         return r.ticket() == null ? "nobody (agent " + r.agent() + " at its floor: " + r.floor().id() + ")"
-                : r.ticket().name() + " (" + r.effective().id() + ")";
+                : r.ticket().name() + " (" + Role.min(Nodes.role(r.ticket().player()), r.ceiling()).id() + ")";
     }
 
     /** {@link #as(Rights)} for a call, or null for one no rights apply to (in-process). */

@@ -114,7 +114,7 @@ blocking Java call still freezes the server. The JVM also has no safe way to kil
 
 **Why "just move it to another thread" is not enough here.** CC:Tweaked can run Lua off-thread because Lua code
 reaches the world only through peripheral and API functions that the mod marshals to the main thread as tasks under
-a per-tick time budget. Its config has main-thread time limits, and computers that run "too long without yielding"
+a per-tick time budget. Its config has main-thread time limits (`max_main_global_time` 10 ms and `max_main_computer_time` 5 ms per tick by default), and computers that run "too long without yielding"
 are aborted. A Groovy script holding `server` has the whole JVM. It can call `level.setBlock` directly from any
 thread, which is a data race on the world (Paper adds `AsyncCatcher` for this reason). Moving today's scripts
 off-thread as they are would turn freezes into corruption, which is worse and violates VISION's hard-wired "the
@@ -129,8 +129,7 @@ server does not crash or corrupt the world".
    call. World work is queued to the server thread and runs inside `work.ms_per_tick` like any job. Values in and out
    are plain data (JSON-like maps, positions, SNBT), never live game objects. The script is a job in a scope: pause,
    stop, budget, undo. Undo is full, because every effect went through journaled methods; today a script's Java
-   edits make the change `partial`. Cancellation uses the interrupt check plus `Thread.interrupt`. A worker stuck in a
-   Java call does not freeze the world; it holds one pool slot until it returns, and the pool cap bounds the damage.
+   edits make the change `partial`. Cancellation uses the interrupt check plus `Thread.interrupt`. A worker stuck in a Java call does not freeze the world. Copy CC:Tweaked's monitor: after a soft abort (7 s) and a hard abort (1.5 s later), it interrupts the worker, marks it abandoned and starts a new one. Our pool counts abandoned threads against its cap, so a stuck script costs one slot, never the server.
    This is the CC:Tweaked model, and it is the same composition VISION principle 1 asks for: a program over the
    primitives, not a new primitive.
 2. **Engine scripts (raw game objects; `engine`, owner-only by default).** Raw access stays on the server thread,
@@ -167,7 +166,7 @@ best-effort and the overrun report stays.
 
 ### P3. Typed input to the GM is capped at 256 characters
 
-**Facts.** The vanilla chat box and the chat and command packets cap a typed line at 256 characters on every node.
+**Facts.** The vanilla chat box and the chat packet cap a typed line at 256 characters on every node (the command packet allows 32,767 today, but the chat box cuts what a player types at 256).
 Voice already carries 2000 characters through the optional `almighty:ui` channel (#633). B8 (#626) fixed the GM
 side, where a reply came out as a run of short lines. The input side remains.
 
@@ -181,9 +180,7 @@ side, where a reply came out as a run of short lines. The input side remains.
    practice, and it costs one short wait per message. The routing note tells the mind that typed lines cap at 256
    characters and that a long message may arrive as several lines.
 2. **26.x: a long-text dialog.** `/gm` with no text (or a `[✎]` button in GM messages) opens a vanilla dialog with a
-   multiline `minecraft:text` input. Submit with a `dynamic/custom` action, which reaches the server as a custom
-   click payload and is not bound by the chat or command packet limits. Do not use `dynamic/run_command`: the
-   command packet has its own short limit. The server handles the payload as that player's line, verified as their
+   multiline `minecraft:text` input. Submit with a `dynamic/custom` action: it reaches the server as a `custom_click_action` packet whose NBT payload may be up to 65,536 bytes. `dynamic/run_command` with `/gm $(text)` would reuse the existing command, and the command packet allows 32,767 characters, so length is no obstacle there. But multiline text contains newlines, which vanilla does not allow in chat or command strings (I recall it kicking the client; not confirmed on each node), so the custom payload is the safer route. Check both on each 26.x node before choosing; the custom route may need a small mixin where the loader has no event for custom clicks, and the PR states that reason. The server handles the payload as that player's line, verified as their
    own request. The cap is the GM's own setting (e.g. 2000, the same as voice). This is vanilla UI, needs nothing on
    the client, and the mod already opens dialogs (`Mc.confirmDialog`). Bedrock players do not get Java dialogs, so
    they fall back to 1.
@@ -272,7 +269,7 @@ This is the most important correction in this review.
 
 | Lead's point | Verdict |
 |---|---|
-| 26.x: `/gm` without text opens a vanilla dialog with a multiline input | **Agree.** Use a `dynamic/custom` submit (a custom click payload), not `dynamic/run_command`: the command route is bound by the command packet's own length limit, which would recreate the problem. Bedrock players (Geyser) do not see Java dialogs. |
+| 26.x: `/gm` without text opens a vanilla dialog with a multiline input | **Agree.** Prefer a `dynamic/custom` submit (a custom click payload, up to 65,536 bytes) over `dynamic/run_command`. Length is not the issue, because the command packet allows 32,767 characters today. Newlines are: vanilla does not allow them in chat or command strings, and I recall it kicking the client; check on each node. Bedrock players (Geyser) do not see Java dialogs. |
 | 1.21.1: long input via the optional client | **Agree**, the same channel as voice (#633). **Gap**: vanilla 1.21.1 clients and Bedrock players keep the 256 cap, and the 1.21.1 node is the one Open Skies runs. |
 | No merging of chat lines | **Agree** that text must not be concatenated or altered. **Gap**: rejecting merging leaves out the only universal fix, which is batching a person's lines that arrive close together into one turn (each line kept verbatim). That works on every node, every client and Bedrock, and it prevents the GM from answering half a thought. It is a delivery setting (the `batch` mode already exists), not a scenario mechanism. |
 
@@ -321,7 +318,7 @@ is journaled and undoable.
 delivers a person's lines that arrive within a short quiet window (a setting, about 3 s) as one turn, each line
 kept verbatim, so the GM answers the whole thought once; the routing note states the 256 limit. (2) 26.x: `/gm`
 with no text, and a small button on GM messages, opens a vanilla dialog with a multiline text input. It submits
-through a `dynamic/custom` action, not `run_command`, with the same cap as voice (2000). (3) 1.21.1: the optional
+through a `dynamic/custom` action (newlines are not allowed in command strings), with the same cap as voice (2000). (3) 1.21.1: the optional
 client's multiline box over `almighty:ui`. No text is concatenated or altered. Test: the dialog's submission
 arrives as the player's own line, whole up to the cap, and lines inside the window arrive as one delivery.
 
@@ -337,15 +334,21 @@ shipped tool's result. Use Anthropic's "Writing effective tools for agents" as t
 
 ## Sources
 
-- Hardy, N. "The Confused Deputy (or why capabilities might have been invented)", 1988: https://dl.acm.org/doi/10.1145/54289.871709
-- RFC 8693, OAuth 2.0 Token Exchange (delegation, `act` claim): https://www.rfc-editor.org/rfc/rfc8693
-- MCP security best practices (confused deputy, token passthrough): https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
-- Debenedetti et al., "Defeating Prompt Injections by Design" (CaMeL), 2025: https://arxiv.org/abs/2503.18813
-- PostgreSQL `CREATE FUNCTION`, `SECURITY INVOKER | DEFINER`: https://www.postgresql.org/docs/current/sql-createfunction.html
-- CC:Tweaked configuration (computer threads, main-thread time limits): https://tweaked.cc/guide/ and https://github.com/cc-tweaked/CC-Tweaked
-- JDK `Thread.stop` (throws `UnsupportedOperationException` since JDK 20): https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.html#stop()
-- Paper `AsyncCatcher`: https://github.com/PaperMC/Paper
-- Minecraft dialogs (1.21.6+): https://minecraft.wiki/w/Dialog
-- Anthropic, "Writing effective tools for agents — with agents": https://www.anthropic.com/engineering/writing-tools-for-agents
-- Anthropic, "Effective context engineering for AI agents": https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
-- MCP tools (`structuredContent`, `outputSchema`, `resource_link`) and pagination: https://modelcontextprotocol.io/specification/2025-06-18/server/tools and https://modelcontextprotocol.io/specification/2025-06-18/server/utilities/pagination
+Checked on 07.12.2026.
+
+- Hardy, "The Confused Deputy", 1988: https://css.csail.mit.edu/6.566/2011/readings/confused-deputy.html
+- RFC 8693, OAuth 2.0 Token Exchange (delegation vs impersonation; the nested `act` chain, §1.1 and §4.1): https://www.rfc-editor.org/rfc/rfc8693.html
+- MCP security best practices (confused deputy; servers "MUST NOT accept any tokens that were not explicitly issued for the MCP server"): https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices
+- Debenedetti et al., "Defeating Prompt Injections by Design" (CaMeL): untrusted data never changes control flow, and capabilities are checked at each tool call. https://arxiv.org/abs/2503.18813
+- PostgreSQL `SECURITY INVOKER | DEFINER`: https://www.postgresql.org/docs/current/sql-createfunction.html
+- CC:Tweaked worker threads and monitor, which abandons and replaces stuck workers (`TimeoutState`: 7 s soft abort, then 1.5 s to a hard abort): https://raw.githubusercontent.com/cc-tweaked/CC-Tweaked/mc-1.21.x/projects/core/src/main/java/dan200/computercraft/core/computer/TimeoutState.java
+- CC:Tweaked main-thread budget and `computer_threads`: https://raw.githubusercontent.com/cc-tweaked/CC-Tweaked/mc-1.21.x/projects/common/src/main/java/dan200/computercraft/shared/config/ConfigSpec.java
+- CC:Tweaked `@LuaFunction(mainThread=true)`: https://tweaked.cc/javadoc/dan200/computercraft/api/lua/LuaFunction.html
+- `Thread.stop` always throws `UnsupportedOperationException` (JDK 20+): https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/lang/Thread.html#stop()
+- Paper/Spigot `AsyncCatcher` throws on world access off the tick thread. It detects; it does not marshal. https://raw.githubusercontent.com/PaperMC/Paper/main/paper-server/src/main/java/org/spigotmc/AsyncCatcher.java
+- Dialogs: the `minecraft:text` input (`max_length` default 32, `multiline`), `dynamic/run_command` and `dynamic/custom`. https://minecraft.wiki/w/Dialog , https://minecraft.wiki/w/Java_Edition_1.21.6
+- Protocol: chat String(256); chat command String(32767); `custom_click_action` payload at most 65,536 bytes. https://minecraft.wiki/w/Java_Edition_protocol/Packets
+- Book and quill (100 pages × 1,023 characters), considered and rejected for P3: https://minecraft.wiki/w/Book_and_Quill
+- Anthropic, "Writing effective tools for agents — with agents": pagination, filtering and truncation with sensible defaults; Claude Code caps a tool response at 25,000 tokens; a `response_format` of concise or detailed (about a third of the tokens in their example); actionable errors. https://www.anthropic.com/engineering/writing-tools-for-agents
+- Anthropic, "Effective context engineering for AI agents": tool-result clearing, compaction, just-in-time retrieval. https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents
+- MCP tools (`structuredContent` with a text copy, `outputSchema`, `resource_link`, `isError`) and cursor pagination: https://modelcontextprotocol.io/specification/2025-06-18/server/tools , https://modelcontextprotocol.io/specification/2025-06-18/server/utilities/pagination

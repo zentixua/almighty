@@ -162,6 +162,13 @@ public final class Dispatch {
 
     private volatile Binder binder = (c, m, p) -> p;
 
+    /**
+     * Set by the binder on parameters it bound to a person by default (a mind's call that named nobody while it serves
+     * one person's line, 06.12 session B1): the person's name, said in the result as {@code for: "<name> (default)"}.
+     * Dropped from incoming parameters, and taken off before the method runs.
+     */
+    public static final String FOR_DEFAULT = "\u0000for_default";
+
     public void binder(Binder b) {
         this.binder = b;
     }
@@ -294,14 +301,25 @@ public final class Dispatch {
     public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, String key) throws RpcException {
         long start = System.nanoTime();
         JsonObject given = params == null ? new JsonObject() : params;
-        JsonObject p;
+        if (given.has(FOR_DEFAULT)) {
+            given = given.deepCopy();
+            given.remove(FOR_DEFAULT);
+        }
+        JsonObject bound;
+        String forDefault = null;
         try {
-            p = binder.bind(agentCaller, name, given);
+            bound = binder.bind(agentCaller, name, given);
+            if (bound.has(FOR_DEFAULT)) {
+                forDefault = bound.get(FOR_DEFAULT).getAsString();
+                if (bound == given) bound = bound.deepCopy();
+                bound.remove(FOR_DEFAULT);
+            }
         } catch (RpcException e) {
             // A refused for is a refusal like any other: audited.
             tell(agentCaller, name, heard(name, given), listeners.isEmpty() ? "" : clipped(heard(name, given), MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
         }
+        JsonObject p = bound;
         Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
@@ -322,6 +340,17 @@ public final class Dispatch {
         out = out.whenComplete((v, e) -> {
             if (e != null) explained(caller, e);
         });
+        if (forDefault != null) {
+            // Said in the result: the mind sees whose rights the call ran with although it named nobody. A copy: a job's
+            // description is shared by every waiter.
+            String who = forDefault + " (default)";
+            out = out.thenApply(v -> {
+                if (!(v instanceof JsonObject o) || o.has("for")) return v;
+                JsonObject marked = o.deepCopy();
+                marked.addProperty("for", who);
+                return marked;
+            });
+        }
         out.whenComplete((v, e) -> {
             if (token != null) a.end(token);
             tell(caller, name, shown, text, v, e, start, change);

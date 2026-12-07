@@ -236,10 +236,11 @@ public final class McpProtocol {
             }
             rest = copy;
         }
-        String brief = rest == null ? null : Brief.of(method, rest);
-        if (brief != null) content.add(text(brief));
         if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
         ResultBudget.Fitted fitted = ResultBudget.fit(method, rest);
+        // The summary of what is shown: after a cut, its cursor and counts are the kept ones.
+        String brief = rest.isJsonNull() ? null : Brief.of(method, fitted.result());
+        if (brief != null) content.add(text(brief));
         content.add(text(fitted.json()));
         if (fitted.note() != null) content.add(text(fitted.note()));
         JsonObject out = new JsonObject();

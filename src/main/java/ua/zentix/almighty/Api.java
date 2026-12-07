@@ -1,5 +1,6 @@
 package ua.zentix.almighty;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -233,7 +234,7 @@ public final class Api {
         });
         m.put("jobs", a -> {
             boolean detail = ApiDetail.job(a);
-            return gm.onMain(() -> ApiDetail.job(gm.jobs().describe(), detail));
+            return gm.onMain(() -> ApiDetail.jobs(gm.jobs().describe(), detail));
         });
         m.put("job", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
@@ -427,7 +428,17 @@ public final class Api {
             // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
-            return gm.onMain(() -> gm.rules().describe(c -> admin || sameCreator(c, me, a.caller().mind())));
+            String query = a.string("query", null);
+            return gm.onMain(() -> {
+                JsonArray all = gm.rules().describe(c -> admin || sameCreator(c, me, a.caller().mind()));
+                if (query == null) return all;
+                // query: the rules whose name holds it (a cut list names this as the way to the rest).
+                JsonArray out = new JsonArray();
+                for (JsonElement r : all) {
+                    if (r instanceof JsonObject o && o.has("name") && o.get("name").getAsString().contains(query)) out.add(r);
+                }
+                return out;
+            });
         });
         // The ownership tree (gm-sessions C2): scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
         ua.zentix.almighty.scope.ScopeMethods.add(gm, m);

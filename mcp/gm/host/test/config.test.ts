@@ -78,7 +78,7 @@ test('the base note is read without its front matter', async () => {
   assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
 });
 
-test('a person\'s envelope tail (in:, speaker lacks) is sent again only when it changed (06.12 P4)', () => {
+test('a person\'s in: is sent again only when it changed; speaker lacks stays on every line (06.12 P4)', () => {
   const at = clock('UTC');
   const said = new Map<string, string>();
   const line = (delivery: string, extra: object = {}) => ({ kind: 'line' as const, mind: 'm', delivery, time: 0, text: 'hi',
@@ -86,9 +86,10 @@ test('a person\'s envelope tail (in:, speaker lacks) is sent again only when it 
   const scope = { touching: [{ kind: 'scope', path: 'mind:m/raid' }], lacks: ['web'], allow: { web: 'Ann can allow it.' } };
   const head = (d: object) => deliveryText(onlyChanges(d as never, said), at).split('] ')[0];
   assert.match(head(line('d1', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'the first line says it');
-  assert.equal(head(line('d2', scope)), '[player Alex · 00:00:00 · delivery d2', 'unchanged: left out');
+  assert.equal(head(line('d2', scope)), '[player Alex · 00:00:00 · delivery d2 · speaker lacks: web (Ann can allow it.)', 'in: unchanged: left out; the warning stays');
   assert.match(head(line('d3', { kind: 'line', source: { kind: 'player', name: 'Bea' }, ...scope })), /in: scope/, 'another person: their own');
-  assert.match(head(line('d4', { lacks: ['web'], allow: { web: 'Ann can allow it.' } })), /in: nothing now$/, 'a change to nothing is said');
+  assert.match(head(line('d4', { lacks: ['web'], allow: { web: 'Ann can allow it.' } })), /in: nothing now · speaker lacks: web/, 'a change to nothing is said');
+  assert.match(head(line('d4b')), /speaker lacks: nothing now$/, 'and the warning going away');
   assert.match(head(line('d5', { ...scope, redelivered: true })), /in: scope/, 'a redelivery says everything');
   said.clear();
   assert.match(head(line('d6', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'after a new process or compaction: said again');

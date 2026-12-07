@@ -125,7 +125,8 @@ export function deliveryMessage(d: Delivery, at: Clock): Msg {
 }
 
 /**
- * A person's line with its `in:` and `speaker lacks` only when they changed since this person's last line to the mind
+ * A person's line with its `in:` only when it changed since this person's last line to the mind (`speaker lacks`, a
+ * warning, stays on every line; its going away is said)
  * (`said`: what the session was last told, by person), so a conversation does not carry the same envelope tail on
  * every line (06.12 P4: resend only changes). A change to nothing is said (an empty list). The caller clears `said`
  * when the session may have lost it (a new process, a compaction).
@@ -142,7 +143,7 @@ export function onlyChanges(d: Delivery, said: Map<string, string>): Delivery {
   const out: Delivery = { ...d };
   if (touching === t0) delete out.touching;
   else if (!d.touching?.length) out.touching = [];
-  if (lacks === l0) { delete out.lacks; delete out.allow; }
-  else if (!d.lacks?.length) out.lacks = [];
+  // `speaker lacks` is a warning about lent powers: it goes on every line that has it (only a change to none is new).
+  if (lacks !== l0 && !d.lacks?.length) out.lacks = [];
   return out;
 }

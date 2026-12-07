@@ -32,7 +32,7 @@ class ApiDetailTest {
     @Test
     void conciseUnlessAsked() throws RpcException {
         JsonObject s = ApiDetail.status(FULL, ApiDetail.status(new Args(new JsonObject())));
-        assertEquals(Set.of("seq", "tick", "tps", "tps_60s", "mspt", "mspt_max", "players", "gm", "rights", "reply_privately"), s.keySet());
+        assertEquals(Set.of("seq", "tick", "tick_rate", "frozen", "tps", "tps_60s", "mspt", "mspt_max", "players", "gm", "rights", "reply_privately"), s.keySet());
         assertFalse(s.getAsJsonObject("rights").has("allowed"), "who it is and whose rights it carries, not the list");
         assertFalse(s.getAsJsonObject("gm").has("journal"));
 
@@ -55,5 +55,12 @@ class ApiDetailTest {
                 + " \"from\": [0, 0, 0], \"to\": [1, 1, 1], \"state\": \"running\", \"total\": 8, \"done\": 4}").getAsJsonObject();
         assertEquals(Set.of("id", "kind", "state", "total", "done"), ApiDetail.job(job, false).getAsJsonObject().keySet());
         assertEquals(job, ApiDetail.job(job, true));
+        JsonObject prepare = JsonParser.parseString("{\"id\": 4, \"kind\": \"prepare\", \"agent\": \"gm\", \"state\": \"running\","
+                + " \"area\": {\"chunks\": 9, \"ready\": 3, \"refused\": 0}}").getAsJsonObject();
+        assertTrue(ApiDetail.job(prepare, false).getAsJsonObject().has("area"), "an area's progress stays");
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        list.add(job);
+        assertEquals(Set.of("id", "kind", "agent", "scope", "state", "total", "done"), ApiDetail.jobs(list, false).getAsJsonArray().get(0).getAsJsonObject().keySet(),
+                "the list holds every agent's jobs: it says whose each is");
     }
 }

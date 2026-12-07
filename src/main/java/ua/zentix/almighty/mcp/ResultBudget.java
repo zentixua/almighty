@@ -29,15 +29,15 @@ public final class ResultBudget {
     /** The largest budget any tool may have: Claude Code's 25,000-token cap at about 4 characters a token, with room. */
     static final int MAX = 80_000;
     /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note). */
-    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 60_000, "events", 30_000, "rules", 30_000);
+    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "events", 30_000, "rules", 30_000);
     /** How to read what a cut left out, by bridge method; others get {@link #NARROW}. */
     static final Map<String, String> REST = Map.of(
             "events", "read on with events {after: next} (next is the last event shown)",
             "blocks", "read a smaller box (start, end)",
             "entities", "narrow it: type, a smaller radius or box, or limit",
-            "file", "file search {path, query} finds the part you need; file list a deeper path",
+            "file", "file list a deeper path, or file search {path, query}",
             "jobs", "job {id} reads one job",
-            "rules", "rule {action: \"list\", query} lists fewer",
+            "rules", "rule {action: \"list\", query} lists the rules whose name holds query",
             "status", "status {detail: [one section]} reads one part");
     static final String NARROW = "narrow the call (its filters, a smaller area or limit) to see the rest";
     private static final int MAX_CUTS = 8;
@@ -49,13 +49,18 @@ public final class ResultBudget {
         return BUDGETS.getOrDefault(method, DEFAULT);
     }
 
-    /** A result within its budget: its JSON text, and the plain line saying what was cut and how to read it (or null). */
-    record Fitted(String json, String note) {}
+    /**
+     * A result within its budget: the result as kept (the summary line is made from it, so it names the kept cursor and
+     * counts), its JSON text, and the plain line saying what was cut and how to read it (or null).
+     */
+    record Fitted(JsonElement result, String json, String note) {}
 
     static Fitted fit(String method, JsonElement result) {
         String json = GSON.toJson(result);
         int budget = budget(method);
-        if (json.length() <= budget) return new Fitted(json, null);
+        // A file's text comes whole: it is bounded where it is written (FileTree.MAX_CHARS), and a cut text written back
+        // with its version would lose its end; file read has no range to read the rest with.
+        if (json.length() <= budget || wholeFile(method, result)) return new Fitted(result, json, null);
         int whole = json.length();
         JsonElement r = result.deepCopy();
         StringBuilder cut = new StringBuilder();
@@ -75,7 +80,11 @@ public final class ResultBudget {
         json = GSON.toJson(r);
         // Still over (a result of many mid-sized parts): the text itself is cut; the note says so.
         if (json.length() > budget) json = json.substring(0, budget) + "…";
-        return new Fitted(json, note);
+        return new Fitted(r, json, note);
+    }
+
+    private static boolean wholeFile(String method, JsonElement result) {
+        return method.equals("file") && result instanceof JsonObject o && o.has("text") && o.has("version");
     }
 
     /** The largest array or string in the result: its parent and its place there. */
@@ -83,7 +92,8 @@ public final class ResultBudget {
 
     private static Largest largest(JsonElement e, JsonElement parent, String key, int index, String path) {
         Largest best = null;
-        if (parent != null && (e.isJsonArray() || (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()))) {
+        // An array of one item is no candidate: the cut goes inside that item.
+        if (parent != null && ((e.isJsonArray() && e.getAsJsonArray().size() > 1) || (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()))) {
             best = new Largest(parent, key, index, GSON.toJson(e).length(), path);
         }
         if (e instanceof JsonObject o) {
@@ -98,13 +108,13 @@ public final class ResultBudget {
             }
         }
         // A top-level array is cut as itself.
-        if (parent == null && e.isJsonArray() && (best == null || best.size() * 2 < GSON.toJson(e).length())) {
+        if (parent == null && e.isJsonArray() && e.getAsJsonArray().size() > 1 && (best == null || best.size() * 2 < GSON.toJson(e).length())) {
             best = new Largest(null, null, -1, GSON.toJson(e).length(), "result");
         }
         return best;
     }
 
-    /** Cut the largest part so the whole fits (an array keeps at least one item: the next cut goes inside it). */
+    /** Cut the largest part so the whole fits (an array keeps at least one item: a later cut goes inside it). */
     private static boolean shrink(JsonElement root, Largest big, int budget, StringBuilder cut) {
         JsonElement target = big.parent() == null ? root : big.key() != null ? ((JsonObject) big.parent()).get(big.key())
                 : ((JsonArray) big.parent()).get(big.index());

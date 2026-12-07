@@ -99,7 +99,7 @@ Make the server itself react, in the tick, while you are busy, away or gone: you
 | `budget_ms` | number | add: average time per tick (default 5, at most 2.5 below owner) |
 | `persist` | boolean | default `true`; add: keep across server restarts |
 | `ttl_hours` | number | add: lifetime in hours (below owner at most 168) |
-| `query` | string | types: part of an event name |
+| `query` | string | types: part of an event name; list: part of a rule name |
 
 ## events
 
@@ -169,7 +169,7 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 
 ## job
 
-Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people; a background worker may wait longer). A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo). An answer is concise: state, progress, change and errors; detail=true adds who made it, its scope and its box. Example: {"id": 12, "wait": 5}.
+Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people; a background worker may wait longer). A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo). An answer is concise: state, progress, change and errors (the list also says whose each job is); detail=true adds who made it, its scope and its box. Example: {"id": 12, "wait": 5}.
 
 | Parameter | Type | Notes |
 |---|---|---|

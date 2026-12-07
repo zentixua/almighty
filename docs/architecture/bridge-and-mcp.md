@@ -89,14 +89,15 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
-default; `blocks` and `file` 60,000, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
-cut). Past it the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
+default; `blocks` 60,000, `file`, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
+cut; a `file` read comes whole, its text bounded where it is written and needed whole to write back). Past it the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
-rest; a cut `events` page moves `next` to its last kept event. `status` is concise by default (players, measured tps
+rest; a cut `events` page moves `next` to its last kept event, and the summary line is made from the kept result. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
-present a setup to finish or connection problems); `detail: true` or a list of `world, work, rights, connection,
-norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job`/`jobs` leave out what the
-caller knows (agent, scope, dimension, box) unless `detail: true`. The constant facts (profile, reply style, house
+present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
+norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` leaves out what the
+caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
+{query}` lists the rules whose name holds it. The constant facts (profile, reply style, house
 norms clipped to `McpEndpoint.Facts.MAX`) are said once in the MCP instructions, after the core and before the notes
 index. `GmStatusGameTests.typicalResultsFitTheirBudgets` is the CI check: typical reads fit their budget whole and a
 concise status stays under 2,000 characters.

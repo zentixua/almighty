@@ -63,11 +63,11 @@ class ResultBudgetTest {
         JsonObject file = new JsonObject();
         file.addProperty("path", "notes/long.md");
         file.addProperty("text", "y".repeat(200_000));
-        ResultBudget.Fitted read = ResultBudget.fit("file", file);
+        ResultBudget.Fitted read = ResultBudget.fit("blocks", file);
         JsonObject cut = JsonParser.parseString(read.json()).getAsJsonObject();
         assertEquals("notes/long.md", cut.get("path").getAsString(), "the rest of the object stays");
-        assertTrue(cut.get("text").getAsString().endsWith("…") && read.json().length() <= ResultBudget.budget("file"), "the text is cut, and says so");
-        assertTrue(read.note().contains("file search {path, query}"), read.note());
+        assertTrue(cut.get("text").getAsString().endsWith("…") && read.json().length() <= ResultBudget.budget("blocks"), "the text is cut, and says so");
+        assertTrue(read.note().contains("a smaller box"), read.note());
     }
 
     @Test
@@ -76,5 +76,49 @@ class ResultBudgetTest {
         ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= ResultBudget.MAX, method + ": " + chars));
         // About 4 characters a token: MAX is about 20,000 tokens, under Claude Code's 25,000.
         assertTrue(ResultBudget.MAX / 4 < 25_000);
+    }
+
+    /** The summary line is made from the kept result: after a cut it names the kept cursor, never the old one. */
+    @Test
+    void theSummaryNamesTheKeptCursor() {
+        JsonObject r = McpProtocol.content("events", page(400, 200), true);
+        JsonArray content = r.getAsJsonArray("content");
+        String brief = content.get(0).getAsJsonObject().get("text").getAsString();
+        long next = JsonParser.parseString(content.get(1).getAsJsonObject().get("text").getAsString()).getAsJsonObject().get("next").getAsLong();
+        assertTrue(next < 500 && brief.contains("next after = " + next), brief + " / " + next);
+        assertTrue(content.get(2).getAsJsonObject().get("text").getAsString().startsWith("Truncated"));
+    }
+
+    /** Each way to the rest that a cut names is a call the tools accept. */
+    @Test
+    void everyWayToTheRestIsACall() throws Exception {
+        String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"start\": [0, 0, 0], \"end\": [1, 1, 1]}"},
+                {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
+                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"},
+                {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
+        for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
+        assertEquals(java.util.Set.of("events", "blocks", "entities", "file", "jobs", "rules", "status"), ResultBudget.REST.keySet(),
+                "a new hint gets its call here");
+    }
+
+    /** One item larger than the budget is cut inside: the JSON stays valid. */
+    @Test
+    void oneHugeItemIsCutInside() {
+        ResultBudget.Fitted f = ResultBudget.fit("events", page(1, 50_000));
+        JsonObject cut = JsonParser.parseString(f.json()).getAsJsonObject();
+        assertEquals(1, cut.getAsJsonArray("events").size());
+        assertTrue(f.json().length() <= ResultBudget.budget("events"), "within the budget: " + f.json().length());
+    }
+
+    /** A file read comes whole (written back with its version, a cut text would lose its end). */
+    @Test
+    void aFileReadComesWhole() {
+        JsonObject file = new JsonObject();
+        file.addProperty("path", "games/x/state.json");
+        file.addProperty("version", 4);
+        file.addProperty("text", "\"".repeat(60_000));
+        ResultBudget.Fitted f = ResultBudget.fit("file", file);
+        assertNull(f.note());
+        assertEquals(file, JsonParser.parseString(f.json()));
     }
 }

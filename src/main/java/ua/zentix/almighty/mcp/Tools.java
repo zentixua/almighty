@@ -314,7 +314,7 @@ public final class Tools {
         known.add("action");
         a.allow(known.toArray(String[]::new));
         String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of(), "types", List.of("query"));
+        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of("query"), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
         List<String> not = new ArrayList<>(all);
         not.removeAll(takes.get(action));
@@ -330,7 +330,7 @@ public final class Tools {
                 a.need("name");
                 yield call("rule.remove", "name", a.get("name"));
             }
-            case "list" -> call("rules");
+            case "list" -> call("rules", "query", a.get("query"));
             default -> call("event.types", "query", a.get("query"));
         };
     }

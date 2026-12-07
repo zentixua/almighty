@@ -25,6 +25,14 @@ public final class ScopePaths {
     }
 
     /** The parent of {@code path}, or null for a root. */
+    /**
+     * Whether what joined {@code path} is mind {@code mind}'s own (its scope root is {@code mind:<mind>}): a mind's work
+     * is its own whoever it was made for (06.12 session B1, B9: rules, jobs, changes).
+     */
+    public static boolean ofMind(String path, String mind) {
+        return path != null && mind != null && root(path).equals("mind:" + mind);
+    }
+
     public static String parent(String path) {
         int slash = path.lastIndexOf('/');
         return slash < 0 ? null : path.substring(0, slash);

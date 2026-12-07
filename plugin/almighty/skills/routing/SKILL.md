@@ -8,7 +8,8 @@ description: "Where a person's line to the game master goes - claims and priorit
 # Routing people's lines
 
 Every line a person sends the game master (`/gm <text>`, chat addressed to it, voice, a button's text) goes to
-exactly one mind. Nobody routes by hand: rules decide, in the tick the line arrives.
+exactly one mind. The game's chat box cuts a typed line at 256, so a long request can come as several lines in a row; a
+spoken one arrives whole, up to 2000. Nobody routes by hand: rules decide, in the tick the line arrives.
 
 ## Claims and priority
 - A rule with `claim: true` on `player/<name>` (or `player/*`, or `player/{p}` binding the name) is a taker of that

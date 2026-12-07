@@ -19,7 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * check ({@link FileTree#check}).
  */
 class ShippedSkillExamplesTest {
-    private static final Pattern WRITE = Pattern.compile("file (\\{\"action\": \"write\", \"path\": \"skills/[^\"]+\\.md\".*})");
+    /** A tool call shown in a note: {@code file} and its JSON on one line (the JSON parser reads the rest). */
+    private static final Pattern CALL = Pattern.compile("(?m)^file (\\{.*})$");
 
     @Test
     void everyShippedSkillExamplePassesTheFileTree() throws IOException {
@@ -31,10 +32,12 @@ class ShippedSkillExamplesTest {
         int examples = 0;
         try (var files = Files.walk(root.resolve("src/main/resources/data/almighty/almighty"))) {
             for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) {
-                Matcher m = WRITE.matcher(Files.readString(f));
+                Matcher m = CALL.matcher(Files.readString(f));
                 while (m.find()) {
                     JsonObject call = JsonParser.parseString(m.group(1)).getAsJsonObject();
-                    String path = call.get("path").getAsString();
+                    String path = call.has("path") ? call.get("path").getAsString() : "";
+                    if (!"write".equals(call.has("action") ? call.get("action").getAsString() : null)
+                            || !path.startsWith("skills/") || !path.endsWith(".md")) continue;
                     assertNull(FileTree.check(path, call.get("text").getAsString()), f + ": " + path);
                     examples++;
                 }

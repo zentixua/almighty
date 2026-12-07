@@ -67,7 +67,7 @@ the organiser wants it back.
 A raid that worked is written down once, with its parameters and their defaults:
 
 ```
-file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: Waves of mobs at a place for the players who joined.\nparameters: center (default: the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. rule on game/death for that mob: count kills in games/raid/score.json.\n4. After the last wave: say the score to the players who joined; scope stop raid."}
+file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: A raid, waves of mobs at a place for the players who joined; use it when someone asks for a raid.\nparameters: center (the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. rule on game/death for that mob: count kills in games/raid/score.json.\n4. After the last wave: say the score to the players who joined; scope stop raid."}
 ```
 
 Next week someone says "do the raid again, but skeletons, 5 waves": find it and run it with the new parameters.

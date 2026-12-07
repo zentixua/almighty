@@ -34,6 +34,9 @@ export interface Config {
   model_limit_pause_s: number;
   /** The local control socket (`control.ts`, `/compact` on demand); empty: none. */
   control_socket: string;
+  /** A mind whose context passed this many tokens (its last model request's input) is compacted after that turn
+   * (Claude Code's `/compact`, as the control socket asks); 0: only Claude Code's own, near the model's limit. */
+  compact_at_tokens: number;
   /** Test runs only (the release load gate, tools/live/gate.py): > 0 runs every mind on the stub (stub.ts), no model,
    * each turn saying one line to each person it read after this many milliseconds. 0 (the default): Claude Code. */
   stub_claude: number;
@@ -77,6 +80,8 @@ export function defaults(): Config {
     poll_wait_s: 25,
     model_limit_pause_s: 30,
     control_socket: '',
+    // 06.12 session B6: one companion grew from 31 k to 292 k tokens in an evening; replies slowed from 7 s to 15 s.
+    compact_at_tokens: 120_000,
     stub_claude: 0,
     isolation: 'box',
     workspace: { mem_mb: 1024, disk_mb: 2048, domains: [], deny_read: [], read_only: [] },

@@ -42,6 +42,8 @@ worker = "host"
 
 # A local control socket ({"compact": "<mind>"} per line; README, "Control socket"); empty = none.
 control_socket = ""
+# Compact a mind after the turn that took its context past this many tokens (0: only Claude Code's own).
+compact_at_tokens = 120000
 
 # Test runs only (the release load gate): > 0 runs every mind on the stub, no model, answering after this many ms.
 stub_claude = 0

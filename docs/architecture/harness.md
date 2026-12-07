@@ -72,7 +72,10 @@ are then off. An optional local
 control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
 that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
-records `compact_request` and each `compact_boundary`. Stub minds (`stub_claude` > 0, test runs only): every mind
+records `compact_request` and each `compact_boundary`. The same `/compact` goes by itself after a turn whose last
+main-thread model request read more than `compact_at_tokens` (120 000; `compact_auto`; subagents' requests do not count),
+once until a compaction, again only after another quarter of growth: each request re-reads the whole context, so an
+evening-long companion grew slower and dearer per line (06.12 B6; host test "a mind past compact_at_tokens…"). Stub minds (`stub_claude` > 0, test runs only): every mind
 is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
 `stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick

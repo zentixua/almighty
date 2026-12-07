@@ -124,6 +124,18 @@ export class StubQuery {
     this.startTurn();
   }
 
+  /** A model request of the running turn with this much context (input, cache reads and writes), as Claude Code reports it. */
+  request(contextTokens: number, parentToolUseId: string | null = null) {
+    this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
+      message: { role: 'assistant', content: [], usage: { input_tokens: 10, cache_read_input_tokens: contextTokens - 10, output_tokens: 5 } } });
+  }
+
+  /** Claude Code compacted the conversation (its `compact_boundary`). */
+  compacted(pre: number, post: number) {
+    this.emit({ type: 'system', subtype: 'compact_boundary', session_id: this.sessionId, uuid: randomUUID(),
+      compact_metadata: { trigger: 'manual', pre_tokens: pre, post_tokens: post } });
+  }
+
   /** The turn fails at the provider (rate limit, overload): a result with is_error, nobody answered. */
   apiError() { this.finish('success', true); }
 

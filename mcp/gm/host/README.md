@@ -193,6 +193,7 @@ that cannot be had, run the host on another machine (a VPS or a home PC) and poi
 | `poll_wait_s`, `model_limit_pause_s` | | 25, 30 | Long poll; pause after a rate limit with no reset time |
 | `worker` | | `host` | The name the bridge counts this host by |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local control socket (below) |
+| `compact_at_tokens` | | 120000 | Compact a mind (Claude Code's `/compact`) after the turn that took its context past this (0: only Claude Code's own) |
 | `stub_claude` | | 0 (Claude Code) | Test runs only: every mind on the stub (below), answering after this many ms |
 | `isolation` | | `box` | `box`: a box per mind where one can be built; `none`: no boxes, the full toolset for `engine` holders |
 | `[workspace] mem_mb`, `disk_mb` | | 1024, 2048 | One box's memory and folder caps, MiB (0: none) |

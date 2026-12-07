@@ -34,7 +34,10 @@ table's subject (X's ceiling, floor, its own deny rows and quotas), each person 
 floor (`capPersons`), minus `drop` (`Gate.MindCap`, `RightsTable.Subject.drop`): a dropped node is missing from the
 table for that subject, a 403 with no ask. A mind a mind opens inherits its parent's caps and drops. What a mind made
 keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from its scope's root) and a button it sent
-(`Gate.holds(…, mind)`), nothing once it closed. `file:<path>` drops hide the file or folder from the mind
+(`Gate.holds(…, mind)`), nothing once it closed. `mind.open`'s result carries `unasked` (`Gate.unasked`): the role
+the new mind acts as with no person's live line, the rights-table nodes it then lacks outside zones, those of them dropped (nobody gives them back), and who can
+allow the first of the rest (`who_can_allow {node, who}`), so
+its opener briefs it for what it can do (06.12 B4; `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the mind
 (`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole

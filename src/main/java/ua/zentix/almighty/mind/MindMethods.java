@@ -358,8 +358,11 @@ public final class MindMethods {
         String scope = gm.scopes().here();
         // A mind is never an item of its own tree (it would close itself when that tree stops).
         if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
-        return CompletableFuture.completedFuture(minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent, capPersons,
-                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope)));
+        JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent, capPersons,
+                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
+        // What it may do with no person's line (B4): the opener sees a missing right before the brief relies on it.
+        opened.add("unasked", gm.gate().unasked(minds.hostAgent(), new Gate.MindCap(capAgent, Set.copyOf(capPersons), Set.copyOf(dropAll))));
+        return CompletableFuture.completedFuture(opened);
     }
 
     /** Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). */

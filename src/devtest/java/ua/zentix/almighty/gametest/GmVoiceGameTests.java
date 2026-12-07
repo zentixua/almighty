@@ -402,6 +402,13 @@ public final class GmVoiceGameTests {
                     UiChannel.receive(member, "{\"type\":\"voice.used\",\"n\":2,\"seconds\":1,\"outcome\":{},\"text_length\":\"x\"}");
                     check(voice.feature(member).get("seconds_left").getAsInt() == 3579, "a repeat or malformed report changes nothing");
                     check(rec.to.stream().allMatch(id -> id.equals(member.getUUID()) || id.equals(guest.getUUID())), "only the asking players");
+                    // Item 6 of 07.12b: the cap is the owner's [voice] utterance_seconds, offered to the client as max_seconds.
+                    ua.zentix.almighty.voice.VoiceConfig.UTTERANCE_SECONDS.set(90);
+                    try {
+                        check(voice.feature(member).get("max_seconds").getAsInt() == 90, "the owner's cap: " + voice.feature(member));
+                    } finally {
+                        ua.zentix.almighty.voice.VoiceConfig.UTTERANCE_SECONDS.set(60);
+                    }
                 } catch (RuntimeException e) {
                     failure[0] = e.getMessage();
                 } finally {

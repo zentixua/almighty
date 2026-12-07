@@ -181,7 +181,7 @@ public final class Voice {
         int left = quota.left(player.getUUID(), perHour(), perDay());
         o.addProperty("minutes_left", left / 60);
         o.addProperty("seconds_left", left);
-        o.addProperty("max_seconds", VoiceQuota.MAX_UTTERANCE);
+        o.addProperty("max_seconds", VoiceConfig.UTTERANCE_SECONDS.get());
         return o;
     }
 
@@ -227,7 +227,7 @@ public final class Voice {
             reply.accept(UiProtocol.tokenRefused(n, "busy"));
             return;
         }
-        VoiceQuota.Reservation r = quota.reserve(id, n, perHour(), perDay());
+        VoiceQuota.Reservation r = quota.reserve(id, n, perHour(), perDay(), VoiceConfig.UTTERANCE_SECONDS.get());
         if (!r.granted()) {
             done(id);
             reply.accept(UiProtocol.tokenRefused(n, r.refusal()));
@@ -277,7 +277,7 @@ public final class Voice {
      */
     static String usageLine(String name, UUID id, String provider, double firstPartialMs, double seconds, String outcome, double textLength) {
         long first = Double.isFinite(firstPartialMs) && firstPartialMs >= 0 ? (long) Math.min(firstPartialMs, 600_000) : -1;
-        double speech = Double.isFinite(seconds) ? Math.max(0, Math.min(seconds, VoiceQuota.MAX_UTTERANCE + ElevenLabs.SESSION_GRACE)) : -1;
+        double speech = Double.isFinite(seconds) ? Math.max(0, Math.min(seconds, VoiceConfig.UTTERANCE_SECONDS.get() + ElevenLabs.SESSION_GRACE)) : -1;
         long length = Double.isFinite(textLength) ? (long) Math.max(0, Math.min(textLength, UiProtocol.MAX_ASK)) : 0;
         String how = outcome != null && OUTCOMES.contains(outcome) ? outcome : "unknown";
         return String.format(java.util.Locale.ROOT, "Almighty voice: %s (%s) %s, first words %s, speech %.1f s, %s, text %d characters",

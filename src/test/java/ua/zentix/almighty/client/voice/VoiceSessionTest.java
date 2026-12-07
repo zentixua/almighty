@@ -278,12 +278,38 @@ class VoiceSessionTest {
         assertEquals("send a long story", did.get(did.size() - 1));
     }
 
+    /** Item 6 of 07.12b ([voice] utterance_seconds): the server's reservation is the cap, also above 60 s. */
     @Test
-    void defaultCapIsSixtySeconds() {
+    void theServersCapHoldsAboveSixtySeconds() {
         s.press(0);
         s.cap(1, 600);
         s.tick(60_000);
+        assertEquals(VoiceSession.State.RECORDING, s.state(), "the owner's longer cap");
+        s.tick(600_000);
         assertEquals(VoiceSession.State.FINISHING, s.state());
+    }
+
+    @Test
+    void defaultCapIsSixtySeconds() {
+        s.press(0);
+        s.tick(60_000);
+        assertEquals(VoiceSession.State.FINISHING, s.state(), "no cap named: 60 s");
+    }
+
+    /** Item 6 of 07.12b: the provider's own session limit ends the utterance like the cap: what was heard is sent. */
+    @Test
+    void theProvidersSessionLimitSendsWhatWasHeard() {
+        s.press(0);
+        s.committed(1, "a very long", 30_000);
+        s.partial(1, "story");
+        s.failed(1, "too_long", 40_000);
+        assertEquals(VoiceSession.State.SENT, s.state());
+        assertEquals("send a very long story", did.get(did.size() - 1));
+        assertEquals("sent " + "a very long story".length(), ends.get(ends.size() - 1));
+        s.tick(40_000 + VoiceSession.SENT_MS);
+        s.press(50_000);
+        s.failed(2, "too_long", 50_500);
+        assertEquals(VoiceSession.State.ERROR, s.state(), "nothing heard: the error stays");
     }
 
     @Test

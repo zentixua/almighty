@@ -26,6 +26,38 @@ public final class GmCommand {
      * message). {@code restore}: what was done to them, with [Restore] ({@link Restore}).
      */
     static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute", "who", "leave");
+    /**
+     * The rights-table rows through one mind that reach this player now (06.12 P1, VISION principle 7: a widening the
+     * owner made for an event is visible to the players it affects): what they may ask that mind for beyond their own
+     * rights, what it refuses them, and until when.
+     */
+    private static void mindRows(GmServer gm, ServerPlayer player) {
+        ua.zentix.almighty.policy.Policy policy = gm.policies().current();
+        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Nodes.role(player.getUUID());
+        long now = System.currentTimeMillis();
+        java.time.format.DateTimeFormatter at = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
+                .withZone(policy.timezone());
+        for (var a : policy.agents().values()) {
+            for (var m : a.minds().entrySet()) {
+                ua.zentix.almighty.policy.Policy.MindRules r = m.getValue();
+                if (!r.live(now)) continue;
+                java.util.Set<String> may = new java.util.TreeSet<>();
+                r.grant().forEach((from, kinds) -> {
+                    if (role.atLeast(from)) may.addAll(kinds);
+                });
+                java.util.Set<String> refused = new java.util.TreeSet<>(r.deny());
+                r.denyIn().forEach((zone, kinds) -> kinds.forEach(k -> refused.add(k + " @" + zone)));
+                if (role == ua.zentix.almighty.policy.Role.OWNER) refused.clear();
+                if (may.isEmpty() && refused.isEmpty()) continue;
+                String until = r.until() == 0 ? "" : at.format(java.time.Instant.ofEpochMilli(r.until()));
+                if (!may.isEmpty()) player.sendSystemMessage(t(until.isEmpty() ? "almighty.gm.who.mind_may" : "almighty.gm.who.mind_may_until",
+                        player, m.getKey(), String.join(", ", may), until).copy().withStyle(ChatFormatting.GRAY));
+                if (!refused.isEmpty()) player.sendSystemMessage(t(until.isEmpty() ? "almighty.gm.who.mind_refuses" : "almighty.gm.who.mind_refuses_until",
+                        player, m.getKey(), String.join(", ", refused), until).copy().withStyle(ChatFormatting.GRAY));
+            }
+        }
+    }
+
     /** {@code /gm who release <rule>}: the person takes their lines back from a claiming rule (the [Take back] button). */
     private static final java.util.regex.Pattern RELEASE = java.util.regex.Pattern.compile("who release ([A-Za-z0-9_.:#-]{1,64})");
 
@@ -213,6 +245,7 @@ public final class GmCommand {
      */
     static int who(GmServer gm, ServerPlayer player) {
         java.util.List<String[]> claims = gm.rules().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
+        mindRows(gm, player);
         if (claims.isEmpty()) {
             player.sendSystemMessage(t("almighty.gm.who.none", player).copy().withStyle(ChatFormatting.GRAY));
             return 0;

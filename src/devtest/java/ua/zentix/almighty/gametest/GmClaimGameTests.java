@@ -216,6 +216,32 @@ public final class GmClaimGameTests {
     }
 
     /**
+     * 06.12 P1 (VISION principle 7): a rights-table section through one mind, which the owner wrote for an event, is
+     * visible to the players it reaches in {@code /gm who} while it lasts, with its end; one past its end is not.
+     */
+    @GameTest(template = "floor", batch = "gm_claim_who_minds", timeoutTicks = 100)
+    public static void aPlayerSeesWhatAMindMayDoForThem(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<Component> heard = new ArrayList<>();
+        ServerPlayer alex = player(h, "cl-minds", UUID.randomUUID(), heard::add);
+        Policy before = gm.policies().current();
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\ntimezone = \"UTC\"\n"
+                    + "[agents.gm.minds.chaos-god]\nuntil = 2999-01-01T23:00:00\n[agents.gm.minds.chaos-god.grant]\nmember = [\"self.creative\"]\n"
+                    + "[agents.gm.minds.old-event]\nuntil = 2000-01-01T00:00:00\n[agents.gm.minds.old-event.grant]\nmember = [\"self.creative\"]\n"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm who");
+            String said = heard.stream().map(Component::getString).reduce("", (a, b) -> a + "\n" + b);
+            check(said.contains("chaos-god") && said.contains("self.creative") && said.contains("2999-01-01 23:00"), "the live section is shown: " + said);
+            check(!said.contains("old-event"), "one past its end is not: " + said);
+        } finally {
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /**
      * A clock rule fires at its time ({@code clock:at +1m}) and then ends. The GameTest server ticks faster than the
      * wall clock, so the rules' clock is moved two minutes on (the seam {@code Rules.guard}) and put back.
      */

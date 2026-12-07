@@ -215,7 +215,13 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   [kinds]` are rows whose `who` is `RightsTable.ForAgent`; the ceiling cap keeps the agent, so its rows bound its
   ceiling too; an agent's own policy edit that refuses less or gives more is a grant, and so is answering to more
   names or typo names or a new display name (G72, `PolicyEditsTest.namesAreAGrant`) (`PolicyEdits`;
-  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). A permission plugin is a `RightsTable.Live` source read per
+  `RightsTableSwitchTest.agentRowsArePerGm`, `GmDecideGameTests.agentRowsDecidePerGm`). 06.12 P1: every mind runs
+  under the host's agent, so `[agents.<agent>.minds.<mind>]` (`deny`, `grant`, `deny_in`, `until` as a TOML date-time
+  in the policy's `timezone`) compiles to rows whose `who` is `RightsTable.ForMind`, matching only a subject whose
+  `mind` is that mind (`Gate.Rights.mind` from `MindCap.name`; the ceiling cap keeps it), each row with the section's
+  `until`. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
+  player the live sections that give or refuse them something (`GmCommand.mindRows`)
+  (`RightsTableSwitchTest.mindRowsHoldThroughThatMindUntilTheirEnd`, `GateTest.aMindsRightsNameTheMind`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,
   quotas, `max_level`), the most specific `who`. Method defaults (`MethodDefaults`, `Node.defaultRole`): the mod's
   `data/almighty/almighty/rights/methods.json` (`{"defaults": {"<node>": "<role>"}}`, read from the class path, every

@@ -794,7 +794,7 @@ public final class GmServer {
             return out;
         }
         if (c.agent() == null) return java.util.List.of();
-        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), Mc.cachedName(server, c.requester()));
+        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), nameOf(c.requester()));
         return java.util.List.of(a.through(c.name(), null));
     }
 
@@ -805,6 +805,17 @@ public final class GmServer {
     private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
         if (caller.mind() != null) return minds.lineTicket(caller.mind(), caller.requester());
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+    }
+
+    /** A person's name for what people read (an actor, a notice): online or seen since start, else the newest join, else the profile cache, else the id. */
+    public String nameOf(java.util.UUID id) {
+        // The snapshots first: callers run on the bridge threads too, which never read the server's lists.
+        String seen = ua.zentix.almighty.policy.Nodes.nameOf(id);
+        if (seen != null) return seen;
+        com.mojang.authlib.GameProfile known = knownPlayer(null, id);
+        if (known != null) return Mc.name(known);
+        String cached = Mc.cachedName(server, id);
+        return cached != null ? cached : id.toString();
     }
 
     public ua.zentix.almighty.act.Reloads reloads() {

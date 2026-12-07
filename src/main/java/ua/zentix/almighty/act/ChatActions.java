@@ -244,7 +244,7 @@ public final class ChatActions {
         java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
         by.add(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name));
         ua.zentix.almighty.policy.Gate.Actor made = minter == null ? ua.zentix.almighty.policy.Gate.Actor.FLOOR
-                : new ua.zentix.almighty.policy.Gate.Actor(minter, ua.zentix.almighty.platform.Mc.cachedName(gm.server(), minter));
+                : new ua.zentix.almighty.policy.Gate.Actor(minter, gm.nameOf(minter));
         if (!by.contains(made)) by.add(made);
         minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e), by);
     }

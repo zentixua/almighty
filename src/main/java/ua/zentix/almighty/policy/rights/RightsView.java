@@ -121,6 +121,8 @@ public final class RightsView {
         if (w instanceof RightsTable.Below b) return "below " + b.role().id();
         if (w instanceof RightsTable.Player p) return "player " + p.id();
         if (w instanceof RightsTable.Unasked u) return u.agent() == null ? "any agent unasked" : "agent " + u.agent() + " unasked";
+        if (w instanceof RightsTable.ForAgent f) return f.role().id() + " and up through agent " + f.agent();
+        if (w instanceof RightsTable.ForMind m) return m.role().id() + " and up through mind " + m.mind() + " of agent " + m.agent();
         return String.valueOf(w);
     }
 

@@ -177,6 +177,31 @@ public final class RightsCompiler {
                         RightsTable.Grant.REFUSE, null, src + " deny_in " + z.name(), 0, false));
             }
         }
+        // 4d. Rows through one mind of an agent (06.12 P1): as the agent's own, until the section's end.
+        for (Map.Entry<String, Policy.AgentRules> e : policy.agents().entrySet()) {
+            for (Map.Entry<String, Policy.MindRules> m : e.getValue().minds().entrySet()) {
+                String agent = e.getKey(), mind = m.getKey();
+                Policy.MindRules r = m.getValue();
+                String src = "policy.toml agents." + agent + ".minds." + mind;
+                for (String k : r.deny()) {
+                    for (String key : k.equals(Node.BOTS.id()) ? List.of(agentKey(k), node(Node.BOTS_ADMIN)) : List.of(agentKey(k))) {
+                        rows.add(new Row(new RightsTable.ForMind(agent, mind, Role.GUEST), key, new RightsTable.Always(), null,
+                                RightsTable.Grant.REFUSE, null, src + " deny", r.until(), false));
+                    }
+                }
+                for (Map.Entry<Role, java.util.Set<String>> g : r.grant().entrySet()) {
+                    for (String k : g.getValue()) rows.add(new Row(new RightsTable.ForMind(agent, mind, g.getKey()), agentKey(k), new RightsTable.Anywhere(), null,
+                            RightsTable.Grant.ALLOW, null, src + " grant", r.until(), false));
+                }
+                for (Map.Entry<String, java.util.Set<String>> d : r.denyIn().entrySet()) {
+                    Policy.Zone z = policy.zones().get(d.getKey());
+                    if (z == null) continue;
+                    RightsTable.Zone zone = new RightsTable.Zone(z.name(), z.dim(), z.from(), z.to());
+                    for (String k : d.getValue()) rows.add(new Row(new RightsTable.ForMind(agent, mind, Role.GUEST), agentKey(k), new RightsTable.Meets(zone), null,
+                            RightsTable.Grant.REFUSE, null, src + " deny_in " + z.name(), r.until(), false));
+                }
+            }
+        }
         // 5. policy.toml [quotas]: per player per hour below owner.
         Policy.Limits l = policy.limits();
         rows.add(quota("give.items", l.giveItems()));

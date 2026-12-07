@@ -255,4 +255,61 @@ class RightsTableSwitchTest {
         assertTrue(moved != null && moved.contains("zone spawn moved"), String.valueOf(moved));
         assertTrue(policy.guardsPlaces(), "deny_in's zone guards places");
     }
+
+    /**
+     * P1: rows through one mind ({@code [agents.gm.minds.<name>]}): the owner lets members ask the event's mind for what
+     * they may not do themselves, until a set time. Only through that mind, only until then; another mind of the same
+     * agent stays at the member's own rights; widening such a section is a grant.
+     */
+    @Test
+    void mindRowsHoldThroughThatMindUntilTheirEnd() throws Exception {
+        Policy policy = Policy.parse("""
+                preset = "friends"
+                timezone = "UTC"
+                [agents.gm.minds.god]
+                until = 2026-12-07T23:00:00
+                [agents.gm.minds.god.grant]
+                member = ["self.creative"]
+                [agents.gm.minds.calm]
+                deny = ["world.explosive"]
+                """);
+        RightsTable t = RightsCompiler.compile(policy, RightsTableDiffTest.template("survival-friends"), List.of(), Map.of());
+        java.util.function.BiFunction<String, Role, RightsTable.Subject> through = (mind, role) ->
+                new RightsTable.Subject(role, java.util.UUID.randomUUID(), true, "gm", Role.ADMIN, 0, Set.of(), List.of(), mind);
+        long before = java.time.Instant.parse("2026-12-07T22:59:00Z").toEpochMilli(), after = java.time.Instant.parse("2026-12-07T23:00:00Z").toEpochMilli();
+        assertTrue(t.evaluate(through.apply("god", Role.MEMBER), Set.of("self.creative"), null, before).allowed(), "a member through the god, before 23:00");
+        assertFalse(t.evaluate(through.apply("god", Role.MEMBER), Set.of("self.creative"), null, after).allowed(), "at 23:00 the row is gone");
+        assertFalse(t.evaluate(through.apply("helper", Role.MEMBER), Set.of("self.creative"), null, before).allowed(), "another mind: the member's own rights");
+        assertFalse(t.evaluate(through.apply(null, Role.MEMBER), Set.of("self.creative"), null, before).allowed(), "the agent itself: neither");
+        assertFalse(t.evaluate(through.apply("calm", Role.BUILDER), Set.of("world.explosive"), null, before).allowed(), "calm refuses explosives");
+        assertTrue(t.evaluate(through.apply("god", Role.BUILDER), Set.of("world.explosive"), null, before).allowed(), "the god does not");
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> Policy.parse("[agents.gm.minds.god]\nuntil = \"tonight\"\n"))
+                .getMessage().contains("until"));
+        String g = PolicyEdits.grants(Policy.parse("preset = \"friends\""), policy);
+        assertTrue(g != null && g.contains("mind god") && g.contains("self.creative"), String.valueOf(g));
+        assertTrue(PolicyEdits.grants(policy, Policy.parse(policy.toString().isEmpty() ? "" : """
+                preset = "friends"
+                timezone = "UTC"
+                [agents.gm.minds.god]
+                until = 2026-12-08T23:00:00
+                [agents.gm.minds.god.grant]
+                member = ["self.creative"]
+                [agents.gm.minds.calm]
+                deny = ["world.explosive"]
+                """)).contains("longer"), "a later until is a grant too");
+        String sooner = PolicyEdits.grants(policy, Policy.parse("""
+                preset = "friends"
+                timezone = "UTC"
+                [agents.gm.minds.god]
+                until = 2026-12-07T23:00:00
+                [agents.gm.minds.god.grant]
+                member = ["self.creative"]
+                [agents.gm.minds.calm]
+                deny = ["world.explosive"]
+                until = 2000-01-01T00:00:00
+                """));
+        assertTrue(sooner != null && sooner.contains("mind calm refuses for less time"), "an end to a refusal is a grant: " + sooner);
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> Policy.parse("[agents.gm.minds.Chaos-God]\ndeny = []\n"))
+                .getMessage().contains("a mind's name"), "a name no mind can have is refused");
+    }
 }

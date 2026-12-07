@@ -145,6 +145,15 @@ public final class RightsTable {
         public boolean matches(Subject s) { return agent.equals(s.agent()) && s.role().atLeast(role); }
     }
 
+    /**
+     * Requests through one mind of an agent, from {@code role} up (06.12 P1: {@code [agents.<agent>.minds.<mind>]}):
+     * every mind runs under the host's agent, so this is how a row names one. As specific as an agent's row.
+     */
+    public record ForMind(String agent, String mind, Role role) implements Who {
+        public int rank() { return 2; }
+        public boolean matches(Subject s) { return agent.equals(s.agent()) && mind.equals(s.mind()) && s.role().atLeast(role); }
+    }
+
     /** Where a row applies. */
     public sealed interface Where {
         int rank();
@@ -254,12 +263,18 @@ public final class RightsTable {
     /**
      * Who asks. {@code also}: others whose rights bound this subject's too (06.12 P1: a mind's turn carrying several
      * people's words acts as all of them at once): a kind is allowed only when every one of them is allowed it, and
-     * each amount is the smallest of theirs. Owner shortcuts never skip them.
+     * each amount is the smallest of theirs. Owner shortcuts never skip them. {@code mind}: the mind the call comes
+     * through (its rows, {@link ForMind}), or null.
      */
-    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop, List<Subject> also) {
+    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop, List<Subject> also,
+                          String mind) {
         public Subject {
             drop = drop == null ? Set.of() : Set.copyOf(drop);
             also = also == null ? List.of() : List.copyOf(also);
+        }
+
+        public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop, List<Subject> also) {
+            this(role, player, verified, agent, ceiling, opLevel, drop, also, null);
         }
 
         public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop) {
@@ -272,7 +287,7 @@ public final class RightsTable {
 
         /** This subject without the others: the one whose rows are read. */
         Subject alone() {
-            return also.isEmpty() ? this : new Subject(role, player, verified, agent, ceiling, opLevel, drop, List.of());
+            return also.isEmpty() ? this : new Subject(role, player, verified, agent, ceiling, opLevel, drop, List.of(), mind);
         }
     }
 
@@ -446,8 +461,8 @@ public final class RightsTable {
 
     /** The subject the ceiling caps with: the ceiling's role, unasked, no place (a role's rights, not a player's). */
     static Subject cap(Subject s) {
-        // The agent stays (E2.11): its own rows bound what its ceiling's role may do through it.
-        return new Subject(s.ceiling(), null, true, s.agent(), s.ceiling(), 0);
+        // The agent and the mind stay (E2.11, 06.12 P1): their own rows bound what its ceiling's role may do through them.
+        return new Subject(s.ceiling(), null, true, s.agent(), s.ceiling(), 0, Set.of(), List.of(), s.mind());
     }
 
     /** The decision for {@code kinds} at {@code p} (null: no place) at time {@code now}. Builds no text. */

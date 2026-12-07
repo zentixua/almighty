@@ -563,7 +563,7 @@ public final class GmServer {
     private void wireMinds() {
         gate.minds(name -> {
             var c = minds.caps(name);
-            return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop());
+            return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop(), name);
         });
         gate.acting(minds::acting);
         // #618: the powers the host enforces (box, web, unboxed engine), computed by the gate like every right of the mind.
@@ -1266,7 +1266,8 @@ public final class GmServer {
     public ua.zentix.almighty.policy.rights.RightsTable.Subject creator(ua.zentix.almighty.rules.Declarative.Creator c,
                                                                           ua.zentix.almighty.policy.Role role) {
         return new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
-                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), 0);
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), policies.current().ceiling(c.agent()), 0,
+                java.util.Set.of(), java.util.List.of(), c.mind());
     }
 
     public ua.zentix.almighty.policy.Roles roles() {

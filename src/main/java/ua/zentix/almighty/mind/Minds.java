@@ -206,7 +206,7 @@ public final class Minds {
 
     /** Under the lock: what the gate reads of a mind. */
     static Gate.MindCap cap(Mind m) {
-        return new Gate.MindCap(m.capAgent, m.owner(), m.dropAll);
+        return new Gate.MindCap(m.capAgent, m.owner(), m.dropAll, m.name);
     }
 
     public String hostAgent() {

@@ -101,10 +101,10 @@ public final class Gate implements Dispatch.Check {
         // The others whose words the call carries bound it too (P1): every row is read for each of them.
         java.util.List<ua.zentix.almighty.policy.rights.RightsTable.Subject> also = r.with.isEmpty() ? java.util.List.of()
                 : r.with.stream().map(Gate::subject).toList();
-        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also);
+        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also, r.mind);
         UUID p = r.ticket.player();
         return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent,
-                r.ceiling, 0, r.drop, also);
+                r.ceiling, 0, r.drop, also, r.mind);
     }
 
     /**
@@ -140,8 +140,8 @@ public final class Gate implements Dispatch.Check {
      * node's default role. Decides whether an ask above the requester's rights can be offered at all.
      */
     boolean ceilingHolds(Rights r, Node node) {
-        return table().evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0),
-                Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), null, now()).allowed();
+        return table().evaluate(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0,
+                        Set.of(), java.util.List.of(), r.mind), Set.of(ua.zentix.almighty.policy.rights.RightsCompiler.node(node)), null, now()).allowed();
     }
 
     /**
@@ -302,10 +302,15 @@ public final class Gate implements Dispatch.Check {
      * The rights a call runs with. {@code drop}: the table's keys a mind's opener took away (gm-sessions WP3), refused
      * whatever else allows them, for its own calls and those it makes for a person.
      */
-    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with) {
+    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with,
+                         String mind) {
         public Rights {
             drop = drop == null ? Set.of() : Set.copyOf(drop);
             with = with == null ? java.util.List.of() : java.util.List.copyOf(with);
+        }
+
+        public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with) {
+            this(agent, ceiling, floor, ticket, drop, with, null);
         }
 
         public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop) {
@@ -376,9 +381,15 @@ public final class Gate implements Dispatch.Check {
     /**
      * What a mind's rights inherit (gm-sessions WP3): its opener agent's ceiling and floor ({@code capAgent}, when an
      * agent other than the host opened it), minus what was dropped ({@code drop}: node ids, {@code file:<path>} entries
-     * are the file tree's); {@code owner}: whom its own timer and rule turns act as. Null: the mind is not live.
+     * are the file tree's); {@code owner}: whom its own timer and rule turns act as; {@code name}: the mind, whose own
+     * rows of the table ({@code [agents.<agent>.minds.<name>]}, 06.12 P1) decide its calls too (null: none). Null: the
+     * mind is not live.
      */
-    public record MindCap(String capAgent, Actor owner, Set<String> drop) {}
+    public record MindCap(String capAgent, Actor owner, Set<String> drop, String name) {
+        public MindCap(String capAgent, Actor owner, Set<String> drop) {
+            this(capAgent, owner, drop, null);
+        }
+    }
 
     private volatile java.util.function.Function<String, MindCap> minds = m -> null;
 
@@ -551,7 +562,7 @@ public final class Gate implements Dispatch.Check {
         java.util.List<Rights> others = new java.util.ArrayList<>();
         for (Actor a : all) if (!a.equals(first)) others.add(capped(agent, a, cap));
         return others.isEmpty() ? main
-                : new Rights(main.agent(), main.ceiling(), main.floor(), main.ticket(), main.drop(), others);
+                : new Rights(main.agent(), main.ceiling(), main.floor(), main.ticket(), main.drop(), others, main.mind());
     }
 
     /** An actor's rights in a mind: the mind's caps, and the writer's agent and drops it came through. */
@@ -567,7 +578,7 @@ public final class Gate implements Dispatch.Check {
         floor = Role.min(floor, ceiling);
         Set<String> drop = new java.util.HashSet<>(r.drop());
         drop.addAll(dropKeys(a.drop()));
-        return new Rights(r.agent(), ceiling, floor, r.ticket(), drop);
+        return new Rights(r.agent(), ceiling, floor, r.ticket(), drop, java.util.List.of(), r.mind());
     }
 
     /** A principal as the gate's ticket: who it is, never a capability (no id: it reaches no other call). */
@@ -630,7 +641,7 @@ public final class Gate implements Dispatch.Check {
             floor = Role.min(floor, policy.floor(subject));
         }
         floor = Role.min(floor, ceiling);
-        return new Rights(subject, ceiling, floor, ticket, dropKeys(cap.drop()));
+        return new Rights(subject, ceiling, floor, ticket, dropKeys(cap.drop()), java.util.List.of(), cap.name());
     }
 
     @Override
@@ -754,9 +765,14 @@ public final class Gate implements Dispatch.Check {
 
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
     public String zoneDenies(Role effective, String agent, Node node, String dim, int[] lo, int[] hi) {
+        return zoneDenies(effective, agent, null, node, dim, lo, hi);
+    }
+
+    /** As above for what one {@code mind} of the agent made: its own {@code deny_in} rows hold too (06.12 P1). */
+    public String zoneDenies(Role effective, String agent, String mind, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
         // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0);
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0, Set.of(), java.util.List.of(), mind);
         return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }

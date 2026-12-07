@@ -95,6 +95,8 @@ public final class Minds {
     volatile Told told = new Told() {};
     volatile Supplier<String> hostAgent = () -> "gm";
     volatile Supplier<Integer> ticketMinutes = () -> 30;
+    /** {@code [minds] quiet_s}: the quiet window that gathers a person's lines in quick succession into one turn (unset: none). */
+    volatile Supplier<Integer> quietS = () -> 0;
     volatile Supplier<Double> personBudget = () -> 0.0;
     volatile Predicate<UUID> verified = p -> false;
     volatile Powers powers = new Powers() {};
@@ -153,6 +155,15 @@ public final class Minds {
         this.hostAgent = hostAgent;
         this.ticketMinutes = ticketMinutes;
         this.personBudget = personBudget;
+    }
+
+    /** The owner's quiet window ({@code [minds] quiet_s}, {@link Host}): 0 hands every line over at once. */
+    public void quiet(Supplier<Integer> seconds) {
+        this.quietS = seconds;
+    }
+
+    long quietMs() {
+        return quietS.get() * 1000L;
     }
 
     /** The owner's role for the game master ({@code knowledge/GmRoles}): a companion's brief carries it. */

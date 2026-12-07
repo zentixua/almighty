@@ -165,6 +165,10 @@ export class Mind {
   /** Handed to Claude Code, no result yet (in order). */
   readonly outstanding = new Map<string, Pending>();
   failures = 0;
+  /** The context of the session's last main-thread model request, in tokens (input, cache reads and writes). */
+  context = 0;
+  /** The context at which the host last asked for `/compact` (0: not asked since the last compaction). */
+  compactAskedAt = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
 
@@ -328,6 +332,8 @@ export class Mind {
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
+          this.context = Number(c?.post_tokens) || 0;
+          this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;
@@ -347,10 +353,14 @@ export class Mind {
       case 'stream_event':
         this.turnBegins();
         break;
-      case 'assistant':
+      case 'assistant': {
         this.turnBegins();
+        // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
+        const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
+        if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
         break;
+      }
       default:
         break;
     }

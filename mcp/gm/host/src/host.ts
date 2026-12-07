@@ -695,7 +695,24 @@ export class Host implements MindEvents {
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
+    this.compactIfLarge(m);
     this.afterIdle(m);
+  }
+
+  /**
+   * A mind past `compact_at_tokens` is compacted after the turn that took it there, as the control socket's `/compact`
+   * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
+   * grows slower and dearer per line (06.12 session B6: 31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
+   * The base is the session's system prompt, which compaction keeps. Asked again only if the context grew by another
+   * quarter of the threshold without a compaction (one that failed).
+   */
+  private compactIfLarge(m: Mind) {
+    const at = this.cfg.compact_at_tokens;
+    if (!at || m.context < at) return;
+    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) return;
+    m.compactAskedAt = m.context;
+    this.store.ev('compact_auto', { mind: m.name, context: m.context });
+    this.compact(m.name);
   }
 
   failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {

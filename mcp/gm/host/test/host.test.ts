@@ -483,6 +483,41 @@ test('after the bridge was unreachable the host reads the minds again and restar
   await stopAll();
 });
 
+test('a mind past compact_at_tokens is compacted once after that turn; a subagent\'s context does not count (B6)', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  q.request(900);
+  q.request(50_000, 'toolu_sub');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(q.seen.length, 1, 'under the threshold (a subagent\'s request is its own context): no /compact');
+  bridge.push(line('alex', 'd2', 'and more'));
+  await waitFor(() => q.seen.length === 2, 'second line');
+  q.request(1200);
+  q.finish();
+  await waitFor(() => q.seen.length === 3, '/compact handed over after the turn');
+  assert.equal(q.seen[2].text, '/compact');
+  assert.deepEqual(q.seen[2].origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
+  bridge.push(line('alex', 'd3', 'again'));
+  await waitFor(() => q.seen.length === 4, 'third line');
+  q.request(1210);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 3, 'answered');
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(q.seen.filter(s => s.text === '/compact').length, 1, 'asked once while it has not compacted');
+  q.compacted(1210, 200);
+  bridge.push(line('alex', 'd4', 'after'));
+  await waitFor(() => q.seen.length === 5, 'fourth line');
+  q.request(1100);
+  q.finish();
+  await waitFor(() => q.seen.filter(s => s.text === '/compact').length === 2, 'past it again after a compaction: asked again');
+  await stopAll();
+});
+
 test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', async () => {
   const { bridge, claude, host, dir, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));

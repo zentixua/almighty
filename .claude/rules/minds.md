@@ -19,6 +19,10 @@ Details: [minds.md](../../docs/architecture/minds.md).
 - Only a live mind acts (`Gate.rights` refuses a closed one): a GameTest acting as a mind opens it first
   (`GmGameTests.mind`).
 - Every new hold or limit must show on the person's status line (`Host.waiting`): never silent.
+- A person's line never ends in silence: at `host.ack`, a line nothing reached (no `say` of the mind to them,
+  `Minds.spoke`; no effects) gets the turn's `reply` as the mind's `say` (through `Dispatch.invoke`), else
+  `almighty.gm.unanswered`. A new way a mind answers a person must mark it (`spoke` or an effect), or they get a
+  second reply.
 - Powers (#618): `workspace`, `web`, `engine` are rights-table rows the host enforces, computed by `Gate.powers` like
   every right of the mind. They travel as `powers` on `open` items and `host.minds`, and as a `set` item when they
   change (a drop at once; a table or role change within `Host.POWERS_MS`; a mind loaded from disk at the first poll).

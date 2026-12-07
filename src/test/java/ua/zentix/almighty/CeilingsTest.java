@@ -84,6 +84,7 @@ class CeilingsTest {
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
             Map.entry("mind/Host.LIMIT_MS", "a guard: how long a host's limit holds a mind's lines without an ack or report"),
             Map.entry("mind/MindMethods.MAX_EGRESS", INPUT + " (destinations one host.report audits)"),
+            Map.entry("mind/MindMethods.MAX_REPLY", OUTPUT + " (a turn's text host.ack says to a person it left unanswered; cut, never refused)"),
             Map.entry("mind/MindMethods.MAX_WAIT_S","a guard: one host.poll waits at most this long (the poll lane's timeout)"),
             Map.entry("mind/Minds.MAX_LIVE", HEAP + " (live minds; the owner's minds.open rows bound each person first)"),
             Map.entry("mind/Minds.MAX_CLOSED", HEAP + " (closed minds kept for list)"),

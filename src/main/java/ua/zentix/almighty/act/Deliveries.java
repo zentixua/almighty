@@ -301,6 +301,8 @@ public final class Deliveries {
         String speaker = caller.agent() == null ? GmConfig.name() : GmConfig.displayName(caller.name());
         List<ServerPlayer> direct = new ArrayList<>();
         boolean everyone = false;
+        // Everyone a mind's lines reached, kept or shown: their lines to it are answered (no reply at its ack).
+        java.util.Set<UUID> reached = new java.util.HashSet<>();
         for (int i = 0; i < deliveries.size(); i++) {
             Delivery d = deliveries.get(i);
             JsonObject result = new JsonObject();
@@ -330,6 +332,7 @@ public final class Deliveries {
                 JsonObject e = shown(d, line.shown().getString(), r.keptName(), r.keptId());
                 e.addProperty("kept", true);
                 gm.streams().append("to/" + r.keptName(), source, e);
+                if (r.keptId() != null) reached.add(r.keptId());
                 result.addProperty("kept", true);
             } else {
                 boolean isDirect = d.audience() instanceof ToPlayer;
@@ -342,6 +345,7 @@ public final class Deliveries {
                     if (!isDirect && gm.mutes() != null && gm.mutes().muted(p.getUUID())) continue;
                     send(p, d, line, speaker, isDirect, buttons);
                     received.add(Mc.name(p.getGameProfile()));
+                    reached.add(p.getUUID());
                     gm.streams().append("to/" + Mc.name(p.getGameProfile()), source, shown(d, line.shown().getString(), Mc.name(p.getGameProfile()), p.getUUID()));
                 }
                 if (d.audience() instanceof ToAll && d.style().equals("chat")) server.sendSystemMessage(Chat.speech(d.as() != null ? d.as() : speaker, line.shown()));
@@ -350,6 +354,7 @@ public final class Deliveries {
             results.add(result);
             LOG.info("GM say ({}, {}): {}", d.to(), d.style(), line.shown().getString());
         }
+        if (caller.mind() != null && !reached.isEmpty()) gm.minds().spoke(caller.mind(), reached);
         // A reply opens a conversation: the players' next lines reach the GM without its name.
         if (gm.inbox() != null) {
             if (everyone) gm.inbox().replied(null);

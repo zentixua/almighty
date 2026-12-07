@@ -487,7 +487,7 @@ public final class Rules {
             undoLog.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
-        return rule.describe();
+        return rule.describe(false);
     }
 
     /** Remove by id or name (server thread), as the owner. */
@@ -613,22 +613,23 @@ public final class Rules {
         return out;
     }
 
-    /** Every rule (the owner's view: {@code /almighty}, tests). */
+    /** Every rule in full (the owner's view: {@code /almighty}, tests). */
     public JsonArray describe() {
-        return describe(c -> true);
+        return describe(c -> true, true);
     }
 
     /**
      * The rules a caller sees ({@code rule list}): those {@code mine} accepts (made for them; every rule for an admin),
-     * and every rule that claims people's lines, so a mind can see who routes whose lines. Server thread.
+     * and every rule that claims people's lines, so a mind can see who routes whose lines. A turned-off rule is listed
+     * once, with {@code state: off} and its reason ({@code ordered} keeps it). {@code detail}: with script text
+     * ({@link Rule#describe}). Server thread.
      */
-    public JsonArray describe(java.util.function.Predicate<Declarative.Creator> mine) {
+    public JsonArray describe(java.util.function.Predicate<Declarative.Creator> mine, boolean detail) {
         JsonArray out = new JsonArray();
         for (Rule r : ordered) {
-            if (mine.test(r.spec.creator())) out.add(r.describe());
+            if (mine.test(r.spec.creator())) out.add(r.describe(detail));
             else if (r.spec.claim()) out.add(r.brief());
         }
-        for (Rule r : rules.values()) if (r.off != null && mine.test(r.spec.creator())) out.add(r.describe());
         if (mine.test(Declarative.Creator.OWNER)) {
             for (JsonObject u : unloaded) {
                 JsonObject d = new JsonObject();

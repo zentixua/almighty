@@ -150,20 +150,7 @@ class NotesTest {
                 + "|(never|do not|don't|must not|should not) (give|ban|kick|op|deop|kill|teleport|tp|summon|clear|touch|whitelist)\\b");
         assertTrue(withholds.matcher("Actions on people (op, ban, kick, whitelist, inventories, kills) need the owner's word.").find());
         assertTrue(withholds.matcher("Ask before building over what players made").find());
-        Path resources = null;
-        for (Path dir = Path.of("").toAbsolutePath(); dir != null && resources == null; dir = dir.getParent()) {
-            if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) resources = dir.resolve("src/main/resources");
-        }
-        assertTrue(resources != null, "run from the project directory");
-        Map<String, String> texts = new java.util.LinkedHashMap<>();
-        try (var files = Files.walk(resources.resolve("data/almighty/almighty"))) {
-            for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) texts.put(f.toString(), Files.readString(f));
-        }
-        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("gm/base.md")), texts.keySet().toString());
-        texts.put("tools.json", Files.readString(resources.resolve("assets/almighty/mcp/tools.json")));
-        texts.put("MCP instructions", ua.zentix.almighty.mcp.McpEndpoint.CORE);
-        texts.put("for and summary", ua.zentix.almighty.mcp.Tools.FOR + ua.zentix.almighty.mcp.Tools.SUMMARY);
-        for (var e : texts.entrySet()) {
+        for (var e : shippedTexts().entrySet()) {
             var m = withholds.matcher(e.getValue());
             if (m.find()) {
                 String v = e.getValue();
@@ -171,6 +158,46 @@ class NotesTest {
                         + v.substring(Math.max(0, m.start() - 40), Math.min(v.length(), m.end() + 40)) + "\"");
             }
         }
+    }
+
+    /**
+     * The 06.12 session (B8): "chat lines are short (about 50 characters)" made a mind send 2-5 deliveries per reply
+     * (51 of 139 says), which the player found hard to read; no shipped text a mind reads (notes, the base, tool
+     * descriptions, the worker definition) sets a character count per line or message: chat wraps one message itself.
+     */
+    @Test
+    void noShippedTextCountsCharactersPerLine() throws IOException {
+        java.util.regex.Pattern counted = java.util.regex.Pattern.compile(
+                "(?i)\\b(lines?|messages?|replies|reply|chat)\\b[^.\\n]{0,40}?\\b\\d{2,3}\\s*(characters|chars)\\b");
+        assertTrue(counted.matcher("Chat lines are short (about 50 characters), without internal words").find());
+        for (var e : shippedTexts().entrySet()) {
+            var m = counted.matcher(e.getValue());
+            if (m.find()) throw new AssertionError(e.getKey() + " sets a character count per line: \"" + m.group() + "\"");
+        }
+    }
+
+    /**
+     * Every shipped text a mind reads, by where it comes from: the mod's notes and base, the tool descriptions, the MCP
+     * instructions, the {@code for} and {@code summary} parameter texts, and the plugin's agent definitions.
+     */
+    private static Map<String, String> shippedTexts() throws IOException {
+        Path root = null;
+        for (Path dir = Path.of("").toAbsolutePath(); dir != null && root == null; dir = dir.getParent()) {
+            if (Files.isDirectory(dir.resolve("src/main/resources/data/almighty/almighty"))) root = dir;
+        }
+        assertTrue(root != null, "run from the project directory");
+        Map<String, String> texts = new java.util.LinkedHashMap<>();
+        for (String dir : List.of("src/main/resources/data/almighty/almighty", "plugin/almighty/agents")) {
+            try (var files = Files.walk(root.resolve(dir))) {
+                for (Path f : files.filter(f -> f.toString().endsWith(".md")).toList()) texts.put(f.toString(), Files.readString(f));
+            }
+        }
+        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("gm/base.md")), texts.keySet().toString());
+        assertTrue(texts.keySet().stream().anyMatch(f -> f.endsWith("worker.md")), texts.keySet().toString());
+        texts.put("tools.json", Files.readString(root.resolve("src/main/resources/assets/almighty/mcp/tools.json")));
+        texts.put("MCP instructions", ua.zentix.almighty.mcp.McpEndpoint.CORE);
+        texts.put("for and summary", ua.zentix.almighty.mcp.Tools.FOR + ua.zentix.almighty.mcp.Tools.SUMMARY);
+        return texts;
     }
 
     /**
@@ -243,7 +270,7 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("90fe8f9a1066775ef256232f8f73e8edcb9e580e87a8a7620b3052d1b93129bc", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("2249c8fd12c9d656a017580dc41ed3d1a763722c67fa19f0430dfeef5e3881bd", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 

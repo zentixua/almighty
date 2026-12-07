@@ -104,6 +104,24 @@ public final class GmStatusGameTests {
      * the undo call, so [Undo] and /gm undo revert the request (an undo in the group would be refused as not the
      * player's own, or redo the first build).
      */
+    /**
+     * 06.12 session B3 (tools.json: status tps is measured): status {@code tps} and {@code tps_60s} are the ticks started
+     * per second of wall time ({@code Ticks.tps}), never a value derived from mspt.
+     */
+    @GameTest(template = "floor", batch = "gm_status_tps", timeoutTicks = 200)
+    public static void statusTpsIsMeasured(GameTestHelper h) {
+        GmServer gm = gm(h);
+        h.runAfterDelay(40, () -> {
+            JsonObject s = ua.zentix.almighty.world.Observe.status(gm).getAsJsonObject();
+            double measured = gm.ticks().tps(ua.zentix.almighty.work.TickRate.SHORT_NANOS);
+            check(s.has("tps") && s.has("tps_60s"), "both windows: " + s);
+            check(!Double.isNaN(measured) && measured > 0, "ticks counted: " + measured);
+            // Read again a moment later: the two readings may differ by the ticks between them, not by a derivation.
+            check(Math.abs(s.get("tps").getAsDouble() - measured) <= Math.max(2, measured * 0.2), "status reads the measured rate: " + s + " vs " + measured);
+            h.succeed();
+        });
+    }
+
     @GameTest(template = "floor", batch = "gm_status_undo_in_request", timeoutTicks = 3000, skyAccess = true)
     public static void aRequestWithAnUndoIsUndoneWhole(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

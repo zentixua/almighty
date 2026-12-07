@@ -27,6 +27,8 @@ public final class Ticks {
     /** World calls from bridge threads, run at tick end under the GM budget ({@link #runWorldCalls}). */
     private final Queue<Runnable> worldCalls = new ConcurrentLinkedQueue<>();
     private final LagGuard lagGuard = new LagGuard();
+    /** Ticks started per second of wall time: status {@code tps} and the lag guard read it (06.12 session, B3). */
+    private final TickRate rate = new TickRate();
     /** A drain of world calls is queued with the server's task queue (runs between ticks). */
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
@@ -101,6 +103,7 @@ public final class Ticks {
         tickStartNanos = System.nanoTime();
         testTick = server.getTickCount();
         long now = System.nanoTime();
+        rate.started(now);
         if (lastTick != 0) {
             long ms = (now - lastTick) / 1_000_000L;
             if (ms > GmConfig.LAG_MS.get()) {
@@ -125,7 +128,10 @@ public final class Ticks {
      * guard holds).
      */
     public void runGmWork(Jobs jobs) {
-        lagUpdate(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
+        // The measured rate too: time lost between ticks (main-thread tasks, chunk IO, other mods) is lag the average
+        // tick time never shows (06.12 session, B3).
+        double mspt = rate.guardMspt(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().tickrate(), TickRate.SHORT_NANOS, System.nanoTime());
+        lagUpdate(mspt, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
         long budget = budget();
         runWorldCalls(Math.max(0, budget - usedThisTick), true);
         long jobsStart = System.nanoTime();
@@ -144,7 +150,8 @@ public final class Ticks {
         if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
-        d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
+        // What the guard read: the average tick time, or the measured tick period while the server falls behind (B3).
+        d.addProperty("tick_ms", Math.round(mspt * 100) / 100.0);
         if (lagGuard.lagging() && defaults.lagPausesRules()) {
             JsonObject paused = gm.rules().pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
@@ -157,9 +164,14 @@ public final class Ticks {
             d.addProperty("gm_mobs", mobs);
         }
         gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag_guard", d));
-        LOG.info("Almighty: lag guard {} (average tick {} ms)", lagGuard.lagging()
+        LOG.info("Almighty: lag guard {} (tick {} ms, measured or average)", lagGuard.lagging()
                         ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
-                d.get("mspt"));
+                d.get("tick_ms"));
+    }
+
+    /** Ticks started per second over the last {@code window} nanoseconds (NaN before two ticks); any thread. */
+    public double tps(long window) {
+        return rate.tps(window, System.nanoTime());
     }
 
     /** Whether the lag guard holds GM work at its minimum. */

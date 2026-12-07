@@ -5,7 +5,7 @@
 <p align="center"><b>Всемогущий ИИ для вашего сервера Minecraft.</b></p>
 
 <p align="center">
-<a href="https://github.com/zentixua/almighty/releases/latest">Скачать</a> ·
+<a href="https://github.com/zentixua/almighty/releases">Скачать</a> ·
 <a href="docs/guide/README.ru.md">Руководство</a> ·
 <a href="docs/guide/connect/README.ru.md">Подключение агента</a> ·
 <a href="https://github.com/zentixua/almighty/issues">Задачи</a> ·

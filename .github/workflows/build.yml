@@ -228,7 +228,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --pattern loadtest.json --dir "$RUNNER_TEMP/last" || echo "no earlier gate file: absolute gate only"
+          # Baseline: the newest release, pre-releases included (gh release download alone skips them).
+          last=$(gh release list --limit 1 --json tagName -q '.[0].tagName // empty')
+          { [ -n "$last" ] && gh release download "$last" --pattern loadtest.json --dir "$RUNNER_TEMP/last"; } ||
+            echo "no earlier gate file: absolute gate only"
           base=""; [ -f "$RUNNER_TEMP/last/loadtest.json" ] && base="--baseline $RUNNER_TEMP/last/loadtest.json"
           python3 tools/live/gate.py "$RUNNER_TEMP"/runs/stub-10 "$RUNNER_TEMP"/runs/stub-50 "$RUNNER_TEMP"/runs/stub-100 \
             "$RUNNER_TEMP"/runs/stub-10-kill --md loadtest.md --json loadtest.json --gate --inform stub-100 $base
@@ -278,5 +281,7 @@ jobs:
           v=$(sed -n 's/^mod_version=//p' gradle.properties)
           # The notes, then the load gate's table (this build's figures); loadtest.json is the next release's baseline.
           { cat "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
+          # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
+          pre=""; case $v in *-*) pre=--prerelease ;; esac
           gh release create "v$v" build/libs/*.jar loadtest/loadtest.json --target "$GITHUB_SHA" \
-            --title "Almighty $v" --notes-file notes.md
+            --title "Almighty $v" --notes-file notes.md $pre

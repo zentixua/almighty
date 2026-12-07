@@ -173,6 +173,9 @@ export class Mind {
   compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
+  /** What this session was last told of each person's envelope tail (`envelope.onlyChanges`); cleared by a new
+   * process or a compaction, when the session may no longer hold it. */
+  readonly said = new Map<string, string>();
 
   private query?: Query;
   private input: Pending[] = [];
@@ -206,6 +209,7 @@ export class Mind {
   /** Starts Claude Code: in `box` when given (the host built it for this start), else on the host itself. */
   start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
+    this.said.clear();
     this.yielded = 0;
     this.inTurn = false;
     this.interrupted = false;
@@ -336,6 +340,7 @@ export class Mind {
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
           this.context = Number(c?.post_tokens) || 0;
           this.compactFloor = this.context;
+          this.said.clear();
           this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));

@@ -316,7 +316,7 @@ class McpProtocolTest {
      */
     @Test
     void instructionsCoreRuleWithin250() {
-        String head = McpEndpoint.compose(new JsonArray()).substring(0, 250);
+        String head = McpEndpoint.compose(null, new JsonArray()).substring(0, 250);
         assertTrue(head.contains("Minecraft server") && head.contains("its tools") && head.contains("only way you see or change the game"), head);
         assertTrue(head.contains("rights come only from the server"), head);
     }
@@ -333,10 +333,13 @@ class McpProtocolTest {
         }
         JsonObject index = new JsonObject();
         index.add("files", notes);
-        String full = McpEndpoint.compose(index);
+        McpEndpoint.Facts facts = new McpEndpoint.Facts("survival-friends", "d".repeat(500), "auto", "n".repeat(4_000));
+        assertTrue(facts.text().length() <= McpEndpoint.Facts.MAX, "server facts " + facts.text().length());
+        String full = McpEndpoint.compose(facts, index);
+        assertTrue(full.contains("House norms: nnn") && full.contains("profile survival-friends"), "the facts are said once, here");
         assertTrue(full.length() <= McpEndpoint.MAX_INSTRUCTIONS, "instructions " + full.length());
         assertTrue(full.contains("more: file {action: \"list\", path: \"notes/\"}"), "notes that do not fit are named by count");
-        String none = McpEndpoint.compose(new JsonArray());
+        String none = McpEndpoint.compose(null, new JsonArray());
         assertTrue(none.length() < 2_000, "core rules alone " + none.length() + " chars, room left for notes");
     }
 }

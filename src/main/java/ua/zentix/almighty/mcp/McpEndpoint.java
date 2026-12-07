@@ -63,6 +63,29 @@ public final class McpEndpoint implements HttpHandler {
         String profile(String agent);
 
         Boolean images(String agent);
+
+        /** This server's constant facts ({@link Facts}): its profile, reply style and house norms; null without them. */
+        default Facts facts() {
+            return null;
+        }
+    }
+
+    /**
+     * What every agent of this server needs and what changes only when the owner edits it: the world's profile, where
+     * replies go and the house norms. Said once in the instructions (06.12 P4), not in every status; status
+     * {@code detail} has the current ones.
+     */
+    public record Facts(String profile, String description, String replies, String norms) {
+        /** At most this many characters, so the notes keep room under {@link #MAX_INSTRUCTIONS}. */
+        static final int MAX = 800;
+
+        String text() {
+            String head = "\nThis server (as of connecting; status {detail: [\"norms\", \"profile\", \"style\"]} reads the current): profile "
+                    + profile + (description == null || description.isBlank() ? "" : " (" + ua.zentix.almighty.platform.PlainText.clip(description, 160) + ")")
+                    + "; replies " + replies + " (status reply_privately says where a reply belongs now). House norms: ";
+            String n = norms == null || norms.isBlank() ? "not written yet: behave as a sensible newcomer." : norms.strip();
+            return head + ua.zentix.almighty.platform.PlainText.clip(n, Math.max(80, MAX - head.length()));
+        }
     }
 
     private volatile Defaults defaults;
@@ -245,12 +268,13 @@ public final class McpEndpoint implements HttpHandler {
         } catch (Exception e) {
             return CORE + "\nNotes on this server: file {action: \"list\", path: \"notes/\"} (not received now: " + e.getClass().getSimpleName() + ").";
         }
-        return compose(notes);
+        Defaults d = defaults;
+        return compose(d == null ? null : d.facts(), notes);
     }
 
-    /** The instructions for a notes index: the core rules, then as many note lines as fit under the limit. */
-    static String compose(JsonElement notes) {
-        String head = CORE;
+    /** The instructions: the core rules, this server's facts, then as many note lines as fit under the limit. */
+    static String compose(Facts facts, JsonElement notes) {
+        String head = CORE + (facts == null ? "" : facts.text());
         return head + notesBrief(notes, MAX_INSTRUCTIONS - head.length());
     }
 

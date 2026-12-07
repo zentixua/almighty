@@ -10,7 +10,7 @@ import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import type { Config } from './config.js';
-import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
+import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
@@ -306,7 +306,7 @@ export class Host implements MindEvents {
     const held = (p: Pending) => p.kind === 'delivery' && p.id === d.delivery;
     if (m.backlog.some(held) || [...m.outstanding.values()].some(held)) return;
     this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    this.enqueue(m, { kind: 'delivery', id: d.delivery, msg: deliveryMessage(d, this.at) });
+    this.enqueue(m, { kind: 'delivery', id: d.delivery, msg: deliveryMessage(onlyChanges(d, m.said), this.at) });
   }
 
   /** `/gm stop` reaching this mind (C5 `stop`; round 3 §5): the mod has fenced it and turned its work off. Interrupt

@@ -472,4 +472,27 @@ public final class GmStatusGameTests {
                 })
                 .thenSucceed();
     }
+
+    /**
+     * 06.12 P4, the CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
+     * each typical read fits its tool's budget whole (no cut), and status is concise by default: under 2,000
+     * characters and a fraction of its detail.
+     */
+    @GameTest(template = "floor", batch = "gm_result_sizes")
+    public static void typicalResultsFitTheirBudgets(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(4, 3, 4));
+        String[][] calls = {
+                {"status", "{}"}, {"jobs", "{}"}, {"events", "{\"after\":" + Math.max(0, gm.streams().last() - 50) + "}"},
+                {"file", "{\"action\":\"list\",\"path\":\"notes/almighty/\"}"}, {"rules", "{}"}, {"scopes", "{}"}, {"minds", "{}"},
+                {"blocks", String.format(java.util.Locale.ROOT, "{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ())}};
+        for (String[] c : calls) {
+            int size = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, c[0], params(c[1])).join()).length();
+            check(size <= ua.zentix.almighty.mcp.ResultBudget.budget(c[0]), c[0] + ": " + size + " characters over its budget");
+        }
+        int concise = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{}")).join()).length();
+        int detail = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{\"detail\":true}")).join()).length();
+        check(concise < 2_000 && concise * 2 < detail, "status concise " + concise + " characters, detail " + detail);
+        h.succeed();
+    }
 }

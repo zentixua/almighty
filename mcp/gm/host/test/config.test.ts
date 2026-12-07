@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { authMode, ConfigError, loadConfig, modelId } from '../src/config.js';
-import { clock, deliveryText, noteMessage } from '../src/envelope.js';
+import { clock, deliveryText, noteMessage, onlyChanges } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
 
 const tmp = (name: string, text: string) => {
@@ -51,7 +51,9 @@ test('envelopes: player, rule, mind, other sources as events; redelivery names w
     { kind: 'scope', path: 'mind:raid-host/raid', mind: 'raid-host', state: 'paused' },
     { kind: 'claim', rule: 'raid-join', mind: 'raid-host', priority: 50 }, { more: 2 }] }, at).split('] ')[0].split(' · ').pop(),
   'in: scope mind:raid-host/raid (paused), claim raid-join→raid-host, 2 more');
-  assert.ok(!deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, touching: [] }, at).includes('in:'));
+  assert.ok(!deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' } }, at).includes('in:'));
+  assert.ok(deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, touching: [] }, at).includes('in: nothing now'),
+    'an empty list is a change to nothing (onlyChanges)');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'server', name: 'restart' } }, at),
     '[event server restart · 23:05:09 · delivery d7] hi');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'mind', name: 'judge' }, redelivered: true }, at),
@@ -74,4 +76,20 @@ test('the base note is read without its front matter', async () => {
   const { stripFrontMatter } = await import('../src/bridge.js');
   assert.equal(stripFrontMatter('---\nname: base\ndescription: x\n---\n\nAlmighty is…\n'), 'Almighty is…\n');
   assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
+});
+
+test('a person\'s envelope tail (in:, speaker lacks) is sent again only when it changed (06.12 P4)', () => {
+  const at = clock('UTC');
+  const said = new Map<string, string>();
+  const line = (delivery: string, extra: object = {}) => ({ kind: 'line' as const, mind: 'm', delivery, time: 0, text: 'hi',
+    source: { kind: 'player', name: 'Alex' }, ...extra });
+  const scope = { touching: [{ kind: 'scope', path: 'mind:m/raid' }], lacks: ['web'], allow: { web: 'Ann can allow it.' } };
+  const head = (d: object) => deliveryText(onlyChanges(d as never, said), at).split('] ')[0];
+  assert.match(head(line('d1', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'the first line says it');
+  assert.equal(head(line('d2', scope)), '[player Alex · 00:00:00 · delivery d2', 'unchanged: left out');
+  assert.match(head(line('d3', { kind: 'line', source: { kind: 'player', name: 'Bea' }, ...scope })), /in: scope/, 'another person: their own');
+  assert.match(head(line('d4', { lacks: ['web'], allow: { web: 'Ann can allow it.' } })), /in: nothing now$/, 'a change to nothing is said');
+  assert.match(head(line('d5', { ...scope, redelivered: true })), /in: scope/, 'a redelivery says everything');
+  said.clear();
+  assert.match(head(line('d6', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'after a new process or compaction: said again');
 });

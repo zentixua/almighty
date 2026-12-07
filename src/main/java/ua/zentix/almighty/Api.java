@@ -99,18 +99,20 @@ public final class Api {
         MinecraftServer server = gm.server();
         Map<String, Method> m = new LinkedHashMap<>();
         m.put("status", a -> {
+            // Concise unless detail asks for sections (06.12 P4): only those are computed and sent.
+            java.util.Set<String> detail = ApiDetail.status(a);
             // The caller's rights (with for: what that player's request allows); computed here, not on the server thread.
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
             // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
-            JsonObject norms = gm.norms().digest();
+            JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
             // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
-            JsonObject friction = mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
+            JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             JsonObject setup = gm.setup();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
                 if (friction != null) s.add("friction", friction);
-                s.add("norms", norms);
+                if (norms != null) s.add("norms", norms);
                 var profile = gm.profile();
                 JsonObject p = new JsonObject();
                 p.addProperty("name", profile.name());
@@ -132,7 +134,7 @@ public final class Api {
                 // How full the bridge's pools are, and what they refused since start (VISION V21: proven by numbers).
                 ua.zentix.almighty.bridge.Bridge bridge = gm.bridge();
                 if (bridge != null) s.add("bridge", bridge.saturation());
-                return s;
+                return ApiDetail.status(s, detail);
             });
         });
         m.put("players", a -> gm.onMain(() -> Observe.players(server)));
@@ -229,16 +231,20 @@ public final class Api {
                 });
             });
         });
-        m.put("jobs", a -> gm.onMain(() -> gm.jobs().describe()));
+        m.put("jobs", a -> {
+            boolean detail = ApiDetail.job(a);
+            return gm.onMain(() -> ApiDetail.job(gm.jobs().describe(), detail));
+        });
         m.put("job", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
             int wait = a.integer("wait", 0, 0, MAX_WAIT);
+            boolean detail = ApiDetail.job(a);
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs)");
                 return job;
             }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
-                    job instanceof View view ? view.attach(result.getAsJsonObject()) : result));
+                    ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);

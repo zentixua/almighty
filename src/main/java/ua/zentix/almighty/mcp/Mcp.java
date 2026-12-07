@@ -74,6 +74,14 @@ public final class Mcp {
                 ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
                 return gm == null ? null : gm.policies().current().images(agent);
             }
+
+            public McpEndpoint.Facts facts() {
+                ua.zentix.almighty.GmServer gm = ua.zentix.almighty.GmServer.of(server);
+                if (gm == null) return null;
+                var profile = gm.profile();
+                return new McpEndpoint.Facts(profile.name(), profile.description(),
+                        ua.zentix.almighty.policy.Profiles.styleJson(profile.style()).get("replies").getAsString(), gm.norms().text());
+            }
         });
         bridge.context("/mcp", endpoint);
         bridge.context("/.well-known/", endpoints);

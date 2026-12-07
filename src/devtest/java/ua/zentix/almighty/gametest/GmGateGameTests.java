@@ -129,7 +129,7 @@ public final class GmGateGameTests {
                     "the owner's file: " + note);
             check(refused(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", offlineTicket)).status() == 403,
                     "an unverified player's request cannot build");
-            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\"}", offlineTicket)).join().getAsJsonObject();
+            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\",\"detail\":[\"rights\",\"connection\"]}", offlineTicket)).join().getAsJsonObject();
             JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
             // Plan 9.1: the connection check, live: this policy, and GameTest's offline mode named as a problem.
             JsonObject conn = status.getAsJsonObject("connection");
@@ -366,7 +366,7 @@ public final class GmGateGameTests {
             page = gm.dispatch().invoke(GM, "events", params("{\"after\":%d}", seen)).join().getAsJsonObject();
             check(page.has("norms") && page.getAsJsonObject("norms").get("text").getAsString().equals("Creative friends. Be reckless."),
                     "the norms beside the next request: " + page.get("norms"));
-            JsonObject status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
+            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"detail\":true}")).join().getAsJsonObject();
             check(status.getAsJsonObject("norms").get("set").getAsBoolean() && status.getAsJsonObject("profile").get("name").getAsString().equals(GmGameTests.DEFAULT_PROFILE)
                     && status.getAsJsonObject("style").get("replies").getAsString().equals("auto"), "status: " + status.get("profile") + status.get("style"));
             // say names every audience itself: status tells the agent where a reply belongs now (auto, few online: public).
@@ -377,7 +377,7 @@ public final class GmGateGameTests {
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"world.toml\",\"text\":\"profile = \\\"public\\\"\",\"for\":\"%s\"}", ownerTicket)).join();
             gm.profiles().refresh(h.getLevel().getServer().getResourceManager(), Long.MAX_VALUE / 2);
             check(gm.profile().name().equals("public"), "the world chose public: " + gm.profile().name());
-            status = gm.dispatch().invoke(GM, "status", params("{}")).join().getAsJsonObject();
+            status = gm.dispatch().invoke(GM, "status", params("{\"detail\":[\"style\"]}")).join().getAsJsonObject();
             check(status.getAsJsonObject("style").get("reply_privately").getAsBoolean(), "public style: replies go to the requester alone: " + status.get("style"));
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"norms.md\",\"for\":\"%s\"}", ownerTicket)).join();
             check(gm.norms().text().isEmpty(), "undo put the earlier (unset) norms back: " + gm.norms().text());
@@ -419,7 +419,7 @@ public final class GmGateGameTests {
             }
             JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"name\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
             check(all.toString().contains("self-near"), "the test player stands within sight: " + all);
-            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\"}", t)).join().getAsJsonObject();
+            JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\",\"detail\":[\"rights\"]}", t)).join().getAsJsonObject();
             JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
             check(allowed.toString().contains("almighty.observe.self") && !allowed.toString().contains("almighty.observe.players"),
                     "a guest's request: observe.self, not observe.players: " + allowed);

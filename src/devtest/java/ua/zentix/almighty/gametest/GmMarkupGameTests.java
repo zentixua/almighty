@@ -147,8 +147,21 @@ public final class GmMarkupGameTests {
             String old = ChatActions.newest().id();
             long now = System.currentTimeMillis();
             ChatActions.clock(() -> now + ChatActions.TTL_MS + 1);
-            check(ChatActions.act(alex.createCommandSourceStack(), old) == 0 && at(alex, start), "expired after 10 minutes");
+            long sinceExpiry = gm.streams().last();
+            check(ChatActions.act(alex.createCommandSourceStack(), old) == 0 && at(alex, start), "expired after an hour");
             ChatActions.clock(null);
+            // A refused click leaves a trace (06.12 B10): a click event with its reason on the clicker's stream, and an audit entry.
+            var refusedEvents = gm.streams().read(sinceExpiry, 64, 0).getAsJsonArray("events");
+            boolean traced = false;
+            for (var ev : refusedEvents) {
+                var o = ev.getAsJsonObject();
+                traced |= o.get("stream").getAsString().equals("player/markup-alex") && o.get("type").getAsString().equals("click")
+                        && o.has("refused") && o.get("refused").getAsString().equals("expired") && o.get("button").getAsString().equals(old);
+            }
+            check(traced, "an expired click is on player/markup-alex: " + refusedEvents);
+            var clickAudit = gm.audit().recent(1, e -> e.get("method").getAsString().equals("click"));
+            check(!clickAudit.isEmpty() && clickAudit.get(0).getAsJsonObject().get("reason").getAsString().equals("expired")
+                    && clickAudit.get(0).getAsJsonObject().get("requester").getAsString().equals(alex.getUUID().toString()), "and audited: " + clickAudit);
             // A Sable plot coordinate: the deny list refuses the teleport as it refuses the agent's own command (the band
             // is Sable's compat declaration, E2.9: only on nodes that run Sable).
             if (ua.zentix.almighty.world.UnsafeRegions.at(20000100) != null) {
@@ -183,6 +196,58 @@ public final class GmMarkupGameTests {
             Gt.deop(server, bob.getGameProfile());
             server.getPlayerList().remove(alex);
             server.getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * 06.12 B10: a mind's button sent with no {@code for} to the one person it serves runs for that person (B1's default
+     * {@code for}); a refused click of its button (here expired) is a note on the mind's inbox with the reason, so it can
+     * send a new one.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_mind_click")
+    public static void aMindsButtonRunsForItsPersonAndARefusedClickIsANote(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer ann = player(h, "markup-ann", UUID.randomUUID());
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        String mind = "markup-mind";
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(server);
+            BlockPos start = h.absolutePos(new BlockPos(1, 2, 1)), target = h.absolutePos(new BlockPos(3, 2, 3));
+            ann.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
+            GmGameTests.mind(gm, mind);
+            String t = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), ann.getUUID(), "markup-ann", "gm", 0, true).id();
+            gm.minds().line(mind, ann.getUUID(), "markup-ann", 1, t, "take me to the base", null, null);
+            ua.zentix.almighty.bridge.Caller c = GM.withMind(mind);
+            String say = String.format(java.util.Locale.ROOT, "{\"deliveries\": [{\"to\": \"to/markup-ann\", \"text\": \"<coords:%d %d %d>\"}]}",
+                    target.getX(), target.getY(), target.getZ());
+            gm.dispatch().invoke(c, "say", params(say)).join();
+            click(h, ann, ChatActions.newest().id());
+            check(at(ann, target), "the mind's button runs for its one person: " + ann.position());
+            ann.teleportTo(start.getX() + 0.5, start.getY(), start.getZ() + 0.5);
+            gm.dispatch().invoke(c, "say", params(say)).join();
+            String old = ChatActions.newest().id();
+            long after = gm.streams().last();
+            long now = System.currentTimeMillis();
+            ChatActions.clock(() -> now + ChatActions.TTL_MS + 1);
+            check(ChatActions.act(ann.createCommandSourceStack(), old) == 0 && at(ann, start), "expired");
+            ChatActions.clock(null);
+            boolean noted = false;
+            var events = gm.streams().read(after, 64, 0).getAsJsonArray("events");
+            for (var ev : events) {
+                var o = ev.getAsJsonObject();
+                noted |= o.get("stream").getAsString().equals("mind/" + mind) && o.get("type").getAsString().equals("note")
+                        && o.has("click") && o.getAsJsonObject("click").get("refused").getAsString().equals("expired")
+                        && o.get("text").getAsString().contains(old);
+            }
+            check(noted, "the refused click is a note to the mind: " + events);
+        } finally {
+            gm.minds().close(mind, "test end");
+            gm.policies().set(before);
+            ChatActions.clock(null);
+            server.getPlayerList().remove(ann);
         }
         h.succeed();
     }
@@ -292,8 +357,11 @@ public final class GmMarkupGameTests {
                     && clicks.get(0).getAsJsonObject().get("agent").getAsString().equals("gm"), "the click is the member's line, for gm: " + clicks);
             click(h, builder, fromMember);
             check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.SURVIVAL, "a button is never more than its sender could do");
-            check(gm.streams().read(java.util.List.of("player/run-builder"), after, 10, 0, ua.zentix.almighty.stream.Streams.ALL)
-                    .getAsJsonArray("events").isEmpty(), "a refused click runs nothing and is no line");
+            // It runs nothing; the click is on the clicker's stream with why it was refused (06.12 B10), never as one that ran.
+            var refusedClicks = gm.streams().read(java.util.List.of("player/run-builder"), after, 10, 0, ua.zentix.almighty.stream.Streams.ALL)
+                    .getAsJsonArray("events");
+            check(refusedClicks.size() == 1 && refusedClicks.get(0).getAsJsonObject().has("refused")
+                    && refusedClicks.get(0).getAsJsonObject().get("refused").getAsString().equals("beyond_sender"), "a refused click says why: " + refusedClicks);
             click(h, builder, button);
             check(builder.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE, "a builder holds self.creative: " + builder.gameMode.getGameModeForPlayer());
             var bobs = gm.audit().recent(1, e -> e.get("method").getAsString().equals("command"));

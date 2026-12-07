@@ -446,6 +446,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 if (ms instanceof Config mt) {
                     for (Config.Entry me : mt.entrySet()) {
                         String at = "agents." + name + ".minds." + me.getKey();
+                        // A mind's name as Minds.NAME takes it (that class is not loaded to read a policy).
+                        if (!me.getKey().matches("[a-z0-9_-]{1,48}")) {
+                            errors.add(at + ": a mind's name: 1 to 48 lowercase letters, digits, _ or -");
+                            continue;
+                        }
                         if (!(me.getValue() instanceof Config m)) {
                             errors.add(at + ": a table such as [" + at + "]");
                             continue;

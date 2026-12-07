@@ -33,12 +33,14 @@ public final class GmCommand {
      */
     private static void mindRows(GmServer gm, ServerPlayer player) {
         ua.zentix.almighty.policy.Policy policy = gm.policies().current();
-        ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Nodes.role(player.getUUID());
+        ua.zentix.almighty.policy.Role own = ua.zentix.almighty.policy.Nodes.role(player.getUUID());
         long now = System.currentTimeMillis();
         java.time.format.DateTimeFormatter at = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)
                 .withZone(policy.timezone());
-        for (var a : policy.agents().values()) {
-            for (var m : a.minds().entrySet()) {
+        for (var e : policy.agents().entrySet()) {
+            // What the player gets through the agent: their role under its ceiling.
+            ua.zentix.almighty.policy.Role role = ua.zentix.almighty.policy.Role.min(own, policy.ceiling(e.getKey()));
+            for (var m : e.getValue().minds().entrySet()) {
                 ua.zentix.almighty.policy.Policy.MindRules r = m.getValue();
                 if (!r.live(now)) continue;
                 java.util.Set<String> may = new java.util.TreeSet<>();

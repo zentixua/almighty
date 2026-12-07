@@ -258,7 +258,7 @@ public final class RuleActions implements Guard {
         net.minecraft.server.level.ServerLevel level = (net.minecraft.server.level.ServerLevel) at[0];
         net.minecraft.core.BlockPos pos = (net.minecraft.core.BlockPos) at[1];
         int[] p = {pos.getX(), pos.getY(), pos.getZ()};
-        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), Node.BUILD,
+        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), c.mind(), Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(level), p, p);
         if (zone != null) return zone;
         return gm.claimRefusal(gm.creator(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), level, p[0], p[2], p[0], p[2]);

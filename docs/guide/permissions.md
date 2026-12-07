@@ -100,8 +100,8 @@ floor = "builder"
   `[agents.<name>.grant]` with `member = ["self.creative"]` lets members do that through this agent only;
   `[agents.<name>.deny_in]` with `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits
   its own policy to refuse less or give more, the change waits for your approval.
-- **minds** give rights through one mind of this game master only, for example for an event: every mind runs under
-  the same agent, so this is how you name one. `[agents.gm.minds.chaos-god]` with `until = 2026-12-07T23:00:00` (in
+- **minds** give rights through one mind of this game master only, for example for an event: the minds a game master
+  opens all run under its agent, so this is how you name one. `[agents.gm.minds.chaos-god]` with `until = 2026-12-07T23:00:00` (in
   your `timezone`) and `[agents.gm.minds.chaos-god.grant]` with `member = ["world.explosive"]` lets members ask that
   mind for explosions until 23:00, and nothing more through any other mind; `deny` and `deny_in` work as above. Players
   see what such a section gives or refuses them in `/gm who` while it lasts.

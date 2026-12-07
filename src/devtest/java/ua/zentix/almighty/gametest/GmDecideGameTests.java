@@ -1017,4 +1017,56 @@ public final class GmDecideGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * 06.12 P1: a rights-table section through one mind reaches decisions by effect. With {@code [agents.gm.minds.dc-calm]
+     * deny = ["world.explosive"]} a TNT summon through that mind is refused by kind, while through another mind of the
+     * same agent, for the same member, it reaches the owner's decision as the agent's own call does.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_mind_rows")
+    public static void mindRowsDecideCommands(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-minds", UUID.randomUUID());
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(6, 2, 6));
+        Caller host = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm.minds.dc-calm]\ndeny = [\"world.explosive\"]\n");
+            for (String m : java.util.List.of("dc-calm", "dc-loud")) {
+                gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(m, "agent:gm", alex.getUUID(), "dc-minds", null,
+                        java.util.List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            }
+            JsonObject tnt = commands(null, "summon minecraft:tnt " + xyz(at) + " {fuse:400}");
+            RpcException calm = refusedAs(gm, host.withMind("dc-calm"), tnt.deepCopy());
+            check(calm != null && calm.details() != null && calm.details().has("kinds") && calm.details().get("kinds").toString().contains("world.explosive"),
+                    "refused through dc-calm by kind: " + (calm == null ? "ran" : calm.getMessage() + " " + calm.details()));
+            if (!gm.claims().active()) {
+                RpcException loud = refusedAs(gm, host.withMind("dc-loud"), tnt.deepCopy());
+                check(loud != null && !(loud.details() != null && loud.details().has("kinds")) && loud.getMessage().contains("owner decides"),
+                        "through dc-loud the owner decides: " + (loud == null ? "ran" : loud.getMessage() + " " + loud.details()));
+            }
+        } finally {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "kill @e[type=minecraft:tnt]");
+            for (String m : java.util.List.of("dc-calm", "dc-loud")) {
+                if (gm.minds().close(m, "test") && gm.scopes().exists("mind:" + m)) gm.scopes().stop("mind:" + m, null, "test", false);
+            }
+            restore(h, gm, before);
+            remove(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** The refusal {@code caller}'s command call met (a question too), or null when it ran. */
+    private static RpcException refusedAs(GmServer gm, Caller caller, JsonObject p) {
+        try {
+            gm.dispatch().invoke(caller, "command", p).join();
+            return null;
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
+        } catch (RpcException r) {
+            return r;
+        }
+    }
 }

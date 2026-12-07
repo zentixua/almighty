@@ -32,12 +32,6 @@ public final class PolicyEdits {
         };
     }
 
-    /**
-     * What the new policy grants that the old did not (or a change of owners), as a summary for the owner; null if
-     * nothing: a change that only restricts. Openness is what the agent may do unasked (public < friends < private),
-     * what a verified player gets without a grant (friends: member) and who can address the agents at all (leaving
-     * private lets players in).
-     */
     /** A kind given to a role that {@code was} did not give it to (that role or one below). */
     private static void gives(java.util.List<String> out, String who, Map<Role, Set<String>> was, Map<Role, Set<String>> now) {
         for (Map.Entry<Role, Set<String>> g : now.entrySet()) {
@@ -49,6 +43,12 @@ public final class PolicyEdits {
         }
     }
 
+    /**
+     * What the new policy grants that the old did not (or a change of owners), as a summary for the owner; null if
+     * nothing: a change that only restricts. Openness is what the agent may do unasked (public < friends < private),
+     * what a verified player gets without a grant (friends: member) and who can address the agents at all (leaving
+     * private lets players in).
+     */
     public static String grants(Policy old, Policy neu) {
         java.util.List<String> out = new java.util.ArrayList<>();
         if (openness(neu.preset()) > openness(old.preset())) out.add("preset " + old.preset().id() + " → " + neu.preset().id());
@@ -104,6 +104,10 @@ public final class PolicyEdits {
                 gives(out, who, mw.grant(), mn.grant());
                 if (!mn.grant().isEmpty() && (mn.until() == 0 ? mw.until() != 0 : mw.until() != 0 && mn.until() > mw.until())) {
                     out.add(who + " gives for longer (until)");
+                }
+                // An end that comes sooner (or at all) to what it refuses refuses less.
+                if ((!mw.deny().isEmpty() || !mw.denyIn().isEmpty()) && mn.until() != 0 && (mw.until() == 0 || mn.until() < mw.until())) {
+                    out.add(who + " refuses for less time (until)");
                 }
             }
             for (Map.Entry<String, Policy.MindRules> m : mWas.entrySet()) {

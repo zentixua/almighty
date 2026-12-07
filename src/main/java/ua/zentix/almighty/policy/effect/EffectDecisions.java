@@ -48,7 +48,7 @@ public final class EffectDecisions {
         var list = gm.effects().read(source, cmds, requester);
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
-        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(gm.profile(), role, op, ceiling, gm.effects().levelNeeded(source, cmds), requester, agent));
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(gm.profile(), role, op, ceiling, gm.effects().levelNeeded(source, cmds), requester, agent, sender.mind()));
         // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
         return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE ? d.reason() : null;
     }
@@ -61,8 +61,17 @@ public final class EffectDecisions {
                                                                        ua.zentix.almighty.policy.Role role, int op,
                                                                        ua.zentix.almighty.policy.Role ceiling, int needed,
                                                                        java.util.UUID requester, String agent) {
+        return allowance(profile, role, op, ceiling, needed, requester, agent, null);
+    }
+
+    /** As above through one {@code mind} of the agent: its own rows ({@code [agents.<agent>.minds.<mind>]}, 06.12 P1) decide too. */
+    public ua.zentix.almighty.policy.effect.Decide.Allowance allowance(ua.zentix.almighty.policy.Profiles.Profile profile,
+                                                                       ua.zentix.almighty.policy.Role role, int op,
+                                                                       ua.zentix.almighty.policy.Role ceiling, int needed,
+                                                                       java.util.UUID requester, String agent, String mind) {
         var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
-                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op);
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, op,
+                java.util.Set.of(), java.util.List.of(), mind);
         return ua.zentix.almighty.policy.effect.Effects.allowance(gm.rights().table(profile), profile, s, needed, gm.rights().now());
     }
 
@@ -147,7 +156,7 @@ public final class EffectDecisions {
                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
         var subject = gm.creator(c, role);
         ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
-            String d = gm.gate().zoneDenies(role, c.agent(), node, dim, lo, hi);
+            String d = gm.gate().zoneDenies(role, c.agent(), c.mind(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
             // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
             if (node == ua.zentix.almighty.policy.Node.BUILD) {
@@ -183,7 +192,7 @@ public final class EffectDecisions {
         // WP8: what it does to people who granted it to the rule's mind or scope is decided as their own act (after G126:
         // a consented act on someone keeps undoable none, since the rule's change does not record them).
         var list = new java.util.ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),
-                c.agent()));
+                c.agent(), c.mind()));
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse (E2.10).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         // The owner's [safety] confirm_first: nobody is there to confirm when a rule fires.
@@ -193,9 +202,10 @@ public final class EffectDecisions {
         }
         int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = gm.profile();
-        var allowance = allowance(profile, role, op, gm.policies().current().ceiling(c.agent()), gm.effects().levelNeeded(probe, cmds), c.player(), c.agent());
+        var allowance = allowance(profile, role, op, gm.policies().current().ceiling(c.agent()), gm.effects().levelNeeded(probe, cmds), c.player(), c.agent(), c.mind());
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
-                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), op),
+                c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), op,
+                java.util.Set.of(), java.util.List.of(), c.mind()),
                 list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
@@ -337,7 +347,7 @@ public final class EffectDecisions {
         }
         var read = gm.effects().read(source, commands, requester);
         // WP8: what it does to people who granted it to this caller is decided as their own act (their self kind).
-        var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent());
+        var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent(), r.mind());
         // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
@@ -345,9 +355,10 @@ public final class EffectDecisions {
         var levels = gm.effects().levelsNeeded(source, commands);
         int levelNeeded = 0;
         for (int l : levels) levelNeeded = Math.max(levelNeeded, l);
-        var allowance = allowance(profile, role, op, r.ceiling(), levelNeeded, requester, r.agent());
+        var allowance = allowance(profile, role, op, r.ceiling(), levelNeeded, requester, r.agent(), r.mind());
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
-                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op,
+                java.util.Set.of(), java.util.List.of(), r.mind()), list, source);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance, levels);
         decidedAt = server.getTickCount();
         switch (d.outcome()) {
@@ -457,7 +468,7 @@ public final class EffectDecisions {
     java.util.List<ua.zentix.almighty.policy.effect.Effect> consented(java.util.List<String> acting,
                                                                        java.util.List<ua.zentix.almighty.policy.effect.Effect> list,
                                                                        ua.zentix.almighty.policy.Role role, java.util.UUID requester,
-                                                                       ua.zentix.almighty.policy.Role ceiling, String agent) {
+                                                                       ua.zentix.almighty.policy.Role ceiling, String agent, String mind) {
         var grants = gm.grants();
         if (grants == null || agent == null || acting.isEmpty() || role == ua.zentix.almighty.policy.Role.OWNER) return list;
         boolean others = false;
@@ -467,7 +478,8 @@ public final class EffectDecisions {
         var table = gm.rights().table(gm.profile());
         long now = gm.rights().now();
         var subject = new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
-                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, 0);
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), agent, ceiling, 0,
+                java.util.Set.of(), java.util.List.of(), mind);
         java.util.List<ua.zentix.almighty.policy.effect.Effect> out = new java.util.ArrayList<>(list.size());
         for (var e : list) {
             String self = selfKind(e);
@@ -575,11 +587,12 @@ public final class EffectDecisions {
                 explosives, 1, null, 0, 0, "journal");
         var list = java.util.List.of(effect);
         var profile = gm.profile();
-        var allowance = allowance(profile, role, op, r.ceiling(), 0, requester, r.agent());
+        var allowance = allowance(profile, role, op, r.ceiling(), 0, requester, r.agent(), r.mind());
         var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, net.minecraft.world.phys.Vec3.atCenterOf(
                 new net.minecraft.core.BlockPos(lo[0], lo[1], lo[2])), new ua.zentix.almighty.act.CommandRunner.As(0, player));
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
-                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
+                requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op,
+                java.util.Set.of(), java.util.List.of(), r.mind()), list, source);
         // A build the gate let through for a zone that grants it (agent_may, a plugin's almighty:zone) is that grant:
         // only the zones' denies by kind (thrown above) still hold.
         if (params.has(Gate.ZONE_ONLY) || params.has(Gate.ZONE_GRANT)) return;
@@ -619,7 +632,7 @@ public final class EffectDecisions {
                 java.util.Map.of(), false, "minecraft:overworld", java.util.List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
                 0, 1, null, 0, 0, "journal");
         var profile = gm.profile();
-        var d = ua.zentix.almighty.policy.effect.Decide.decide(java.util.List.of(effect), allowance(profile, role, op, r.ceiling(), 0, requester, r.agent()));
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(java.util.List.of(effect), allowance(profile, role, op, r.ceiling(), 0, requester, r.agent(), r.mind()));
         if (d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE) throw kindRefusal(d, profile, r, verb);
     }
 

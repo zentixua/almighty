@@ -381,9 +381,10 @@ public final class Gate implements Dispatch.Check {
     /**
      * What a mind's rights inherit (gm-sessions WP3): its opener agent's ceiling and floor ({@code capAgent}, when an
      * agent other than the host opened it), minus what was dropped ({@code drop}: node ids, {@code file:<path>} entries
-     * are the file tree's); {@code owner}: whom its own timer and rule turns act as. Null: the mind is not live.
+     * are the file tree's); {@code owner}: whom its own timer and rule turns act as; {@code name}: the mind, whose own
+     * rows of the table ({@code [agents.<agent>.minds.<name>]}, 06.12 P1) decide its calls too (null: none). Null: the
+     * mind is not live.
      */
-    /** What the gate reads of a mind: its cap agent, its owner, its drops, and its name (its own rows, 06.12 P1; null: none). */
     public record MindCap(String capAgent, Actor owner, Set<String> drop, String name) {
         public MindCap(String capAgent, Actor owner, Set<String> drop) {
             this(capAgent, owner, drop, null);
@@ -764,9 +765,14 @@ public final class Gate implements Dispatch.Check {
 
     /** Why a zone denies {@code node} over this box for these rights; null if none does (or for the owner). */
     public String zoneDenies(Role effective, String agent, Node node, String dim, int[] lo, int[] hi) {
+        return zoneDenies(effective, agent, null, node, dim, lo, hi);
+    }
+
+    /** As above for what one {@code mind} of the agent made: its own {@code deny_in} rows hold too (06.12 P1). */
+    public String zoneDenies(Role effective, String agent, String mind, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
         // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0);
+        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0, Set.of(), java.util.List.of(), mind);
         return zoneRefusal(table().refusedHere(s, ua.zentix.almighty.policy.rights.RightsCompiler.node(node),
                 new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
     }

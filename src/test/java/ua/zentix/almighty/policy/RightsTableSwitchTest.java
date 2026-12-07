@@ -297,5 +297,19 @@ class RightsTableSwitchTest {
                 [agents.gm.minds.calm]
                 deny = ["world.explosive"]
                 """)).contains("longer"), "a later until is a grant too");
+        String sooner = PolicyEdits.grants(policy, Policy.parse("""
+                preset = "friends"
+                timezone = "UTC"
+                [agents.gm.minds.god]
+                until = 2026-12-07T23:00:00
+                [agents.gm.minds.god.grant]
+                member = ["self.creative"]
+                [agents.gm.minds.calm]
+                deny = ["world.explosive"]
+                until = 2000-01-01T00:00:00
+                """));
+        assertTrue(sooner != null && sooner.contains("mind calm refuses for less time"), "an end to a refusal is a grant: " + sooner);
+        assertTrue(org.junit.jupiter.api.Assertions.assertThrows(Exception.class, () -> Policy.parse("[agents.gm.minds.Chaos-God]\ndeny = []\n"))
+                .getMessage().contains("a mind's name"), "a name no mind can have is refused");
     }
 }

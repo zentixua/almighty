@@ -219,7 +219,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   under the host's agent, so `[agents.<agent>.minds.<mind>]` (`deny`, `grant`, `deny_in`, `until` as a TOML date-time
   in the policy's `timezone`) compiles to rows whose `who` is `RightsTable.ForMind`, matching only a subject whose
   `mind` is that mind (`Gate.Rights.mind` from `MindCap.name`; the ceiling cap keeps it), each row with the section's
-  `until`. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
+  `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `kindZones` and `consented` for command
+  calls, builds, a button's sender and rules a mind made (`Creator.mind`, `GmServer.creator`, `Gate.zoneDenies`)
+  (`GmDecideGameTests.mindRowsDecideCommands`). A mind another agent opened acts as that agent: its sections sit
+  under that agent's name. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
   player the live sections that give or refuse them something (`GmCommand.mindRows`)
   (`RightsTableSwitchTest.mindRowsHoldThroughThatMindUntilTheirEnd`, `GateTest.aMindsRightsNameTheMind`). A permission plugin is a `RightsTable.Live` source read per
   player at evaluation (`Nodes.live`: node answers as `Nodes.holds`, `almighty.kind.<kind>`, `almighty:zone` grants,

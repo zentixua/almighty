@@ -87,6 +87,12 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.HIGHEST, (PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) Bots.onLogin(p);
         });
+        //? if >=26.1 {
+        /*// The long-text dialog's submit (a custom click action; Fabric: CustomClickMixin).
+        bus.addListener((net.neoforged.neoforge.event.entity.player.CustomClickActionEvent e) -> {
+            if (e.getPlayer() != null && ua.zentix.almighty.feed.LongText.click(e.getPlayer(), e.getIdentifier(), e.getPayload())) e.setCanceled(true);
+        });
+        *///?}
         // Lifecycle.
         bus.addListener((ServerStartedEvent e) -> Almighty.started(e.getServer()));
         bus.addListener((ServerTickEvent.Pre e) -> Almighty.tickStart(e.getServer()));

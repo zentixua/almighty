@@ -174,8 +174,12 @@ public final class Tools {
         A a = new A(name, args);
         return switch (name) {
             case "status" -> {
-                a.allow("player");
-                yield a.has("player") ? call("player", "name", a.get("player")) : call("status");
+                a.allow("player", "detail");
+                if (a.has("player")) {
+                    a.only("status with player", "detail");
+                    yield call("player", "name", a.get("player"));
+                }
+                yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
                 a.allow("center", "radius", "start", "end", "type", "limit", "dimension");
@@ -227,18 +231,18 @@ public final class Tools {
             }
             case "area" -> area(a);
             case "job" -> {
-                a.allow("id", "wait", "cancel");
+                a.allow("id", "wait", "cancel", "detail");
                 boolean cancel = a.bool("cancel");
                 boolean wait = a.has("wait") && a.get("wait").getAsDouble() != 0;
                 if (!a.has("id")) {
                     if (cancel || wait) throw new ToolError("job: cancel and wait need a job id");
-                    yield call("jobs");
+                    yield call("jobs", "detail", a.get("detail"));
                 }
                 if (cancel) {
                     if (wait) throw new ToolError("job: cancel does not wait; leave out wait");
                     yield call("cancel", "id", a.get("id"));
                 }
-                yield call("job", "id", a.get("id"), "wait", a.get("wait"));
+                yield call("job", "id", a.get("id"), "wait", a.get("wait"), "detail", a.get("detail"));
             }
             case "bot" -> bot(a);
             case "scope" -> scope(a);
@@ -310,7 +314,7 @@ public final class Tools {
         known.add("action");
         a.allow(known.toArray(String[]::new));
         String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of(), "types", List.of("query"));
+        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of("query"), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
         List<String> not = new ArrayList<>(all);
         not.removeAll(takes.get(action));
@@ -326,7 +330,7 @@ public final class Tools {
                 a.need("name");
                 yield call("rule.remove", "name", a.get("name"));
             }
-            case "list" -> call("rules");
+            case "list" -> call("rules", "query", a.get("query"));
             default -> call("event.types", "query", a.get("query"));
         };
     }

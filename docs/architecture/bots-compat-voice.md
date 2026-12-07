@@ -33,7 +33,12 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
   (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
-  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. Owner's log (INFO, `Almighty voice:`): one line per finished
+  `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. The long-text box
+  (1.21.1, where the game has no dialogs; 26.x uses a vanilla dialog, [feed-and-chat](feed-and-chat.md)): a client
+  whose `hello` lists `compose` is sent `compose {max: 2000}` on `/gm` alone and opens `client/ComposeScreen` (vanilla
+  `MultiLineEditBox`); it sends `ask {text, via: "box"}`, which `feed/LongText.submit` takes as a typed `/gm` message
+  (line breaks kept, `input: "box"`), answered `ask.result {via: "box"}` on the status line; a refused text stays as the
+  box's draft. Owner's log (INFO, `Almighty voice:`): one line per finished
   utterance from the client's `voice.used` (`first_partial_ms`, `outcome`, `text_length`: clamped, known words only,
   only for an issued token; `Voice.usageLine`) and one per refused token (`Voice.refusalLine`); never audio, text,
   tokens or the key (`VoiceLogTest`). Client classes

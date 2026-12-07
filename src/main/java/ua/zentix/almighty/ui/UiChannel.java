@@ -59,10 +59,18 @@ public final class UiChannel {
 
     /** Players whose client said hello (so the server may tell them when voice changes). */
     private static final java.util.Set<java.util.UUID> GREETED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Players whose client's hello offered the long-text box ({@link UiProtocol#FEATURE_COMPOSE}). */
+    private static final java.util.Set<java.util.UUID> COMPOSES = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** The player left: forget their hello. */
     public static void left(ServerPlayer player) {
         GREETED.remove(player.getUUID());
+        COMPOSES.remove(player.getUUID());
+    }
+
+    /** Opens the client part's long-text box for this player (at most {@code max} characters); false when their client has none. */
+    public static boolean compose(ServerPlayer player, int max) {
+        return COMPOSES.contains(player.getUUID()) && send(player, UiProtocol.compose(max));
     }
 
     static String welcome(ServerPlayer player, Voice voice) {
@@ -101,9 +109,18 @@ public final class UiChannel {
         switch (m.type()) {
             case UiProtocol.HELLO -> {
                 GREETED.add(player.getUUID());
+                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
+                else COMPOSES.remove(player.getUUID());
                 send(player, welcome(player, voice));
             }
-            case UiProtocol.ASK -> send(player, UiProtocol.askResult(AskBridge.ask(player, UiProtocol.askText(m))));
+            case UiProtocol.ASK -> {
+                // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).
+                if (UiProtocol.VIA_BOX.equals(m.string("via"))) {
+                    send(player, UiProtocol.askResult(ua.zentix.almighty.feed.LongText.submit(player, m.string("text")), UiProtocol.VIA_BOX));
+                } else {
+                    send(player, UiProtocol.askResult(AskBridge.ask(player, UiProtocol.askText(m))));
+                }
+            }
             case UiProtocol.VOICE_TOKEN -> {
                 long n = UiProtocol.utterance(m);
                 if (voice == null) send(player, UiProtocol.tokenRefused(n, "unavailable"));

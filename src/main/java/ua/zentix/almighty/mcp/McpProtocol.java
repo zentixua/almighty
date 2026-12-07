@@ -1,7 +1,5 @@
 package ua.zentix.almighty.mcp;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -39,7 +37,6 @@ public final class McpProtocol {
     static final String META_SERVER = "io.modelcontextprotocol/serverInfo";
     static final int PARSE_ERROR = -32700, INVALID_REQUEST = -32600, METHOD_NOT_FOUND = -32601, INVALID_PARAMS = -32602,
             INTERNAL = -32603, HEADER_MISMATCH = -32020, UNSUPPORTED_VERSION = -32022;
-    private static final Gson PRETTY = new GsonBuilder().disableHtmlEscaping().setPrettyPrinting().create();
 
     private McpProtocol() {}
 
@@ -213,7 +210,8 @@ public final class McpProtocol {
 
     /**
      * A bridge result as MCP content: a one-line plain summary first where {@link Brief} has one, then the result as
-     * JSON text (unchanged, so agents keep reading its fields). An image result gives the PNG as image content and
+     * compact JSON text (its fields unchanged, so agents keep reading them), within its tool's budget
+     * ({@link ResultBudget}: a cut is said, with the call that reads the rest). An image result gives the PNG as image content and
      * the rest as text, so clients without vision still read the legend; with {@code images} off, only the text, with
      * a note.
      * <p>
@@ -238,9 +236,13 @@ public final class McpProtocol {
             }
             rest = copy;
         }
-        String brief = rest == null ? null : Brief.of(method, rest);
+        if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
+        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest);
+        // The summary of what is shown: after a cut, its cursor and counts are the kept ones.
+        String brief = rest.isJsonNull() ? null : Brief.of(method, fitted.result());
         if (brief != null) content.add(text(brief));
-        content.add(text(PRETTY.toJson(rest)));
+        content.add(text(fitted.json()));
+        if (fitted.note() != null) content.add(text(fitted.note()));
         JsonObject out = new JsonObject();
         out.add("content", content);
         return out;
@@ -252,7 +254,7 @@ public final class McpProtocol {
      */
     static String errorText(RpcException e) {
         String out = e.code() + ": " + e.getMessage();
-        if (e.details() != null && !e.details().isEmpty()) out += "\n" + PRETTY.toJson(e.details());
+        if (e.details() != null && !e.details().isEmpty()) out += "\n" + ResultBudget.GSON.toJson(e.details());
         return out;
     }
 
@@ -265,7 +267,7 @@ public final class McpProtocol {
         state.addProperty("state", "pending");
         JsonArray content = new JsonArray();
         content.add(text(e.getMessage() + " Not done yet: it runs if they allow it; do not repeat the call or ask them again in chat."));
-        content.add(text(PRETTY.toJson(state)));
+        content.add(text(ResultBudget.GSON.toJson(state)));
         JsonObject r = new JsonObject();
         r.add("content", content);
         r.addProperty("isError", false);

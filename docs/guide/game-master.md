@@ -11,7 +11,9 @@ instead ([below](#without-the-host-keep-an-agent-running)).
 ## How players reach the game master
 
 - **`/gm <text>`** is a private message to the game master. The player sees it echoed as "You → Almighty: <text>" (in their game language); other
-  players and operators do not see it, and the game master can answer that player alone.
+  players and operators do not see it, and the game master can answer that player alone. **`/gm`** alone opens a box
+  for a long message (up to 2000 characters, line breaks kept): a game dialog on 26.x, the optional client's window on
+  1.21.1.
 - **Its name in public chat** addresses it too, even with stretched letters or, for names in `typo_names`, one typo:
   "almighty" and "алмайти" by default, or the `names` and `display_name` of an `[agents.<name>]` table in
   `policy.toml`.

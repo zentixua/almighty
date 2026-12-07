@@ -122,7 +122,7 @@ public final class RightsCompiler {
             // and the players it concerns see the lift with its source. Not on a profile where nobody below the owner acts.
             else if (!profile.roles().isEmpty()) rows.add(Row.allow(new Below(Role.OWNER), ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE, source));
             for (var e : profile.limits().entrySet()) {
-                boolean isLive = e.getKey().startsWith("live_mobs");
+                boolean isLive = e.getKey().startsWith("live_");
                 rows.add(new Row(new Below(Role.OWNER), "*", new RightsTable.Anywhere(),
                         new HowMuch(isLive ? "live" : "rate", e.getKey(), e.getValue(), isLive ? 0 : TEN_MIN), null, null,
                         "profile limits", 0, false));

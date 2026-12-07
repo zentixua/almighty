@@ -56,7 +56,7 @@ public final class Profiles {
     public static final List<String> KINDS = ua.zentix.almighty.policy.effect.Kinds.PROFILE;
     /** Roles, lowest first (the ladder of {@link Role}). */
     static final List<String> ROLES = List.of("guest", "member", "builder", "admin", "owner");
-    static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area");
+    static final List<String> LIMITS = List.of("explosives", "explosive_size", "blocks", "summons", "live_mobs", "live_mobs_area", "live_scripts");
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,40}");
     private static final Pattern UUID_TEXT = Pattern.compile("(?i)[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}");
     private static final Set<String> KEYS = Set.of("version", "description", "above_rights", "owner_decides_unrestorable", "norms_example",

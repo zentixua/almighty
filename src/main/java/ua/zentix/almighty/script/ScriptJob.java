@@ -1,0 +1,227 @@
+package ua.zentix.almighty.script;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Dispatch;
+import ua.zentix.almighty.work.Budget;
+import ua.zentix.almighty.work.Job;
+
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
+
+/**
+ * A {@code script} call as a job (P2, 06.12 review): the script runs on its own thread ({@link ScriptWorkers}), and this
+ * job is its handle on the server thread. It waits for a free slot, shows progress ({@code calls}, {@code output} so
+ * far) in {@code job}, holds its change open while the script runs (so the calls the script makes join it and one
+ * undo reverts them all), and ends with the script's result. Cancel, a scope stop and its {@code timeout_s} stop the
+ * script; a pause holds it before its next call. The server thread never runs the script's own code, so the world
+ * never waits for it; only its calls and {@code gm.sync} blocks run there, each within the tick budget or its cap.
+ */
+public final class ScriptJob extends Job {
+    private static final Logger LOG = LogUtils.getLogger();
+
+    private final GmServer gm;
+    private final Scripts.Compiled compiled;
+    private final Map<String, Object> vars;
+    /** Who the script's calls run as: the {@code script} call's caller, or the owner for an approved script. */
+    private final Caller calls;
+    private final long timeoutNanos;
+    private final Scripts.Output output = new Scripts.Output();
+    final ScriptCalls api;
+
+    /** Its thread once started (server thread writes it; {@link ScriptWorkers#start}). */
+    volatile ScriptWorkers.Worker worker;
+    private volatile long started;
+    private volatile Scripts.Result result;
+    private volatile JsonElement value;
+    private volatile boolean held;
+    private volatile boolean timedOut;
+    private final AtomicLong count = new AtomicLong();
+    /** The longest {@code gm.sync} block, ns (server thread). */
+    private long syncMaxNanos;
+    /** The script's own hold on its change, released once when its thread ends or is abandoned. */
+    private Journal.Change change;
+    private final AtomicBoolean changeReleased = new AtomicBoolean();
+
+    /**
+     * {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
+     * {@code timeoutSeconds}: a stop after this long (0: none).
+     */
+    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, boolean owner, long syncMs, int timeoutSeconds) {
+        super("script");
+        this.gm = gm;
+        this.compiled = compiled;
+        this.vars = vars;
+        this.calls = calls;
+        this.timeoutNanos = timeoutSeconds * 1_000_000_000L;
+        this.api = new ScriptCalls(gm, calls, this, owner, syncMs, data -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("script", true);
+            d.addProperty("job", id());
+            d.add("data", data);
+            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", d));
+        });
+    }
+
+    @Override
+    public boolean effects() {
+        // Its calls change the world: a pause of its agent or scope holds it (held), and it continues the call's change.
+        return true;
+    }
+
+    @Override
+    protected void step(Budget budget) {
+        if (worker == null) {
+            // Its change: the calls the script makes join it ({@code Dispatch.Around}), held open while its thread lives.
+            Journal.Change c = Journal.current();
+            if (c != null) {
+                c.joinsCalls = true;
+                change = c.retain();
+            }
+            if (!gm.scriptWorkers().start(this, this::body)) {
+                // Every slot taken: wait (WAITING) and try again next tick.
+                if (change != null) change.release();
+                change = null;
+                return;
+            }
+            started = System.nanoTime();
+            running();
+            return;
+        }
+        Scripts.Result r = result;
+        if (r != null) {
+            if (timedOut) fail("Script ran past its timeout_s of " + timeoutNanos / 1_000_000_000L + " s and was stopped; what it did up to then stays");
+            else if (r.ok()) finish();
+            else fail(r.message());
+            return;
+        }
+        if (timeoutNanos > 0 && !timedOut && System.nanoTime() - started > timeoutNanos) {
+            timedOut = true;
+            stopWorker();
+        }
+    }
+
+    /** The script's own thread: run it as its caller, recording into its change; then close its classes. */
+    private void body() {
+        try {
+            Scripts.Result r = Dispatch.as(calls, () -> Journal.with(change, () -> {
+                Map<String, Object> all = new java.util.HashMap<>(vars);
+                all.put("gm", api);
+                return Scripts.run(compiled, all, 0, output);
+            }));
+            try {
+                value = r.ok() ? Json.from(r.value()) : null;
+            } catch (RuntimeException e) {
+                r = new Scripts.Result(null, e, "its value cannot be read as data: " + e, 0, r.output(), r.nanos());
+            }
+            result = r;
+        } catch (RuntimeException | Error e) {
+            result = new Scripts.Result(null, e, e.toString(), 0, output.toString(), 0);
+            if (e instanceof VirtualMachineError v && !(v instanceof StackOverflowError)) throw e;
+        } finally {
+            compiled.close();
+            gm.server().execute(this::releaseChange);
+        }
+    }
+
+    /** Release the script's own hold on its change, once (server thread). */
+    private void releaseChange() {
+        if (change != null && changeReleased.compareAndSet(false, true)) change.release();
+    }
+
+    private void stopWorker() {
+        ScriptWorkers.Worker w = worker;
+        if (w != null) w.workers.stop(w);
+    }
+
+    @Override
+    protected void held(boolean held) {
+        this.held = held;
+    }
+
+    /**
+     * Before each call and after a sleep (the script's thread): a stopped script ends here; a held one (a pause of its
+     * agent or scope) waits until it is resumed.
+     */
+    void ready() {
+        ScriptWorkers.Worker w = worker;
+        while (true) {
+            if (w != null && w.stopped) throw new ScriptCalls.Stopped();
+            if (!held) return;
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ScriptCalls.Stopped();
+            }
+        }
+    }
+
+    void called() {
+        count.incrementAndGet();
+    }
+
+    /**
+     * A {@code gm.sync} block took {@code nanos} on the server thread. Past its cap by more than 50 ms it held the tick
+     * in a Java call the deadline cannot stop (06.12 session B2): said on the {@code server} stream, naming who ran it.
+     */
+    void synced(long nanos) {
+        syncMaxNanos = Math.max(syncMaxNanos, nanos);
+        long ms = Math.round(nanos / 1e6);
+        if (ms <= compiled.timeoutMs() + 50) return;
+        LOG.warn("Almighty: a gm.sync block of script job {} held the server thread {} ms against its {} ms cap", id(), ms, compiled.timeoutMs());
+        JsonObject d = new JsonObject();
+        d.addProperty("ms", ms);
+        d.addProperty("cap_ms", compiled.timeoutMs());
+        d.addProperty("job", id());
+        d.addProperty("by", calls.mind() != null ? "mind:" + calls.mind() : agent());
+        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("script_overrun", d));
+    }
+
+    /** Its thread did not stop in time ({@link ScriptWorkers#tick}): its change closes now. Server thread. */
+    void abandoned() {
+        releaseChange();
+    }
+
+    @Override
+    protected void release() {
+        // Any end: a cancel or scope stop tells a still-running script to stop (it ends at its next check or call).
+        if (worker == null) compiled.close();
+        else if (result == null) stopWorker();
+    }
+
+    @Override
+    protected void details(JsonObject out) {
+        Scripts.Result r = result;
+        out.addProperty("calls", count.get());
+        // The change its calls joined, also once it ended: undo {change} (or undo {job}) reverts what the script did.
+        if (!out.has("change") && changeId() > 0) out.addProperty("change", changeId());
+        if (r != null) {
+            out.addProperty("ok", r.ok() && !timedOut);
+            if (r.ok() && value != null) out.add("value", value);
+            if (r.line() > 0) out.addProperty("line", r.line());
+            if (!r.output().isEmpty()) out.addProperty("output", r.output());
+            out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
+        } else {
+            String text = output.toString();
+            if (!text.isEmpty()) out.addProperty("output", text);
+            if (worker != null) out.addProperty("ms", Math.round((System.nanoTime() - started) / 1e4) / 100.0);
+            ScriptWorkers.Worker w = worker;
+            if (w != null && w.abandoned) out.addProperty("abandoned", "its thread did not stop and was given up; it keeps a script slot until its Java call returns");
+            if (worker == null && !state().finished()) out.addProperty("waiting", "every script slot (scripts.threads) is in use");
+        }
+        if (syncMaxNanos > 0) out.addProperty("sync_ms_max", Math.round(syncMaxNanos / 1e4) / 100.0);
+        Journal.Change c = change;
+        if (c != null && c.heldOff() != null) {
+            // G13: a command inside another request's hold did not run: said busy, naming the holder.
+            out.addProperty("busy", c.heldOff() + ". Tell your player whose work is there and choose another place, or ask"
+                    + " again after it is free; what the script did elsewhere stays (undo {change: " + c.id + "}).");
+        }
+    }
+}

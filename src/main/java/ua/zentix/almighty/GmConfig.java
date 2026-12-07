@@ -39,6 +39,7 @@ public final class GmConfig {
     public static final Setting<String> FEED_DEFAULT_AGENT;
     public static final Setting<Integer> FEED_AWAY_SECONDS;
     public static final Setting<Boolean> SCRIPTS_ENABLED;
+    public static final Setting<Integer> SCRIPTS_THREADS;
     /** The game master's name when policy.toml gives the default agent no {@code display_name} (E7.3). */
     public static final String DEFAULT_NAME = "Almighty";
     public static final Setting<Boolean> RESTART_SUPERVISED;
@@ -133,6 +134,9 @@ public final class GmConfig {
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
+        SCRIPTS_THREADS = b.integer("threads", 2, 1, 16, "How many game master scripts run at once, each on its own thread, never the server's (as",
+                        "CC:Tweaked's computer_threads). More wait for a free one. A script stuck in a Java call after its stop keeps its",
+                        "thread until the call returns.");
         b.section("restart");
         RESTART_SUPERVISED = b.bool("supervised", false, "Whether something starts this server again after it stops: a start script that loops, a systemd unit",
                         "with Restart=, a Docker restart policy or a panel (E6.1). The server cannot see that from inside. true: an owner's",

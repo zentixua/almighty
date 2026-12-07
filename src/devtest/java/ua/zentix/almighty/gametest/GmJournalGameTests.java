@@ -151,51 +151,61 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * A script's commands are recorded, each at the command, and undone; its own Java write is not (undo reverts what the
-     * GM's own operations recorded): the result and the index say the change is partial, and that block stays.
+     * P2 (06.12 review): the calls a script makes (gm.command, gm.call) join the script's one change and are undone with
+     * it; what the owner's gm.sync block writes directly is not recorded (undo reverts what the GM's own operations
+     * recorded): the result and the index say the change is partial, and that block stays.
      */
-    @GameTest(template = "floor", batch = "gm_journal_2", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_journal_2", timeoutTicks = 400)
     public static void scriptWritesAreRecorded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
-        JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
-                        + "gm.level(\\\"minecraft:overworld\\\").setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()); 1\"}",
-                q.getX(), q.getY(), q.getZ(), p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
-        check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK) && h.getLevel().getBlockState(q).is(Blocks.GOLD_BLOCK),
-                "script ran: " + r);
-        check(r.has("undo_partial") && r.get("undo_partial").getAsString().contains("script"), "the result says its own edits are not undone: " + r);
-        long id = newest(gm);
-        JsonObject d = gm.journal().describe(id);
-        check(d.get("method").getAsString().equals("script") && d.get("positions").getAsLong() == 1 && d.has("script"),
-                "only the command's write is recorded, and the change says why it is partial: " + d);
-        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5)), s = h.absolutePos(new BlockPos(7, 2, 5));
+        var f = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
+                        + "gm.call('command', [commands: ['setblock %d %d %d minecraft:stone']]); "
+                        + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\"}",
+                q.getX(), q.getY(), q.getZ(), s.getX(), s.getY(), s.getZ(), p.getX(), p.getY(), p.getZ()));
+        long[] undone = {0};
         h.succeedWhen(() -> {
-            check(h.getLevel().getBlockState(q).isAir(), "the command's write reverted");
-            check(h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK), "the script's own write stays");
+            check(f.isDone(), "the script is still running");
+            JsonObject r = f.join().getAsJsonObject();
+            if (undone[0] == 0) {
+                check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK) && h.getLevel().getBlockState(q).is(Blocks.GOLD_BLOCK)
+                        && h.getLevel().getBlockState(s).is(Blocks.STONE), "script ran: " + r);
+                check(r.has("undo_partial") && r.get("undo_partial").getAsString().contains("script"), "the result says its own edits are not undone: " + r);
+                long id = newest(gm);
+                JsonObject d = gm.journal().describe(id);
+                check(d.get("method").getAsString().equals("script") && d.get("positions").getAsLong() == 2 && d.has("script"),
+                        "both calls' writes are in the script's one change, which says why it is partial: " + d);
+                undone[0] = id;
+                try {
+                    gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+                } catch (ua.zentix.almighty.bridge.RpcException e) {
+                    throw new GameTestAssertException("undo: " + e.getMessage());
+                }
+            }
+            check(h.getLevel().getBlockState(q).isAir() && h.getLevel().getBlockState(s).isAir(), "the calls' writes reverted");
+            check(h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK), "the sync block's own write stays");
             h.getLevel().setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
         });
     }
 
     /**
-     * G51: a script's {@code gm.command} that changes a global setting (here the time) is not recorded by the lane, so
-     * its change is marked unrecorded: the call's result and the index say so; a script writing blocks alone is not.
+     * G51 under P2: a script's command that changes a global setting (here the time) is a command call like any other,
+     * so the global lane records it: its change is not marked unrecorded, nor is a script writing blocks alone.
      */
-    @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 200)
-    public static void aScriptsGlobalSettingLeavesItsChangePartial(GameTestHelper h) throws Exception {
+    @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 400)
+    public static void aScriptsGlobalSettingIsRecordedByTheLane(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5));
-        JsonObject whole = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); 1\"}",
-                q.getX(), q.getY(), q.getZ())).join().getAsJsonObject();
-        check(h.getLevel().getBlockState(q).is(Blocks.STONE), "blocks alone: " + whole);
-        check(!gm.journal().describe(newest(gm)).has("unrecorded"), "blocks alone: no unrecorded mark (only the script's own mark)");
-        JsonObject r = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set noon'); 1\"}",
-                p.getX(), p.getY(), p.getZ())).join().getAsJsonObject();
-        check(h.getLevel().getBlockState(p).is(Blocks.STONE), "script ran: " + r);
-        check("partial".equals(r.has("undo") ? r.get("undo").getAsString() : null) && r.has("undo_partial")
-                && r.get("undo_partial").getAsString().contains("global setting"), "the result says undo is partial and why: " + r);
-        JsonObject d = gm.journal().describe(newest(gm));
-        check(d.get("method").getAsString().equals("script") && d.has("unrecorded"), "the change is marked unrecorded: " + d);
-        h.succeed();
+        BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));
+        var f = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set noon'); 1\"}",
+                p.getX(), p.getY(), p.getZ()));
+        h.succeedWhen(() -> {
+            check(f.isDone(), "the script is still running");
+            JsonObject r = f.join().getAsJsonObject();
+            check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.STONE), "script ran: " + r);
+            check(!r.has("undo_partial"), "the result says nothing is lost to undo: " + r);
+            JsonObject d = gm.journal().describe(newest(gm));
+            check(d.get("method").getAsString().equals("script") && !d.has("unrecorded") && !d.has("script"), "the change is whole: " + d);
+        });
     }
 
     /**

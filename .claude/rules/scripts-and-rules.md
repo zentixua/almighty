@@ -13,6 +13,11 @@ Details: [scripts-and-rules.md](../../docs/architecture/scripts-and-rules.md).
 
 ## Pitfalls
 
+- A `script` call runs on its own thread (`ScriptWorkers`), never the server's; its world access is `gm.call` through
+  `Dispatch.invoke` (rights, budget, journal) and the owner's `gm.sync` blocks. Never hand it a game object or the
+  rules' `state` map: off the server thread that is a data race on the world. Rule scripts stay on the server thread
+  (they decide `cancel` inside the event). Never `join` a script's future on the server thread: its job starts in a
+  later tick (GameTests wait with `succeedWhen`).
 - Groovy 4 ships as a nested jar (`jarJar`; dedicated NeoForge servers load it into the game layer, exposing game
   and mod classes). Gradle runs use `additionalRuntimeClasspath` (nested jars are not read there). Each script has
   its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.

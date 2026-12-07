@@ -1,0 +1,188 @@
+package ua.zentix.almighty.script;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import groovy.lang.Closure;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
+
+/**
+ * The {@code gm} variable of a {@code script} call (P2, 06.12 review), which runs on its own thread ({@link ScriptWorkers}).
+ * Its world access is the bridge's methods: {@link #call} goes through {@code Dispatch.invoke} as the script's caller,
+ * so each call meets the gate, deny list, pause and audit, runs on the server thread within the per-tick budget
+ * ({@code GmServer.onMain}, {@code work.ms_per_tick}) and records into the script's change, so one undo reverts what the
+ * script did. Values in and out are plain data (maps, lists, strings, numbers), never game objects. Prior art:
+ * CC:Tweaked, whose Lua reaches the world only through API functions marshalled to the main thread.
+ *
+ * <p>Game objects are reached only inside {@link #sync}: the owner's code, run on the server thread under a cap in
+ * milliseconds, its value converted to plain data before it leaves.
+ */
+public final class ScriptCalls {
+    /** A refused or failed call: the method's status, code and message, which a script may catch. */
+    public static final class CallError extends RuntimeException {
+        public final int status;
+        public final String code;
+        public final Object details;
+
+        CallError(String method, RpcException e) {
+            super(method + " (" + e.status() + " " + e.code() + "): " + e.getMessage());
+            this.status = e.status();
+            this.code = e.code();
+            this.details = Json.toJava(e.details());
+        }
+
+        CallError(String message) {
+            super(message);
+            this.status = 500;
+            this.code = "error";
+            this.details = Map.of();
+        }
+    }
+
+    /** A {@code gm.sync} block ran past its cap and was interrupted. */
+    static final class SyncOverrun extends RuntimeException {
+        SyncOverrun(long ms) {
+            super("a gm.sync block ran past its " + ms + " ms cap and was interrupted; what it did up to then stays."
+                    + " Keep sync blocks short: read or change a little, then return plain data");
+        }
+    }
+
+    /** The script was stopped (cancel, scope stop, its timeout): its next call ends it. */
+    static final class Stopped extends RuntimeException {
+        Stopped() {
+            super("the script was stopped");
+        }
+    }
+
+    private final GmServer gm;
+    private final Caller caller;
+    private final ScriptJob job;
+    /** Whether {@link #sync} is allowed: the owner's code (an owner's call, the console, an approved script). */
+    private final boolean owner;
+    private final long syncMs;
+    private final Consumer<JsonElement> emit;
+
+    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, boolean owner, long syncMs, Consumer<JsonElement> emit) {
+        this.gm = gm;
+        this.caller = caller;
+        this.job = job;
+        this.owner = owner;
+        this.syncMs = syncMs;
+        this.emit = emit;
+    }
+
+    /**
+     * Call a bridge method as the script's caller: {@code gm.call('blocks', [from: [0, 60, 0], to: [4, 64, 4]])}. The
+     * result as plain data; a refusal or error throws {@link CallError} (status, code, details).
+     */
+    public Object call(String method, Map<String, ?> params) {
+        offServerThread("gm.call");
+        if (method == null || method.equals("script")) throw new CallError("a script does not start scripts: loop inside this one");
+        job.ready();
+        JsonElement p = Json.from(params == null ? Map.of() : params);
+        if (!p.isJsonObject()) throw new CallError(method + ": parameters are a map");
+        job.called();
+        try {
+            return Json.toJava(gm.dispatch().invoke(caller, method, p.getAsJsonObject()).get());
+        } catch (RpcException e) {
+            throw new CallError(method, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Stopped();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e.getCause();
+            if (cause instanceof RpcException r) throw new CallError(method, r);
+            throw new CallError(method + ": " + cause);
+        }
+    }
+
+    public Object call(String method) {
+        return call(method, Map.of());
+    }
+
+    /** Commands as the script's caller, like the {@code command} method: each line's result ({@code ok}, {@code output}). */
+    public Object command(String... commands) {
+        return command(Arrays.asList(commands));
+    }
+
+    public Object command(List<String> commands) {
+        Map<String, Object> p = new LinkedHashMap<>();
+        p.put("commands", commands);
+        return call("command", p);
+    }
+
+    /** Write an {@code emit} event on {@code game/emit} with this data. */
+    public void emit(Object data) {
+        emit.accept(Json.from(data));
+    }
+
+    /** Wait {@code ms} milliseconds on the script's own thread (never the server's); a stop ends the wait. */
+    public void sleep(long ms) {
+        offServerThread("gm.sleep");
+        job.ready();
+        try {
+            Thread.sleep(Math.max(0, ms));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Stopped();
+        }
+        job.ready();
+    }
+
+    /**
+     * Run {@code block} on the server thread with the game's objects: {@code gm.sync { server -> ... }} or
+     * {@code gm.sync { server, g -> g.player('Alex').health }} ({@code g} is a rule's {@code gm}: player, level, bot,
+     * ship, commandAs). The owner's code only. Its Groovy code is interrupted past the script's {@code sync_ms}; a Java
+     * call it makes is not, so keep it short. What it changes directly is not journaled (its change says so). The value
+     * comes back as plain data: a game object never leaves the server thread.
+     */
+    public Object sync(Closure<?> block) {
+        offServerThread("gm.sync");
+        if (!owner) {
+            throw new CallError("gm.sync is the owner's: game objects are touched directly only by the owner's code; use gm.call('<method>', [...])");
+        }
+        job.ready();
+        job.called();
+        ScriptApi api = new ScriptApi(gm.server(), false, emit);
+        try {
+            return gm.onMain(() -> {
+                // What its own code edits is not recorded (its commands are, each at the command): the change is partial.
+                ua.zentix.almighty.audit.Journal.Change running = ua.zentix.almighty.audit.Journal.current();
+                if (running != null) running.scripted();
+                long start = System.nanoTime();
+                try {
+                    Object v = Scripts.within(syncMs, () -> block.getMaximumNumberOfParameters() >= 2
+                            ? block.call(gm.server(), api) : block.call(gm.server()));
+                    return Json.toJava(Json.from(v));
+                } finally {
+                    job.synced(System.nanoTime() - start);
+                }
+            }).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new Stopped();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof org.codehaus.groovy.runtime.InvokerInvocationException i && i.getCause() != null) cause = i.getCause();
+            if (cause instanceof java.util.concurrent.TimeoutException) throw new SyncOverrun(syncMs);
+            if (cause instanceof RpcException r) throw new CallError("gm.sync", r);
+            if (cause instanceof RuntimeException r) throw r;
+            if (cause instanceof Error err) throw err;
+            throw new CallError("gm.sync: " + cause);
+        }
+    }
+
+    private void offServerThread(String what) {
+        if (gm.server().isSameThread()) {
+            throw new CallError(what + " inside gm.sync would wait on the server thread itself: call it outside the block");
+        }
+    }
+}

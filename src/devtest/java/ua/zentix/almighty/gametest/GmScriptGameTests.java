@@ -48,12 +48,18 @@ import static ua.zentix.almighty.gametest.GmGameTests.now;
 public final class GmScriptGameTests {
     private GmScriptGameTests() {}
 
-    private static JsonObject script(GameTestHelper h, String code, JsonObject args, int timeoutMs) {
-        JsonObject p = new JsonObject();
+    /** Start a script (it runs on its own thread: its answer comes in a later tick). */
+    private static java.util.concurrent.CompletableFuture<JsonElement> script(GameTestHelper h, String code, JsonObject args, String more) {
+        JsonObject p = more == null ? new JsonObject() : com.google.gson.JsonParser.parseString(more).getAsJsonObject();
         p.addProperty("code", code);
         if (args != null) p.add("args", args);
-        if (timeoutMs > 0) p.addProperty("timeout_ms", timeoutMs);
-        return now(call(h, "script", p)).getAsJsonObject();
+        return call(h, "script", p);
+    }
+
+    /** A script's answer, once it came. */
+    private static JsonObject answer(java.util.concurrent.CompletableFuture<JsonElement> f) {
+        check(f.isDone(), "the script has not answered yet");
+        return f.join().getAsJsonObject();
     }
 
     private static JsonObject rule(GameTestHelper h, String event, String name, String script, Object... more) {
@@ -127,12 +133,13 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * Scripts access the world: set and read a block, capture {@code println} output, return JSON (position
-     * {@code [x, y, z]}, block string); {@code state} persists across scripts; {@code gm.command} and {@code gm.emit}.
-     * Errors return {@code ok: false} with a line number, parse errors include text, and a deadline aborts an infinite
-     * loop. Unicode script values below exercise output and event serialization.
+     * P2 (06.12 review): a script runs on its own thread and reaches the world through bridge methods (gm.command,
+     * gm.call) and the owner's gm.sync block, whose value comes back as plain data (position {@code [x, y, z]}, block
+     * string); {@code println} output and {@code gm.emit}. Errors return {@code ok: false} with a line number; parse
+     * errors include text; a game class named outside gm.sync is refused before it runs; a refused call is an error the
+     * script may catch. Unicode values exercise output and event serialization.
      */
-    @GameTest(template = "floor", batch = "gm_script", skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_script", timeoutTicks = 400, skyAccess = true)
     public static void scriptsReachTheGame(GameTestHelper h) {
         GmServer gm = gm(h);
         long after = feedEnd(gm);
@@ -141,36 +148,137 @@ public final class GmScriptGameTests {
         args.addProperty("x", p.getX());
         args.addProperty("y", p.getY());
         args.addProperty("z", p.getZ());
-        JsonObject r = script(h, """
-                def p = new BlockPos(args.x, args.y, args.z)
-                server.overworld().setBlock(p, Blocks.GOLD_BLOCK.defaultBlockState(), 3)
+        var main = script(h, """
+                def placed = gm.sync { server ->
+                    def p = new BlockPos(args.x, args.y, args.z)
+                    server.overworld().setBlock(p, Blocks.GOLD_BLOCK.defaultBlockState(), 3)
+                    [pos: p, block: server.overworld().getBlockState(p)]
+                }
                 println "поставил"
-                gm.emit([hello: 'мир', at: p])
-                [pos: p, block: server.overworld().getBlockState(p), n: 5, time: gm.command('time query daytime')[0].ok]
-                """, args, 0);
-        check(r.get("ok").getAsBoolean(), "script: " + r);
-        JsonObject value = r.getAsJsonObject("value");
-        check(value.get("pos").toString().equals("[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]"), "position: " + value);
-        check(value.get("block").getAsString().equals("minecraft:gold_block") && value.get("n").getAsInt() == 5, "value: " + value);
-        check(value.get("time").getAsBoolean(), "gm.command: " + value);
-        check(r.get("output").getAsString().contains("поставил"), "output: " + r);
-        h.assertBlockPresent(Blocks.GOLD_BLOCK, new BlockPos(3, 2, 3));
-        JsonObject emit = find(gm, after, "emit", e -> e.has("script"));
-        check(emit != null && emit.getAsJsonObject("data").get("hello").getAsString().equals("мир"), "gm.emit: " + emit);
-
-        String count = "state.gmScriptTest = (state.gmScriptTest ?: 0) + 1";
-        check(script(h, count, null, 0).get("value").getAsInt() == 1, "state: first run");
-        check(script(h, count, null, 0).get("value").getAsInt() == 2, "state does not persist across scripts");
-
-        JsonObject npe = script(h, "def x = null\nx.foo()", null, 0);
-        check(!npe.get("ok").getAsBoolean() && npe.get("line").getAsInt() == 2 && npe.get("error").getAsString().contains("NullPointerException"),
-                "error: " + npe);
-        JsonObject parse = script(h, "def (", null, 0);
+                gm.emit([hello: 'мир', at: placed.pos])
+                def refused = null
+                try { gm.call('no.such.method', [:]) } catch (e) { refused = e.code }
+                [pos: placed.pos, block: placed.block, n: 5, time: gm.command('time query daytime')[0].ok, refused: refused]
+                """, args, null);
+        var npe = script(h, "def x = null\nx.foo()", null, null);
+        JsonObject parse = answer(script(h, "def (", null, null));
         check(!parse.get("ok").getAsBoolean() && parse.get("error").getAsString().startsWith("Script failed to compile"), "parse: " + parse);
-        JsonObject loop = script(h, "while (true) {}", null, 50);
-        check(!loop.get("ok").getAsBoolean() && loop.get("error").getAsString().contains("interrupted") && loop.get("ms").getAsDouble() >= 50,
-                "deadline: " + loop);
-        h.succeed();
+        // Refused before it runs, read from the parse (the deny list at the choke point; the compile checks it again).
+        JsonObject outside = new JsonObject();
+        outside.addProperty("code", "def s = Blocks.STONE\ngm.sync { server -> Blocks.DIRT }");
+        check(rejected(h, "script", outside).contains("gm.sync"), "a game class outside gm.sync is refused");
+        JsonObject inside = new JsonObject();
+        inside.addProperty("code", "gm.sync { server -> Blocks.DIRT }");
+        check(ua.zentix.almighty.policy.DenyList.reason("script", inside) == null, "inside gm.sync it is allowed");
+        h.succeedWhen(() -> {
+            JsonObject r = answer(main);
+            check(r.get("ok").getAsBoolean(), "script: " + r);
+            JsonObject value = r.getAsJsonObject("value");
+            check(value.get("pos").toString().equals("[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]"), "position: " + value);
+            check(value.get("block").getAsString().equals("minecraft:gold_block") && value.get("n").getAsInt() == 5, "value: " + value);
+            check(value.get("time").getAsBoolean(), "gm.command: " + value);
+            check(value.get("refused").getAsString().equals("not_found"), "a refused call is catchable with its code: " + value);
+            check(r.get("output").getAsString().contains("поставил"), "output: " + r);
+            check(r.get("calls").getAsInt() == 3, "its calls are counted: " + r);
+            h.assertBlockPresent(Blocks.GOLD_BLOCK, new BlockPos(3, 2, 3));
+            JsonObject emit = find(gm, after, "emit", e -> e.has("script"));
+            check(emit != null && emit.getAsJsonObject("data").get("hello").getAsString().equals("мир"), "gm.emit: " + emit);
+            JsonObject e = answer(npe);
+            check(!e.get("ok").getAsBoolean() && e.get("line").getAsInt() == 2 && e.get("error").getAsString().contains("NullPointerException"),
+                    "error: " + e);
+        });
+    }
+
+    /**
+     * P2: the world never waits for a script. While one script spins on its own thread and another makes hundreds of
+     * world calls, the server keeps ticking, and the game master's time on the server thread stays within the tick
+     * budget ({@code work.ms_per_tick}) each tick, the calls included (a few ms of slack: one call may finish past it).
+     */
+    @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 2400, skyAccess = true)
+    public static void aLongScriptNeverRaisesATickAboveBudget(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
+        var spin = script(h, "long t = System.nanoTime(); while (System.nanoTime() - t < 2_000_000_000L) {}; 'spun'", null, null);
+        var calls = script(h, String.format(Locale.ROOT, """
+                for (int i = 0; i < 300; i++) gm.command("setblock %d %d %d " + (i %% 2 == 0 ? 'stone' : 'air'))
+                'called'
+                """, p.getX(), p.getY(), p.getZ()), null, null);
+        int start = h.getLevel().getServer().getTickCount();
+        long[] worst = {0};
+        h.succeedWhen(() -> {
+            worst[0] = Math.max(worst[0], gm.ticks().usedLastTickNanos());
+            check(spin.isDone() && calls.isDone(), "scripts still running");
+            JsonObject s = answer(spin), c = answer(calls);
+            check(s.get("ok").getAsBoolean() && c.get("ok").getAsBoolean() && c.get("calls").getAsInt() == 300, "scripts: " + s + ", " + c);
+            // Two seconds of spinning: the old model held the server thread all that time (no tick at all).
+            int ticked = h.getLevel().getServer().getTickCount() - start;
+            check(ticked >= 20, "the server ticked meanwhile: " + ticked + " ticks");
+            long slack = 5_000_000L;
+            check(worst[0] <= gm.ticks().budgetNanos() + slack, "the GM's time per tick stayed within its budget: worst "
+                    + worst[0] / 1e6 + " ms against " + gm.ticks().budgetNanos() / 1e6 + " ms");
+        });
+    }
+
+    /**
+     * P2: a stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
+     * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
+     */
+    @GameTest(template = "floor", batch = "gm_script_stop", timeoutTicks = 2400, skyAccess = true)
+    public static void stopAndTimeoutEndAScript(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var timed = script(h, "while (true) {}", null, "{\"timeout_s\": 1}");
+        JsonObject running = answer(script(h, "while (true) { gm.sleep(10) }", null, "{\"wait\": 0}"));
+        long id = running.get("id").getAsLong();
+        check(running.get("kind").getAsString().equals("script") && !running.has("ok"), "wait 0 answers the running job: " + running);
+        boolean[] cancelled = {false};
+        h.succeedWhen(() -> {
+            if (!cancelled[0]) {
+                check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "the script started");
+                JsonObject c = new JsonObject();
+                c.addProperty("id", id);
+                now(call(h, "cancel", c));
+                cancelled[0] = true;
+            }
+            JsonObject t = answer(timed);
+            check(!t.get("ok").getAsBoolean() && t.get("state").getAsString().equals("failed") && t.get("error").getAsString().contains("timeout_s"),
+                    "timed out: " + t);
+            check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.CANCELLED, "cancelled: " + gm.jobs().get(id).describe());
+            boolean alive = Thread.getAllStackTraces().keySet().stream().anyMatch(th -> th.getName().equals("Almighty script #" + id));
+            check(!alive, "the cancelled script's thread ended");
+        });
+    }
+
+    /**
+     * P2: undo reverts what a script did. Every world call of a script (commands, a fill, a summon) joins its one
+     * change, so the result is whole (no undo_partial), and {@code undo {job}} puts every block back and removes what it
+     * summoned.
+     */
+    @GameTest(template = "floor", batch = "gm_script_undo", timeoutTicks = 1200, skyAccess = true)
+    public static void undoRevertsAScriptsChanges(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), b = h.absolutePos(new BlockPos(4, 3, 4));
+        var f = script(h, String.format(Locale.ROOT, """
+                gm.command('fill %d %d %d %d %d %d minecraft:stone')
+                gm.call('command', [commands: ['setblock %d %d %d minecraft:gold_block']])
+                gm.command('summon minecraft:marker %d %d %d {Tags:["gm_script_undo"]}')
+                'done'
+                """, a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), a.getX(), a.getY(), a.getZ(),
+                b.getX(), b.getY(), b.getZ()), null, null);
+        java.util.concurrent.CompletableFuture<?>[] undo = {null};
+        h.succeedWhen(() -> {
+            JsonObject r = answer(f);
+            if (undo[0] == null) {
+                check(r.get("ok").getAsBoolean() && !r.has("undo_partial") && r.get("calls").getAsInt() == 3, "script: " + r);
+                check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(b).is(Blocks.STONE), "it wrote");
+                check(h.getLevel().getEntities(Gt.MARKER, e -> Mc.tags(e).contains("gm_script_undo")).size() == 1, "it summoned");
+                JsonObject u = new JsonObject();
+                u.addProperty("job", r.get("id").getAsLong());
+                u.addProperty("wait", 0);
+                undo[0] = call(h, "undo", u);
+            }
+            check(h.getLevel().getBlockState(a).isAir() && h.getLevel().getBlockState(b).isAir(), "every block went back");
+            check(h.getLevel().getEntities(Gt.MARKER, e -> Mc.tags(e).contains("gm_script_undo")).isEmpty(), "the summon was removed");
+        });
     }
 
     /**

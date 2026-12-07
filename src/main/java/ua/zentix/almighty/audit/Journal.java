@@ -325,13 +325,29 @@ public final class Journal {
             b[1][2] = Math.max(b[1][2], pos.getZ());
         }
 
-        /** A job continues this change: it ends when the call and every job of it have ended. */
-        public Change retain() {
+        /**
+         * The calls a script makes through {@code gm.call} join this change ({@code GmServer}'s {@code Dispatch.Around}):
+         * one change, one undo, for everything the script did (P2, 06.12 review).
+         */
+        public volatile boolean joinsCalls;
+
+        /**
+         * A job continues this change: it ends when the call and every job of it have ended. Synchronized: a script's
+         * worker thread joins its calls while the server thread releases others.
+         */
+        public synchronized Change retain() {
             refs++;
             return this;
         }
 
-        public void release() {
+        /** {@link #retain}, or null when the change has already ended (a script's call after its script was stopped). */
+        public synchronized Change tryRetain() {
+            if (closed) return null;
+            refs++;
+            return this;
+        }
+
+        public synchronized void release() {
             if (--refs > 0 || closed) return;
             closed = true;
             open.decrementAndGet();

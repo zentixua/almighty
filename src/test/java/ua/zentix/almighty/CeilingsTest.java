@@ -54,7 +54,7 @@ class CeilingsTest {
             Map.entry("act/Markup.MAX_TAG", INPUT + " (one tag)"),
             Map.entry("act/Markup.MAX_TAGS", INPUT + " (tags in one line)"),
             Map.entry("act/Markup.MAX_TEXT", INPUT + " (one line)"),
-            Map.entry("Api.MAX_SCRIPT_MS", TICK + " (one script's run)"),
+            Map.entry("Api.MAX_SYNC_MS", TICK + " (one gm.sync block on the server thread)"),
             Map.entry("Api.MAX_WAIT", TICK + " (seconds a call may wait for its job)"),
             Map.entry("audit/Affected.MAX", OUTPUT + " (changes a player's listing shows)"),
             Map.entry("audit/Affected.MAX_CHECKS", TICK + " (positions checked for one listing)"),

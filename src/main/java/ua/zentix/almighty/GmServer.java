@@ -58,8 +58,10 @@ public final class GmServer {
     /** The world's streams (C3): durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
     private final Jobs jobs;
+    /** The threads {@code script} calls run on, off the server thread (P2, 06.12 review). */
+    private final ua.zentix.almighty.script.ScriptWorkers scriptWorkers;
     private final Areas areas;
-    /** Shared by all scripts and rules until server shutdown (the {@code state} variable); server thread only. */
+    /** Shared by all rules until server shutdown (their {@code state} variable); server thread only. */
     private final Map<String, Object> state = new LinkedHashMap<>();
     private final Rules rules;
     /** What rules do in the world, checked as their creators. */
@@ -152,6 +154,8 @@ public final class GmServer {
         this.ticks = new Ticks(this, server);
         this.effectDecisions = new ua.zentix.almighty.policy.effect.EffectDecisions(this, server);
         this.jobs = new Jobs(streams, Ticks::jobNanos);
+        this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
+                d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
         jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
@@ -374,7 +378,13 @@ public final class GmServer {
         dispatch.around(new Dispatch.Around() {
             @Override
             public Object begin(ua.zentix.almighty.bridge.Caller caller, String method, JsonObject params) {
-                // A script holds the server thread while it runs: "on it" goes out before it starts (brief X5).
+                // A script's own calls (gm.call on its worker) join the script's change: one undo reverts all it did.
+                Journal.Change outer = Journal.current();
+                if (outer != null && outer.joinsCalls) {
+                    Journal.Change joined = outer.tryRetain();
+                    if (joined != null) return joined;
+                }
+                // A script may run a while: "on it" goes out before it starts (brief X5).
                 if (method.equals("script") && caller.requester() != null) {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
@@ -913,6 +923,7 @@ public final class GmServer {
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
         if (server.getTickCount() % 100 == 0) profile();
         ticks.runGmWork(jobs);
+        scriptWorkers.tick();
         areas.tick(server.getTickCount());
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
@@ -970,6 +981,7 @@ public final class GmServer {
         bots.stop();
         rules.stop();
         jobs.cancelAll();
+        scriptWorkers.stopAll();
         status.stop();
         closeRuleChanges(true);
         consistency.stop();
@@ -1076,6 +1088,10 @@ public final class GmServer {
                 grants.left(before.grantorId(), before.grantor(), before.grantee());
             }
         });
+    }
+
+    public ua.zentix.almighty.script.ScriptWorkers scriptWorkers() {
+        return scriptWorkers;
     }
 
     public Jobs jobs() {
@@ -1554,7 +1570,7 @@ public final class GmServer {
         return bridge;
     }
 
-    /** The {@code state} variable for scripts and rules. */
+    /** The {@code state} variable for rules. */
     public Map<String, Object> state() {
         return state;
     }

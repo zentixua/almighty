@@ -5,34 +5,45 @@ description: Groovy scripts and event rules in Almighty - what the script variab
 
 # Scripts and rules
 
-`script {code, args?, timeout_ms?}` runs Groovy on the server thread; everything in the game and in any mod is
-reachable (owner only). `script {name, args?}` runs a script the owner approved (`config/almighty/scripts/<name>.groovy`,
-builder and up). `rule {action: "add", on, when?, then? | script?}` reacts to a stream, a game event, a time or
-ticks, without you.
+`script {code, args?, wait?, timeout_s?}` runs Groovy on its own thread, never the server's: the world keeps ticking
+however long it runs (owner only by default). `script {name, args?}` runs a script the owner approved
+(`config/almighty/scripts/<name>.groovy`, builder and up). `rule {action: "add", on, when?, then? | script?}` reacts to
+a stream, a game event, a time or ticks, without you.
 
-## Variables
-`server` (MinecraftServer); `gm`: `gm.command('...')`, `gm.commandAs(entity, '...')`, `gm.emit(data)` (an `emit`
-event on `game/emit`), `gm.fields(event)`, `gm.player(name)`, `gm.level('minecraft:the_nether')`, `gm.bot(name).act(steps)`
-(a mod's own levers, where it has any, are in that mod's note); `state`, a map shared by scripts and rules until the server stops (lasting game state belongs in files); `args` in a
-script; `event` and `rule` in a rule. Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB,
-Component, BuiltInRegistries...). The returned value comes back as JSON; `println` goes to `output`.
+## A script's variables
+`gm`: `gm.call('<method>', [params])` calls any of your methods as you (checked against your rights, run within the
+server's tick budget, journaled) and returns its result as plain data; a refusal throws an error with `status` and
+`code` you may catch. `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+`gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers. The
+last value comes back as JSON; `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
+`job {id, wait}` shows its calls and output so far, `cancel {id}` stops it, `timeout_s` stops it by itself.
+
+Game objects (players, levels, a mod's state) only inside `gm.sync { server -> ... }` or `gm.sync { server, g -> ... }`,
+where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(steps)`, `ship(name)`, `commandAs(entity,
+'...')`, `fields(event)`, and a mod's own levers (its note): the owner's code only, run on the server thread for at most
+`sync_ms` (default 50), its value returned as data. A game class named outside it is refused before the script runs.
+Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
+
+Undo: everything a script's calls did is one change (`undo {job}`); what a `gm.sync` block changes directly is not
+recorded, so its undo is partial and says so. Many blocks belong in one `build` call, not a loop of setblocks.
+
+## A rule's variables
+`server` (MinecraftServer); `gm` as `g` above plus `gm.command('...')` and `gm.emit(data)`; `state`, a map shared by
+rules until the server stops (lasting game state belongs in files); `event` and `rule`.
 
 ## Rules that keep the server alive
 - Never hand a closure or script object to the game: no ticket types with comparators, no listeners on the event
   bus, no deferred tasks, no threads. The game would call them later without a time limit, and their errors crash
   the world tick. React to events with `rule`.
-- Never load chunks from a script (`level.getChunk`, own tickets): use `getChunkNow` and `area prepare` for a
-  distant place.
-- Never sleep or wait on the server thread; never exit the JVM or start processes.
-- Never read or write files from a script (`Files`, `File`, `NbtIo`, region files): the time limit cannot stop a
-  Java call, so the whole server freezes while it runs. Read the world with `view` or `blocks`, files with `file`, and
-  split long work into a job or a rule.
-- `timeout_ms` (up to 10000; 50 below owner, and a rule below owner has budget_ms at most 2.5) interrupts loops, never a Java call the script made (a run past it says `over_budget`); what was done stays. Its block writes are recorded in
-  the change journal (`build {undo_change}` reverts them), as are container edits, items it gives online players or
-  takes from them, and the entities it spawns. Not recorded: entities it kills, moves or rewrites and players' effects,
-  experience, game mode and place (they stay as they are after an undo), the
-  ender chest and global settings its commands set (time, weather, game rules, the border); a mod's container edit
-  makes the undo partial. Large block changes belong in `build`.
+- Never load chunks (`level.getChunk`, own tickets): use `getChunkNow` and `area prepare` for a distant place.
+- Never sleep on the server thread (in a rule or a `gm.sync` block); never exit the JVM or start processes.
+- Never read or write files from a script or rule (`Files`, `File`, `NbtIo`, region files): read the world with `view`
+  or `blocks`, files with `file`.
+- A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
+  in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
+  change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
+  players, entities spawned. Not recorded: entities killed, moved or rewritten and players' effects, experience, game
+  mode and place, the ender chest; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the

@@ -270,14 +270,11 @@ public final class GmSafetyGameTests {
     }
 
     /** A script's own {@code gm.command} meets the same list at run time; the accident guard refuses at compile time. */
-    @GameTest(template = "floor", batch = "gm_safety")
+    @GameTest(template = "floor", batch = "gm_safety", timeoutTicks = 400)
     public static void scriptsMeetTheDenyList(GameTestHelper h) {
         GmServer gm = gm(h);
         // Built at run time, so the choke point's source check cannot see it: only the run-time check can refuse it.
-        JsonObject r = GmGameTests.now(call(gm, "script", params("{\"code\":\"gm.command(['save', 'off'].join('-'))\"}")))
-                .getAsJsonObject();
-        check(!r.get("ok").getAsBoolean() && r.get("error").getAsString().contains("denied"), "run-time refusal: " + r);
-        check(!h.getLevel().noSave, "save-off did not run");
+        var f = call(gm, "script", params("{\"code\":\"gm.command(['save', 'off'].join('-'))\"}"));
         // The accident guard inside the compiler covers scripts that reach it without the bridge (rules loaded from a file).
         try {
             ua.zentix.almighty.script.Scripts.compile("guard", "level.getChunk(0, 0)", 100).close();
@@ -285,7 +282,12 @@ public final class GmSafetyGameTests {
         } catch (ua.zentix.almighty.script.Scripts.CompileError e) {
             check(e.getMessage().contains("denied"), e.getMessage());
         }
-        h.succeed();
+        h.succeedWhen(() -> {
+            check(f.isDone(), "the script has not answered yet");
+            JsonObject r = f.join().getAsJsonObject();
+            check(!r.get("ok").getAsBoolean() && r.get("error").getAsString().contains("denied"), "run-time refusal: " + r);
+            check(!h.getLevel().noSave, "save-off did not run");
+        });
     }
 
     /** A world call from a bridge thread is queued and runs on the server thread at tick end. */

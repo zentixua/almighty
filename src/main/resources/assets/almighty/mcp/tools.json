@@ -225,7 +225,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Run Groovy on the server thread, with the whole game and every mod reachable. Use it for what commands cannot express: reading game objects directly (a mod's state, all players' distances), or many related changes at once. Variables: server; gm (gm.command, gm.commandAs(entity, ...), gm.emit(data), gm.player(name), gm.level(dim), gm.bot(name); a mod's own levers in its note); args. Lasting game state belongs in file. Common game classes are imported. The last expression comes back as JSON, println as output; an error gives ok=false with the line. Three things can stall or crash the server, so a script never does them: loading chunks (prepare the place with area first), reading or writing files (the time limit cannot stop a file read: use view, blocks or file), and handing a closure or script object to the game (listeners, scheduled tasks), which the game would call later without a time limit: to react to events, add a rule (its script runs per firing). A run past its time limit says over_budget: the server froze that long. Undo: commands it runs (gm.command, gm.commandAs) are journaled like any command; what its own code changes directly is not, so its undo is partial and says so (not recorded either: entities killed or moved, effects, experience, game mode, place, and global settings). Example: {\"code\": \"gm.player('Alex').health\"}.",
+   "description": "Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through the game master's own methods, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('blocks', [from: [0, 60, 0], to: [4, 64, 4]]) calls any method and returns its result as plain data (a refusal throws an error with status and code, which you may catch); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread for at most sync_ms, its value returned as data; elsewhere a game class is refused before the script runs. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): follow it with job {id, wait}, stop it with cancel {id}; timeout_s stops it by itself. Undo: everything its calls did is one change (undo {job} or undo {change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {\"code\": \"(1..5).each { gm.command(\\\"summon minecraft:firework_rocket ${it * 2} 80 0\\\"); gm.sleep(500) }\"}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -235,18 +235,31 @@
      },
      "name": {
       "type": "string",
-      "description": "Run the owner-approved config/almighty/scripts/<name>.groovy instead of code (builder and up; it also gets requester)"
+      "description": "Run the owner-approved config/almighty/scripts/<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester)"
      },
      "args": {
       "type": "object",
       "description": "Values the script reads as args"
      },
-     "timeout_ms": {
+     "wait": {
       "type": "integer",
-      "default": 1000,
+      "default": 30,
+      "minimum": 0,
+      "maximum": 50,
+      "description": "Seconds to wait for the result; past it the running job comes back (it goes on)"
+     },
+     "timeout_s": {
+      "type": "integer",
       "minimum": 1,
-      "maximum": 10000,
-      "description": "Interrupts loops after this long (50 ms below owner); what was done stays"
+      "maximum": 86400,
+      "description": "Stop the script after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops)"
+     },
+     "sync_ms": {
+      "type": "integer",
+      "default": 50,
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "How long each gm.sync block may hold the server thread before it is interrupted (owner only)"
      }
     }
    }

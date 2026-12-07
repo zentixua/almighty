@@ -33,6 +33,18 @@ public final class Ticks {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
+    /** The GM's time in the previous tick, world calls between ticks included (a script's calls never pass the budget). */
+    private volatile long usedLastTick;
+
+    /** The GM's time on the server thread in the previous tick, ns: world calls and jobs. */
+    public long usedLastTickNanos() {
+        return usedLastTick;
+    }
+
+    /** This tick's GM budget, ns ({@code work.ms_per_tick}, a quarter while the lag guard holds). */
+    public long budgetNanos() {
+        return budget();
+    }
     /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
     private final Pacer pacer = new Pacer();
     /**
@@ -99,6 +111,7 @@ public final class Ticks {
 
     /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
     public void start() {
+        usedLastTick = usedThisTick;
         usedThisTick = 0;
         tickStartNanos = System.nanoTime();
         testTick = server.getTickCount();

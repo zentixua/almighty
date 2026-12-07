@@ -336,6 +336,7 @@ blocks = 100000
 summons = 100
 live_mobs = 300         # mobs with AI the game master summoned for one player, alive now
 live_mobs_area = 150    # the same, within any 4×4 chunks
+# live_scripts = 2      # scripts running at once for one player's requests (unset: no cap of its own)
 ```
 
 Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes

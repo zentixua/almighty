@@ -11,7 +11,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   each recipient reads it in their language (`Markup.Line.forPlayer`). Buttons (`ChatActions`): a delivery's
   `buttons: [{label, call: {tool, args}, ttl_minutes}]` (C6) and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
   and `<action:undo>`; minted once per line, bound to its recipients (each once) and the sender, `ttl_minutes` (default
-  10, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed
+  60, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
@@ -19,7 +19,13 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
   `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
-  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A tp button's click is decided as the clicker's
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A click refused before it runs (expired, not its
+  recipient's, paused, used, beyond its sender) is a `click` event with `refused: <reason>` and `button` on the
+  clicker's `player/<p>` and an audit entry (method `click`, outcome `refused`); one whose call the gate refused or
+  that failed is already audited as that call (a markup button's click also gets the `refused` event). Either way a
+  recipient's refused click on a mind's button (except a second click or one while its game is paused) is a note on that
+  mind's inbox with the reason (`ChatActions.refusedClick`;
+  `GmMarkupGameTests.aMindsButtonRunsForItsPersonAndARefusedClickIsANote`). A tp button's click is decided as the clicker's
   own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512 and more than 32
   open tags stay literal: the parse runs on the server thread once per recipient.

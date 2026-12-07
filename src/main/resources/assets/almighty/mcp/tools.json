@@ -195,7 +195,7 @@
            },
            "ttl_minutes": {
             "type": "number",
-            "description": "How long the button works (default 10)"
+            "description": "How long the button works, in minutes (default 60). A refused or expired click of a mind's button is a note on its inbox with the reason"
            }
           },
           "required": [

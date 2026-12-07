@@ -564,9 +564,13 @@ public final class GmServer {
             }
         });
         dispatch.binder((caller, method, params) -> {
+            // An explicit "for": null is the caller acting on its own (unasked): never bound, and dropped before the gate.
+            if (params.has("for") && params.get("for").isJsonNull()) {
+                JsonObject own = params.deepCopy();
+                own.remove("for");
+                return own;
+            }
             if (caller.mind() == null) return params;
-            // An explicit "for": null is the mind acting on its own (unasked), never bound.
-            if (params.has("for") && params.get("for").isJsonNull()) return params;
             if (!params.has("for")) {
                 // 06.12 session B1: a mind serving one person's line acts for that person unless it says otherwise; the
                 // same ticket naming them would bind, so nothing widens (the ticket is the mod's, minted for their line).

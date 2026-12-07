@@ -246,7 +246,9 @@ public final class Api {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id);
                 // As undo: the same agent and the same requester (or none); anyone else's needs undo.any (final audit m4).
-                if (!job.agent().equals(a.caller().name()) || !java.util.Objects.equals(job.requester(), a.caller().requester())) {
+                // A mind's own job is its own whoever it was made for (B1: a call bound to its person by default).
+                boolean mindsOwn = job.agent().equals(a.caller().name()) && ua.zentix.almighty.scope.ScopePaths.ofMind(job.scope(), a.caller().mind());
+                if (!mindsOwn && (!job.agent().equals(a.caller().name()) || !java.util.Objects.equals(job.requester(), a.caller().requester()))) {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY,
                             "job #" + id + " was made for someone else");
                 }
@@ -448,7 +450,7 @@ public final class Api {
      */
     static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me, String callerMind) {
         if (c.agent() == null) return false;
-        if (callerMind != null && callerMind.equals(c.mind()) && c.agent().equals(me.agent())) return true;
+        if (c.agent().equals(me.agent()) && ua.zentix.almighty.scope.ScopePaths.ofMind(c.scope(), callerMind)) return true;
         return java.util.Objects.equals(c.player(), me.player()) && (me.player() != null
                 || c.agent().equals(me.agent()) && java.util.Objects.equals(c.mind(), me.mind()));
     }

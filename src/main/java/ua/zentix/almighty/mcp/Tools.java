@@ -162,7 +162,8 @@ public final class Tools {
             throw new ToolError(name + ": summary is a short phrase");
         }
         Call c = routeTool(name, rest);
-        if (ticket != null && !ticket.isJsonNull() && !c.params().has("for")) c.params().add("for", ticket);
+        // An explicit null too: a mind acting on its own, never bound to its person by default (B1).
+        if (ticket != null && !c.params().has("for")) c.params().add("for", ticket);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);
         }

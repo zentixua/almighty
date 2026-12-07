@@ -347,7 +347,9 @@ public final class Gate implements Dispatch.Check {
         if (caller.mind() == null) return "";
         java.util.List<String> names = serving.apply(caller.mind());
         if (names.isEmpty()) return "";
-        return ". You serve " + String.join(" and ", names) + ": pass for with the person whose line this call serves";
+        String who = names.size() == 1 ? names.get(0)
+                : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
+        return ". You serve " + who + ": pass for with the person whose line this call serves";
     }
 
     /**

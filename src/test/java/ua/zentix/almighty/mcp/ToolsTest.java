@@ -31,6 +31,8 @@ class ToolsTest {
     void routesLikeTheAdapter() throws Tools.ToolError {
         call("status", "{}", "status", "{}");
         call("status", "{\"player\":\"Alex\"}", "player", "{\"name\":\"Alex\"}");
+        // B1: an explicit null for reaches the bridge (a mind acting on its own, never bound to its person by default).
+        call("status", "{\"for\":null}", "status", "{\"for\":null}");
         call("entities", "{\"start\":[0,0,0],\"end\":[1,1,1]}", "entities", "{\"from\":[0,0,0],\"to\":[1,1,1]}");
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
         call("rule", "{}", "rules", "{}");

@@ -108,7 +108,7 @@ public final class Streams {
     /** Each stream's events in seq order, by the stream's lowercase name. */
     private final Map<String, Ring> byStream = new HashMap<>();
     private final StreamFiles files;
-    /** Told every appended event after the append (rules: {@code Rules#appended}); must not block or append. */
+    /** Told every appended event after the append (rules: {@code Rules#appended}); must not wait on the server thread. */
     private final java.util.List<java.util.function.Consumer<JsonObject>> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
     private final java.util.function.Supplier<Retention> retention;
     private final LongSupplier clock;
@@ -182,7 +182,9 @@ public final class Streams {
 
     /**
      * Tell {@code l} of every event appended from now on, on the appending thread after the append (the event as kept:
-     * a listener copies what it changes). It must only queue: it may run on any thread, a bridge thread included.
+     * a listener copies what it changes). It may run on any thread, a bridge thread included: it never waits on the
+     * server thread. It may append (Minds routes the server's own changes to a mind as a note; that append tells every
+     * listener again, so a listener ignores what it appended itself).
      */
     public void listen(java.util.function.Consumer<JsonObject> l) {
         listeners.add(l);

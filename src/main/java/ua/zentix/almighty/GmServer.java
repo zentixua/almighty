@@ -1706,6 +1706,8 @@ public final class GmServer {
     public CompletableFuture<JsonElement> await(Job job, int waitSeconds) {
         CompletableFuture<JsonElement> out = new CompletableFuture<>();
         // Copy: the job future's description is shared by all waiters, while a snapshot appends an image to the response.
+        // Counted before the done check: a job ending between the two still sees this call waiting (no note beside the reply).
+        if (waitSeconds > 0) job.awaited(out);
         job.done().thenAccept(d -> out.complete(d.deepCopy()));
         if (!job.done().isDone() && waitSeconds <= 0) {
             // wait 0: the job's state now, on the server thread at once (no timer hop through a shared pool, whose
@@ -1719,7 +1721,6 @@ public final class GmServer {
                 });
             }
         } else if (!job.done().isDone()) {
-            job.awaited(out);
             CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
                 if (out.isDone()) return;
                 onMain(job::describe).whenComplete((d, e) -> {

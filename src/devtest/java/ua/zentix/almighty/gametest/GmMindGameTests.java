@@ -115,7 +115,7 @@ public final class GmMindGameTests {
             gm.minds().open(opening(name, List.of()));
             GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
             GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
-            GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) {}\",\"timeout_s\":1,\"wait\":0}"));
+            GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
             cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
             GmGameTests.now(as(gm, mind, "cancel", "{\"id\":%d}", cancelled[0]));
         } catch (Exception | AssertionError e) {

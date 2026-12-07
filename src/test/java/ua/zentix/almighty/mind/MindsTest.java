@@ -353,8 +353,7 @@ class MindsTest {
         List<JsonObject> notes = kind(poll(m, null), "note");
         assertEquals(1, notes.size(), "one note: " + notes);
         assertTrue(notes.getFirst().toString().contains("budget_ms") && notes.getFirst().toString().contains("rule.off"), notes.toString());
-        assertEquals(List.of("nobody"), acting(m, "judge").subList(acting(m, "judge").size() - 1, acting(m, "judge").size()),
-                "the server's note carries nobody's authority: " + acting(m, "judge"));
+        assertEquals(List.of("Artem"), acting(m, "judge"), "nobody wrote the server's note: the mind's owner stands");
         m.host().report("judge", new JsonArray(), 0, false);
         m.host().ack("judge", List.of(notes.getFirst().get("delivery").getAsString()));
         JsonObject planned = off.deepCopy();

@@ -145,6 +145,15 @@ public final class Minds {
      * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
      */
     private void unasked(JsonObject e) {
+        try {
+            routeUnasked(e);
+        } catch (RuntimeException ex) {
+            // Never into the appender's bookkeeping (a rule turning off, a job ending): the note is lost, said in the log.
+            org.slf4j.LoggerFactory.getLogger(Minds.class).warn("Almighty: routing a server change to its mind: {}", ex.toString());
+        }
+    }
+
+    private void routeUnasked(JsonObject e) {
         if (!(e.get("unasked") instanceof com.google.gson.JsonPrimitive u) || !u.isBoolean() || !u.getAsBoolean()) return;
         if (!(e.get("scope") instanceof com.google.gson.JsonPrimitive s) || !s.isString()) return;
         String scope = s.getAsString(), mind = null;
@@ -167,7 +176,8 @@ public final class Minds {
         note.addProperty("text", "The server changed your work on its own (" + type + " in " + scope + reason + ")");
         note.add("event", event);
         long seq = streams.append("mind/" + mind, Streams.Source.SERVER, note);
-        noted(mind, seq, List.of(Gate.Actor.FLOOR));
+        // Nobody wrote it: no actor rides on it, so the mind's owner stands (as for a timer or the server's own rule).
+        noted(mind, seq, List.of());
     }
 
     /** Read the saved registry (after {@link #settings}). */

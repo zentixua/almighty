@@ -16,3 +16,6 @@ Updated 2026-12-07.
 
 ## Log
 - 08:30 UTC started; read REVIEW.md, reading code
+- 09:10 UTC implemented: ScriptJob/ScriptWorkers/ScriptCalls (own thread, gm.call via Dispatch joining one change,
+  owner-only gm.sync with sync_ms, cancel/scope stop/timeout_s, abandonment after 8.5 s), live_scripts limit row,
+  scripts.threads; rules unchanged. Docs, note, tools.json updated. Unit tests pass; 1.21.1 GameTest running.

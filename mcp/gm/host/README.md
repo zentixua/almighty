@@ -106,7 +106,7 @@ brings its own Claude Code and the sandbox runtime comes with the host's package
   without a power is told the same in its instruction ("…gives you no `workspace`. Ann can allow it."), so a refusal
   names who can allow it, as the bridge's refusals do.
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
-  the skills, and the `worker` subagent (Sonnet at medium effort by default, background; a mind may pick another model
+  the skills, and the `worker` subagent (Opus at medium effort by default, background; a mind may pick another model
   and effort per task) for long world work, so the conversation stays free to answer.
 - **Models.** The mod names a mind's model by family (`opus`, `sonnet`, `haiku`); `[models]` maps them to ids
   (default Opus 5.5, Sonnet 5.5, Haiku 5.5). Effort comes from the mod, else `effort` (default `low`: measured on

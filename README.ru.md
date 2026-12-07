@@ -96,7 +96,7 @@ Live; чтобы закрепить модель, укажите там её id)
 `config/almighty/voice.key`, доступный только пользователю сервера), убрать ключ: `/almighty voice key clear`. На
 каждое сообщение сервер выдаёт клиенту игрока одноразовый токен (15 минут, одна сессия), и клиент с ним передаёт речь
 в ElevenLabs. ElevenLabs списывает с аккаунта ключа по времени звука, около $0.22 за час речи. Лимиты в
-`config/almighty-common.toml`, раздел `[voice]`: `player_minutes_per_hour` (10) и `server_minutes_per_day` (120);
+`config/almighty-common.toml`, раздел `[voice]`: `player_minutes_per_hour` (60) и `server_minutes_per_day` (600);
 одно сообщение не длиннее 60 секунд и считается не короче 15. `/almighty voice` показывает, включён ли голос и сколько минут потрачено. Кто
 может говорить: разрешение `almighty.voice` (по умолчанию участник, как `/gm` на сервере для друзей).
 

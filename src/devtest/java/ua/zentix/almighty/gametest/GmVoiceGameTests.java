@@ -361,7 +361,7 @@ public final class GmVoiceGameTests {
             check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "a guest is offered no voice");
             UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
             JsonObject feature = rec.last(UiProtocol.WELCOME).getAsJsonObject("features").getAsJsonObject("voice");
-            check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 600, "member: " + feature);
+            check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 3600, "member: " + feature);
             UiChannel.receive(member, UiProtocol.voiceToken(2));
         } catch (Exception | Error e) {
             restore.run();
@@ -394,13 +394,13 @@ public final class GmVoiceGameTests {
                     check(r.get("token").getAsString().equals("sutkn_test_43"), "the provider got the key in its header: " + r);
                     check(r.get("n").getAsInt() == 2, "the result names its utterance: " + r);
                     check(r.get("max_seconds").getAsInt() == 60 && r.get("model").getAsString().equals(voice.model()), "result: " + r);
-                    check(voice.feature(member).get("seconds_left").getAsInt() == 540, "60 s reserved until the client reports");
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 3540, "60 s reserved until the client reports");
                     UiChannel.receive(member, UiProtocol.voiceUsed(1, 30));
-                    check(voice.feature(member).get("seconds_left").getAsInt() == 540, "another utterance's report counts for nothing");
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 3540, "another utterance's report counts for nothing");
                     UiChannel.receive(member, UiProtocol.voiceUsed(2, 20.5, 380, "sent", 42));
-                    check(voice.feature(member).get("seconds_left").getAsInt() == 579, "settled to 21 s: " + voice.feature(member));
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 3579, "settled to 21 s: " + voice.feature(member));
                     UiChannel.receive(member, "{\"type\":\"voice.used\",\"n\":2,\"seconds\":1,\"outcome\":{},\"text_length\":\"x\"}");
-                    check(voice.feature(member).get("seconds_left").getAsInt() == 579, "a repeat or malformed report changes nothing");
+                    check(voice.feature(member).get("seconds_left").getAsInt() == 3579, "a repeat or malformed report changes nothing");
                     check(rec.to.stream().allMatch(id -> id.equals(member.getUUID()) || id.equals(guest.getUUID())), "only the asking players");
                 } catch (RuntimeException e) {
                     failure[0] = e.getMessage();

@@ -1,7 +1,7 @@
 ---
 name: worker
 description: Does long world work for the game master in the background while the conversation stays free to answer people (a build, a scan, waves of mobs, watching for something, many commands in a row). Give it the person's words verbatim, the person it serves, everything already agreed (what must not start yet, where, the language), its scope, and what to report.
-model: sonnet
+model: opus
 effort: medium
 background: true
 ---

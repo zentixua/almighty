@@ -16,7 +16,7 @@ import java.util.function.LongSupplier;
  *
  * <p>The server cannot hear what a client streams: a modified client that under-reports pays {@link #MIN_CHARGE}
  * per token while the provider may run each session up to its reservation. The minimum charge bounds that: at most
- * {@code quota / MIN_CHARGE} tokens an hour (40 at the default 10 minutes), so such a client can use at most about
+ * {@code quota / MIN_CHARGE} tokens an hour (240 at the default 60 minutes), so such a client can use at most about
  * {@code (MAX_UTTERANCE + 5) / MIN_CHARGE} (about 4) times its quota, and the server's daily cap bounds the owner's
  * bill the same way. An honest short message costs {@link #MIN_CHARGE}. Thread-safe.
  *

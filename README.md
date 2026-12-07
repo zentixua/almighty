@@ -94,8 +94,8 @@ type `/almighty voice key elevenlabs <key>` in the server console (or put `eleve
 `config/almighty/voice.key`, readable only by the server's user), and `/almighty voice key clear` to remove it. For
 each message the server gives the player's client a single-use token (15 minutes, one session) and the client
 streams the speech to ElevenLabs with it. ElevenLabs bills the key's account by audio time, about $0.22 per hour
-of speech. Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_per_hour` (10) and
-`server_minutes_per_day` (120); each message is at most 60 seconds and counts at least 15. `/almighty voice` shows whether voice is on and
+of speech. Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_per_hour` (60) and
+`server_minutes_per_day` (600); each message is at most 60 seconds and counts at least 15. `/almighty voice` shows whether voice is on and
 the minutes used. Who may speak: the permission `almighty.voice` (default: member, as `/gm` on a friends server).
 
 **Players.** Put the jar for your Minecraft version and loader into your client's `mods/` folder, then hold V

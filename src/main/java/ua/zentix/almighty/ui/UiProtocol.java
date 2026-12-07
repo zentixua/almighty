@@ -16,10 +16,11 @@ import java.util.List;
  * Plain Java: unit-tested without the game.
  *
  * <pre>
- * C→S hello {ui_version, features: ["voice", "status"]}
+ * C→S hello {ui_version, features: ["voice", "status", "compose"]}
  * S→C welcome {ui_version, features: {voice: {provider, minutes_left, max_seconds} | null, voice_off?: reason}}
  *     (sent again whenever voice turns on or off for the player: the key set or cleared, voice enabled or disabled)
- * C→S ask {text, via: "voice"}                   S→C ask.result {ok, refusal?}
+ * C→S ask {text, via: "voice" | "box"}           S→C ask.result {ok, refusal?, via}
+ * S→C compose {max}                              (open the long-text box: {@code /gm} alone, on 1.21.1)
  * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
  * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
  * </pre>
@@ -50,6 +51,11 @@ public final class UiProtocol {
     public static final String VOICE_TOKEN = "voice.token";
     public static final String VOICE_TOKEN_RESULT = "voice.token_result";
     public static final String VOICE_USED = "voice.used";
+    public static final String COMPOSE = "compose";
+    /** The client feature (in {@code hello}) that opens the long-text box when told {@code compose}. */
+    public static final String FEATURE_COMPOSE = "compose";
+    /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */
+    public static final String VIA_VOICE = "voice", VIA_BOX = "box";
 
     private UiProtocol() {}
 
@@ -140,10 +146,32 @@ public final class UiProtocol {
     }
 
     public static String askResult(String refusal) {
+        return askResult(refusal, VIA_VOICE);
+    }
+
+    /** The answer to an {@code ask}, naming its {@code via} so the client tells the box's result apart from voice's. */
+    public static String askResult(String refusal, String via) {
         JsonObject o = new JsonObject();
         o.addProperty("ok", refusal == null);
         if (refusal != null) o.addProperty("refusal", refusal);
+        o.addProperty("via", via);
         return emit(ASK_RESULT, o);
+    }
+
+    /** Open the long-text box, at most {@code max} characters. */
+    public static String compose(int max) {
+        JsonObject o = new JsonObject();
+        o.addProperty("max", max);
+        return emit(COMPOSE, o);
+    }
+
+    /** The features a {@code hello} lists (unknown ones included; a missing or malformed list: none). */
+    public static java.util.Set<String> features(Message hello) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (hello.body().get("features") instanceof JsonArray a) {
+            for (JsonElement e : a) if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) out.add(e.getAsString());
+        }
+        return out;
     }
 
     public static String voiceToken(long n) {
@@ -204,6 +232,28 @@ public final class UiProtocol {
     public static long utterance(Message m) {
         double n = m.number("n", -1);
         return n >= 0 && n <= 1e15 && n == Math.floor(n) ? (long) n : -1;
+    }
+
+    /**
+     * A message written in the long-text box (the client's on 1.21.1, the vanilla dialog's on 26.x): line breaks kept
+     * as {@code \n} (the Unicode line and paragraph separators too: Gson would write each as six characters) (the box is where a long, structured request is written), every other control character and § a
+     * space, outer blanks stripped; null if empty or null. Its length is not checked here ({@link #MAX_ASK} is the
+     * caller's: a longer text is refused whole, never cut).
+     */
+    public static String longText(String t) {
+        if (t == null) return null;
+        String s = t.replace("\r\n", "\n").replace('\r', '\n').replace('\u2028', '\n').replace('\u2029', '\n').replace('§', ' ');
+        StringBuilder out = new StringBuilder(s.length());
+        s.codePoints().forEach(c -> out.appendCodePoint(c != '\n' && Character.isISOControl(c) ? ' ' : c));
+        String r = out.toString().strip();
+        return r.isEmpty() ? null : r;
+    }
+
+    /** Why a long-text box's message cannot go ({@code empty}, {@code too_long} past {@link #MAX_ASK}), or null. */
+    public static String longTextRefusal(String raw) {
+        String text = longText(raw);
+        if (text == null) return "empty";
+        return text.length() > MAX_ASK ? "too_long" : null;
     }
 
     /** The text of an {@code ask}, stripped of control characters and outer blanks; null if empty or not a string. */

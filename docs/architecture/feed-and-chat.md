@@ -88,8 +88,17 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   ends their consent there at once (gm-sessions WP8, [policy-gate](policy-gate.md#consent-grants): every grant of theirs that reaches it is
   removed, all of them without a name; `Grants.onLeave` listeners hear it; stream event `gm_leave`; "leave <word>" is a control only when the word
   names a live mind, a scope or something they granted, else it is a message), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
-  hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone is a clickable
-  menu. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
+  hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone opens the long-text box
+  (`feed/LongText`, 06.12 P3: the chat box cuts a typed line at 256): on 26.x a vanilla dialog (`Mc.textDialog`) with a
+  multiline `minecraft:text` input up to 2000 characters and the menu's actions as buttons, submitted as a custom click
+  action (`dynamic/custom`, id `almighty:gm_text`, payload `{text}`; not `run_command`: a command string may not hold a
+  line break) that NeoForge's `CustomClickActionEvent` or Fabric's `CustomClickMixin` (no Fabric API event; vanilla's
+  handler has no player) hands to `LongText.click`; on 1.21.1 the client part's box (`compose`, below) when the
+  player's client offers it, plus the clickable chat menu, which is all a vanilla 1.21.1 client gets. The box's text goes
+  the `/gm` path (`GmCommand.refusal`), line breaks kept (`UiProtocol.longText`), refused whole past 2000, its `gm`
+  event marked `input: "box"`; a refused text stays as the client box's draft (until the player leaves the server), while the 26.x
+  dialog closes on Send and its text is gone. The GM host marks each line of it after the first (`│ `), so no line of a player's
+  text can pass for another envelope. Refusals (not heard, slow down) go to chat once per 5 minutes and to the actionbar otherwise. Mock players in
   GameTest are an anonymous `ServerPlayer` subclass (`GmGameTests.player`): NeoForge 26.3's `ConfigSync` throws each
   tick for a plain `ServerPlayer` that skipped the configuration phase.
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3

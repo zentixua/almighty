@@ -60,7 +60,9 @@ export function deliveryText(d: Delivery, at: Clock): string {
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
     tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
   }
-  return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text}`;
+  // A player's long text (the /gm box) keeps its line breaks; each line after the first is marked as theirs, so no line
+  // of it can start an envelope and pass for another speaker or a note.
+  return `[${head(d)} · ${at(d.time)} · delivery ${d.delivery}${tail}] ${d.text.replace(/\n/g, '\n│ ')}`;
 }
 
 /** What a head `deliveryText` wrote says: its kind (`player`, `rule`, `mind`, `host`, `event`), the name after it,

@@ -9,6 +9,9 @@ Updated 2026-12-07.
   `detail`, constant info once in instructions, envelopes only on change, CI size check.
 - P5: Incoming issue draft below.
 
+## Merged PRs
+- #638 P3 layer 1: a person's lines in quick succession reach the mind as one turn (`[minds] quiet_s` 3 s; `host.ack also`)
+
 ## Log
 - started; reading code
 - P3 quiet window coded (mod + host), unit and host tests green; P5 draft written
@@ -45,3 +48,4 @@ from one still working, so it clears too early. With a progress readout or a com
 **Asks.** (a) progress per detonation in `incoming status` (machine-readable), (b) `clear` reports what it cancelled,
 (c) optionally an event when a detonation finishes, so callers can react instead of polling.
 ```
+- #638 merged (CI green, review: no blockers, lesser points fixed). P3 dialog/client box in progress (separate PR); P4 coded, testing

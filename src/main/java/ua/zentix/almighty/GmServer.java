@@ -1601,7 +1601,17 @@ public final class GmServer {
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
-                Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
+                if (change != null && change.joinsCalls) {
+                    // A script's call (P2): its server-thread time per tick, which the GM budget bounds.
+                    long t0 = System.nanoTime();
+                    try {
+                        Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
+                    } finally {
+                        change.onServer(server.getTickCount(), System.nanoTime() - t0);
+                    }
+                } else {
+                    Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
+                }
             } catch (VirtualMachineError e) {
                 if (!(e instanceof StackOverflowError)) throw e;
                 out.completeExceptionally(e);

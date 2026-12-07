@@ -37,7 +37,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
   (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile
   `[limits]` key, per requester) bounds how many run at once (429 `limit`). The call answers within `wait` seconds
-  (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`) or the running job.
+  (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
+  most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`) or the running job.
 - One change, one undo: the job holds the `script` call's change open while its thread lives (`Change.joinsCalls`), and
   `Dispatch.Around.begin` lets a call made on that thread join it (`Change.tryRetain`; `retain`/`release` are
   synchronized for this), so `undo {job}` or `undo {change}` reverts everything the script's calls recorded. Only a

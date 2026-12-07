@@ -203,9 +203,10 @@ public final class GmScriptGameTests {
     }
 
     /**
-     * P2: the world never waits for a script. While one script spins on its own thread and another makes hundreds of
-     * world calls, the server keeps ticking, and the game master's time on the server thread stays within the tick
-     * budget ({@code work.ms_per_tick}) each tick, the calls included (a few ms of slack: one call may finish past it).
+     * P2: the world never waits for a script. While one script spins on its own thread and another makes a hundred
+     * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
+     * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}; a few ms of slack: one call may finish past it).
+     * Measured per script: on 26.x other tests' jobs share the same ticks.
      */
     // GameTest ticks do not wait out 50 ms: the timeout is generous, the check counts ticks while the spin lasts.
     @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 40_000, skyAccess = true)
@@ -219,9 +220,7 @@ public final class GmScriptGameTests {
                 """, p.getX(), p.getY(), p.getZ()), null, null);
         int start = h.getLevel().getServer().getTickCount();
         int[] spun = {-1};
-        long[] worst = {0};
         h.succeedWhen(() -> {
-            worst[0] = Math.max(worst[0], gm.ticks().usedLastTickNanos());
             pace(5);
             if (spun[0] < 0 && spin.isDone()) spun[0] = h.getLevel().getServer().getTickCount() - start;
             check(spin.isDone() && calls.isDone(), "scripts still running");
@@ -230,9 +229,8 @@ public final class GmScriptGameTests {
             check(s.get("value").getAsString().startsWith("Almighty script #"), "its code ran on its own thread: " + s);
             // A second of spinning: the old model held the server thread all that time (no tick at all).
             check(spun[0] >= 10, "the server ticked while it spun: " + spun[0] + " ticks");
-            long slack = 5_000_000L;
-            check(worst[0] <= gm.ticks().budgetNanos() + slack, "the GM's time per tick stayed within its budget: worst "
-                    + worst[0] / 1e6 + " ms against " + gm.ticks().budgetNanos() / 1e6 + " ms");
+            double worst = c.get("tick_ms_max").getAsDouble(), budget = gm.ticks().budgetNanos() / 1e6;
+            check(worst <= budget + 5, "its calls' time per tick stayed within the budget: worst " + worst + " ms against " + budget + " ms");
         });
     }
 

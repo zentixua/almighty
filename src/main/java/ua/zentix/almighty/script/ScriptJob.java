@@ -218,6 +218,8 @@ public final class ScriptJob extends Job {
         }
         if (syncMaxNanos > 0) out.addProperty("sync_ms_max", Math.round(syncMaxNanos / 1e4) / 100.0);
         Journal.Change c = change;
+        // The most its calls held the server thread in one tick: the GM budget bounds it (sync blocks aside).
+        if (c != null && c.busiestTickNanos() > 0) out.addProperty("tick_ms_max", Math.round(c.busiestTickNanos() / 1e4) / 100.0);
         if (c != null && c.heldOff() != null) {
             // G13: a command inside another request's hold did not run: said busy, naming the holder.
             out.addProperty("busy", c.heldOff() + ". Tell your player whose work is there and choose another place, or ask"

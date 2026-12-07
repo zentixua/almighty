@@ -330,6 +330,24 @@ public final class Journal {
          * one change, one undo, for everything the script did (P2, 06.12 review).
          */
         public volatile boolean joinsCalls;
+        /** Server-thread time of the calls joined into it: the tick now, its time so far and the busiest tick's (ns). */
+        private int callTick = Integer.MIN_VALUE;
+        private long callTickNanos, callTickMax;
+
+        /** A joined call's world work took {@code nanos} on the server thread in {@code tick}. Server thread. */
+        public void onServer(int tick, long nanos) {
+            if (tick != callTick) {
+                callTick = tick;
+                callTickNanos = 0;
+            }
+            callTickNanos += nanos;
+            callTickMax = Math.max(callTickMax, callTickNanos);
+        }
+
+        /** The most server-thread time its joined calls took in one tick, ns (a script's: always within the GM budget). */
+        public long busiestTickNanos() {
+            return callTickMax;
+        }
 
         /**
          * A job continues this change: it ends when the call and every job of it have ended. Synchronized: a script's

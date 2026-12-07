@@ -270,7 +270,10 @@ public final class Undo {
             String agent = meta.get("agent").getAsString();
             String requester = meta.has("requester") ? meta.get("requester").getAsString() : null;
             String mine = caller.requester() == null ? null : caller.requester().toString();
-            if (!agent.equals(caller.name()) || !java.util.Objects.equals(requester, mine)) {
+            // A mind's own change is its own whoever it was made for (B1: a call bound to its person by default).
+            boolean mindsOwn = agent.equals(caller.name()) && meta.has("scope")
+                    && ua.zentix.almighty.scope.ScopePaths.ofMind(meta.get("scope").getAsString(), caller.mind());
+            if (!mindsOwn && (!agent.equals(caller.name()) || !java.util.Objects.equals(requester, mine))) {
                 try {
                     gate.require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "change " + id + " was made for someone else");
                 } catch (RpcException refused) {

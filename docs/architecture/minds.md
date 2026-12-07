@@ -61,8 +61,15 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   entries then `{more}`; the host renders it as `in: …` in the envelope, so a mind sees which games run for the
   person without asking (`TouchingTest`, `GmClaimGameTests`, the host's `config.test`).
 - `for` on a mind's call names a person: `Dispatch.Binder` resolves it to the ticket of that person's newest line
-  delivered to the mind while its hold lives (`Minds.resolveFor`), else 403 `for`, naming who can allow more. Other
-  agents still pass the ticket. The delivery id is stamped on the call's audit and journal entry (`Dispatch.Delivery`,
+  delivered to the mind while its hold lives (`Minds.resolveFor`), else 403 `for`, naming who can allow more. A mind's
+  call that names nobody while it holds live lines of exactly one person binds to that person's newest ticket
+  (`Minds.serving`; the result carries `for: "<name> (default)"`, `Dispatch.FOR_DEFAULT`): the same ticket naming them
+  would bind, so nothing widens. Several persons: the call stays unasked and a policy refusal names them
+  (`Gate.serving`); `for: null` is the mind acting on its own (kept by `Tools.route`, dropped by the binder before the
+  gate). A default-bound call is the person's like a named one (their `/gm stop`, quota, receipts, delivery effects); the
+  `for` marker is added to object results only. A mind's own jobs and changes stay its own to `cancel` and `undo` whoever
+  they were made for (`ScopePaths.ofMind`), so a lapsed ticket never locks it out of its work. A mind's own rules are its own whatever person they were
+  made for (`Api.sameCreator`: listed and removable unasked). Other agents still pass the ticket. The delivery id is stamped on the call's audit and journal entry (`Dispatch.Delivery`,
   `Journal.begin`), and each call with effects is remembered on its delivery (`Minds.effect`, at most 20).
 
 ## The host protocol (C5)

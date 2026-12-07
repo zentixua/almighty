@@ -82,6 +82,37 @@ public final class GmConsentGameTests {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
+    /**
+     * 06.12 session B1 (the for tool text): through the real binder, a mind holding one person's live line acts for that
+     * person when it names nobody, and the result says so; with two persons it names nobody and acts unasked; an
+     * explicit for: null is its own call.
+     */
+    @GameTest(template = "floor", batch = "gm_default_for", timeoutTicks = 200)
+    public static void aMindServingOnePersonActsForThemByDefault(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String mind = "df-companion";
+        GmGameTests.mind(gm, mind);
+        Caller c = GM.withMind(mind);
+        try {
+            check(!GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().has("for"), "no line: unasked");
+            UUID ann = UUID.randomUUID();
+            String t1 = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), ann, "df_ann", "gm", 0, true).id();
+            gm.minds().line(mind, ann, "df_ann", 1, t1, "how is the server?", null, null);
+            JsonObject one = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject();
+            check(one.has("for") && one.get("for").getAsString().equals("df_ann (default)"), "bound to Ann by default: " + one.get("for"));
+            JsonObject own = new JsonObject();
+            own.add("for", com.google.gson.JsonNull.INSTANCE);
+            check(!GmGameTests.now(as(gm, c, "status", own)).getAsJsonObject().has("for"), "for: null is the mind's own call");
+            UUID bo = UUID.randomUUID();
+            String t2 = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), bo, "df_bo", "gm", 0, true).id();
+            gm.minds().line(mind, bo, "df_bo", 2, t2, "me too", null, null);
+            check(!GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().has("for"), "two persons: named, never guessed");
+        } finally {
+            gm.minds().close(mind, "test end");
+        }
+        h.succeed();
+    }
+
     /** X4 and X12: the judge acts on its participants by their grants, never on others, never past a grant's end or a leave. */
     @GameTest(template = "floor", batch = "gm_consent", timeoutTicks = 200)
     public static void aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave(GameTestHelper h) throws Exception {

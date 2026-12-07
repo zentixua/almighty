@@ -646,6 +646,26 @@ public final class Minds {
     }
 
     /**
+     * The persons whose live lines this mind holds (06.12 session B1): for each, the binding of their newest live line,
+     * newest person first. One person: a call without {@code for} serves that person's line by default; several: the
+     * mind must name one, and a refusal names them.
+     */
+    public List<Binding> serving(String mind) {
+        List<Binding> out = new ArrayList<>();
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            if (m == null) return out;
+            java.util.Set<UUID> seen = new java.util.HashSet<>();
+            for (int i = m.lines.size() - 1; i >= 0; i--) {
+                Mind.Line l = m.lines.get(i);
+                if (l.ticket() == null || tickets.peek(l.ticket()) == null || !seen.add(l.person())) continue;
+                out.add(new Binding(l.ticket(), l.delivery(), l.person(), l.name()));
+            }
+        }
+        return out;
+    }
+
+    /**
      * Whether {@code ticket} is one of the tickets this mind's {@code for} resolved to (a confirmed call runs again with
      * its bound parameters: the ticket stands, it is not a name).
      */

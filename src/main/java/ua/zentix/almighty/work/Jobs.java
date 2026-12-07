@@ -16,6 +16,7 @@ import java.util.function.LongSupplier;
  * pixels. Undo is the journal's: a job's change id outlives its history entry ({@link #changeOf}). Server thread only.
  */
 public final class Jobs {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Almighty");
     static final int HISTORY = 50;
     /** Retained payloads after completion (views' images, in pixels) at most this much in all. */
     static final long RETAINED = 4_000_000L;
@@ -48,6 +49,77 @@ public final class Jobs {
 
     public void paused(java.util.function.Predicate<Job> paused) {
         this.paused = paused;
+    }
+
+    /** Why a job's requester lacks what it {@link Job#needs} now, or null when they hold it (the gate, set by the server). */
+    @FunctionalInterface
+    public interface Lacks {
+        String of(Job job);
+    }
+
+    private Lacks lacks = j -> null;
+    private ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
+    private long ticks;
+
+    /** Live rights (06.12 P1): what a running build's requester lacks, and where held work is listed and told. */
+    public void rights(Lacks lacks, ua.zentix.almighty.scope.Held held) {
+        this.lacks = lacks;
+        this.held = held;
+    }
+
+    /**
+     * Whether {@code job} is held: its requester held what it needs at submission and lacks it now, asked about once a second and at every policy or
+     * role change. Held work waits in place (as a paused one) and goes on when the rights come back or it is adopted;
+     * the person and the admins are told once ({@link ua.zentix.almighty.scope.Held}).
+     */
+    private boolean held(Job job) {
+        if (!job.watched) return false;
+        long changes = ua.zentix.almighty.policy.Policies.CHANGES.get();
+        if (ticks - job.checkedTick >= 20 || job.checkedChanges != changes) {
+            job.checkedTick = ticks;
+            job.checkedChanges = changes;
+            String why = lacks.of(job);
+            if (why != null && !why.equals(job.heldFor)) {
+                job.heldFor = why;
+                LOG.info("Job {} held in {}: {}", job.id(), job.scope, why);
+                held.hold(new ua.zentix.almighty.scope.Held.Item("job", String.valueOf(job.id()), job.scope, job.requester(), null, why));
+            } else if (why == null && job.heldFor != null) {
+                job.heldFor = null;
+                held.release("job", String.valueOf(job.id()));
+            }
+        }
+        return job.heldFor != null;
+    }
+
+    /**
+     * {@code /gm adopt} (06.12 P1): the held jobs in {@code path} and below act for {@code person} from now on, each only
+     * if they hold what it needs. Server thread. {@code adopted}: ids; {@code refused}: id and why.
+     */
+    public JsonObject adopt(String path, java.util.UUID person) {
+        JsonArray adopted = new JsonArray(), refused = new JsonArray(), scopes = new JsonArray();
+        for (Job job : active) {
+            if (job.heldFor == null || job.scope == null || !ua.zentix.almighty.scope.ScopePaths.within(job.scope, path)) continue;
+            java.util.UUID before = job.requester(), approved = job.approvedBy;
+            job.adopt(person, null);
+            String why = lacks.of(job);
+            if (why != null) {
+                job.adopt(before, approved);
+                JsonObject o = new JsonObject();
+                o.addProperty("job", job.id());
+                o.addProperty("why", why);
+                refused.add(o);
+                continue;
+            }
+            job.heldFor = null;
+            held.release("job", String.valueOf(job.id()));
+            adopted.add(job.id());
+            if (!scopes.contains(new com.google.gson.JsonPrimitive(job.scope))) scopes.add(job.scope);
+        }
+        JsonObject out = new JsonObject();
+        out.add("adopted", adopted);
+        out.add("refused", refused);
+        out.add("scopes", scopes);
+        return out;
     }
 
     /** The scope a job submitted now joins ({@code Scopes.here}); none until the server sets it. */
@@ -116,7 +188,11 @@ public final class Jobs {
 
     <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
         job.assign(nextId++, agent, requester, worker);
+        // A call an admin approved (ask_admin) runs on their rights: the build keeps asking for theirs.
+        ua.zentix.almighty.policy.Confirmations.Pending approved = ua.zentix.almighty.policy.Confirmations.running();
+        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) job.approvedBy = approved.decider;
         job.scope = scope.get();
+        job.watched = job.needs() != null && lacks.of(job) == null;
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         if (c != null && job.effects()) {
             job.change = c.retain();
@@ -141,15 +217,16 @@ public final class Jobs {
      * the jobs in order.
      */
     public void tick(long nanos) {
+        ticks++;
         if (active.isEmpty()) return;
         List<Job> runnable = new ArrayList<>();
         java.util.LinkedHashSet<String> agents = new java.util.LinkedHashSet<>();
         for (Job job : active) {
             // A paused agent's builds and undos are frozen in place (resume continues them, cancel ends them); views
             // and area preparation go on, so the paused agent can still look.
-            boolean held = job.effects() && paused.test(job);
-            job.held(held);
-            if (held) continue;
+            boolean waits = job.effects() && (paused.test(job) || held(job));
+            job.held(waits);
+            if (waits) continue;
             runnable.add(job);
             agents.add(job.agent());
         }
@@ -263,6 +340,7 @@ public final class Jobs {
     }
 
     private void ended(Job job) {
+        if (job.heldFor != null) held.release("job", String.valueOf(job.id()));
         releaseChange(job);
         history.addLast(job);
         while (history.size() > HISTORY) history.removeFirst().dropRetained();

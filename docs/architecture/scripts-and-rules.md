@@ -138,7 +138,11 @@ commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,
 an agent whose floor is owner) have no TTL and no re-checks. Below owner the TTL is at most `[defaults] rule_ttl_days_below_owner` (7) days, and every
-fire asks `Guard` (`rules/RuleActions`) again: no `almighty.rules` any more → the rule turns off; a cancel only
+fire asks `Guard` (`rules/RuleActions`) again: no `almighty.rules` (or another right it needs) any more → the rule is held
+(06.12 P1, `Rule.hold`, state `held`, a `rule.held` event; `scope/Held` tells the person and the owners and admins
+once): it skips its fires and goes on by itself when the right comes back (`rule.resumed`), or acts as whoever
+adopts it (`/gm adopt <scope>`, `Rule.adopt`: only if the adopter holds what it needs); a refusal of what it ran for
+the creator's rights (`Guard.TURNS_OFF`) holds it until the policy or roles change; a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a

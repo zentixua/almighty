@@ -61,6 +61,12 @@ public final class GmCommand {
             java.util.List<String> targets = leaveTargets(leaving, player, text.strip().substring(6).strip());
             if (targets != null) return leave(leaving, player, text.strip().substring(6).strip(), targets);
         }
+        // "/gm adopt <scope>": a control only when that scope holds work; otherwise it is a message.
+        GmServer adopting = control.startsWith("adopt ") ? GmServer.of(source.getServer()) : null;
+        if (adopting != null) {
+            String path = text.strip().substring(6).strip();
+            if (!adopting.held().in(path).isEmpty()) return adopt(adopting, player, path);
+        }
         java.util.regex.Matcher release = RELEASE.matcher(text.strip());
         if (CONTROLS.contains(control) || release.matches()) {
             GmServer gm = GmServer.of(source.getServer());
@@ -302,6 +308,49 @@ public final class GmCommand {
         String key = what == null ? "almighty.gm.left_all" : paths.isEmpty() ? "almighty.gm.left_none" : "almighty.gm.left";
         player.sendSystemMessage(t(key, player, what == null ? "" : what).copy().withStyle(ChatFormatting.GRAY));
         return paths.isEmpty() ? 0 : 1;
+    }
+
+    /**
+     * Work held for lost rights (06.12 P1, {@link ua.zentix.almighty.scope.Held}): told once to its person and to the
+     * owners and admins online, they with [Adopt] ({@code /gm adopt <scope>}); also a {@code work.held} event on
+     * {@code system} for the agents. Server thread.
+     */
+    public static void held(GmServer gm, ua.zentix.almighty.scope.Held.Item item) {
+        String scope = item.scope() == null ? "" : item.scope();
+        String who = item.name();
+        if (who == null && item.person() != null) {
+            com.mojang.authlib.GameProfile p = gm.knownPlayer(null, item.person());
+            who = p == null ? item.person().toString() : Mc.name(p);
+        }
+        // Nobody's request: the agent acting on its own (the scope's root names it).
+        if (who == null) who = scope.isEmpty() ? "the game master" : ua.zentix.almighty.scope.ScopePaths.root(scope);
+        com.google.gson.JsonObject d = item.json();
+        if (item.name() == null) d.addProperty("name", who);
+        gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));
+        for (ServerPlayer p : gm.server().getPlayerList().getPlayers()) {
+            if (p.getUUID().equals(item.person())) {
+                p.sendSystemMessage(t("almighty.gm.held_yours", p, scope).copy().withStyle(ChatFormatting.GRAY));
+            } else if (ua.zentix.almighty.policy.Nodes.role(p.getUUID()).atLeast(ua.zentix.almighty.policy.Role.ADMIN)) {
+                net.minecraft.network.chat.MutableComponent line = t("almighty.gm.held", p, who, scope).copy().withStyle(ChatFormatting.GRAY);
+                if (item.scope() != null) {
+                    line.append(button(t("almighty.gm.adopt", p), t("almighty.gm.adopt_hint", p), Mc.runCommand("/gm adopt " + item.scope())));
+                }
+                p.sendSystemMessage(line);
+            }
+        }
+    }
+
+    /**
+     * {@code /gm adopt <scope>} (06.12 P1): the work held there acts as this player from now on, each piece only if
+     * their own rights cover it (the check it makes where it acts); the scope serves them ({@code /gm stop} is theirs).
+     * Ownership moves only by this act of the adopter, typed or clicked, never by a model's call. Returns 1 if any moved.
+     */
+    static int adopt(GmServer gm, ServerPlayer player, String path) {
+        com.google.gson.JsonObject r = gm.adopt(path, player.getUUID(), Mc.name(player.getGameProfile()));
+        int adopted = r.getAsJsonArray("adopted").size(), refused = r.getAsJsonArray("refused").size();
+        String key = adopted == 0 ? "almighty.gm.adopt_none" : refused == 0 ? "almighty.gm.adopted" : "almighty.gm.adopted_some";
+        player.sendSystemMessage(t(key, player, path, adopted, refused).copy().withStyle(ChatFormatting.GRAY));
+        return adopted > 0 ? 1 : 0;
     }
 
     /** {@code /gm mute|unmute}: the GM's lines to everyone stop or start reaching this player (kept with the world). */

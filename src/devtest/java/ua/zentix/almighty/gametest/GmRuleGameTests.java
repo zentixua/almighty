@@ -749,10 +749,35 @@ public final class GmRuleGameTests {
             gm.policies().set(Policy.parse(String.format(Locale.ROOT, "preset = \"friends\"\nidentity = \"proxy\"\n[zones.spawn]\nfrom = [%d, %d, %d]\nto = [%d, %d, %d]\ndeny = [\"build\"]",
                     inZone.getX() - 1, inZone.getY() - 1, inZone.getZ() - 1, inZone.getX() + 1, inZone.getY() + 1, inZone.getZ() + 1)));
             check(breaks(h, inZone, builder), "not canceled inside a zone that denies the creator building");
-            // The creator loses the role: the rule turns off at its next fire.
+            // 06.12 P1, a demoted creator: the rule is held at its next fire (it never acts above them), told once,
+            // still listed; it goes on by itself when the right comes back.
+            long sys = gm.streams().stream("system", 0).isEmpty() ? 0 : gm.streams().stream("system", 0).getLast().get("seq").getAsLong();
             gm.roles().set(id, "rule-builder", null, null, Role.OWNER, "test");
-            check(breaks(h, mine, builder), "a rule stops working when its creator loses the right");
-            check(state(gm, "keep").equals("off"), "turned off, still listed: " + state(gm, "keep"));
+            check(breaks(h, mine, builder), "a held rule does not act above its creator");
+            check(state(gm, "keep").equals("held"), "held, still listed: " + state(gm, "keep"));
+            breaks(h, mine, builder);
+            long told = gm.streams().stream("system", sys).stream().filter(e -> e.get("type").getAsString().equals("work.held")).count();
+            check(told == 1, "told once (work.held), not at every fire: " + told);
+            gm.roles().set(id, "rule-builder", Role.BUILDER, null, Role.OWNER, "test");
+            check(!breaks(h, mine, builder) && state(gm, "keep").equals("on"), "the right came back: it acts again: " + state(gm, "keep"));
+            // Lost again; someone whose own rights cover it adopts it (/gm adopt, typed by them): it acts as them.
+            gm.roles().set(id, "rule-builder", null, null, Role.OWNER, "test");
+            breaks(h, mine, builder);
+            check(state(gm, "keep").equals("held"), "held again");
+            String scope = gm.held().in(null).stream().filter(i -> i.id().equals("keep")).findFirst().orElseThrow().scope();
+            ServerPlayer nobody = player(h, "rule-nobody", UUID.randomUUID());
+            h.getLevel().getServer().getCommands().performPrefixedCommand(nobody.createCommandSourceStack(), "gm adopt " + scope);
+            check(state(gm, "keep").equals("held"), "a member's rights do not cover it: not adopted");
+            ServerPlayer adopter = player(h, "rule-adopter", UUID.randomUUID());
+            gm.roles().set(adopter.getUUID(), "rule-adopter", Role.BUILDER, null, Role.OWNER, "test");
+            h.getLevel().getServer().getCommands().performPrefixedCommand(adopter.createCommandSourceStack(), "gm adopt " + scope);
+            check(state(gm, "keep").equals("on"), "adopted: " + state(gm, "keep"));
+            check(gm.rules().describe().toString().contains("rule-adopter (through agent gm)"), "it acts as the adopter now: " + gm.rules().describe());
+            check(!breaks(h, mine, builder), "and works with the adopter's rights");
+            check(gm.scopes().serving(adopter.getUUID()).contains(scope), "the scope serves the adopter: their /gm stop takes it");
+            gm.roles().set(adopter.getUUID(), "rule-adopter", null, null, Role.OWNER, "test");
+            h.getLevel().getServer().getPlayerList().remove(adopter);
+            h.getLevel().getServer().getPlayerList().remove(nobody);
             // TTL: a rule made below owner expires.
             gm.roles().set(id, "rule-builder", Role.BUILDER, null, Role.OWNER, "test");
             call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"short\",\"when\":" + when
@@ -801,7 +826,7 @@ public final class GmRuleGameTests {
     /**
      * E1.2: on a by-effect world a rule's command is decided by effect as its creator: a kind the creator lacks is
      * refused when the rule is added, one they hold runs at a fire (at the role's level), and once the kind is taken
-     * away the rule turns off at its next fire. The creator is a member whom the owner let make rules (a kind grant of
+     * away the rule is held at its next fire (06.12 P1: it waits, told once, until the policy or roles change). The creator is a member whom the owner let make rules (a kind grant of
      * almighty.rules), on survival-friends.
      */
     @GameTest(template = "floor", batch = "gm_rules_by_effect")
@@ -856,7 +881,9 @@ public final class GmRuleGameTests {
             h.getLevel().setBlockAndUpdate(gold, Blocks.AIR.defaultBlockState());
             breaks(h, mine, alex);
             check(h.getLevel().getBlockState(gold).isAir(), "not run once the member lost blocks");
-            check(state(gm, "gold").equals("off"), "turned off at that fire, still listed: " + state(gm, "gold"));
+            check(state(gm, "gold").equals("held"), "held at that fire, still listed: " + state(gm, "gold"));
+            breaks(h, mine, alex);
+            check(h.getLevel().getBlockState(gold).isAir() && state(gm, "gold").equals("held"), "held: the next fire waits too");
         } finally {
             for (String n : new String[]{"fire", "gold"}) {
                 try {

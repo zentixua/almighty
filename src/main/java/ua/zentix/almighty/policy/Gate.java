@@ -801,8 +801,13 @@ public final class Gate implements Dispatch.Check {
      * included; nothing once the mind closed.
      */
     public boolean holds(String agent, java.util.UUID player, Node node, String mind) {
+        return holds(agent, player, node, mind, null);
+    }
+
+    /** As {@link #holds(String, UUID, Node, String)} at {@code place} (a zone's grant or deny decides there). */
+    public boolean holds(String agent, java.util.UUID player, Node node, String mind, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
         Rights r = creatorRights(agent, player, mind);
-        return r != null && holds(r, node, null);
+        return r != null && holds(r, node, place);
     }
 
     private Rights creatorRights(String agent, java.util.UUID player, String mind) {

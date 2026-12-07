@@ -33,7 +33,7 @@ import java.util.List;
  * the image comes with what {@link Eye} sees without it.
  */
 public final class EyeView extends View {
-    public static final int MAX_WIDTH = 480, MAX_HEIGHT = 270, MAX_DISTANCE = 256, MAX_BOXES = 128;
+    public static final int MAX_WIDTH = 480, MAX_HEIGHT = 270, MAX_DISTANCE = 256, MAX_BOXES = 128, MAX_PICTURES = 512;
     private static final int GLASS = 0xF0FAFF, WATER = 0x3F76E4, LAVA = 0xFF6A00;
 
     /** Face axes of a map picture: flat (no face shading), and on a glow frame also fully lit. */
@@ -96,12 +96,17 @@ public final class EyeView extends View {
         Entity root = self == null ? null : self.getRootVehicle();
         // A map on a frame is drawn as its picture, also on an invisible frame (a player still sees the map there;
         // game 07.12: a screen of maps on invisible frames looked black).
-        for (Entity e : level.getEntities(self, around, e -> e instanceof net.minecraft.world.entity.decoration.ItemFrame)) {
-            if (pictures.size() >= MAX_BOXES) break;
-            if (e instanceof net.minecraft.world.entity.decoration.ItemFrame f) picture(f);
+        // Nearest first, each frame's map resolved once (the first read of a map not yet in memory reads its file, as a
+        // player's client asking for it would); a picture is a cheap rectangle test per pixel, so its cap is larger than
+        // the boxes'. Only a frame that got its picture leaves the boxes: past the cap it is still drawn as a box.
+        List<Entity> frames = new ArrayList<>(level.getEntities(self, around, e -> e instanceof net.minecraft.world.entity.decoration.ItemFrame));
+        frames.sort(Comparator.comparingDouble(e -> e.distanceToSqr(cam.eye())));
+        java.util.Set<Entity> drawn = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Entity e : frames) {
+            if (pictures.size() >= MAX_PICTURES) break;
+            if (e instanceof net.minecraft.world.entity.decoration.ItemFrame f && picture(f)) drawn.add(e);
         }
-        List<Entity> found = new ArrayList<>(level.getEntities(self, around, e -> !e.isSpectator() && !e.isInvisible()
-                && !(e instanceof net.minecraft.world.entity.decoration.ItemFrame f && mapOf(f) != null)
+        List<Entity> found = new ArrayList<>(level.getEntities(self, around, e -> !e.isSpectator() && !e.isInvisible() && !drawn.contains(e)
                 && (root == null || e.getRootVehicle() != root) && shown.test(e)));
         found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(cam.eye())));
         double tanH = cam.tanH(), tanV = cam.tanV();
@@ -136,18 +141,21 @@ public final class EyeView extends View {
         }
     }
 
-    /** The map's colours on this frame (server data: {@code MapItemSavedData}), or null for any other item. */
+    /**
+     * The map's colours on this frame (server data: {@code MapItemSavedData}), or null when it holds no map. A map is
+     * any stack with a map id, as vanilla's frame renderer decides ({@code ItemFrame.getFramedMapId}).
+     */
     private byte[] mapOf(net.minecraft.world.entity.decoration.ItemFrame f) {
-        net.minecraft.world.item.ItemStack item = f.getItem();
-        if (!(item.getItem() instanceof net.minecraft.world.item.MapItem)) return null;
-        net.minecraft.world.level.saveddata.maps.MapItemSavedData data = net.minecraft.world.item.MapItem.getSavedData(item, level);
+        net.minecraft.world.level.saveddata.maps.MapId id = f.getFramedMapId(f.getItem());
+        if (id == null) return null;
+        net.minecraft.world.level.saveddata.maps.MapItemSavedData data = net.minecraft.world.item.MapItem.getSavedData(id, level);
         return data == null ? null : data.colors;
     }
 
     /** A frame's map as a picture on its front face, oriented by its facing and rotation (90 degrees a step). */
-    private void picture(net.minecraft.world.entity.decoration.ItemFrame f) {
+    private boolean picture(net.minecraft.world.entity.decoration.ItemFrame f) {
         byte[] colours = mapOf(f);
-        if (colours == null) return;
+        if (colours == null) return false;
         net.minecraft.core.Direction facing = f.getDirection();
         Vec3 normal = new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ());
         AABB b = f.getBoundingBox();
@@ -186,19 +194,19 @@ public final class EyeView extends View {
             x1 = width - 1;
             y1 = height - 1;
         }
-        if (x1 < 0 || y1 < 0 || x0 >= width || y0 >= height) return;
+        // Off screen: nothing to draw, and nothing to box either.
+        if (x1 < 0 || y1 < 0 || x0 >= width || y0 >= height) return true;
         pictures.add(new Picture(centre, normal, right, down, colours, f instanceof net.minecraft.world.entity.decoration.GlowItemFrame,
                 Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(width - 1, x1 + 1), Math.min(height - 1, y1 + 1)));
+        return true;
     }
 
     /** A packed map colour (id and shade, as the client draws it) to RGB; 0 for a transparent texel. */
     static int mapRgb(byte packed) {
         int id = packed & 255;
         if (id < 4) return 0;
-        MapColor colour = MapColor.byId(id >> 2);
-        int k = MapColor.Brightness.byId(id & 3).modifier;
-        int c = colour.col;
-        return ((c >> 16 & 255) * k / 255) << 16 | ((c >> 8 & 255) * k / 255) << 8 | (c & 255) * k / 255;
+        // As MapView shades a map; not MapColor.getColorFromPackedId, whose channel order differs between game versions.
+        return Png.shade(MapColor.byId(id >> 2).col, MapColor.Brightness.byId(id & 3).modifier / 255.0);
     }
 
     @Override
@@ -327,7 +335,8 @@ public final class EyeView extends View {
         if (entityT <= distance) {
             BlockPos at = BlockPos.containing(eye.add(dir.scale(entityT)));
             int l = Math.max(level.getBrightness(LightLayer.SKY, at) - darken, level.getBrightness(LightLayer.BLOCK, at));
-            int lit = entityAxis == GLOWING ? 15 : entityAxis == FLAT ? Math.max(l, 12) : Math.max(l, 6);
+            // A glow frame's map is fully lit (vanilla draws it at full light); any other in the light where it hangs.
+            int lit = entityAxis == GLOWING ? 15 : Math.max(l, 6);
             return surface(entityColour, entityAxis, stepY, lit, entityT, glass, water);
         }
         return tone(sky, distance, glass, water);
@@ -420,7 +429,7 @@ public final class EyeView extends View {
         finish();
     }
 
-    /** Tests: the whole picture at once on the server thread, outside the tick budget. */
+    /** Tests (a seam: the job path slices the same {@link #step}): the whole picture at once on the server thread, outside the tick budget. */
     public Png drawAll() {
         while (next < width * height) step(new Budget(() -> 0L, Long.MAX_VALUE / 2));
         return png;

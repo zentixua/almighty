@@ -27,7 +27,8 @@ import java.util.Arrays;
 /**
  * What the eye view shows of vanilla content a player sees (game 07.12): a filled map on an item frame is drawn as its
  * picture, also on an invisible frame (a screen of maps on invisible, fixed frames once looked black); a frame holding
- * any other item keeps today's look (a box when visible, nothing when invisible).
+ * any other item keeps today's look (a box when visible, nothing when invisible); the picture is oriented as vanilla
+ * draws it (not mirrored, turned by the frame's rotation).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -46,6 +47,16 @@ public final class GmViewGameTests {
         return map;
     }
 
+    /** A map whose left half (u below 64) is red and right half blue: a mirrored or turned picture shows. */
+    private static ItemStack halvesMap(ServerLevel level) {
+        ItemStack map = MapItem.create(level, 0, 0, (byte) 0, false, false);
+        MapItemSavedData data = MapItem.getSavedData(map, level);
+        for (int i = 0; i < data.colors.length; i++) {
+            data.colors[i] = (byte) ((i % 128 < 64 ? MapColor.COLOR_RED.id : MapColor.COLOR_BLUE.id) * 4 + 2);
+        }
+        return map;
+    }
+
     private static ItemFrame frame(GameTestHelper h, BlockPos at, ItemStack item, boolean invisible) {
         ItemFrame f = new ItemFrame(h.getLevel(), h.absolutePos(at), Direction.NORTH);
         f.setItem(item);
@@ -56,10 +67,20 @@ public final class GmViewGameTests {
 
     /** The colour at a pixel beside the crosshair, looking south at the frame's centre from 3 blocks. */
     private static int seen(GameTestHelper h, int x) {
+        return seen(h, x, 14);
+    }
+
+    /** The colour at column {@code px} of 32 (the map spans about 14 to 18 from there: the field of view is vertical), on the frame's middle row. */
+    private static int seen(GameTestHelper h, int x, int px) {
         Vec3 eye = Vec3.atCenterOf(h.absolutePos(new BlockPos(x, 3, 4)));
         Eye.Camera cam = Eye.Camera.of(eye, 0, 0, 70, 32.0 / 18);
         Png png = new EyeView(h.getLevel(), cam, 32, 18, 32, null, new JsonObject()).drawAll();
-        return png.get(14, 7);
+        return png.get(px, 8);
+    }
+
+    private static boolean blue(int c) {
+        int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+        return b > 80 && b > 2 * r && b > g;
     }
 
     private static boolean red(int c) {
@@ -83,6 +104,15 @@ public final class GmViewGameTests {
             check(red(a), "a map on an invisible frame is drawn: " + Integer.toHexString(a));
             check(red(b), "a map on a visible frame is drawn: " + Integer.toHexString(b));
             check(!red(c), "a frame with another item keeps its box: " + Integer.toHexString(c));
+            // Orientation: at rotation 0 the map's left half is on the viewer's left, as a player sees it (not mirrored);
+            // two steps (180 degrees) put it on the right.
+            visible.setItem(halvesMap(level));
+            int left = seen(h, 6, 15), right = seen(h, 6, 17);
+            check(red(left) && blue(right), "rotation 0: red left, blue right: " + Integer.toHexString(left) + " " + Integer.toHexString(right));
+            visible.setRotation(2);
+            left = seen(h, 6, 15);
+            right = seen(h, 6, 17);
+            check(blue(left) && red(right), "rotation 2: blue left, red right: " + Integer.toHexString(left) + " " + Integer.toHexString(right));
             h.succeed();
         } finally {
             invisible.discard();

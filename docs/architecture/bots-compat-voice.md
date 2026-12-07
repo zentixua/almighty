@@ -5,7 +5,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
 - `bot/`: player bots (`Bots`: login, logout, markers, name protection; `Bot`: connection, packet reception, inbox,
   hearing; `BotPlayer`: bot player class; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
   `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `Eye`: vision without an image).
-  `view/EyeView`: first-person image; `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
+  `view/EyeView`: first-person image (a map on an item frame drawn as its picture, as players see it); `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
   the mod id is not in bot data (UUID: `AgentBot:<name>`).
 
 - `compat/`: mod compatibility only for what common paths (client packets, player input, tags, notes) cannot do.

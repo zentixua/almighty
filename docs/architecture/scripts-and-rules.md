@@ -173,7 +173,7 @@ one `/almighty script approve <name>` pinned (`scripts/approved.json`); any edit
 gets `requester` (UUID or null) and runs as the owner's code: its calls with the owner's rights, `gm.sync` allowed.
 
 A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once with `state: off`; `rules {detail: true}` returns its script text to fix and add
-again) on: average time above `budget_ms` per tick
+again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: average time above `budget_ms` per tick
 over the last 20 ticks; one run over 20×`budget_ms` (at least 50 ms; the first such abort emits only `rule.error`);
 10 consecutive errors (`rule.error` at most once a second); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:

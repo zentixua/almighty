@@ -164,13 +164,13 @@ public final class GmScriptGameTests {
         }
         ua.zentix.almighty.bridge.Caller other = new ua.zentix.almighty.bridge.Caller(
                 ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("b-other", "o".repeat(32))).get("b-other"), "test");
-        String seen;
+        JsonElement seen;
         try {
-            seen = gm.dispatch().invoke(other, "rules", params("{\"detail\":true}")).join().toString();
+            seen = gm.dispatch().invoke(other, "rules", params("{\"detail\":true}")).join();
         } catch (RuntimeException | ua.zentix.almighty.bridge.RpcException e) {
-            seen = "refused: " + e;
+            throw new GameTestAssertException("another agent may list its own rules: " + e);
         }
-        check(!seen.contains("gm-test-throw"), "another agent does not see this rule: " + seen);
+        check(seen.isJsonArray() && !seen.toString().contains("gm-test-throw"), "another agent does not see this rule: " + seen);
     }
 
     private static JsonObject described(GmServer gm, String name) {

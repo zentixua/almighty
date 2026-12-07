@@ -102,7 +102,7 @@ Make the server itself react, in the tick, while you are busy, away or gone: you
 | `persist` | boolean | default `true`; add: keep across server restarts |
 | `ttl_hours` | number | add: lifetime in hours (below owner at most 168) |
 | `query` | string | types: part of an event name; list: part of a rule name |
-| `detail` | boolean | list: each rule with its script text |
+| `detail` | boolean | list: each rule with its script text (without it, script bodies show as true) |
 
 ## events
 

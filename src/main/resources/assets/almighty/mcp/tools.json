@@ -385,7 +385,7 @@
      },
      "detail": {
       "type": "boolean",
-      "description": "list: each rule with its script text"
+      "description": "list: each rule with its script text (without it, script bodies show as true)"
      }
     }
    }

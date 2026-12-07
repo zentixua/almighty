@@ -19,3 +19,7 @@ Updated 2026-12-07.
 - 09:10 UTC implemented: ScriptJob/ScriptWorkers/ScriptCalls (own thread, gm.call via Dispatch joining one change,
   owner-only gm.sync with sync_ms, cancel/scope stop/timeout_s, abandonment after 8.5 s), live_scripts limit row,
   scripts.threads; rules unchanged. Docs, note, tools.json updated. Unit tests pass; 1.21.1 GameTest running.
+- 09:00 UTC PR #640 open; CI fixes for 26.x (paced waits, per-change tick probe `tick_ms_max`). Review round done:
+  fixed both blockers (timed-out stuck script now fails its job; change closes before the job answers) and the
+  emit bound, paused time vs timeout_s, `live_scripts = 1` in shipped profiles (+ GameTest). 1.21.1 GameTest 321/321.
+  Waiting for CI, then merge.

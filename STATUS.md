@@ -2,11 +2,19 @@
 
 DONE
 
-Updated: 2026-12-07 00:45 UTC
+ARCHIVE: almighty-1.0.0-1f4da49.zip from 1f4da49 (zentixua/test branch almighty-incoming-618-night, commit 29c61d1)
+
+Updated: 2026-12-07 01:55 UTC
 
 READY-FOR-REAL-RUN: 156742ccf56d963b2a2ef5add0f5b094ed929d5c (round 2 ran on it: case 4 PASS, case 2 model behaviour)
 
 ## Done
+- Rebuilt from final main 1f4da49 (the 06.12 game fixes #625-#636 merged): archive/build-incoming.sh; INSTALL.md
+  "Update an existing install" now also covers `compact_at_tokens` (host), the client jar (voice up to 2000
+  characters), the lag guard's new reading of `lag_margin_ms`, and the behaviour changes (a mind serving one person
+  acts for them by default; a mind's rules are its own; scripts' file IO refused; buttons live an hour). No rights
+  rows or config keys were renamed. Trial update as gmhost: unzip, `npm ci && npm run build`, jar replaced, server
+  started, `--check` all ok (10 box lines, bridge, base, plugin).
 - Real run (REAL-RUN.md): cases 1, 3, 4, 5, 6 PASS; case 2 is model behaviour (unlocked map, no read-back), not
   patched by rule. Spend about $1.28 (real model); scripted runs $0.
 - PRs merged: #623, #624, #628, #629.

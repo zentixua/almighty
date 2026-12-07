@@ -104,6 +104,10 @@ host when it reconnects.
    deny_read = []           # folders no box may read beside the host's home, its state, its secrets and the server
    read_only = []           # folders under those a box may read
    ```
+   and at the top level:
+   ```toml
+   compact_at_tokens = 120000   # compact a mind after the turn that took its context past this (0: only Claude Code's own)
+   ```
    If the host's token is not read from the server's own `config/almighty/token` (an `ALMIGHTY_TOKEN` variable, a
    copied file, systemd's `LoadCredential`), name the server's folder in `deny_read`, e.g. `deny_read =
    ["/srv/minecraft"]`; `--check` prints a note when it cannot tell.
@@ -128,7 +132,21 @@ host when it reconnects.
    A `FAIL` line names its fix. The models' credential must be one the relay can add: `ANTHROPIC_API_KEY`,
    `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (`claude setup-token`); a bare `claude login` or a cloud
    provider cannot be relayed and turns boxes off.
-9. **Start the host** and look: its log says `each mind runs in a box of its own`; in game `/almighty minds` shows no
+9. **The client part** (only players who installed the optional client jar for voice): give them the new jar too. A
+   spoken message now arrives whole, up to 2000 characters; an old client still works but cuts long speech.
+10. **What the 06.12 game fixes change for you** (no step needed unless you rely on the old behaviour):
+    - `lag_margin_ms` / `lag_hold_seconds` (`[defaults]` in `config/almighty/policy.toml`) keep their names and
+      defaults, but the lag guard now reads the measured tick rate (a tick counts the time between ticks once the
+      server falls more than one tick a second behind). A server where you raised `lag_margin_ms` to quiet the old
+      guard may want it lower again; the bridge's `status` (`tps`) shows the measured rate.
+    - Rights: no table rows changed. A mind serving one person now acts for them without naming them (`for`), within
+      that person's rights as before; rules a mind makes belong to that mind (its stop and undo cover them).
+    - Scripts that read or write files are refused (on top of the crash-prone list); a script run past its time cap
+      says so instead of ending silently.
+    - Chat: one reply arrives as one message; a refused button click is logged and told to the mind that sent it;
+      buttons stay clickable for an hour.
+    - The host and its plugin (skills, base) come with the new folder; nothing to copy by hand.
+11. **Start the host** and look: its log says `each mind runs in a box of its own`; in game `/almighty minds` shows no
    "No workspace boxes" line. A quick test in game: `/gm write a small Python script in your workspace that prints
    the first ten primes, run it and tell me the output`.
 

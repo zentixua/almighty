@@ -38,7 +38,8 @@ One rule (P1, the 06.12 review): every call of a mind is checked, when it happen
   words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
   else nobody; a refused click: the clicker and the button's minter; a confirmation's outcome: whom the asked call
   acted as). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
-  writing mind's opener agent and drops). A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
+  writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
+  one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
 - Its current work acts for `Mind.acting`: a fresh mind for its owner; a delivery handed to the host while the mind
@@ -110,7 +111,7 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 `host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is
 refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
 `set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. A live
-mind's deliveries also wait while a person's line to it came less than `[minds] quiet_s` (3 s; 0: off) ago, at most 4
+mind's deliveries also wait while a person's line to it came less than `[minds] quiet_s` (default 0: off) ago, at most 4
 windows from the first (`Host.gathering`): lines a person sends in quick succession (a thought typed as several
 256-character lines) go out in one poll, and the host hands one person's adjacent lines over as one message, one turn
 (each line its own envelope, text unchanged). Items stay

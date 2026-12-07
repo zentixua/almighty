@@ -1,6 +1,6 @@
 # game-1206-fixes status
 
-Updated 2026-12-07T01:18:31Z.
+Updated 2026-12-07T01:20:39Z.
 
 ## Final report
 
@@ -14,7 +14,7 @@ Updated 2026-12-07T01:18:31Z.
 - #633 B14 spoken asks up to 2000 characters (the chat box's 256 no longer cuts voice)
 - #634 B10 refused or expired button clicks are traced (player stream, audit, note to the sending mind); buttons live 60 min
 - #635 B4 (a) `mind.open` returns `unasked` (role, lacking nodes, dropped, who can allow); (c) a batch refusal names the refused commands and the mod command that lowers the batch
-- #636 B6 the GM host compacts a mind past `compact_at_tokens` (120000) after that turn (see below for merge state)
+- #636 B6 the GM host compacts a mind past `compact_at_tokens` (120000) after that turn
 
 ### Left for Artem (decisions, not repairs)
 - B2: lowering the owner's 10 s script cap (the cap is the owner's setting; a run past it is now said).
@@ -42,3 +42,4 @@ No paid model runs were made; the live measurement was not rerun for the base ed
 - 2026-12-07T00:38:36Z #633 review fixes pushed; B10 and B4(c) coded
 - 2026-12-07T00:54:41Z opened #634 (B10), #635 (B4), #636 (B6); review fixes pushed for #633 #634 #635; #631 CI re-run
 - 2026-12-07T01:18:31Z merged #631 #632 #633 #634 #635; #636 review blocker (repeat compaction) fixed, CI running
+- 2026-12-07T01:20:39Z merged #636. Done: every OURS item merged (#625 #626 #627 #630 #631 #632 #633 #634 #635 #636)

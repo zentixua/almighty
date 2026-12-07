@@ -24,7 +24,10 @@ Component, BuiltInRegistries...). The returned value comes back as JSON; `printl
 - Never load chunks from a script (`level.getChunk`, own tickets): use `getChunkNow` and `area prepare` for a
   distant place.
 - Never sleep or wait on the server thread; never exit the JVM or start processes.
-- `timeout_ms` (up to 10000; 50 below owner, and a rule below owner has budget_ms at most 2.5) interrupts loops; what was done stays. Its block writes are recorded in
+- Never read or write files from a script (`Files`, `File`, `NbtIo`, region files): the time limit cannot stop a
+  Java call, so the whole server freezes while it runs. Read the world with `view` or `blocks`, files with `file`, and
+  split long work into a job or a rule.
+- `timeout_ms` (up to 10000; 50 below owner, and a rule below owner has budget_ms at most 2.5) interrupts loops, never a Java call the script made (a run past it says `over_budget`); what was done stays. Its block writes are recorded in
   the change journal (`build {undo_change}` reverts them), as are container edits, items it gives online players or
   takes from them, and the entities it spawns. Not recorded: entities it kills, moves or rewrites and players' effects,
   experience, game mode and place (they stay as they are after an undo), the

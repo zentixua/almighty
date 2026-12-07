@@ -80,12 +80,13 @@ public final class GmViewGameTests {
 
     private static boolean blue(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-        return b > 80 && b > 2 * r && b > g;
+        return b > 24 && b > 2 * r && b > g;
     }
 
     private static boolean red(int c) {
         int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-        return r > 80 && r > 2 * g && r > 2 * b;
+        // The hue, not the brightness: a map takes the light where it hangs, which differs between test worlds.
+        return r > 24 && r > 2 * g && r > 2 * b;
     }
 
     @GameTest(template = "floor", batch = "gm_view_maps", timeoutTicks = 200, skyAccess = true)

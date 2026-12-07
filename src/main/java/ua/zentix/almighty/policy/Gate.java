@@ -373,6 +373,31 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * What a mind with these caps may do on its own, with no person's live line (a rule's wake, a note, a timer): the
+     * role it then acts as and the rights-table nodes it lacks, with who can allow the first of them. The opener reads
+     * it in {@code mind.open}'s result before relying on a right the brief needs (06.12 session B4: a mind opened for
+     * the owner's game was briefed to script, and its first five calls were refused unasked).
+     */
+    public com.google.gson.JsonObject unasked(String agent, MindCap cap) {
+        Rights r = capped(agent, null, cap);
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("acts_as", r.floor().id());
+        com.google.gson.JsonArray lacks = new com.google.gson.JsonArray();
+        Node first = null;
+        for (Node n : Node.values()) {
+            if (n.playerOnly() || holds(r, n, null)) continue;
+            lacks.add(n.id());
+            if (first == null) first = n;
+        }
+        o.add("lacks", lacks);
+        if (first != null) {
+            String who = r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(first)) ? DROPPED : asks.canAllow(r, first);
+            if (who != null) o.addProperty("who_can_allow", who);
+        }
+        return o;
+    }
+
+    /**
      * Who can give a mind with these caps {@code power} ({@link #POWERS} id), as the sentence a refusal of it ends with:
      * the host tells the mind, so it can answer a person who asks for what the power would do (#618, principle 4).
      */

@@ -78,6 +78,19 @@ public final class Decide {
         }
     }
 
+    /** A command as written in a refusal: one slash, at most 80 characters. */
+    static String slash(String command) {
+        String c = command.strip();
+        while (c.startsWith("/")) c = c.substring(1);
+        return "/" + (c.length() > 80 ? c.substring(0, 79) + "…" : c);
+    }
+
+    /** At most three commands, then how many more. */
+    static String named(List<String> commands) {
+        if (commands.size() <= 3) return String.join(", ", commands);
+        return String.join(", ", commands.subList(0, 3)) + " and " + (commands.size() - 3) + " more";
+    }
+
     public static final String CONTENT = "content limits";
     public static final String ALLOWANCE = "allowance";
     public static final String LEVEL = "command level";
@@ -86,6 +99,15 @@ public final class Decide {
     public static final String RUN = "run";
 
     public static Decision decide(List<Effect> effects, Allowance a) {
+        return decide(effects, a, null);
+    }
+
+    /**
+     * {@code levels}: each effect's command's own lowest level ({@link Effects#levelsNeeded}, aligned with
+     * {@code effects}; null: unknown), so a refusal of a call of several commands names the ones refused (06.12 session
+     * B4: ten scoreboard reads were refused whole for one mod command in their batch, and the refusal named none).
+     */
+    public static Decision decide(List<Effect> effects, Allowance a, List<Integer> levels) {
         List<String> trace = new ArrayList<>();
         trace.add("profile " + a.profile() + ", role " + a.role() + (a.owner() ? " (owner: every kind)" : ""));
         for (Effect e : effects) {
@@ -111,6 +133,17 @@ public final class Decide {
         }
         if (!missing.isEmpty()) {
             String why = a.role() + " may not " + String.join(", ", missing) + " in profile " + a.profile();
+            if (effects.size() > 1) {
+                List<String> which = new ArrayList<>();
+                for (Effect e : effects) {
+                    if (!e.parsed()) continue;
+                    for (String k : e.kinds()) if (missing.contains(k)) {
+                        which.add(slash(e.command()));
+                        break;
+                    }
+                }
+                why += ": " + named(which) + "; the other commands of the call were not refused";
+            }
             trace.add(ALLOWANCE + ": refused: " + why);
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
         }
@@ -120,6 +153,24 @@ public final class Decide {
         if (a.levelNeeded() > level) {
             String why = "needs permission level " + a.levelNeeded() + ", the call runs at " + level
                     + (mods ? " (an unclassified mod command runs at the player's own level)" : "");
+            if (effects.size() > 1 && levels != null && levels.size() == effects.size()) {
+                List<String> over = new ArrayList<>(), modLines = new ArrayList<>();
+                boolean classifiedOver = false;
+                for (int i = 0; i < effects.size(); i++) {
+                    Effect e = effects.get(i);
+                    boolean mod = e.kinds().contains(Effect.MODS);
+                    if (mod) modLines.add(slash(e.command()));
+                    if (levels.get(i) > level) {
+                        over.add(slash(e.command()));
+                        if (!mod) classifiedOver = true;
+                    }
+                }
+                if (!over.isEmpty()) why += ": " + named(over);
+                // A mod command lowers the whole call to the player's own level: commands that would run alone are refused with it.
+                if (mods && classifiedOver && a.power() > level) {
+                    why += "; " + named(modLines) + " runs at the player's own level and takes the whole call with it: send it in a call of its own";
+                }
+            }
             trace.add(LEVEL + ": refused: " + why);
             return new Decision(Outcome.REFUSE, LEVEL, why, Set.of(), level, trace);
         }

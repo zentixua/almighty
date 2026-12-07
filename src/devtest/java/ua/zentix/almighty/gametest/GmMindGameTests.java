@@ -98,7 +98,11 @@ public final class GmMindGameTests {
         GmServer gm = gm(h);
         String name = "mt-token";
         try {
-            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You count cows.\",\"drop\":[\"observe.players\"]}", name));
+            JsonElement opened = GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You count cows.\",\"drop\":[\"observe.players\"]}", name));
+            // 06.12 B4: the open result says what the mind may do with no person's line: the role it acts as and what it lacks.
+            var unasked = opened.getAsJsonObject().getAsJsonObject("unasked");
+            check(unasked != null && unasked.has("acts_as") && unasked.getAsJsonArray("lacks").toString().contains("\"observe.players\"")
+                    && !unasked.getAsJsonArray("lacks").toString().contains("\"voice\""), "unasked names the dropped node: " + unasked);
             String token = null;
             for (JsonElement e : GmGameTests.now(as(gm, GM, "host.minds", "{}")).getAsJsonObject().getAsJsonArray("minds")) {
                 if (e.getAsJsonObject().get("name").getAsString().equals(name)) token = e.getAsJsonObject().get("token").getAsString();

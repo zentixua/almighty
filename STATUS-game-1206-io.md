@@ -49,3 +49,4 @@ from one still working, so it clears too early. With a progress readout or a com
 (c) optionally an event when a detonation finishes, so callers can react instead of polling.
 ```
 - #638 merged (CI green, review: no blockers, lesser points fixed). P3 dialog/client box in progress (separate PR); P4 coded, testing
+- P4 PR #641 opened (1.21.1 build + 319 GameTests green locally); review round running. P3 dialog/client box PR in CI (fork)

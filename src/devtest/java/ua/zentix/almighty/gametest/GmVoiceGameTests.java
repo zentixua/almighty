@@ -200,7 +200,7 @@ public final class GmVoiceGameTests {
                     "the ticket is the speaker's");
             JsonObject result = rec.last(UiProtocol.ASK_RESULT);
             check(result != null && !result.get("ok").getAsBoolean() && result.get("refusal").getAsString().equals("too_long"), "last result: " + result);
-            check(rec.sent.stream().filter(s -> s.contains("\"ok\":true")).count() == 1, "the first was delivered: " + rec.sent);
+            check(rec.sent.stream().filter(s -> s.contains("\"ok\":true")).count() == 2, "the short and the long ask were delivered: " + rec.sent);
         } finally {
             UiChannel.transport(real);
             gm.policies().set(before);

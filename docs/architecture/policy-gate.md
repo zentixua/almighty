@@ -14,7 +14,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`); `for: <ticket>` → that player's rights, capped
-  by the ceiling (a ticket only narrows). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
+  by the ceiling (a ticket only narrows); a mind's call → every person whose words or request its current work
+  carries, at once (`Gate.acting`, `RightsTable.Subject.also`: allowed only what all of them may; P1,
+  [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); driving or removing another agent's bot needs `bots.admin` (`Bots.mine`),
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
@@ -263,10 +265,9 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   (`Grants.normalize`; a text naming another grantor is 403). Only the person's own act writes, changes or removes it (`FileAccess.mayWriteGrant`: their click on
   a button, whose ticket `ChatActions.request` marks `Tickets.own` for exactly the clicked call: the mind that sent
   the button and its parameters, so another call or mind reusing the ticket is not their act; or the console, or an owner): a mind serving
-  their words never can ("words never grant rights"), not even a grant of `lines` alone: a ticket from their line is
-  only a mind's leave to act for them, and a leave must stay final (a mind holding an old ticket could write the join
-  back). A join button is a `say` button whose call is that `file`
-  write; the binder lets a mind's own button's click ticket through (`GmServer.wireMinds`). The grantor reads the
+  their words never can ("words never grant rights"), not even a grant of `lines` alone: a turn their line woke acts
+  as them, never as their consent. A join button is a `say` button whose call is that `file`
+  write; the gate takes a mind's own button's click ticket as the clicker (`Gate.rights`, `Tickets.isOwnBy`). The grantor reads the
   server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
 - **Live index.** `Grants` keeps the files read in memory: the file tree's announcement of a write, undo or purge of a
   grant reloads it at once (`GmServer.granted`), a journal undo that puts one back marks it stale (the document

@@ -34,7 +34,7 @@ extra yes.
 The organiser Alex asks for a 20-minute build battle in the `arena` zone, judged fairly.
 
 ```
-scope  {"action": "open", "name": "bb", "for": "Alex"}
+scope  {"action": "open", "name": "bb"}
 file   {"action": "write", "path": "games/bb/state.json", "base": "new",
         "text": "{\"players\": [], \"theme\": \"castle\", \"ends\": null}"}
 mind   {"action": "open", "name": "bb-judge", "model": "sonnet", "ttl_hours": 2,

@@ -131,7 +131,8 @@ public final class MindMethods {
             // A difference since the last report the host made (C5), never a total.
             double spend = a.number("spend_usd", 0, 0, 10_000);
             String mind = a.string("mind");
-            host.report(mind, kept, spend);
+            // P1: busy (a turn runs or a background task lives) keeps the work's authority until the host says it is idle.
+            host.report(mind, kept, spend, a.bool("busy", !kept.isEmpty()));
             // Tasks and spend land first: the audit field never sinks a report (a refused report would leave every
             // budget cap unheld while the host retries the same counts).
             JsonArray egress = egress(a.raw().get("egress"));
@@ -341,14 +342,17 @@ public final class MindMethods {
         boolean batch = batch(a);
         int batchS = a.integer("batch_s", 60, 5, 3600);
         String model = model(a), effort = effort(a);
-        UUID person = c.requester();
+        // Its owner (P1): whom the opening call acts as, whose request this work is; its own turns act as them.
+        UUID person = null;
         String personName = null;
         String capAgent = null;
-        Set<UUID> capPersons = new LinkedHashSet<>();
         Set<String> dropAll = new LinkedHashSet<>(drop);
         if (c.agent() != null) {
             Gate.Rights r = gm.gate().rights(c, a.raw());
-            if (r.ticket() != null) personName = r.ticket().name();
+            if (r.ticket() != null) {
+                person = r.ticket().player();
+                personName = r.ticket().name();
+            }
             long may = gm.gate().mindsOpen(r);
             int open = minds.openedBy(c.principal(), person);
             if (open >= may) {
@@ -360,21 +364,20 @@ public final class MindMethods {
                 Minds.Caps parent = minds.caps(c.mind());
                 if (parent == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
                 capAgent = parent.capAgent();
-                capPersons.addAll(parent.capPersons());
                 dropAll.addAll(parent.drop());
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();
             }
         }
-        if (person != null) capPersons.add(person);
         String scope = gm.scopes().here();
         // A mind is never an item of its own tree (it would close itself when that tree stops).
         if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
-        JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent, capPersons,
+        JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent,
                 drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
-        // What it may do with no person's line (B4): the opener sees a missing right before the brief relies on it.
-        opened.add("unasked", gm.gate().unasked(minds.hostAgent(), new Gate.MindCap(capAgent, Set.copyOf(capPersons), Set.copyOf(dropAll))));
+        // What its own turns may do (B4, P1: they act as its owner): the opener sees a missing right before the brief relies on it.
+        Gate.Actor owner = person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
+        opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll))));
         return CompletableFuture.completedFuture(opened);
     }
 

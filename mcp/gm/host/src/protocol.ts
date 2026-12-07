@@ -120,7 +120,8 @@ export interface HostApi {
    * it to the person when the turn said and did nothing for them. `also`: the person's further lines handed over with
    * `delivery` as one message; the mod answers the person once for all of them. */
   ack(mind: string, delivery: string, reply?: string, also?: string[]): Promise<void>;
-  report(mind: string, tasks: Task[], spendUsd: number, egress?: EgressCount[]): Promise<void>;
+  /** `busy`: a turn runs, a background task lives, or one just ended (P1: the mod keeps whom the work acts for). */
+  report(mind: string, tasks: Task[], spendUsd: number, busy: boolean, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
   limit(reason: LimitReason, mind?: string, detail?: string): Promise<void>;
   /** The base instruction every mind's system prompt appends. */

@@ -237,8 +237,16 @@ public final class ChatActions {
         e.addProperty("text", name + " clicked your button \"" + d.get("label").getAsString() + "\" (" + action.id() + "), refused: " + reason
                 + (reason.equals("expired") ? "; send a new one if it is still wanted" : ""));
         e.add("click", d);
-        // The server's words, not the player's: the clicker is named in the text and the click.
-        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e));
+        // The server's words, not the player's: the clicker is named in the text and the click. The turn it wakes acts as
+        // the clicker and as whoever's request minted the button (P1: a button carries its minter; its label is their
+        // work's words), so a stronger clicker never lends their rights to a weaker minter's mind.
+        java.util.UUID minter = action.caller().requester();
+        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
+        by.add(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name));
+        ua.zentix.almighty.policy.Gate.Actor made = minter == null ? ua.zentix.almighty.policy.Gate.Actor.FLOOR
+                : new ua.zentix.almighty.policy.Gate.Actor(minter, gm.nameOf(minter));
+        if (!by.contains(made)) by.add(made);
+        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e), by);
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */

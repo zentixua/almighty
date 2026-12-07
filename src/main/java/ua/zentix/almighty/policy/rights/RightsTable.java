@@ -251,13 +251,28 @@ public final class RightsTable {
      * (null: the agent unasked, at its floor), the agent, its ceiling, the player's own op level, and the keys of the
      * table its opener dropped (a mind's {@code drop}, gm-sessions WP3): refused whatever any row says.
      */
-    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop) {
+    /**
+     * Who asks. {@code also}: others whose rights bound this subject's too (06.12 P1: a mind's turn carrying several
+     * people's words acts as all of them at once): a kind is allowed only when every one of them is allowed it, and
+     * each amount is the smallest of theirs. Owner shortcuts never skip them.
+     */
+    public record Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop, List<Subject> also) {
         public Subject {
             drop = drop == null ? Set.of() : Set.copyOf(drop);
+            also = also == null ? List.of() : List.copyOf(also);
+        }
+
+        public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel, Set<String> drop) {
+            this(role, player, verified, agent, ceiling, opLevel, drop, List.of());
         }
 
         public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel) {
-            this(role, player, verified, agent, ceiling, opLevel, Set.of());
+            this(role, player, verified, agent, ceiling, opLevel, Set.of(), List.of());
+        }
+
+        /** This subject without the others: the one whose rows are read. */
+        Subject alone() {
+            return also.isEmpty() ? this : new Subject(role, player, verified, agent, ceiling, opLevel, drop, List.of());
         }
     }
 
@@ -274,6 +289,17 @@ public final class RightsTable {
     }
 
     private One one(Subject s, String kind, Place p, long now) {
+        One own = oneAlone(s, kind, p, now);
+        if (!own.allowed()) return own;
+        for (Subject w : s.also()) {
+            if (w.drop().contains(kind)) return new One(false, null);
+            One o = oneAlone(w, kind, p, now);
+            if (!o.allowed()) return o;
+        }
+        return own;
+    }
+
+    private One oneAlone(Subject s, String kind, Place p, long now) {
         if (s.role() == Role.OWNER) return new One(true, null);
         Pick pick = new Pick();
         // A "*" row is a profile's every effect kind (singleplayer's player); it never reaches a method (node:) kind,
@@ -334,6 +360,8 @@ public final class RightsTable {
      * such a call and the method checks its exact box ({@code Gate.zone}), where a deny zone meeting that box refuses.
      */
     public boolean grantedIn(Subject s, String kind, Zone z, long now) {
+        for (Subject w : s.also()) if (!grantedIn(w, kind, z, now)) return false;
+        s = s.alone();
         if (s.drop().contains(kind)) return false;
         if (s.role() == Role.OWNER) return true;
         if (!one(cap(s), kind, null, now).allowed()) return false;
@@ -463,7 +491,7 @@ public final class RightsTable {
     }
 
     private static int levelOf(Subject s, Map<String, HowMuch> limits) {
-        if (s.role() == Role.OWNER) return 4;
+        if (s.role() == Role.OWNER && s.also().stream().allMatch(w -> w.role() == Role.OWNER)) return 4;
         HowMuch h = limits.get("level");
         return h == null ? 0 : (int) h.n();
     }
@@ -474,6 +502,18 @@ public final class RightsTable {
      * today every amount row the compiler writes is a {@code *} row, so the order is the table's.
      */
     public Map<String, HowMuch> limits(Subject s, Set<String> kinds, Place p, long now) {
+        Map<String, HowMuch> out = limitsAlone(s, kinds, p, now);
+        for (Subject w : s.also()) {
+            // The smallest amount of each: a counter only one of them has a limit on keeps that limit.
+            for (var e : limitsAlone(w, kinds, p, now).entrySet()) {
+                HowMuch mine = out.get(e.getKey());
+                if (mine == null || e.getValue().n() < mine.n()) out.put(e.getKey(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    private Map<String, HowMuch> limitsAlone(Subject s, Set<String> kinds, Place p, long now) {
         Map<String, Row> best = new LinkedHashMap<>();
         List<List<Amount>> lists = new ArrayList<>(kinds.size() + 1);
         lists.add(amounts.getOrDefault("*", List.of()));

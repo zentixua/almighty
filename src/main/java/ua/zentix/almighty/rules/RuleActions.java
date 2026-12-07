@@ -112,14 +112,37 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        // The creator's ticket only when this fire is their own line (they spoke now, as a line to the mind would
-        // hold it): a note from a timer or another stream never renews it, so the mind acts for them no longer than
-        // their own words allow; without it, for them is refused (their rights stay the cap).
-        boolean own = c.player() != null && fields != null && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
-                && u.getAsString().equals(c.player().toString()) && fields.get("stream") instanceof com.google.gson.JsonPrimitive st
-                && st.getAsString().startsWith("player/");
-        gm.minds().noted(mind, seq, own ? c.player() : null, own ? c.name() : null);
+        gm.minds().noted(mind, seq, noteActors(c, fields));
         return "d" + seq;
+    }
+
+    /**
+     * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and, when the event that
+     * fired it carries words someone else wrote (a field its {@code untrusted} marker lists: a line, a typed command, a
+     * death message's names), their author's too: the event's player ({@code uuid}), else nobody (the agent at its
+     * floor) when the author is unknown (a named mob). Words carry their speaker; the turn it wakes acts as all of them.
+     */
+    static java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteActors(Declarative.Creator c, JsonObject fields) {
+        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
+        // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
+        if (c.player() != null) by.add(new ua.zentix.almighty.policy.Gate.Actor(c.player(), c.name()));
+        else if (c.agent() != null) by.add(ua.zentix.almighty.policy.Gate.Actor.FLOOR);
+        if (fields == null || !(fields.get("untrusted") instanceof com.google.gson.JsonArray marked)) return by;
+        boolean words = false;
+        for (com.google.gson.JsonElement f : marked) {
+            if (f.isJsonPrimitive() && fields.has(f.getAsString()) && !fields.get(f.getAsString()).isJsonNull()) words = true;
+        }
+        if (!words) return by;
+        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.FLOOR;
+        if (fields.get("uuid") instanceof com.google.gson.JsonPrimitive u && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
+            try {
+                author = new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString());
+            } catch (IllegalArgumentException notAPerson) {
+                // Not a player's id: an unknown author, at the floor.
+            }
+        }
+        if (!by.contains(author)) by.add(author);
+        return by;
     }
 
     /** A world file as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */

@@ -21,6 +21,8 @@ import type { Store } from './state.js';
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 /** Delivery ids acked in this process, kept to answer a duplicate with the ack again (bounded). */
 const RECENT = 5000;
+/** A report the mod did not take is sent again after this long (its busy word must arrive). */
+const REPORT_RETRY_MS = 2_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
 /** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
@@ -693,6 +695,11 @@ export class Host implements MindEvents {
     if (!tasks.length) this.afterIdle(m);
   }
 
+  busy(m: Mind, busy: boolean) {
+    this.store.ev('busy', { mind: m.name, busy });
+    this.report(m);
+  }
+
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
@@ -841,7 +848,9 @@ export class Host implements MindEvents {
       const egress = this.egress.get(name);
       this.egress.delete(name);
       try {
-        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, egress ? [...egress.values()] : undefined);
+        // Busy as it is when the report goes: the mod reads only the latest word (P1).
+        const busy = this.minds.get(name)?.busy ?? false;
+        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);
         this.store.save();
@@ -849,6 +858,8 @@ export class Host implements MindEvents {
         // Not accepted: the counts wait for the next report.
         if (egress) this.mergeEgress(name, [...egress.values()]);
         this.store.ev('report_error', { mind: name, err: String(e).slice(0, 300) });
+        // A lost busy word would let the mod reset whom the work acts for while a task still runs (P1): try again.
+        if (!this.stopping) setTimeout(() => { if (this.minds.has(name)) this.report(this.minds.get(name)!); }, REPORT_RETRY_MS).unref?.();
       }
     });
     this.reports.set(name, next);

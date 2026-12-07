@@ -39,17 +39,17 @@ class PowersTest {
     /** Whether the table gives the host's minds the web (a rights-table edit flips it). */
     private final AtomicBoolean web = new AtomicBoolean(true);
 
-    /** A gate stand-in: the three powers minus drops, none for a mind a guest caps; Alex holds the workspace, not the web. */
+    /** A gate stand-in: the three powers minus drops, none for a mind a guest owns; Alex holds the workspace, not the web. */
     private Minds minds() {
         return minds(null);
     }
 
     private Minds minds(java.nio.file.Path file) {
-        Minds m = new Minds(file, streams, scopes, tickets, now::get);
+        Minds m = new Minds(file, streams, scopes, now::get);
         m.powers(new Minds.Powers() {
             @Override
             public List<String> of(Gate.MindCap cap) {
-                if (cap.capPersons().contains(guest)) return List.of();
+                if (guest.equals(cap.owner().person())) return List.of();
                 List<String> out = new ArrayList<>();
                 for (String p : List.of("workspace", "web", "engine")) {
                     if (!cap.drop().contains(p) && (web.get() || !p.equals("web"))) out.add(p);
@@ -76,8 +76,8 @@ class PowersTest {
         return m;
     }
 
-    private static Minds.Opening opening(String name, Set<UUID> caps, List<String> drop) {
-        return new Minds.Opening(name, "agent:gm", null, null, null, caps, drop, Set.copyOf(drop), "You judge.", null, null, 0, 0,
+    private static Minds.Opening opening(String name, UUID owner, List<String> drop) {
+        return new Minds.Opening(name, "agent:gm", owner, owner == null ? null : "Owner", null, drop, Set.copyOf(drop), "You judge.", null, null, 0, 0,
                 false, 60, null);
     }
 
@@ -103,9 +103,9 @@ class PowersTest {
     @Test
     void openAndMindsCarryThePowers() throws Exception {
         Minds m = minds();
-        m.open(opening("owners", Set.of(), List.of()));
-        m.open(opening("kids", Set.of(), List.of("web")));
-        m.open(opening("guests", Set.of(guest), List.of()));
+        m.open(opening("owners", null, List.of()));
+        m.open(opening("kids", null, List.of("web")));
+        m.open(opening("guests", guest, List.of()));
         List<JsonObject> opens = kind(m, "open");
         assertEquals(List.of("workspace", "web", "engine"), strings(opens.get(0).getAsJsonArray("powers")), "an owner's mind holds them all");
         assertEquals(List.of("workspace", "engine"), strings(opens.get(1).getAsJsonArray("powers")), "drop web: no web");
@@ -123,7 +123,7 @@ class PowersTest {
     @Test
     void aChangeWhileTheMindLivesIsASetItem() throws Exception {
         Minds m = minds();
-        m.open(opening("judge", Set.of(), List.of()));
+        m.open(opening("judge", null, List.of()));
         kind(m, "open");
         m.set("judge", new Minds.Change(null, null, null, List.of("workspace"), null, null, null, null));
         List<JsonObject> sets = kind(m, "set");
@@ -151,7 +151,7 @@ class PowersTest {
     @Test
     void aMindLoadedFromDiskIsToldItsPowers(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         Minds before = minds(dir.resolve("minds.json"));
-        before.open(opening("judge", Set.of(), List.of("web")));
+        before.open(opening("judge", null, List.of("web")));
         before.close();
         Minds after = minds(dir.resolve("minds.json"));
         List<JsonObject> powers = new ArrayList<>();
@@ -163,13 +163,13 @@ class PowersTest {
     @Test
     void aLineCarriesWhatTheSpeakerLacks() throws Exception {
         Minds m = minds();
-        m.open(opening("judge", Set.of(), List.of()));
-        m.open(opening("kids", Set.of(), List.of("web")));
+        m.open(opening("judge", null, List.of()));
+        m.open(opening("kids", null, List.of("web")));
         String ticket = Tickets.newId();
         tickets.mint(ticket, alex, "Alex", "gm", 1, true);
         m.line("judge", alex, "Alex", 1, ticket, "find the wiki", null, null);
         m.line("kids", alex, "Alex", 2, null, "hi", null, null);
-        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()));
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
         JsonObject line = null, kidsLine = null, noteItem = null;
         for (var e : m.host().poll(null, 0).getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();
@@ -202,8 +202,8 @@ class PowersTest {
     @Test
     void aWorkspaceLimitIsToldAndHoldsNoOne() throws Exception {
         Minds m = minds();
-        m.open(opening("judge", Set.of(), List.of()));
-        m.open(opening("other", Set.of(), List.of()));
+        m.open(opening("judge", null, List.of()));
+        m.open(opening("other", null, List.of()));
         assertThrows(RpcException.class, () -> m.host().limit("sandbox", null, "x"));
         m.host().limit("workspace", null, "bwrap cannot start: unprivileged user namespaces are off; ask the admin for an AppArmor profile");
         assertTrue(m.host().workspaceLimit().startsWith("bwrap cannot start"), "/almighty minds shows it");
@@ -227,7 +227,7 @@ class PowersTest {
                 "a mind's own stays");
         m.host().limit("workspace", "other", "no room");
         assertTrue(m.close("other", "done"));
-        m.open(opening("other", Set.of(), List.of()));
+        m.open(opening("other", null, List.of()));
         assertNull(named(m.list(n -> true, n -> false), "other").get("workspace_limit"), "a mind's own ends when it closes");
         long cleared = streams.stream("system", 0).stream().filter(x -> x.has("cleared")).count();
         assertEquals(1, cleared, "the clearing is told once");

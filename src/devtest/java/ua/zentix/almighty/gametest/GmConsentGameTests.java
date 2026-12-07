@@ -83,30 +83,32 @@ public final class GmConsentGameTests {
     }
 
     /**
-     * 06.12 session B1 (the for tool text): through the real binder, a mind holding one person's live line acts for that
-     * person when it names nobody, and the result says so; with two persons it names nobody and acts unasked; an
-     * explicit for: null is its own call.
+     * P1 (the for tool text): a mind's call needs no for; it acts as whom its work carries and its result says so
+     * ({@code as}): its owner before any line, the speaker of a line handed to its host, the weaker of two; for: null
+     * changes nothing.
      */
     @GameTest(template = "floor", batch = "gm_default_for", timeoutTicks = 200)
-    public static void aMindServingOnePersonActsForThemByDefault(GameTestHelper h) throws Exception {
+    public static void aMindsCallSaysWhomItActsAs(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String mind = "df-companion";
         GmGameTests.mind(gm, mind);
         Caller c = GM.withMind(mind);
         try {
-            check(!GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().has("for"), "no line: unasked");
+            String own = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();
+            check(own.startsWith("nobody (agent gm at its floor"), "no person owns it: the floor: " + own);
             UUID ann = UUID.randomUUID();
-            String t1 = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), ann, "df_ann", "gm", 0, true).id();
-            gm.minds().line(mind, ann, "df_ann", 1, t1, "how is the server?", null, null);
-            JsonObject one = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject();
-            check(one.has("for") && one.get("for").getAsString().equals("df_ann (default)"), "bound to Ann by default: " + one.get("for"));
-            JsonObject own = new JsonObject();
-            own.add("for", com.google.gson.JsonNull.INSTANCE);
-            check(!GmGameTests.now(as(gm, c, "status", own)).getAsJsonObject().has("for"), "for: null is the mind's own call");
+            gm.minds().line(mind, ann, "df_ann", 1, null, "how is the server?", null, null);
+            lines(gm, mind);
+            String one = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();
+            check(one.startsWith("df_ann ("), "as Ann: " + one);
+            JsonObject none = new JsonObject();
+            none.add("for", com.google.gson.JsonNull.INSTANCE);
+            check(GmGameTests.now(as(gm, c, "status", none)).getAsJsonObject().get("as").getAsString().equals(one), "for: null changes nothing");
             UUID bo = UUID.randomUUID();
-            String t2 = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), bo, "df_bo", "gm", 0, true).id();
-            gm.minds().line(mind, bo, "df_bo", 2, t2, "me too", null, null);
-            check(!GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().has("for"), "two persons: named, never guessed");
+            gm.minds().line(mind, bo, "df_bo", 2, null, "me too", null, null);
+            lines(gm, mind);
+            String two = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();
+            check(two.startsWith("df_ann (") || two.startsWith("df_bo ("), "two people: the weaker (a tie: a person): " + two);
         } finally {
             gm.minds().close(mind, "test end");
         }
@@ -239,6 +241,29 @@ public final class GmConsentGameTests {
         return out;
     }
 
+    /** Every line a mind has received so far (its stream), handed to the host first; acked or not. */
+    private static List<JsonObject> received(GmServer gm, String mind) {
+        lines(gm, mind);
+        return gm.streams().stream("mind/" + mind, 0).stream().filter(e -> "line".equals(e.get("type").getAsString())).toList();
+    }
+
+    /**
+     * The host's part (P1): the mind's turns end (each handed delivery acked, the host says it is idle), then {@code p}
+     * speaks: a new turn, acting for them alone.
+     */
+    private static void turn(GmServer gm, String mind, ServerPlayer p, String text) {
+        JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", params("{\"wait\":0}"))).getAsJsonObject();
+        for (JsonElement e : r.getAsJsonArray("items")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.has("delivery") && o.has("mind") && o.get("mind").getAsString().equals(mind)) {
+                GmGameTests.now(as(gm, GM, "host.ack", params("{\"mind\":\"%s\",\"delivery\":\"%s\"}", mind, o.get("delivery").getAsString())));
+            }
+        }
+        GmGameTests.now(as(gm, GM, "host.report", params("{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", mind)));
+        say(gm, p, text);
+        lines(gm, mind);
+    }
+
     private static void say(GmServer gm, ServerPlayer p, String text) {
         check(gm.inbox().gm(p, text, "gm", () -> {}), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
     }
@@ -274,7 +299,7 @@ public final class GmConsentGameTests {
 
             // The builder starts the game: their own companion owns it and acts for them.
             say(gm, boss, "start a game, I host it");
-            check(lines(gm, host).size() == 1, "the builder's line reached their companion: " + lines(gm, host));
+            check(received(gm, host).size() == 1, "the builder's line reached their companion: " + received(gm, host));
 
             // Not joined: the game may not take a member's lines, and the refusal names the member first.
             RpcException early = refused(as(gm, game, "rule.add", params(claimA)), "a claim before the join");
@@ -284,7 +309,7 @@ public final class GmConsentGameTests {
 
             // jn_a asks in words: their companion may not write a grant on their line's ticket, but offers them a join button.
             say(gm, a, "I want to join the game");
-            check(lines(gm, companionA).size() == 1, "the line went to jn_a's companion: " + lines(gm, companionA));
+            check(received(gm, companionA).size() == 1, "the line went to jn_a's companion: " + received(gm, companionA));
             String grantA = "{\"action\":\"write\",\"path\":\"rights/grants/game.json\",\"for\":\"jn_a\","
                     + "\"text\":\"{\\\"grantee\\\": \\\"" + host + "\\\", \\\"kinds\\\": [\\\"lines\\\"]}\"}";
             RpcException words = refused(as(gm, GM.withMind(companionA), "file", params(grantA)), "a grant on words");
@@ -298,12 +323,14 @@ public final class GmConsentGameTests {
 
             GmGameTests.now(as(gm, game, "rule.add", params(claimA)));
             say(gm, a, "I am at the gate");
-            List<JsonObject> heard = lines(gm, host);
+            List<JsonObject> heard = received(gm, host);
             check(heard.size() == 2 && heard.get(1).get("text").getAsString().equals("I am at the gate"), "the game heard jn_a: " + heard);
-            check(lines(gm, companionA).size() == 1, "jn_a's companion got nothing more");
-            check(gm.minds().serves(host, a.getUUID()), "with jn_a's ticket: the game acts for them");
+            check(received(gm, companionA).size() == 1, "jn_a's companion got nothing more");
+            check(gm.minds().serves(host, a.getUUID()), "with jn_a's line in its work: the game acts for them");
 
-            // jn_b joins by the game's button: their click writes their grant.
+            // jn_b joins by the game's button: their click writes their grant. The builder asks for it in a turn of
+            // their own (P1: while jn_a's words are in the game's work, it acts as jn_a, a member).
+            turn(gm, host, boss, "let jn_b join");
             RpcException early2 = refused(as(gm, game, "rule.add", params(claimB)), "jn_b not joined yet");
             check(early2.status() == 403, "jn_b not joined: " + early2.getMessage());
             String join = "{\"for\": \"jn_boss\", \"deliveries\": [{\"to\": \"to/jn_b\", \"text\": \"The game starts: join?\", \"buttons\": [{\"label\": \"Join\","
@@ -314,34 +341,35 @@ public final class GmConsentGameTests {
             check(gm.grants().of(b.getUUID()).size() == 1, "jn_b's click wrote their grant: " + gm.grants().all().keySet());
             GmGameTests.now(as(gm, game, "rule.add", params(claimB)));
             say(gm, b, "ready");
-            check(lines(gm, host).size() == 3 && lines(gm, host).get(2).get("text").getAsString().equals("ready"), "the game heard jn_b: " + lines(gm, host));
+            check(received(gm, host).size() == 4 && received(gm, host).get(3).get("text").getAsString().equals("ready"), "the game heard jn_b: " + received(gm, host));
 
             // jn_a leaves: their next line goes back to their companion; jn_b stays in the game.
             server.getCommands().performPrefixedCommand(a.createCommandSourceStack(), "gm leave " + host);
             check(gm.grants().of(a.getUUID()).isEmpty(), "leaving removed jn_a's grant");
-            // The game still holds jn_a's ticket from their last line: it cannot write their join back.
-            RpcException back = refused(as(gm, game, "file", params(grantA)), "a join written back with an old ticket");
+            // The game read jn_a's words: it cannot write their join back (words never grant; a leave is final).
+            RpcException back = refused(as(gm, game, "file", params(grantA)), "a join written back on old words");
             check(back.status() == 403 && gm.grants().of(a.getUUID()).isEmpty(), "a leave is final: " + back.getMessage());
             say(gm, a, "I left");
-            check(lines(gm, host).size() == 3, "the game no longer hears jn_a: " + lines(gm, host));
-            check(lines(gm, companionA).size() == 2, "jn_a's companion hears them again: " + lines(gm, companionA));
+            check(received(gm, host).size() == 4, "the game no longer hears jn_a: " + received(gm, host));
+            check(received(gm, companionA).size() == 2, "jn_a's companion hears them again: " + received(gm, companionA));
             say(gm, b, "still here");
-            check(lines(gm, host).size() == 4, "jn_b's lines still go to the game: " + lines(gm, host));
+            check(received(gm, host).size() == 5, "jn_b's lines still go to the game: " + received(gm, host));
 
             // jn_b takes their lines back from the game's claim but stays joined: renewing the join does not override that.
             check(gm.rules().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
+            turn(gm, host, boss, "offer jn_b the join again");
             GmGameTests.now(as(gm, game, "say", params(join)));
             server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
             check(gm.grants().of(b.getUUID()).size() == 1, "jn_b's grant renewed: " + gm.grants().all().keySet());
             say(gm, b, "my own again");
-            check(lines(gm, host).size() == 4 && lines(gm, companionB).size() == 1, "the take-back holds: " + lines(gm, companionB));
+            check(received(gm, host).size() == 6 && received(gm, companionB).size() == 1, "the take-back holds: " + received(gm, companionB));
 
             // The game stops: its scope's claims go with it, and jn_b's lines go to their own companion.
             gm.scopes().stop("mind:" + host, null, "test", false);
             check(!gm.rules().describe().toString().contains("\"jn-b\""), "the stop removed the game's claim: " + gm.rules().describe());
             say(gm, b, "the game ended?");
-            check(lines(gm, host).size() == 4, "the game hears nothing more");
-            check(gm.minds().isLive(companionB) && lines(gm, companionB).size() == 2, "jn_b's companion took the line: " + lines(gm, companionB));
+            check(received(gm, host).size() == 6, "the game hears nothing more");
+            check(gm.minds().isLive(companionB) && received(gm, companionB).size() == 2, "jn_b's companion took the line: " + received(gm, companionB));
         } finally {
             for (String r : List.of("jn-a", "jn-b")) {
                 try {

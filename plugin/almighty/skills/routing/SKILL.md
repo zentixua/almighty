@@ -10,7 +10,8 @@ description: "Where a person's line to the game master goes - claims and priorit
 Every line a person sends the game master (`/gm <text>`, chat addressed to it, voice, a button's text) goes to
 exactly one mind. The game's chat box cuts a typed line at 256, so a long request can come as several lines in a row:
 lines a person sends within `[minds] quiet_s` (3 s) of each other reach the mind together, one envelope each, in one
-turn. A spoken one arrives whole, up to 2000. Nobody routes by hand: rules decide, in the tick the line arrives.
+turn. A spoken one, and one written in `/gm`'s long-text box (line breaks kept), arrives whole, up to 2000. Nobody
+routes by hand: rules decide, in the tick the line arrives.
 
 ## Claims and priority
 - A rule with `claim: true` on `player/<name>` (or `player/*`, or `player/{p}` binding the name) is a taker of that

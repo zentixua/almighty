@@ -13,7 +13,8 @@ import ua.zentix.almighty.ui.UiProtocol;
 import java.util.List;
 
 /**
- * The optional client part (the same jar installed on a client): talk to the game master by voice. Loaded only by the
+ * The optional client part (the same jar installed on a client): talk to the game master by voice, and write to it in
+ * the long-text box that {@code /gm} alone opens on 1.21.1 ({@link ComposeScreen}). Loaded only by the
  * loader's client entry point, never on a dedicated server. On joining a server whose connection has the
  * {@code almighty:ui} channel it says {@code hello}; a {@code welcome} offering voice enables the "Talk to Almighty"
  * key (unbound by default). Everything here runs on the client thread; server messages are moved onto it.
@@ -65,11 +66,18 @@ public final class AlmightyClient {
         if (helloUntil == 0 || hooks == null) return;
         if (hooks.connected()) {
             helloUntil = 0;
-            hooks.send(UiProtocol.hello(List.of("voice", "status")));
+            hooks.send(UiProtocol.hello(List.of("voice", "status", UiProtocol.FEATURE_COMPOSE)));
         } else if (System.currentTimeMillis() > helloUntil) {
             // A server without the mod (or without its channel): stay silent.
             helloUntil = 0;
         }
+    }
+
+    /** The long-text box's message to the game master; false when this connection has no channel. */
+    static boolean ask(String text) {
+        if (hooks == null || !hooks.connected()) return false;
+        hooks.send(UiProtocol.ask(text, UiProtocol.VIA_BOX));
+        return true;
     }
 
     public static void left() {
@@ -77,6 +85,7 @@ public final class AlmightyClient {
         welcomed = null;
         StatusLine.clear(NOTICE);
         helloUntil = 0;
+        ComposeScreen.forget();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
     }
@@ -91,7 +100,11 @@ public final class AlmightyClient {
         switch (m.type()) {
             case UiProtocol.WELCOME -> welcome(m);
             case UiProtocol.VOICE_TOKEN_RESULT -> voice.tokenResult(m);
-            case UiProtocol.ASK_RESULT -> voice.askResult(m);
+            case UiProtocol.ASK_RESULT -> {
+                if (UiProtocol.VIA_BOX.equals(m.string("via"))) ComposeScreen.result(m);
+                else voice.askResult(m);
+            }
+            case UiProtocol.COMPOSE -> ComposeScreen.open((int) Math.max(1, Math.min(UiProtocol.MAX_ASK, m.number("max", UiProtocol.MAX_ASK))));
             default -> { }
         }
     }

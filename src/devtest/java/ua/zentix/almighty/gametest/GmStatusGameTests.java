@@ -477,7 +477,9 @@ public final class GmStatusGameTests {
     /**
      * 06.12 P4, the CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
      * each typical read fits its tool's budget whole (no cut), and status is concise by default: under 2,000
-     * characters and a fraction of its detail.
+     * characters and a fraction of its detail. Not here: {@code minds} and {@code scopes}, which on a GameTest server
+     * hold every earlier test's minds and scopes (their size measures the run, not a server); a list past its budget
+     * is cut in shape ({@code ResultBudgetTest}).
      */
     @GameTest(template = "floor", batch = "gm_result_sizes")
     public static void typicalResultsFitTheirBudgets(GameTestHelper h) throws Exception {
@@ -485,7 +487,7 @@ public final class GmStatusGameTests {
         BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(4, 3, 4));
         String[][] calls = {
                 {"status", "{}"}, {"jobs", "{}"}, {"events", "{\"after\":" + Math.max(0, gm.streams().last() - 50) + "}"},
-                {"file", "{\"action\":\"list\",\"path\":\"notes/almighty/\"}"}, {"rules", "{}"}, {"scopes", "{}"}, {"minds", "{}"},
+                {"file", "{\"action\":\"list\",\"path\":\"notes/almighty/\"}"}, {"rules", "{}"},
                 {"blocks", String.format(java.util.Locale.ROOT, "{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ())}};
         for (String[] c : calls) {
             int size = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, c[0], params(c[1])).join()).length();

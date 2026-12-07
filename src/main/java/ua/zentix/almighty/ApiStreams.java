@@ -80,6 +80,8 @@ final class ApiStreams {
             events.set(i, copy);
         }
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
+        // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
+        // up to here for the away notice; the agent reads on from the kept cursor.
         if (a.caller().agent() != null && Streams.matches(streams, "player/*")) a.caller().agent().read(page.get("next").getAsLong());
         // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
         if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {

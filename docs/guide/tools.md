@@ -26,11 +26,12 @@ with one-line descriptions; `act` there combines `command`, `build` and `say`.
 
 ## status
 
-Read the server's state, or one player's. Use it at the start of a session, to know who is online and whether the server lags, and to see your own rights. Without player: players online, tps measured over 5 s and tps_60s over a minute (below the tick rate is lag, whatever mspt says) and mspt (the work inside ticks only), time and weather per dimension, your jobs and held chunks, your rights (who you are, whose rights you carry, a summary of what you may do), the house norms, and the server's setup with any problems and their fixes (tell the owner). With player: position, health, game mode, inventory by slot, effects, respawn point and the block they look at. The rights here are a summary: a row with a condition (a zone, an amount, a game) is decided per call, so when it matters, the call itself is the answer. What runs is in scope and rule list; a game's state is in its files. Example: {"player": "Alex"}.
+Read the server's state, or one player's. Use it at the start of a session, to know who is online and whether the server lags, and to see whose rights you carry. Without player, concise: players online, tps measured over 5 s and tps_60s over a minute (below the tick rate is lag, whatever mspt says) and mspt (the work inside ticks only), your jobs and held chunks, who you are and whose rights you carry, reply_privately (where a reply to a request belongs now), and a setup to finish or a connection problem to tell the owner when there is one. The rest on request with detail: true, or a list of world (version, time and weather per dimension), work, rights (a summary of what you may do), connection, norms, profile, style, setup, voice, bridge, friction; the norms, profile and style are also in the server instructions. With player: position, health, game mode, inventory by slot, effects, respawn point and the block they look at. The rights here are a summary: a row with a condition (a zone, an amount, a game) is decided per call, so when it matters, the call itself is the answer. What runs is in scope and rule list; a game's state is in its files. Examples: {"player": "Alex"}; {"detail": ["rights"]}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `player` | string | A player's or bot's name; without it, the server's state |
+| `detail` | boolean/array | true for everything, or the sections to add to the concise answer |
 
 ## entities
 
@@ -100,7 +101,7 @@ Make the server itself react, in the tick, while you are busy, away or gone: you
 | `budget_ms` | number | add: average time per tick (default 5, at most 2.5 below owner) |
 | `persist` | boolean | default `true`; add: keep across server restarts |
 | `ttl_hours` | number | add: lifetime in hours (below owner at most 168) |
-| `query` | string | types: part of an event name |
+| `query` | string | types: part of an event name; list: part of a rule name |
 
 ## events
 
@@ -170,13 +171,14 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 
 ## job
 
-Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people; a background worker may wait longer). A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo). Example: {"id": 12, "wait": 5}.
+Follow your long work: builds, undos, views, area preparation. Without id: running jobs and the latest finished ones. With id: that job; wait up to that many seconds (keep it short in a conversation, a few seconds, so you can answer people; a background worker may wait longer). A view's picture comes back once, on the first answer after it is done. With id and cancel=true: stop it; what is done stays (undo it with build undo). An answer is concise: state, progress, change and errors (the list also says whose each job is); detail=true adds who made it, its scope and its box. Example: {"id": 12, "wait": 5}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `id` | integer | The job number |
 | `wait` | integer | default `0`; Seconds to wait for the job to finish |
 | `cancel` | boolean | default `false`; Stop the job |
+| `detail` | boolean | default `false`; Also who made the job, its scope and its box |
 
 ## scope
 

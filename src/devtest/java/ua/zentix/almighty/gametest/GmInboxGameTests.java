@@ -384,7 +384,7 @@ public final class GmInboxGameTests {
                     && mine.get("messages").getAsInt() == 1, "friction counts: " + mine);
             // status.friction for an agent that may read the audit (private: the agent is the owner).
             gm.policies().set(Policy.parse("preset = \"private\""));
-            JsonObject st = gm.dispatch().invoke(AGENT, "status", new JsonObject()).join().getAsJsonObject();
+            JsonObject st = gm.dispatch().invoke(AGENT, "status", params("{\"detail\":[\"friction\"]}")).join().getAsJsonObject();
             check(st.has("friction") && st.toString().contains("drop-a"), "status.friction: " + st.get("friction"));
         } finally {
             gm.policies().set(before);

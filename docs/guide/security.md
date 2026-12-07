@@ -77,9 +77,10 @@ the model's provider and is not); nothing outside the game is undone.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `reload`, `save-off`,
   `save-all flush`, `forceload add`, `tick rate` above 100, `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or teleporting at Sable
   ship plot coordinates, and scripts that take chunk tickets, load chunks synchronously, start threads, timers or
-  processes, register listeners, sleep or exit the JVM. You can still run such commands in the console.
+  processes, register listeners, read or write files, sleep or exit the JVM. You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms). When
-  the average tick runs longer than the target tick length for 10 seconds, game master work gets a quarter of it until
+  a tick runs longer than the target tick length for 10 seconds (counting the time between ticks once the server
+  falls behind), game master work gets a quarter of it until
   the server recovers. A rule that runs over its time budget, fails 10 times in a row or emits too much turns itself
   off, and bots its script was driving stop.
 

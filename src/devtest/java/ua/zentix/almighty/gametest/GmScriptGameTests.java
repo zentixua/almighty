@@ -225,6 +225,8 @@ public final class GmScriptGameTests {
                 try { gm.call('status', [nonsense: 1]) } catch (e) { r.bad = [status: e.status, message: e.message] }
                 try { gm.call('rule.list') } catch (e) { r.missing = [status: e.status, message: e.message] }
                 r.players = gm.call('players') != null
+                try { gm.call('job', [id: 1, wait: true]) } catch (e) { r.typed = e.status }
+                try { gm.call('script', [code: '1']) } catch (e) { r.nested = e.message }
                 r
                 """, args, null);
         h.succeedWhen(() -> {
@@ -238,6 +240,8 @@ public final class GmScriptGameTests {
             JsonObject missing = v.getAsJsonObject("missing");
             check(missing.get("status").getAsInt() == 404 && missing.get("message").getAsString().contains("rule,"), "a 404 naming the tools: " + missing);
             check(v.get("players").getAsBoolean(), "a method no tool reaches: " + v);
+            check(v.get("typed").getAsInt() == 400, "a wrongly typed argument is a 400 the script may catch: " + v);
+            check(v.get("nested").getAsString().contains("does not start scripts"), "a script starts no script: " + v);
         });
     }
 

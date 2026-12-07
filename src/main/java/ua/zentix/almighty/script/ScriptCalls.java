@@ -103,35 +103,33 @@ public final class ScriptCalls {
                 args = routed.params();
             } catch (ua.zentix.almighty.mcp.Tools.ToolError e) {
                 throw new CallError(name, RpcException.badRequest(e.getMessage()));
+            } catch (RuntimeException e) {
+                // A value of the wrong type (a boolean where a number goes), as the MCP endpoint answers it.
+                throw new CallError(name, RpcException.badRequest(name + ": an argument has the wrong type (" + e.getMessage() + ")"));
             }
             if (method.equals("script")) throw new CallError(SCRIPT_REFUSED);
         }
         job.called();
+        if (method.equals(name) && !gm.dispatch().has(name)) {
+            // Neither a tool nor a method (rule.list): the tools it may have meant.
+            throw new CallError(name, RpcException.notFound(ua.zentix.almighty.mcp.Tools.noTool(name)
+                    + "; with your tools' arguments, e.g. gm.call('rule', [action: 'list'])"));
+        }
         try {
             return Json.toJava(gm.dispatch().invoke(caller, method, args).get());
         } catch (RpcException e) {
-            throw error(name, method, e);
+            throw new CallError(name, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Stopped();
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e.getCause();
-            if (cause instanceof RpcException r) throw error(name, method, r);
+            if (cause instanceof RpcException r) throw new CallError(name, r);
             throw new CallError(name + ": " + cause);
         }
     }
 
     private static final String SCRIPT_REFUSED = "a script does not start scripts: loop inside this one";
-
-    /** A refusal as the script sees it; a name that is neither a tool nor a method lists the tools (rule.list: rule). */
-    private static CallError error(String name, String method, RpcException e) {
-        if (e.status() == 404 && name.equals(method) && !ua.zentix.almighty.mcp.Tools.names().contains(name)
-                && e.getMessage().startsWith("No method " + name + ";")) {
-            return new CallError(name, RpcException.notFound(ua.zentix.almighty.mcp.Tools.noTool(name)
-                    + "; with your tools' arguments, e.g. gm.call('rule', [action: 'list'])"));
-        }
-        return new CallError(name, e);
-    }
 
     public Object call(String name) {
         return call(name, Map.of());

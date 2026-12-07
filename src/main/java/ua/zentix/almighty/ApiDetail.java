@@ -24,6 +24,12 @@ final class ApiDetail {
             "voice", "bridge", "friction");
     /** What a concise job leaves out: the caller's own parameters (its box), known to the caller. */
     private static final List<String> JOB_DETAIL = List.of("dimension", "from", "to");
+    /**
+     * And for a list row: what one job's own answer says at length (a script's value and output, the partial-undo
+     * sentence) and its peak timings ({@code *_ms_max}). {@code job {id}} or {@code detail} keeps them (07.12b E: a
+     * list of 39 jobs answered 32,033 characters, 13,075 of them values).
+     */
+    private static final List<String> JOB_LIST_DETAIL = List.of("value", "output", "undo_partial");
     /** And for one job asked by id (the caller's own, or one it named): who made it. A list keeps whose each job is. */
     private static final List<String> JOB_OWNER = List.of("agent", "scope");
     /** The concise work summary: the caller's jobs and chunks, and the guards that change what its calls do. */
@@ -88,13 +94,18 @@ final class ApiDetail {
         return copy;
     }
 
-    /** The job list: each without its box unless {@code detail}, but with whose it is (the list holds every agent's). */
+    /**
+     * The job list: each without its box, value, output, partial-undo sentence and peak timings unless {@code detail},
+     * but with whose it is (the list holds every agent's).
+     */
     static JsonElement jobs(JsonArray list, boolean detail) {
         if (detail) return list;
         JsonArray out = new JsonArray();
         for (JsonElement e : list) {
             JsonObject copy = e.getAsJsonObject().deepCopy();
             for (String k : JOB_DETAIL) copy.remove(k);
+            for (String k : JOB_LIST_DETAIL) copy.remove(k);
+            copy.keySet().removeIf(k -> k.endsWith("_ms_max"));
             out.add(copy);
         }
         return out;

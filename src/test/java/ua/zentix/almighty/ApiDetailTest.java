@@ -63,4 +63,19 @@ class ApiDetailTest {
         assertEquals(Set.of("id", "kind", "agent", "scope", "state", "total", "done"), ApiDetail.jobs(list, false).getAsJsonArray().get(0).getAsJsonObject().keySet(),
                 "the list holds every agent's jobs: it says whose each is");
     }
+
+    /** 07.12b E, the job tool description ("An answer is concise"): a list row drops a job's long fields; by id they stay. */
+    @Test
+    void aListRowDropsWhatOneJobSaysAtLength() {
+        JsonObject job = JsonParser.parseString("{\"id\": 38, \"kind\": \"script\", \"agent\": \"gm\", \"state\": \"done\","
+                + " \"value\": {\"npcs\": [1, 2, 3]}, \"output\": \"line\", \"undo_partial\": \"words\","
+                + " \"sync_ms_max\": 1.5, \"tick_ms_max\": 2.5, \"call_ms_max\": 0.5, \"error\": \"x\"}").getAsJsonObject();
+        com.google.gson.JsonArray list = new com.google.gson.JsonArray();
+        list.add(job);
+        assertEquals(Set.of("id", "kind", "agent", "state", "error"), ApiDetail.jobs(list, false).getAsJsonArray().get(0).getAsJsonObject().keySet());
+        assertEquals(list, ApiDetail.jobs(list, true));
+        JsonObject byId = ApiDetail.job(job, false).getAsJsonObject();
+        for (String k : java.util.List.of("value", "output", "undo_partial", "sync_ms_max", "tick_ms_max", "call_ms_max"))
+            assertTrue(byId.has(k), k + " stays for one job asked by id");
+    }
 }

@@ -254,7 +254,7 @@ class FileTreeTest {
                 JsonObject out = new JsonObject();
                 if (action.equals("list")) {
                     com.google.gson.JsonArray files = new com.google.gson.JsonArray();
-                    for (String p : List.of("settings.toml", "policy.toml", "rights/secret.json", "effects/huge.json")) {
+                    for (String p : List.of("settings.toml", "policy.toml", "rights/secret.json", "effects/huge.json", "datapacks/arena")) {
                         JsonObject f = new JsonObject();
                         f.addProperty("path", p);
                         files.add(f);
@@ -263,6 +263,7 @@ class FileTreeTest {
                     return out;
                 }
                 String path = a.string("path");
+                if (path.startsWith("datapacks/")) throw new AssertionError("a search never reads a GM datapack (it classifies the pack)");
                 if (path.startsWith("rights/")) throw new RpcException(403, "policy", "the owner's");
                 out.addProperty("text", texts.get(path));
                 return out;
@@ -279,7 +280,13 @@ class FileTreeTest {
         assertTrue(call(t, OTHER, "{\"action\":\"search\",\"query\":\"minutes\"}").toString().contains("player_minutes_per_hour = 10"), "a key by its name");
         assertFalse(hits.contains("rights/secret.json"), "a table its rows refuse this reader: no hit");
         assertFalse(hits.contains("effects/huge.json"), "a table past the size bound is not read on the bridge thread");
+        assertTrue(call(t, OTHER, "{\"action\":\"search\",\"path\":\"settings.toml\",\"query\":\"minutes\"}").toString()
+                .contains("player_minutes_per_hour"), "a search of one table searches that table");
+        assertFalse(call(t, OTHER, "{\"action\":\"search\",\"path\":\"policy.toml\",\"query\":\"minutes\"}").toString()
+                .contains("settings.toml"), "and only it");
         t.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("settings.toml"));
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"settings.toml\"}").status(), "a file: drop hides a table's read");
+        assertFalse(call(t, OTHER, "{\"action\":\"list\"}").get("files").toString().contains("settings.toml"), "and its line in the root list");
         assertFalse(call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}").toString().contains("settings.toml"), "a file: drop hides it");
         assertTrue(call(t, OTHER, "{\"action\":\"list\"}").get("folders").getAsString().contains("settings.toml"), "the root hint names the tables");
     }

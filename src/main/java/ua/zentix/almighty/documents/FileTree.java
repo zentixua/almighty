@@ -226,7 +226,9 @@ public final class FileTree {
         String given = clean(a.has("path") ? a.string("path") : "", folderAction);
         String path = folderAction ? given : grantPath(given, action, a, who);
         try {
-            if (!path.isEmpty() && table(path) && !(action.equals("search") && path.endsWith("/"))) {
+            if (!path.isEmpty() && table(path) && !action.equals("search")) {
+                // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
+                if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
                 return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
@@ -239,7 +241,8 @@ public final class FileTree {
                     String query = a.string("query", "").strip();
                     if (query.isEmpty()) throw RpcException.badRequest("query: the words to find (in names and text)");
                     // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
-                    List<JsonObject> tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
+                    FileTables.Found tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
+                    if (table(path) && !path.endsWith("/")) yield CompletableFuture.completedFuture(found(query, tableHits.hits(), tableHits.more()));
                     yield manual.get().thenApply(m -> unchecked(() -> search(path, query, who, m, tableHits)));
                 }
                 case "history" -> manualOr(path, m -> {
@@ -639,6 +642,7 @@ public final class FileTree {
         // The owner's tables first at the root (one line each), then the manual, then the tree.
         if (folder.isEmpty() && tables != null) {
             for (JsonElement t : FileTables.list(tables, "")) {
+                if (!who.server() && hide.hidden(who, t.getAsJsonObject().get("path").getAsString())) continue;
                 if (out.size() < MAX_LISTED) out.add(t);
                 else more++;
             }
@@ -694,21 +698,17 @@ public final class FileTree {
      * read on the bridge thread by {@link FileTables#search}), then the manual, then the world's tree, so "search,
      * else list" never answers a false "nowhere".
      */
-    private JsonElement search(String folder, String query, FileAccess.Who who, List<Manual> manual, List<JsonObject> tableHits) throws IOException {
+    private JsonElement search(String folder, String query, FileAccess.Who who, List<Manual> manual, FileTables.Found tableHits) throws IOException {
         String[] words = words(query);
-        JsonArray found = new JsonArray();
-        int more = 0;
-        for (JsonObject h : tableHits) {
-            if (found.size() < MAX_FOUND) found.add(h);
-            else more++;
-        }
+        List<JsonObject> others = new java.util.ArrayList<>();
+        int more = tableHits.more();
         Set<String> seen = new java.util.HashSet<>();
         for (Manual m : manual) {
             if (!m.path().startsWith(folder)) continue;
             seen.add(m.path());
             JsonObject hit = hit(m.path(), m.text(), words);
             if (hit == null) continue;
-            if (found.size() < MAX_FOUND) found.add(hit);
+            if (others.size() < MAX_FOUND) others.add(hit);
             else more++;
         }
         for (String p : files(folder)) {
@@ -717,9 +717,25 @@ public final class FileTree {
             if (!mayRead(who, p, meta)) continue;
             JsonObject hit = hit(p, store.read(doc(p)), words);
             if (hit == null) continue;
-            if (found.size() < MAX_FOUND) found.add(hit);
+            if (others.size() < MAX_FOUND) others.add(hit);
             else more++;
         }
+        // The owner's tables first, but a broad word never lets them crowd out the manual and the tree: they get at
+        // least half the answer, and all of what the others leave.
+        List<JsonObject> tables = tableHits.hits();
+        int room = Math.min(tables.size(), Math.max(MAX_FOUND / 2, MAX_FOUND - others.size()));
+        List<JsonObject> hits = new java.util.ArrayList<>(tables.subList(0, room));
+        more += tables.size() - room;
+        for (JsonObject h : others) {
+            if (hits.size() < MAX_FOUND) hits.add(h);
+            else more++;
+        }
+        return found(query, hits, more);
+    }
+
+    private static JsonObject found(String query, List<JsonObject> hits, int more) {
+        JsonArray found = new JsonArray();
+        hits.forEach(found::add);
         JsonObject out = new JsonObject();
         out.addProperty("query", query);
         out.add("files", found);

@@ -120,7 +120,10 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `list` and `search` only, paged by `offset`.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`
-  drop hides, or one past `MAX_CHARS` gives no hit), then the manual, then the world's tree. The root `list` names the
+  drop hides, or one past `MAX_CHARS` by its listed size gives no hit; GM datapacks are not read, since reading one
+  classifies the pack on the server thread), then the manual, then the world's tree; tables get at least half of the
+  `MAX_FOUND` answers, so a broad word never crowds the rest out. A search whose path is one table searches it. A
+  mind's `file:` drop hides a table from `read`, the root `list` and `search` alike. The root `list` names the
   tables (`settings.toml`, the mod's settings file, among them), so "search, else list" never answers a false
   "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
 - **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+

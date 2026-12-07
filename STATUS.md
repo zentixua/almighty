@@ -1,14 +1,14 @@
 # game-1206-fixes status
 
-Updated 2026-12-07T00:14:54Z.
+Updated 2026-12-07T00:21:08Z.
 
 ## Merged
 - #625 B3 measured TPS (status tps/tps_60s, lag guard)
 - #626 B8 one reply is one message
 
 ## Open PRs
-- #627 B11 + B12: review blockers fixed (strict for § text, command args, bot markers; cased Latin/Cyrillic neighbours); CI green; security re-check running
-- #630 B1 + B9: default `for` for a mind serving one person; a mind's own rules; review running
+- #627 B11 + B12: second security check found more bypasses; fixed (raw-text whole-word neighbours, strict for components/sign lines/prefix, i/l folding, missing look-alike capitals); CI pending
+- #630 B1 + B9: review blockers fixed (for: null kept; a mind cancels/undoes its own work); GameTest added; CI pending
 
 ## In progress
 - B2 script time cap
@@ -29,3 +29,4 @@ B14 voice cap, B6 host compaction, B15 skill example (compose_a_mode.md, base.md
 - Build cost: JDK 25 had to be fetched (container has 21); one node build + unit tests ~4.5 min.
 - 2026-12-07T00:07:56Z container restarted (~23:10-00:07 lost); resumed: B3 review fixes pushed, fixing #627 blockers, then merges, then B1+B9
 - 2026-12-07T00:14:54Z merged #625, #626; opened #630 (B1+B9)
+- 2026-12-07T00:21:08Z #627 and #630 review fixes pushed; next B2 (script time cap)

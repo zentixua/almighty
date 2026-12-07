@@ -58,6 +58,7 @@ public final class GmServer {
     /** The world's streams (C3): durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
     private final Jobs jobs;
+    private final ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     private final Areas areas;
     /** Shared by all scripts and rules until server shutdown (the {@code state} variable); server thread only. */
     private final Map<String, Object> state = new LinkedHashMap<>();
@@ -242,6 +243,12 @@ public final class GmServer {
                 GmConfig.AUDIT_DAYS.get());
         // The owner's pause of the agent, or a pause of the job's scope (scope pause), freezes its builds and undos.
         jobs.paused(j -> pause.paused(j.agent()) || scopes.paused(j.scope()));
+        // Live rights (06.12 P1): a build whose requester (or, unasked, whose agent) lost the right is held, a rule
+        // whose creator did too; the person and the admins are told once, and /gm adopt moves it.
+        held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
+        rules.held(held);
+        jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED) || this.gate().holds(j.agent(), j.requester(), j.needs())
+                ? null : (j.requester() == null ? "agent " + j.agent() : "its requester") + " may no longer " + j.needs().description(), held);
         rules.paused(pause::all);
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
@@ -1112,6 +1119,31 @@ public final class GmServer {
 
     public Areas areas() {
         return areas;
+    }
+
+    /** Work held for lost rights (06.12 P1): rules and builds whose principal no longer holds what they need. */
+    public ua.zentix.almighty.scope.Held held() {
+        return held;
+    }
+
+    /**
+     * {@code /gm adopt} (06.12 P1): the held work in {@code path} and below acts as {@code person} from now on, each
+     * piece only if their own rights cover it; the scope serves them when any moved. Server thread.
+     */
+    public JsonObject adopt(String path, java.util.UUID person, String name) {
+        JsonObject r = rules.adopt(path, null, person, name);
+        JsonObject j = jobs.adopt(path, person);
+        r.getAsJsonArray("adopted").addAll(j.getAsJsonArray("adopted"));
+        r.getAsJsonArray("refused").addAll(j.getAsJsonArray("refused"));
+        if (!r.getAsJsonArray("adopted").isEmpty()) scopes.adopt(path, person, name);
+        JsonObject d = new JsonObject();
+        d.addProperty("scope", path);
+        d.addProperty("person", person.toString());
+        d.addProperty("name", name);
+        d.add("adopted", r.get("adopted"));
+        d.add("refused", r.get("refused"));
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.player(name), typed("work.adopted", d));
+        return r;
     }
 
     public Rules rules() {

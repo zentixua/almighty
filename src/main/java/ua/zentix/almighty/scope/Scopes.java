@@ -546,6 +546,22 @@ public final class Scopes {
         saveSoon();
     }
 
+    /**
+     * Adopted work (06.12 P1, {@code /gm adopt}): {@code path} serves {@code person} from now on, and so do its children
+     * that served whom it served, so their {@code /gm stop} takes it; an unknown path is left alone.
+     */
+    public synchronized void adopt(String path, UUID person, String name) {
+        Scope top = tree.get(path);
+        if (top == null) return;
+        UUID before = top.serves;
+        for (Scope s : tree.values()) {
+            if (s != top && (!ScopePaths.within(s.path, path) || !java.util.Objects.equals(s.serves, before))) continue;
+            s.serves = person;
+            s.servesName = name;
+        }
+        saveSoon();
+    }
+
     // ---- what joins and what it costs ----
 
     /** An artifact of a kind without a {@link Holder} joins {@code path} (gm-sessions C2; minds until WP3 holds them). */

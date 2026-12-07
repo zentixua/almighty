@@ -28,7 +28,8 @@ final class Rule {
 
     final Rules rules;
     final long id;
-    final Rules.Spec spec;
+    /** Its spec; replaced only by an adoption ({@link #adopt}), which changes its creator. Server thread. */
+    Rules.Spec spec;
     final ScriptApi api;
     Object listener;
     String off;
@@ -121,10 +122,16 @@ final class Rule {
         long start = System.nanoTime();
         // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
+            // Lost rights hold the rule (06.12 P1): it waits, told once, and goes on when they come back or someone
+            // adopts it; a refusal of what it ran (sticky) waits for a change of the policy or roles first.
             String lost = creatorLacks(tick);
             if (lost != null) {
-                turnOff(creator.describe() + " may no longer have this rule: " + lost);
+                hold(creator.describe() + " may no longer have this rule: " + lost, false);
                 return Fired.SKIPPED;
+            }
+            if (heldFor != null) {
+                if (heldSticky && heldChanges == ua.zentix.almighty.policy.Policies.CHANGES.get()) return Fired.SKIPPED;
+                unhold();
             }
             // A stream event only as the creator could read it with events (C3's reader).
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
@@ -269,6 +276,7 @@ final class Rule {
 
     /** A planned end (limit, expiry, a scope's stop, a time that came): removed from the list and the file. */
     void end(String reason) {
+        rules.held.release("rule", label());
         rules.drop(this);
         rules.ruleState.forget(label());
         JsonObject d = who();
@@ -328,7 +336,7 @@ final class Rule {
             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
             // fields may be refused for what a fire filled in (another player triggered it), which is an error.
             if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text())) {
-                turnOff(spec.creator().describe() + " may no longer have this rule: " + e.getMessage());
+                hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
             } else {
                 error(e.getMessage(), 0, false, tick);
             }
@@ -418,6 +426,56 @@ final class Rule {
         post("game/emit", "emit", d);
     }
 
+    /** Why it is held (its creator lost a right it needs), or null; {@link Rules#held}. */
+    String heldFor;
+    /** Held for a refusal of what it ran: it waits for the policy or roles to change ({@link ua.zentix.almighty.policy.Policies#CHANGES}). */
+    boolean heldSticky;
+    long heldChanges;
+
+    /** Held: skipped until its creator's rights come back or someone adopts it; the person and the admins are told once. */
+    void hold(String reason, boolean sticky) {
+        heldSticky = sticky;
+        heldChanges = ua.zentix.almighty.policy.Policies.CHANGES.get();
+        if (reason.equals(heldFor)) return;
+        heldFor = reason;
+        LOG.info("GM rule {} held: {}", label(), reason);
+        JsonObject d = who();
+        d.addProperty("reason", reason);
+        post("system", "rule.held", d);
+        Declarative.Creator c = spec.creator();
+        rules.held.hold(new ua.zentix.almighty.scope.Held.Item("rule", label(), c.scope(), c.player(), c.name(), reason));
+    }
+
+    void unhold() {
+        if (heldFor == null) return;
+        heldFor = null;
+        heldSticky = false;
+        rules.held.release("rule", label());
+        JsonObject d = who();
+        post("system", "rule.resumed", d);
+    }
+
+    /**
+     * Adopted (06.12 P1, {@code /gm adopt}): it acts as {@code creator} from now on, in the scope it joined, when the new
+     * creator holds what it needs (the same check as at each fire); else it stays as it was and the answer says why.
+     */
+    String adopt(Declarative.Creator creator) {
+        Rules.Spec old = spec;
+        JsonObject params = spec.params().deepCopy();
+        params.add("creator", creator.json());
+        spec = new Rules.Spec(params, spec.trigger(), spec.name(), spec.every(), spec.limit(), spec.priority(), spec.budgetMs(),
+                spec.persist(), spec.claim(), spec.decl(), creator, spec.expires(), spec.file());
+        ownerChecked = false;
+        String lacks = ownerMade() ? null : lacking;
+        if (lacks != null) {
+            spec = old;
+            ownerChecked = false;
+            return lacks;
+        }
+        unhold();
+        return null;
+    }
+
     /** Disable: unsubscribe from the bus, keep in the list with a reason (visible in the list); a persisted rule loads on restart. */
     void turnOff(String reason) {
         if (off != null) return;
@@ -471,7 +529,7 @@ final class Rule {
         out.addProperty("priority", spec.priority());
         out.addProperty("creator", spec.creator().describe());
         if (spec.file() != null) out.addProperty("file", spec.file());
-        out.addProperty("state", off != null ? "off" : "on");
+        out.addProperty("state", off != null ? "off" : heldFor != null ? "held" : "on");
         return out;
     }
 
@@ -482,8 +540,9 @@ final class Rule {
             out.addProperty("event", b.event().name());
             out.addProperty("mod", b.event().mod());
         }
-        out.addProperty("state", off == null ? "on" : "off");
+        out.addProperty("state", off != null ? "off" : heldFor != null ? "held" : "on");
         if (off != null) out.addProperty("reason", off);
+        else if (heldFor != null) out.addProperty("reason", heldFor);
         out.addProperty("script", spec.scripts());
         if (spec.params().has("when")) out.add("when", spec.params().get("when"));
         if (spec.params().has("then")) out.add("then", spec.params().get("then"));

@@ -564,7 +564,19 @@ public final class GmServer {
             }
         });
         dispatch.binder((caller, method, params) -> {
-            if (caller.mind() == null || !params.has("for") || params.get("for").isJsonNull()) return params;
+            if (caller.mind() == null) return params;
+            // An explicit "for": null is the mind acting on its own (unasked), never bound.
+            if (params.has("for") && params.get("for").isJsonNull()) return params;
+            if (!params.has("for")) {
+                // 06.12 session B1: a mind serving one person's line acts for that person unless it says otherwise; the
+                // same ticket naming them would bind, so nothing widens (the ticket is the mod's, minted for their line).
+                var serving = minds.serving(caller.mind());
+                if (serving.size() != 1) return params;
+                JsonObject bound = params.deepCopy();
+                bound.addProperty("for", serving.get(0).ticket());
+                bound.addProperty(ua.zentix.almighty.bridge.Dispatch.FOR_DEFAULT, serving.get(0).name());
+                return bound;
+            }
             if (!(params.get("for") instanceof com.google.gson.JsonPrimitive f) || !f.isString()) {
                 throw RpcException.badRequest("for: the name of the person whose line you serve");
             }
@@ -577,6 +589,7 @@ public final class GmServer {
             bound.addProperty("for", b.ticket());
             return bound;
         });
+        gate.serving(mind -> minds.serving(mind).stream().map(ua.zentix.almighty.mind.Minds.Binding::name).toList());
         dispatch.delivery((caller, params) -> caller.mind() == null ? null : minds.deliveryOf(ticket(params)));
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
             if (error != null || caller.mind() == null || Api.readOnly(method, params)) return;

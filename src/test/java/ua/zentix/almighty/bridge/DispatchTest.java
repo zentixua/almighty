@@ -148,6 +148,42 @@ class DispatchTest {
         assertEquals(ann, seen.get().requester(), "an agent that is not a mind passes a ticket as before");
     }
 
+    /**
+     * 06.12 session B1: a call the binder bound to a person by default runs as that person, and its result says so;
+     * the marker never reaches the method and a caller cannot set it.
+     */
+    @Test
+    void aDefaultForIsSaidInTheResult() throws Exception {
+        Agents agents = Agents.of(Map.of("gm", "g".repeat(32)));
+        java.util.UUID ann = java.util.UUID.randomUUID();
+        java.util.concurrent.atomic.AtomicReference<Caller> seen = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<JsonObject> raw = new java.util.concurrent.atomic.AtomicReference<>();
+        Dispatch d = new Dispatch(Map.of("echo", a -> {
+            seen.set(a.caller());
+            raw.set(a.raw());
+            return CompletableFuture.completedFuture(new JsonObject());
+        }), List.of(), (m, p) -> false, () -> 0L);
+        d.requester((caller, params) -> params.has("for") && params.get("for").getAsString().equals("t-ann") ? ann : null);
+        d.binder((caller, method, params) -> {
+            if (caller.mind() == null || params.has("for")) return params;
+            JsonObject bound = params.deepCopy();
+            bound.addProperty("for", "t-ann");
+            bound.addProperty(Dispatch.FOR_DEFAULT, "Ann");
+            return bound;
+        });
+        Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, null, "judge");
+        JsonObject out = d.invoke(judge, "echo", new JsonObject()).get().getAsJsonObject();
+        assertEquals("Ann (default)", out.get("for").getAsString());
+        assertEquals(ann, seen.get().requester(), "the person's rights");
+        assertFalse(raw.get().has(Dispatch.FOR_DEFAULT), "the marker never reaches the method");
+        Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
+        JsonObject forged = new JsonObject();
+        forged.addProperty(Dispatch.FOR_DEFAULT, "Ann");
+        JsonObject plain = d.invoke(gm, "echo", forged).get().getAsJsonObject();
+        assertFalse(plain.has("for"), "a caller cannot set the marker");
+        assertFalse(raw.get().has(Dispatch.FOR_DEFAULT));
+    }
+
     /** E0.11: a call whose change is not fully undoable says so in its result (on a copy: results can be shared). */
     @Test
     void aPartlyRecordedChangeIsSaidInTheResult() throws Exception {

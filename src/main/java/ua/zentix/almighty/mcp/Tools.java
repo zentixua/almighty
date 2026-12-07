@@ -69,8 +69,9 @@ public final class Tools {
      */
     public static final String FOR = "The person you act for (a player name): the one whose line you are serving. The call is then "
             + "limited to what that person may do as well as what you may do, and they get its receipt; it works while their line "
-            + "to you is under 30 minutes old. An agent that is not a mind passes the ticket of the person's line instead. Without "
-            + "it the call runs with your own rights (status shows them).";
+            + "to you is under 30 minutes old. A mind holding live lines of one person only acts for that person when it names "
+            + "nobody (the result says for: <name> (default)); with several, name one; for: null acts on your own. An agent that "
+            + "is not a mind passes the ticket of the person's line instead, and without it runs with its own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
     public static final String SUMMARY = "With for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX

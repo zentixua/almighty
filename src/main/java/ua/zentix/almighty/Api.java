@@ -406,20 +406,20 @@ public final class Api {
             return gm.onMain(() -> {
                 // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                return gm.rules().add(spec, c -> admin || sameCreator(c, mine));
+                return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
             });
         });
         m.put("rule.remove", a -> {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
-            return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me)));
+            return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me, a.caller().mind())));
         });
         m.put("rules", a -> {
             // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
-            return gm.onMain(() -> gm.rules().describe(c -> admin || sameCreator(c, me)));
+            return gm.onMain(() -> gm.rules().describe(c -> admin || sameCreator(c, me, a.caller().mind())));
         });
         // The ownership tree (gm-sessions C2): scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
         ua.zentix.almighty.scope.ScopeMethods.add(gm, m);
@@ -441,9 +441,15 @@ public final class Api {
         return m;
     }
 
-    /** The same rule creator: the same player, or the same agent unasked (the owner's rules are nobody's below admin). */
-    private static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me) {
-        return c.agent() != null && java.util.Objects.equals(c.player(), me.player()) && (me.player() != null
+    /**
+     * The same rule creator: the same player, or the same agent unasked (the owner's rules are nobody's below admin);
+     * and a mind's own rules, whoever it made them for, are the calling mind's whether or not this call names a person
+     * (06.12 session B9: a mind listed none of the rules it had just made for its person, and could not remove them).
+     */
+    static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me, String callerMind) {
+        if (c.agent() == null) return false;
+        if (callerMind != null && callerMind.equals(c.mind()) && c.agent().equals(me.agent())) return true;
+        return java.util.Objects.equals(c.player(), me.player()) && (me.player() != null
                 || c.agent().equals(me.agent()) && java.util.Objects.equals(c.mind(), me.mind()));
     }
 

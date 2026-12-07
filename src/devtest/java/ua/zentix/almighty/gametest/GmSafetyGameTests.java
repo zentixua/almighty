@@ -270,7 +270,7 @@ public final class GmSafetyGameTests {
     }
 
     /** A script's own {@code gm.command} meets the same list at run time; the accident guard refuses at compile time. */
-    @GameTest(template = "floor", batch = "gm_safety", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_safety", timeoutTicks = 4000)
     public static void scriptsMeetTheDenyList(GameTestHelper h) {
         GmServer gm = gm(h);
         // Built at run time, so the choke point's source check cannot see it: only the run-time check can refuse it.

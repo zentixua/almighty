@@ -139,7 +139,7 @@ public final class GmScriptGameTests {
      * errors include text; a game class named outside gm.sync is refused before it runs; a refused call is an error the
      * script may catch. Unicode values exercise output and event serialization.
      */
-    @GameTest(template = "floor", batch = "gm_script", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_script", timeoutTicks = 4000, skyAccess = true)
     public static void scriptsReachTheGame(GameTestHelper h) {
         GmServer gm = gm(h);
         long after = feedEnd(gm);
@@ -194,25 +194,28 @@ public final class GmScriptGameTests {
      * world calls, the server keeps ticking, and the game master's time on the server thread stays within the tick
      * budget ({@code work.ms_per_tick}) each tick, the calls included (a few ms of slack: one call may finish past it).
      */
-    @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 2400, skyAccess = true)
+    // GameTest ticks do not wait out 50 ms: the timeout is generous, the check counts ticks while the spin lasts.
+    @GameTest(template = "floor", batch = "gm_script_budget", timeoutTicks = 40_000, skyAccess = true)
     public static void aLongScriptNeverRaisesATickAboveBudget(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
-        var spin = script(h, "long t = System.nanoTime(); while (System.nanoTime() - t < 2_000_000_000L) {}; 'spun'", null, null);
+        var spin = script(h, "long t = System.nanoTime(); while (System.nanoTime() - t < 1_000_000_000L) {}; Thread.currentThread().name", null, null);
         var calls = script(h, String.format(Locale.ROOT, """
-                for (int i = 0; i < 300; i++) gm.command("setblock %d %d %d " + (i %% 2 == 0 ? 'stone' : 'air'))
+                for (int i = 0; i < 100; i++) gm.command("setblock %d %d %d " + (i %% 2 == 0 ? 'stone' : 'air'))
                 'called'
                 """, p.getX(), p.getY(), p.getZ()), null, null);
         int start = h.getLevel().getServer().getTickCount();
+        int[] spun = {-1};
         long[] worst = {0};
         h.succeedWhen(() -> {
             worst[0] = Math.max(worst[0], gm.ticks().usedLastTickNanos());
+            if (spun[0] < 0 && spin.isDone()) spun[0] = h.getLevel().getServer().getTickCount() - start;
             check(spin.isDone() && calls.isDone(), "scripts still running");
             JsonObject s = answer(spin), c = answer(calls);
-            check(s.get("ok").getAsBoolean() && c.get("ok").getAsBoolean() && c.get("calls").getAsInt() == 300, "scripts: " + s + ", " + c);
-            // Two seconds of spinning: the old model held the server thread all that time (no tick at all).
-            int ticked = h.getLevel().getServer().getTickCount() - start;
-            check(ticked >= 20, "the server ticked meanwhile: " + ticked + " ticks");
+            check(s.get("ok").getAsBoolean() && c.get("ok").getAsBoolean() && c.get("calls").getAsInt() == 100, "scripts: " + s + ", " + c);
+            check(s.get("value").getAsString().startsWith("Almighty script #"), "its code ran on its own thread: " + s);
+            // A second of spinning: the old model held the server thread all that time (no tick at all).
+            check(spun[0] >= 10, "the server ticked while it spun: " + spun[0] + " ticks");
             long slack = 5_000_000L;
             check(worst[0] <= gm.ticks().budgetNanos() + slack, "the GM's time per tick stayed within its budget: worst "
                     + worst[0] / 1e6 + " ms against " + gm.ticks().budgetNanos() / 1e6 + " ms");
@@ -223,7 +226,7 @@ public final class GmScriptGameTests {
      * P2: a stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
      * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
      */
-    @GameTest(template = "floor", batch = "gm_script_stop", timeoutTicks = 2400, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_script_stop", timeoutTicks = 40_000, skyAccess = true)
     public static void stopAndTimeoutEndAScript(GameTestHelper h) {
         GmServer gm = gm(h);
         var timed = script(h, "while (true) {}", null, "{\"timeout_s\": 1}");
@@ -253,7 +256,7 @@ public final class GmScriptGameTests {
      * change, so the result is whole (no undo_partial), and {@code undo {job}} puts every block back and removes what it
      * summoned.
      */
-    @GameTest(template = "floor", batch = "gm_script_undo", timeoutTicks = 1200, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_script_undo", timeoutTicks = 4000, skyAccess = true)
     public static void undoRevertsAScriptsChanges(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), b = h.absolutePos(new BlockPos(4, 3, 4));

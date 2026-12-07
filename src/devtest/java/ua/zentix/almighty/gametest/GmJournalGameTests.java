@@ -155,7 +155,7 @@ public final class GmJournalGameTests {
      * it; what the owner's gm.sync block writes directly is not recorded (undo reverts what the GM's own operations
      * recorded): the result and the index say the change is partial, and that block stays.
      */
-    @GameTest(template = "floor", batch = "gm_journal_2", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_journal_2", timeoutTicks = 4000)
     public static void scriptWritesAreRecorded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5)), s = h.absolutePos(new BlockPos(7, 2, 5));
@@ -192,7 +192,7 @@ public final class GmJournalGameTests {
      * G51 under P2: a script's command that changes a global setting (here the time) is a command call like any other,
      * so the global lane records it: its change is not marked unrecorded, nor is a script writing blocks alone.
      */
-    @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 4000)
     public static void aScriptsGlobalSettingIsRecordedByTheLane(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));

@@ -133,6 +133,10 @@ class DecideTest {
         assertEquals(Decide.LEVEL, level.layer());
         assertTrue(level.reason().contains("/scoreboard players get #a war") && level.reason().contains("/incoming status runs at the player's own level")
                 && level.reason().contains("a call of its own"), level.reason());
+        // A command beyond the member's own power is not helped by splitting: no such advice.
+        Decide.Decision beyond = Decide.decide(List.of(effect("self.state", "gamerule x true"), effect(Effect.MODS, "incoming status")),
+                Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 3), List.of(3, 2));
+        assertTrue(beyond.reason().contains("/gamerule x true") && !beyond.reason().contains("a call of its own"), beyond.reason());
         // Without the mod command the reads run at the member's level 2.
         assertEquals(Decide.Outcome.RUN, Decide.decide(batch.subList(0, 2), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2)).outcome());
         // One command: the reason is as before, naming no command.

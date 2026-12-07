@@ -82,7 +82,9 @@ public final class Decide {
     static String slash(String command) {
         String c = command.strip();
         while (c.startsWith("/")) c = c.substring(1);
-        return "/" + (c.length() > 80 ? c.substring(0, 79) + "…" : c);
+        if (c.length() <= 80) return "/" + c;
+        int end = Character.isHighSurrogate(c.charAt(78)) ? 78 : 79;
+        return "/" + c.substring(0, end) + "…";
     }
 
     /** At most three commands, then how many more. */
@@ -142,7 +144,7 @@ public final class Decide {
                         break;
                     }
                 }
-                why += ": " + named(which) + "; the other commands of the call were not refused";
+                why += ": " + named(which) + "; nothing in this call ran, the other commands would be allowed alone";
             }
             trace.add(ALLOWANCE + ": refused: " + why);
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
@@ -158,11 +160,12 @@ public final class Decide {
                 boolean classifiedOver = false;
                 for (int i = 0; i < effects.size(); i++) {
                     Effect e = effects.get(i);
-                    boolean mod = e.kinds().contains(Effect.MODS);
+                    boolean mod = e.parsed() && e.kinds().contains(Effect.MODS);
                     if (mod) modLines.add(slash(e.command()));
                     if (levels.get(i) > level) {
                         over.add(slash(e.command()));
-                        if (!mod) classifiedOver = true;
+                        // Splitting the mod command off helps only a command the call's own power would run.
+                        if (!mod && levels.get(i) <= a.power()) classifiedOver = true;
                     }
                 }
                 if (!over.isEmpty()) why += ": " + named(over);

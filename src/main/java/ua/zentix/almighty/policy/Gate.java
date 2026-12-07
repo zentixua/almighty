@@ -383,16 +383,24 @@ public final class Gate implements Dispatch.Check {
         com.google.gson.JsonObject o = new com.google.gson.JsonObject();
         o.addProperty("acts_as", r.floor().id());
         com.google.gson.JsonArray lacks = new com.google.gson.JsonArray();
+        com.google.gson.JsonArray dropped = new com.google.gson.JsonArray();
         Node first = null;
         for (Node n : Node.values()) {
+            // Held nowhere: a row that allows it only inside a zone still lists it (the zone decides at the call).
             if (n.playerOnly() || holds(r, n, null)) continue;
             lacks.add(n.id());
-            if (first == null) first = n;
+            if (r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(n))) dropped.add(n.id());
+            else if (first == null) first = n;
         }
         o.add("lacks", lacks);
-        if (first != null) {
-            String who = r.drop().contains(ua.zentix.almighty.policy.rights.RightsCompiler.node(first)) ? DROPPED : asks.canAllow(r, first);
-            if (who != null) o.addProperty("who_can_allow", who);
+        // Dropped ones nobody gives back while it lives (Gate.DROPPED); for the rest, who can allow the first of them.
+        if (!dropped.isEmpty()) o.add("dropped", dropped);
+        String who = first == null ? null : asks.canAllow(r, first);
+        if (who != null) {
+            com.google.gson.JsonObject w = new com.google.gson.JsonObject();
+            w.addProperty("node", first.id());
+            w.addProperty("who", who);
+            o.add("who_can_allow", w);
         }
         return o;
     }

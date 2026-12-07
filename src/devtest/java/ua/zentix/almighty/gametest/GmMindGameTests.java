@@ -102,7 +102,8 @@ public final class GmMindGameTests {
             // 06.12 B4: the open result says what the mind may do with no person's line: the role it acts as and what it lacks.
             var unasked = opened.getAsJsonObject().getAsJsonObject("unasked");
             check(unasked != null && unasked.has("acts_as") && unasked.getAsJsonArray("lacks").toString().contains("\"observe.players\"")
-                    && !unasked.getAsJsonArray("lacks").toString().contains("\"voice\""), "unasked names the dropped node: " + unasked);
+                    && !unasked.getAsJsonArray("lacks").toString().contains("\"voice\"")
+                    && unasked.getAsJsonArray("dropped").toString().equals("[\"observe.players\"]"), "unasked names the dropped node: " + unasked);
             String token = null;
             for (JsonElement e : GmGameTests.now(as(gm, GM, "host.minds", "{}")).getAsJsonObject().getAsJsonArray("minds")) {
                 if (e.getAsJsonObject().get("name").getAsString().equals(name)) token = e.getAsJsonObject().get("token").getAsString();

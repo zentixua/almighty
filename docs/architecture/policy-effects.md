@@ -99,7 +99,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
   `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →
   allowance by kind in the profile → command level: the role's `max_level`, never below the player's own op level,
-  under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a call of
+  under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a `command` call of
   several commands names the refused ones, and the mod command that lowered the call with the way out, a call of its own
   (`Effects.levelsNeeded`; 06.12 B4, `DecideTest.aBatchRefusalNamesTheRefusedCommands`) → owner limits → undo cannot restore (principle 5, E3.9,
   ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind

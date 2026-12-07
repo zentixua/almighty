@@ -169,6 +169,8 @@ export class Mind {
   context = 0;
   /** The context at which the host last asked for `/compact` (0: not asked since the last compaction). */
   compactAskedAt = 0;
+  /** The context the last compaction left (its summary, the system prompt, the tools): no compaction goes below it. */
+  compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
 
@@ -333,6 +335,7 @@ export class Mind {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
           this.context = Number(c?.post_tokens) || 0;
+          this.compactFloor = this.context;
           this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));

@@ -515,6 +515,15 @@ test('a mind past compact_at_tokens is compacted once after that turn; a subagen
   q.request(1100);
   q.finish();
   await waitFor(() => q.seen.filter(s => s.text === '/compact').length === 2, 'past it again after a compaction: asked again');
+  // A compaction that leaves the session over the threshold (summary, system prompt, tools) is not repeated every turn.
+  q.compacted(1100, 1050);
+  bridge.push(line('alex', 'd5', 'big base'));
+  await waitFor(() => q.seen.length === 7, 'fifth line');
+  q.request(1100);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 5, 'answered');
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(q.seen.filter(s => s.text === '/compact').length, 2, 'within a quarter of what the compaction left: no new /compact');
   await stopAll();
 });
 

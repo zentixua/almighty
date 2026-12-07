@@ -1,17 +1,20 @@
 # game-1206-fixes status
 
-Updated 2026-12-07T00:21:08Z.
+Updated 2026-12-07T00:29:40Z.
 
 ## Merged
 - #625 B3 measured TPS (status tps/tps_60s, lag guard)
 - #626 B8 one reply is one message
+- #627 B11 + B12 confirmation note "asked again"; forgery guard refuses the prompt shape (two security review rounds)
+- #630 B1 + B9 default `for` for a mind serving one person; a mind's own rules/jobs/changes
 
 ## Open PRs
-- #627 B11 + B12: second security check found more bypasses; fixed (raw-text whole-word neighbours, strict for components/sign lines/prefix, i/l folding, missing look-alike capitals); CI pending
-- #630 B1 + B9: review blockers fixed (for: null kept; a mind cancels/undoes its own work); GameTest added; CI pending
+- #631 B2 script file IO refused + over_budget/script_overrun (review notes fixed; CI pending). Not changed: the 10 s owner script cap (needs Artem)
+- #632 B15 skill example front matter (review notes fixed; CI pending)
+- #633 B14 voice up to 2000 characters (review running)
 
 ## In progress
-- B2 script time cap
+- B10 click refusals recorded; B4 (rights on mind.open, batch refusal names the command); B6 host compaction
 
 ## Queue (OURS, by player impact)
 B2 script time cap, B4 (rights statement on mind.open, lend grant, batch refusal names the command), B10 (click refusals recorded),
@@ -30,3 +33,4 @@ B14 voice cap, B6 host compaction, B15 skill example (compose_a_mode.md, base.md
 - 2026-12-07T00:07:56Z container restarted (~23:10-00:07 lost); resumed: B3 review fixes pushed, fixing #627 blockers, then merges, then B1+B9
 - 2026-12-07T00:14:54Z merged #625, #626; opened #630 (B1+B9)
 - 2026-12-07T00:21:08Z #627 and #630 review fixes pushed; next B2 (script time cap)
+- 2026-12-07T00:29:40Z merged #627, #630; opened #631 #632 #633

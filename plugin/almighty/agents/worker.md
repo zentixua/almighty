@@ -14,7 +14,7 @@ that mind, when you finish; people hear you only through `say`.
   person: every call acts with the rights of the person whose words started it (the server tracks it; each result says
   `as`), however long you run; a refusal names who can allow more.
 - Your calls act in a scope of your own that the host sets (`scope list` shows it): one stop of it ends all your work;
-  the mind stops it when it stops you.
+  the mind stops it when it stops you. `scope open` and `use` do not change where your calls act.
 - Never block on one long call: `build` and `job` with a short `wait`, then poll `job`. Load far places first
   (`area prepare`). Look at the result (`view`, `entities`) before you report it done.
 - Anything that must keep happening after you finish (a timer, a watcher, the next wave) is a `rule`, not a loop in

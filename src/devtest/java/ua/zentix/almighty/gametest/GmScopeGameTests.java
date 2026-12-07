@@ -88,11 +88,10 @@ public final class GmScopeGameTests {
         return null;
     }
 
-    /** A small fill far out in chunks nobody loaded: the build waits for them (no synchronous load), so it stays unfinished. */
-    private static String farFill(GameTestHelper h, int dx, String scope) {
-        BlockPos p = h.absolutePos(new BlockPos(0, 2, 0)).offset(300_000 + dx, 0, 300_000);
-        return String.format(java.util.Locale.ROOT, "{\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}],\"wait\":0,\"scope\":\"%s\"}",
-                p.getX(), p.getY(), p.getZ(), p.getX() + 3, p.getY() + 3, p.getZ() + 3, scope);
+    /** One gold block at (x, 2, 2), built in the given scope. */
+    private static String setBlock(GameTestHelper h, int x, String scope) {
+        return String.format(java.util.Locale.ROOT, "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"scope\":\"%s\"}",
+                at(h, x, 2, 2), scope);
     }
 
     /** A 32×8×32 fill (8192 positions): it runs over several ticks. */
@@ -204,10 +203,9 @@ public final class GmScopeGameTests {
             for (Job j : builds) if (j != null && !j.state().finished()) GmGameTests.call(h, "cancel", params("{\"id\":%d}", j.id()));
         };
         try {
+            loadNow(h, 0, 0, 4, 4);
             now(as(gm, w, "rule.add", "{\"on\":\"tick:72000\",\"name\":\"%s\",\"then\":[" + Gt.EMIT + "],\"scope\":\"%s\"}", ruleA, a));
-            builds[0] = gm.jobs().get(now(as(gm, w, "build", farFill(h, 0, a))).get("id").getAsLong());
-            builds[1] = gm.jobs().get(now(as(gm, w, "build", farFill(h, 64, b))).get("id").getAsLong());
-            check(a.equals(builds[0].scope()), "a's build acts in a: " + builds[0].describe());
+            builds[1] = gm.jobs().get(now(as(gm, w, "build", setBlock(h, 3, b))).get("id").getAsLong());
             check(b.equals(builds[1].scope()), "b's build acts in b: " + builds[1].describe());
             JsonObject r = rule(gm, ruleA);
             check(r != null && r.get("scope").getAsString().equals(a), "a's rule joined a: " + r);
@@ -227,11 +225,15 @@ public final class GmScopeGameTests {
                 .thenExecute(() -> {
                     try {
                         check(rule(gm, ruleScript).get("scope").getAsString().equals(a), "the script's own gm.call acted in a: " + rule(gm, ruleScript));
-                        check(!builds[0].state().finished(), "a's build still waits for its chunks: " + builds[0].describe());
+                        // a is paused first, so its build is surely unfinished at the stop (no timing: a GameTest tick is not 50 ms).
+                        now(as(gm, w, "scope.pause", "{\"name\":\"%s\"}", a));
+                        builds[0] = gm.jobs().get(now(as(gm, w, "build", setBlock(h, 1, a))).get("id").getAsLong());
+                        check(a.equals(builds[0].scope()), "a's build acts in a: " + builds[0].describe());
+                        check(!builds[0].state().finished(), "a's paused build waits: " + builds[0].describe());
                         now(as(gm, w, "scope.stop", "{\"name\":\"%s\"}", a));
                         check(builds[0].state() == Job.State.CANCELLED, "a's build is cancelled in the stop's tick: " + builds[0].describe());
                         check(rule(gm, ruleA) == null && rule(gm, ruleScript) == null, "a's rules are gone");
-                        check(builds[1].state() != Job.State.CANCELLED, "b's build runs on: " + builds[1].describe());
+                        check(builds[1].state() != Job.State.CANCELLED, "b's build is not touched: " + builds[1].describe());
                         try {
                             gm.dispatch().invoke(w, "build", params(fill(h, 8, 8, ",\"scope\":\"" + a + "\"")));
                             throw new GameTestAssertException("a call with effects in the stopped scope ran");

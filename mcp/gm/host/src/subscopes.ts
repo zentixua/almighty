@@ -23,16 +23,24 @@ const TOOL_PREFIX = 'mcp__almighty__';
  */
 export function subagentPath(current: string, agentType: string | undefined, agentId: string, restart = 0): string | undefined {
   if ((current.match(/\//g) ?? []).length >= MAX_DEPTH) return undefined;
-  const slug = (agentType ?? '').split(':').pop()!.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'agent';
+  // A segment is at most 32: 20 + "-" + 8, and a restart's "-<n>" takes from the slug.
+  const tail = restart > 0 ? `-${restart + 1}` : '';
+  const slug = (agentType ?? '').split(':').pop()!.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20 - Math.max(0, tail.length - 3)) || 'agent';
   const id = agentId.replace(/[^A-Za-z0-9]/g, '').slice(0, 8) || 'x';
-  return `${current}/${slug}-${id}${restart > 0 ? `-${restart + 1}` : ''}`;
+  return `${current}/${slug}-${id}${tail}`;
 }
 
+/** How many subagents the host remembers per mind (oldest forgotten first; a forgotten one gets a fresh scope). */
+export const MAX_REMEMBERED = 500;
+
 export class Subscopes {
-  /** Subagent id -> its scope (undefined: it shares the mind's current scope). */
+  /** Subagent id -> its scope (undefined: it shares the mind's current scope). Kept after a stop, so its later calls
+   * meet the stopped scope (409) until a new start. */
   private readonly paths = new Map<string, Promise<string | undefined>>();
-  /** Subagent id -> how many times the mind stopped it (a resumed one gets a fresh scope). */
+  /** Subagent id -> how many times the mind stopped it (started again, it gets a fresh scope). */
   private readonly stops = new Map<string, number>();
+  /** A background subagent's name (`Agent {name}`) -> its id: `TaskStop` takes either. */
+  private readonly names = new Map<string, string>();
 
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void) {}
 
@@ -41,14 +49,27 @@ export class Subscopes {
     return {
       SubagentStart: [{ hooks: [async input => { this.start(input); return {}; }] }],
       PreToolUse: [{ matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] }],
-      PostToolUse: [{ matcher: 'TaskStop', hooks: [async input => { await this.stopped(input); return {}; }] }],
+      PostToolUse: [
+        { matcher: 'TaskStop', hooks: [async input => { await this.stopped(input); return {}; }] },
+        { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
+      ],
     };
   }
 
   /** A subagent started: its scope is fixed now, below the mind's current scope at its start. */
   start(input: HookInput) {
     if (input.hook_event_name !== 'SubagentStart') return;
+    // Started again after the mind stopped it: a fresh scope (the stopped one refuses its work).
+    if (this.stops.has(input.agent_id)) this.paths.delete(input.agent_id);
     this.pathOf(input.agent_id, input.agent_type);
+  }
+
+  /** The mind started a named subagent: `TaskStop` may name it instead of its id. */
+  named(input: HookInput) {
+    if (input.hook_event_name !== 'PostToolUse' || input.tool_name !== 'Agent') return;
+    const name = (input.tool_input as { name?: unknown } | undefined)?.name;
+    const id = (input.tool_response as { agentId?: unknown } | undefined)?.agentId;
+    if (typeof name === 'string' && typeof id === 'string') this.remember(this.names, name, id);
   }
 
   /**
@@ -73,11 +94,12 @@ export class Subscopes {
   async stopped(input: HookInput) {
     if (input.hook_event_name !== 'PostToolUse' || input.tool_name !== 'TaskStop') return;
     const ti = input.tool_input as { task_id?: unknown; shell_id?: unknown } | undefined;
-    const id = typeof ti?.task_id === 'string' ? ti.task_id : typeof ti?.shell_id === 'string' ? ti.shell_id : undefined;
+    const given = typeof ti?.task_id === 'string' ? ti.task_id : typeof ti?.shell_id === 'string' ? ti.shell_id : undefined;
+    const id = given === undefined ? undefined : this.paths.has(given) ? given : this.names.get(given);
     const pending = id === undefined ? undefined : this.paths.get(id);
     if (id === undefined || !pending) return;
-    this.paths.delete(id);
-    this.stops.set(id, (this.stops.get(id) ?? 0) + 1);
+    // Its path stays: a call of it still in flight meets the stopped scope, never a fresh one.
+    this.remember(this.stops, id, (this.stops.get(id) ?? 0) + 1);
     const path = await pending;
     if (!path) return;
     try {
@@ -105,8 +127,14 @@ export class Subscopes {
         this.paths.delete(agentId);
         return undefined;
       });
-      this.paths.set(agentId, p);
+      this.remember(this.paths, agentId, p);
     }
     return p;
+  }
+
+  private remember<V>(m: Map<string, V>, k: string, v: V) {
+    m.delete(k);
+    m.set(k, v);
+    while (m.size > MAX_REMEMBERED) m.delete(m.keys().next().value as string);
   }
 }

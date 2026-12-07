@@ -182,10 +182,10 @@ public final class Dispatch {
      */
     @FunctionalInterface
     public interface Scoper {
-        String scope(Caller caller, String given, boolean effects) throws RpcException;
+        String scope(Caller caller, String method, JsonObject params, String given) throws RpcException;
     }
 
-    private volatile Scoper scoper = (c, s, e) -> null;
+    private volatile Scoper scoper = (c, m, p, s) -> null;
 
     public void scoper(Scoper s) {
         this.scoper = s;
@@ -399,7 +399,7 @@ public final class Dispatch {
         if (!(s instanceof com.google.gson.JsonPrimitive p) || !p.isString()) {
             throw RpcException.badRequest("scope: the path of the scope this call acts in (set by a mind's host for its subagents)");
         }
-        String path = scoper.scope(caller, p.getAsString(), !readOnly.test(name, params));
+        String path = scoper.scope(caller, name, params, p.getAsString());
         return path == null ? caller : caller.withScope(path);
     }
 

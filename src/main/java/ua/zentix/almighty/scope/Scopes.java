@@ -214,8 +214,9 @@ public final class Scopes {
     /**
      * The scope a call carrying {@code scope} acts in (game 07.12: a mind's subagents share its token, so the host gives
      * each its own scope per call): {@code given} resolved below the caller's root, or absolute in its own tree (400 in
-     * another's). Missing: made with its missing parents, {@code serves} inherited, marked implicit, and nobody's
-     * current scope. Stopped: 409 for a call with effects (only {@code scope open} starts it anew); a read still reads.
+     * another's). {@code effects}: the call has effects the fence would refuse (not a read, not cleanup or undo).
+     * Stopped: 409 for such a call; a read or cleanup still runs there. Missing: made by such a call with its missing
+     * parents, {@code serves} inherited, marked implicit, and nobody's current scope (a read makes nothing).
      */
     public synchronized String callScope(Caller caller, String given, boolean effects) throws RpcException {
         String root = caller.principal();
@@ -226,9 +227,10 @@ public final class Scopes {
         root(root, caller.name());
         if (isStopped(path)) {
             if (!effects) return path;
-            throw new RpcException(409, "stopped", "Scope " + path + " was stopped: nothing more happens in it (what it changed stays"
-                    + " until scope undo); scope open starts it anew").detail("scope", path);
+            throw new RpcException(409, "stopped", "Scope " + path + " was stopped, and with it this work: nothing more happens in it"
+                    + " (what it changed stays until scope undo; cleanup and undo still run). Report to whoever started you").detail("scope", path);
         }
+        if (!effects) return path;
         long now = clock.getAsLong();
         boolean made = false;
         List<String> chain = new ArrayList<>();
@@ -440,6 +442,17 @@ public final class Scopes {
      */
     public JsonObject stop(String path, UUID person, String by, boolean fence) throws RpcException {
         List<String> paths = new ArrayList<>();
+        // A scope pruned while its work lives on (an implicit one, idle by its clock) is still that work's stamp: it
+        // stops by name, made again for the stop (server thread: the holders are read here).
+        if (!exists(path) && exists(ScopePaths.root(path)) && holdsWork(path)) {
+            synchronized (this) {
+                for (String p = path; !ScopePaths.isRoot(p) && !tree.containsKey(p); p = ScopePaths.parent(p)) {
+                    Scope s = new Scope(p, clock.getAsLong());
+                    s.implicit = true;
+                    tree.put(p, s);
+                }
+            }
+        }
         synchronized (this) {
             if (!tree.containsKey(path)) throw RpcException.notFound("No scope " + path);
             long at = ++seq;
@@ -736,7 +749,8 @@ public final class Scopes {
      * Drop the oldest stopped leaf with nobody acting in it; else the oldest idle implicit leaf (a finished subagent's
      * scope: live, nothing joined, nobody's current, no call or tick of its work for {@link #IDLE_MS}; its holders' live
      * artifacts are read on the server thread only, so idleness stands in for "holds nothing": a rule or job of it
-     * that runs keeps it used). False when there is none. Under the lock.
+     * that runs keeps it used; one whose work lives on, unseen by its clock, still stops by name, {@link #stop}).
+     * False when there is none. Under the lock.
      */
     boolean prune() {
         Scope oldest = null;
@@ -755,6 +769,18 @@ public final class Scopes {
         if (oldest == null) return false;
         tree.remove(oldest.path);
         return true;
+    }
+
+    /** Whether a holder has a live artifact stamped in {@code path} or below. Server thread. */
+    private boolean holdsWork(String path) {
+        for (Holder h : holders.values()) {
+            try {
+                for (String p : h.live().values()) if (ScopePaths.within(p, path)) return true;
+            } catch (RuntimeException ignored) {
+                // A holder that cannot list holds nothing we can stop by name.
+            }
+        }
+        return false;
     }
 
     private boolean hasChild(String path) {

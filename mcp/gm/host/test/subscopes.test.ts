@@ -10,6 +10,7 @@ test('a subagent\'s scope is <type>-<first 8 of its id> below the mind\'s curren
   assert.equal(subagentPath('mind:judge', undefined, 'x1'), 'mind:judge/agent-x1');
   assert.equal(subagentPath('mind:judge', 'a'.repeat(40), 'id'), `mind:judge/${'a'.repeat(20)}-id`, 'at most 32 a segment');
   assert.equal(subagentPath('mind:judge', 'worker', 'ac857e89', 1), 'mind:judge/worker-ac857e89-2', 'after a stop');
+  assert.ok(subagentPath('mind:judge', 'a'.repeat(40), 'ac857e89', 120)!.split('/')[1].length <= 32, 'a restart stays within a segment');
   const deep = 'mind:judge' + '/x'.repeat(MAX_DEPTH);
   assert.equal(subagentPath(deep, 'worker', 'ac857e89'), undefined, 'at the depth limit it shares the current scope');
   assert.ok(subagentPath('mind:judge' + '/x'.repeat(MAX_DEPTH - 1), 'worker', 'ac857e89'));

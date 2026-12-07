@@ -366,8 +366,13 @@ class ScopesTest {
     void anIdleImplicitLeafIsPruned() throws RpcException {
         long[] now = {1000L};
         Scopes s = new Scopes(null, () -> now[0]);
+        Fake rules = new Fake();
+        s.hold(Scopes.Kind.RULE, rules);
         Caller m = GM.withMind("judge");
+        assertEquals("mind:judge/peek", s.callScope(m, "peek", false));
+        assertFalse(s.exists("mind:judge/peek"), "a read makes no scope");
         s.callScope(m, "w1", true);
+        rules.live.put("waves", "mind:judge/w1");
         s.callScope(m, "w2/inner", true);
         now[0] += Scopes.IDLE_MS + 1;
         s.callScope(m, "w3", true);
@@ -381,5 +386,9 @@ class ScopesTest {
         assertTrue(s.prune(), "w2 is a leaf now");
         assertFalse(s.prune(), "w3 is the current scope and kept was opened by hand: neither goes");
         assertTrue(s.exists("mind:judge/kept") && s.exists("mind:judge/w3"));
+        // w1 was pruned while its rule lives on (idle by its clock): it still stops by name, rule and all.
+        s.stop("mind:judge/w1", null, "mind:judge", false);
+        assertTrue(rules.live.isEmpty(), "the pruned scope's rule stopped with it");
+        assertEquals(404, assertThrows(RpcException.class, () -> s.stop("mind:judge/nothing", null, "mind:judge", false)).status());
     }
 }

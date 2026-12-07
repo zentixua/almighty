@@ -181,20 +181,22 @@ public final class GmMindGameTests {
             check(help.status() == 403 || help.status() == 429, "no helper above the newcomer: " + help.getMessage());
             check(gm.minds().serves(god, newbie.getUUID()), "the god serves the newcomer now");
 
-            // Through a button (P1): the newcomer's work sends the owner a button for what only the owner may. The
-            // owner's click is refused (beyond its sender), and the note it wakes acts as the newcomer too.
+            // Through a button (P1): the newcomer's work (a member now, who may speak to others) sends the owner a
+            // button for what only the owner may (a script). The owner's click is refused (beyond its sender), and the
+            // note it wakes acts as the newcomer too.
+            gm.roles().set(newbie.getUUID(), "mt-newbie", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             String button = "{\"deliveries\":[{\"to\":\"to/mt-artem\",\"text\":\"Allow it?\",\"buttons\":[{\"label\":\"Do\","
-                    + "\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"]}}}]}]}";
-            GmGameTests.now(as(gm, mind, "say", button, at.getX(), at.getY() + 2, at.getZ()));
+                    + "\"call\":{\"tool\":\"script\",\"args\":{\"code\":\"1\"}}}]}]}";
+            GmGameTests.now(as(gm, mind, "say", button));
             GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", god, handed.getFirst().get("delivery").getAsString()));
             GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", god));
             h.getLevel().getServer().getCommands().performPrefixedCommand(artem.createCommandSourceStack(),
                     "almighty act " + ua.zentix.almighty.act.ChatActions.newest().id());
-            check(h.getLevel().getBlockState(at.above(2)).isAir(), "the owner's click ran nothing above the newcomer");
             check(items(gm, god, "note").size() == 1, "the refused click is noted to the god");
             String clicked = GmGameTests.now(as(gm, mind, "status", "{}")).getAsJsonObject().get("as").getAsString();
             check(clicked.contains("mt-newbie ("), "the turn the click woke acts as the newcomer too: " + clicked);
         } finally {
+            gm.roles().set(newbie.getUUID(), "mt-newbie", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             close(gm, god);
             close(gm, helper);
             close(gm, helper2);

@@ -285,6 +285,7 @@ public final class GmScopeGameTests {
             ticket(h, gm, alex, "hello again");
             check(gm.scopes().fenced(alexMind), "the companion has yet to read the stop: still fenced");
             String stop = null;
+            gm.minds().quiet(() -> 0);   // the quiet window would hold a line just sent
             for (JsonElement e : now(as(gm, gmAgent, "host.poll", "{\"wait\":0}")).getAsJsonArray("items")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("kind").getAsString().equals("stop") && o.get("mind").getAsString().equals("companion-scope-alex")) stop = o.get("stop").getAsString();

@@ -84,6 +84,7 @@ public final class GmMindGameTests {
     /** The host's poll now: its items of {@code kind} for {@code mind}. */
     private static List<JsonObject> items(GmServer gm, String mind, String kind) {
         List<JsonObject> out = new ArrayList<>();
+        gm.minds().quiet(() -> 0);   // the quiet window would hold a line just sent
         JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", "{\"wait\":0}")).getAsJsonObject();
         for (JsonElement e : r.getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();

@@ -116,9 +116,10 @@ export interface HostApi {
   poll(after: number | undefined, waitS: number): Promise<PollResult>;
   minds(): Promise<MindInfo[]>;
   session(mind: string, sessionId: string): Promise<void>;
-  /** `reply`: the last text of the turn that read `delivery`, when it read that one person's line alone; the mod says
-   * it to the person when the turn said and did nothing for them. */
-  ack(mind: string, delivery: string, reply?: string): Promise<void>;
+  /** `reply`: the last text of the turn that read `delivery`, when it read that one person's lines alone; the mod says
+   * it to the person when the turn said and did nothing for them. `also`: the person's further lines handed over with
+   * `delivery` as one message; the mod answers the person once for all of them. */
+  ack(mind: string, delivery: string, reply?: string, also?: string[]): Promise<void>;
   report(mind: string, tasks: Task[], spendUsd: number, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
   limit(reason: LimitReason, mind?: string, detail?: string): Promise<void>;

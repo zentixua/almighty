@@ -79,9 +79,14 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 
 `host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is
 refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
-`set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. Items stay
+`set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. A live
+mind's deliveries also wait while a person's line to it came less than `[minds] quiet_s` (3 s; 0: off) ago, at most 4
+windows from the first (`Host.gathering`): lines a person sends in quick succession (a thought typed as several
+256-character lines) go out in one poll, and the host hands one person's adjacent lines over as one message, one turn
+(each line its own envelope, text unchanged). Items stay
 until the host's cursor passes them; `host.minds` (the host started) sends every unacked delivery again,
-`redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack {reply?}` ends a delivery. A person's line that its turn left with nothing for them (no `say` of the mind
+`redelivered: true` with its `effects`, and every unconfirmed stop. `host.ack {delivery, also?, reply?}` ends a
+delivery and the lines handed over with it (`also`, at most 64); the person is answered once for all of them. A person's line that its turn left with nothing for them (no `say` of the mind
 reached them once the host had the line, `Minds.spoke`, whatever its `for`; no call made for it, empty `effects`) is answered all the same (`Host.Unanswered`, `MindMethods.reply`): the host's `reply` (the
 turn's last text) goes to the person as the mind's own `say` `for` them through `Dispatch.invoke`, as a plain-text
 component cut at `MAX_REPLY`; with no reply, or one the gate refuses, the person reads `almighty.gm.unanswered`. A line

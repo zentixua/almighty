@@ -83,6 +83,27 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   await stopAll();
 });
 
+test('one person\'s lines handed over in one poll reach the mind as one turn, each unchanged, acked together with one reply', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  const long = 'x'.repeat(256);
+  bridge.push(line('alex', 'd1', long), line('alex', 'd2', 'and the rest'), line('alex', 'd3', 'hi', { source: { kind: 'player', name: 'Bea' } }));
+  await waitFor(() => claude.last('alex')?.seen.length === 2, 'Alex\'s lines as one message, then Bea\'s');
+  const q = claude.last('alex');
+  assert.equal(q.seen[0].text, `[player Alex · via chat · 10:02:15 · delivery d1] ${long}\n[player Alex · via chat · 10:02:15 · delivery d2] and the rest`);
+  assert.deepEqual(q.seen[0].origin, { kind: 'human' });
+  assert.match(q.seen[1].text, /^\[player Bea · via chat · 10:02:15 · delivery d3\] hi$/, 'another person: a message of their own');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'acks');
+  assert.deepEqual(bridge.of('host.ack')[0], { mind: 'alex', delivery: 'd1', also: ['d2'] }, 'two people read: no reply');
+  bridge.push(line('alex', 'd4', 'one'), line('alex', 'd5', 'two'));
+  await waitFor(() => q.seen.length === 3, 'the next pair as one message');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 3, 'ack of the pair');
+  assert.deepEqual(bridge.of('host.ack')[2], { mind: 'alex', delivery: 'd4', reply: 'ok', also: ['d5'] }, 'one person read: one reply for both');
+  await stopAll();
+});
+
 test('a turn that read one person\'s line acks it with its last text: the mod says it when the turn said nothing', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

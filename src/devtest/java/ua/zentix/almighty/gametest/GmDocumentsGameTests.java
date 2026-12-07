@@ -428,6 +428,12 @@ public final class GmDocumentsGameTests {
                 "readers do not open a table");
         check(refused(gm, HOST_MIND, "{\"action\":\"purge\",\"path\":\"policy.toml\"}") == 400, "a table is not purged");
         check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"policy.toml\"}").has("version"), "a table reads with its version");
+        // Game 07.12 (C): the mod's settings file is one of the tables a mind lists and searches, by its real reader.
+        check(file(gm, HOST_MIND, "{\"action\":\"list\"}").toString().contains("\"settings.toml\""), "the root lists settings.toml");
+        JsonObject found = file(gm, HOST_MIND, "{\"action\":\"search\",\"query\":\"quiet_s\"}");
+        check(found.toString().contains("\"path\":\"settings.toml\""), "search finds a setting by its key: " + found);
+        JsonObject inOne = file(gm, HOST_MIND, "{\"action\":\"search\",\"path\":\"settings.toml\",\"query\":\"quiet_s\"}");
+        check(inOne.toString().contains("quiet_s"), "a search of one table searches it: " + inOne);
         JsonObject manual = file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"notes/almighty/game_master.md\"}");
         check(!manual.get("text").getAsString().isBlank(), "the manual: " + manual);
         check(refused(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"notes/almighty/game_master.md\",\"text\":\"x\"}") == 403,

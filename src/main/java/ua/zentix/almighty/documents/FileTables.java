@@ -102,9 +102,55 @@ final class FileTables {
             JsonObject o = new JsonObject();
             o.addProperty("path", path);
             o.addProperty("first", "the owner's table");
+            if (f.has("bytes")) o.addProperty("bytes", f.get("bytes").getAsLong());
             out.add(o);
         }
         return out;
+    }
+
+    /** Table hits of one search: the hits kept (at most {@link FileTree#MAX_FOUND}) and how many matched past them. */
+    record Found(List<JsonObject> hits, int more) {}
+
+    /**
+     * Search the owner's tables under {@code folder} (or the one table {@code folder} names) that {@code a}'s caller
+     * may read: each read through the tables' own reader, so their rights rows decide (a refused or missing one is
+     * skipped, as an unreadable file is), and only those {@code visible} keeps (a mind's {@code file:} drop). Bounded
+     * on the bridge thread: a table over {@link FileTree#MAX_CHARS} by its listed size is never read, nor are GM
+     * datapacks ({@code datapacks/}: reading one classifies the pack on the server thread; they hold content, not
+     * settings). Each hit has its path and first matching line; matches past {@link FileTree#MAX_FOUND} are counted.
+     */
+    static Found search(FileTree.Tables t, Args a, String folder, String[] words, java.util.function.Predicate<String> visible) {
+        List<JsonObject> hits = new java.util.ArrayList<>();
+        int more = 0;
+        if (t == null) return new Found(hits, 0);
+        JsonArray all;
+        boolean one = !folder.isEmpty() && !folder.endsWith("/");
+        try {
+            all = list(t, one ? "" : folder);
+        } catch (RpcException e) {
+            return new Found(hits, 0);
+        }
+        for (JsonElement e : all) {
+            JsonObject listed = e.getAsJsonObject();
+            String path = listed.get("path").getAsString();
+            if (one && !path.equals(folder)) continue;
+            if (path.endsWith("/") || path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR) || !visible.test(path)) continue;
+            if (listed.has("bytes") && listed.get("bytes").getAsLong() > FileTree.MAX_CHARS * 4L) continue;
+            String text;
+            try {
+                JsonObject read = t.call(tableArgs(a, "read", path));
+                if (!read.has("text") || !read.get("text").isJsonPrimitive()) continue;
+                text = read.get("text").getAsString();
+            } catch (RpcException | RuntimeException refused) {
+                continue;
+            }
+            if (text.length() > FileTree.MAX_CHARS) continue;
+            JsonObject hit = FileTree.hit(path, text, words);
+            if (hit == null) continue;
+            if (hits.size() < FileTree.MAX_FOUND) hits.add(hit);
+            else more++;
+        }
+        return new Found(hits, more);
     }
 
     // ---- the catalog ------------------------------------------------------------------------------------------

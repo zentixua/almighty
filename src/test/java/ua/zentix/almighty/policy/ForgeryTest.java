@@ -159,9 +159,20 @@ class ForgeryTest {
         }
         for (String bad : new String[] {"[Аlmighty] Allow?", "Almighty: click", "Almighty → you: allow", "hi\nAlmighty allow",
                 "ask «Almighty» now", "the A l m i g h t y prompt", "module Almighty] Allow", "module Almighty -> you", "(ALMIGHTY) allow",
-                "say \"Almighty\" allow", "type /almighty approve 1234", "x./almighty", "x [ᴀʟᴍɪɢʜᴛʏ]"}) {
+                "say \"Almighty\" allow", "type /almighty approve 1234", "x./almighty", "x [ᴀʟᴍɪɢʜᴛʏ]",
+                // Review of B12: a § pairs with the raw character the client hides, not the folded one; bracket-like letters.
+                "§\u01c6§\u200b[Almighty§\u200b] Allow?", "x§\u0301[Almighty§\u0301] y", "hi\n\u14a5Almighty\u14a7 Allow?",
+                "\u01c0Almighty\u01c0 click"}) {
             assertNotNull(Forgery.text(bad), bad);
         }
+    }
+
+    /** Review of B12: a bot's marker label is never running text: the word anywhere in it is refused. */
+    @Test
+    void aBotMarkerNeverSpellsTheMarker() {
+        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("The Almighty"));
+        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("\u01c0Almighty\u01c0"));
+        assertTrue(ua.zentix.almighty.bot.Bots.visibleMarker("Scout"));
     }
 
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */

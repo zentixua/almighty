@@ -82,10 +82,11 @@ public final class Decisions {
         String state = outcome.has("state") ? outcome.get("state").getAsString() : "done";
         String by = outcome.has("by") ? " by " + outcome.get("by").getAsString() : "";
         com.google.gson.JsonElement result = outcome.get("result");
+        JsonObject again = result != null && result.isJsonObject() ? result.getAsJsonObject() : new JsonObject();
         String end = switch (state) {
             case "asked_again" -> "allowed" + by + ", then the run asked again"
-                    + (result != null && result.isJsonObject() && result.getAsJsonObject().has("id") ? " (" + result.getAsJsonObject().get("id").getAsString() + ")" : "")
-                    + (result != null && result.isJsonObject() && result.getAsJsonObject().has("text") ? ": " + result.getAsJsonObject().get("text").getAsString() : "");
+                    + (again.has("id") ? " (" + again.get("id").getAsString() + ")" : "")
+                    + (again.has("text") ? ": " + again.get("text").getAsString() : "");
             case "failed" -> "allowed" + by + ", then the run failed"
                     + (result != null && result.isJsonPrimitive() ? ": " + result.getAsString() : "");
             default -> state + by;

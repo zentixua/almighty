@@ -58,7 +58,7 @@ public final class Forgery {
             @Override
             public void argument(String name, Object value, StringRange range, boolean inExecute) {
                 String written = range.get(input);
-                if (why[0] == null && !(ID.matcher(written).matches() && !(value instanceof MessageArgument.Message))) why[0] = text(written);
+                if (why[0] == null && !(ID.matcher(written).matches() && !(value instanceof MessageArgument.Message))) why[0] = text(written, true);
             }
         });
         if (why[0] != null) return why[0];
@@ -89,8 +89,9 @@ public final class Forgery {
      * piece of text starts, after an opening bracket or quote, before a colon, arrow or closing bracket, or spelled
      * with anything between its letters ("[Al" + "mighty]", "A.l.m…"). The word inside a sentence or a path ("the voice
      * module of Almighty", "feedback/almighty-bugs.md") is no prompt (06.12 session, B12: both such says were refused).
-     * Components joined from parts stay on the strict {@link #spellsMarker} ({@link ComponentCheck}): a part's text
-     * shows next to others' in ways the joined letters do not tell (a translation's brackets).
+     * Command arguments and components joined from parts stay on the strict {@link #spellsMarker} ({@link #refusal},
+     * {@link ComponentCheck}): a part's text shows next to others' in ways the joined letters do not tell (a
+     * translation's brackets). The say method's shown line (MiniMessage or a component, as rendered) is read here.
      */
     static boolean marker(String folded) {
         if (!spellsMarker(folded)) return false;
@@ -116,8 +117,8 @@ public final class Forgery {
         char before = text.charAt(b);
         // A slash only inside a path ("feedback/almighty-bugs.md"); after a space it is a command to type ("/almighty approve").
         if (before == '/' || before == '.' || before == '-' || before == '_') {
-            if (b != start - 1 || b == 0 || !Character.isLetterOrDigit(text.charAt(b - 1))) return false;
-        } else if (!Character.isLetterOrDigit(before) && before != ',') {
+            if (b != start - 1 || b == 0 || !word(text.charAt(b - 1))) return false;
+        } else if (!word(before) && before != ',') {
             return false;
         }
         int a = end;
@@ -125,7 +126,19 @@ public final class Forgery {
         if (a >= text.length() || text.charAt(a) == '\n') return true;
         char after = text.charAt(a);
         if (after == '-' && a + 1 < text.length() && text.charAt(a + 1) == '>') return false;
-        return Character.isLetterOrDigit(after) || ",./-_!?;".indexOf(after) >= 0;
+        return word(after) || ",./-_!?;".indexOf(after) >= 0;
+    }
+
+    /**
+     * A character of running words: an ASCII digit or a cased Latin or Cyrillic letter. Not every Unicode letter: some look
+     * like brackets or bars (U+14A5 ᒥ, U+01C0 ǀ) and would frame the word as the server's label (review of B12).
+     */
+    private static boolean word(char c) {
+        if (c >= '0' && c <= '9') return true;
+        // Cased letters only: the Latin script's caseless clicks (U+01C0-U+01C3) are bars and a bang.
+        if (!Character.isLowerCase(c) && !Character.isUpperCase(c)) return false;
+        Character.UnicodeScript s = Character.UnicodeScript.of(c);
+        return s == Character.UnicodeScript.LATIN || s == Character.UnicodeScript.CYRILLIC;
     }
 
     /**
@@ -134,9 +147,20 @@ public final class Forgery {
      * the class comment, none of which depend on whose name the text runs under.
      */
     public static String text(String shown) {
-        String text = fold(decode(shown));
+        return text(shown, false);
+    }
+
+    /**
+     * As {@link #text}; {@code strict}: the marker's letters anywhere refuse ({@link #spellsMarker}), for text that is
+     * never running prose: a command's arguments (a tellraw, a sign, a book), a bot's marker label. Text with a {@code §}
+     * is read strictly too: the client hides a {@code §} with the raw character after it, which folding has already
+     * changed, so the neighbours the shape check reads are not the ones shown (review of B12).
+     */
+    public static String text(String shown, boolean strict) {
+        String decoded = decode(shown);
+        String text = fold(decoded);
         String flat = text.replace("\\", "");
-        if (marker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";

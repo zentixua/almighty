@@ -247,9 +247,12 @@ export function sayTurn(delayMs: number, post: McpPost = fetchPost): TurnFn {
     const by = new Map<string, { delivery: string; redelivered: boolean }[]>();
     for (const s of read) {
       if (s.origin?.kind !== 'human') continue;
-      const h = readHead(s.text);
-      if (!h || h.kind !== 'player' || !h.name) continue;
-      by.set(h.name, [...(by.get(h.name) ?? []), { delivery: h.delivery, redelivered: h.redelivered }]);
+      // One person's lines handed over together (the quiet window) are one message, one envelope per line.
+      for (const text of s.text.split(/\n(?=\[player )/)) {
+        const h = readHead(text);
+        if (!h || h.kind !== 'player' || !h.name) continue;
+        by.set(h.name, [...(by.get(h.name) ?? []), { delivery: h.delivery, redelivered: h.redelivered }]);
+      }
     }
     if (!by.size) return;
     const server = q.options.mcpServers?.almighty as { url: string; headers?: Record<string, string> } | undefined;

@@ -41,6 +41,8 @@ public final class Host {
     public static final Set<String> LIMITS = Set.of("budget", "model_limit", "limit", "failed", "workspace");
     /** How often a poll looks whether a live mind's powers changed (a table edit, a role change, a reload). */
     static final long POWERS_MS = 2_000;
+    /** The longest a stream of lines is gathered, in quiet windows from its first line ({@link #gathering}). */
+    static final int QUIET_MAX = 4;
 
     private final Minds minds;
     /** Control items not yet numbered ({@code open}, {@code set}, {@code close}). */
@@ -152,8 +154,8 @@ public final class Host {
                 items = gather(taken);
                 long left = deadline - System.nanoTime();
                 if (!items.isEmpty() || left <= 0) break;
-                // Holds lift with time (a batch falls due, a budget is raised): look again at least every second.
-                minds.lock.wait(Math.max(1, Math.min(1000, left / 1_000_000)));
+                // Holds lift with time (a quiet window or a batch falls due, a budget is raised): look again every 250 ms.
+                minds.lock.wait(Math.max(1, Math.min(250, left / 1_000_000)));
             }
             out = new JsonObject();
             out.addProperty("next", seq);
@@ -186,6 +188,7 @@ public final class Host {
             boolean pending = m.inbox.values().stream().anyMatch(d -> d.item == 0);
             if (!pending) continue;
             if (m.batch && now - m.lastBatch < m.batchS * 1000L) continue;
+            if (!m.batch && gathering(m, now)) continue;
             if (m.batch) m.lastBatch = now;
             for (Mind.Delivery d : m.inbox.values()) {
                 if (d.item > 0) continue;
@@ -198,6 +201,25 @@ public final class Host {
         JsonArray out = new JsonArray();
         sent.values().forEach(out::add);
         return out;
+    }
+
+    /**
+     * Under the lock: a live mind's pending deliveries wait while a person's line came less than the quiet window
+     * ({@code [minds] quiet_s}) ago, so lines sent in quick succession (a long thought typed as several 256-character
+     * lines) go out in one poll and the host hands them over as one turn. A steady stream waits at most
+     * {@value #QUIET_MAX} windows from its first line. Lines handed over before a restart are older than the window:
+     * they go at once.
+     */
+    private boolean gathering(Mind m, long now) {
+        long quiet = minds.quietMs();
+        if (quiet <= 0) return false;
+        long first = Long.MAX_VALUE, last = Long.MIN_VALUE;
+        for (Mind.Delivery d : m.inbox.values()) {
+            if (d.item > 0 || d.person == null || !"line".equals(d.kind)) continue;
+            first = Math.min(first, d.time);
+            last = Math.max(last, d.time);
+        }
+        return last != Long.MIN_VALUE && now - last < quiet && now - first < quiet * QUIET_MAX;
     }
 
     /** The item for a delivery: the event's own words and source, what was done for it already when it goes again. */
@@ -357,29 +379,39 @@ public final class Host {
     public record Unanswered(UUID person, String name) {}
 
     /**
-     * The turn that read {@code delivery} ended: it leaves the inbox (a repeat is answered the same: an ack may be lost).
-     * A person's line that the turn left with nothing for them (no line of the mind reached them, no call made for it)
-     * comes back as {@link Unanswered}: the caller answers them ({@link MindMethods}), so a line never ends in silence.
+     * The turn that read {@code deliveries} ended: they leave the inbox (a repeat is answered the same: an ack may be
+     * lost). Several are the lines the host handed over together as one turn (one person's, gathered by the quiet
+     * window). The person whose lines the turn left with nothing for them (no line of the mind reached them, no call
+     * made for any of them) comes back as {@link Unanswered}, once: the caller answers them ({@link MindMethods}), so a
+     * line never ends in silence.
      */
-    public Unanswered ack(String mind, String delivery) throws RpcException {
+    public Unanswered ack(String mind, List<String> deliveries) throws RpcException {
         seen();
-        UUID person = null;
-        Unanswered silent = null;
+        UUID person = null, silentPerson = null;
+        String silentName = null;
+        boolean answered = false;
         synchronized (minds.lock) {
             Mind m = mind(mind);
-            Mind.Delivery d = m.inbox.remove(delivery);
             limits.remove(mind);
             limits.remove("");
-            if (d != null) {
+            for (String delivery : deliveries) {
+                Mind.Delivery d = m.inbox.remove(delivery);
+                if (d == null) continue;
                 if (d.item > 0) sent.remove(d.item);
                 if ("line".equals(d.kind) && d.person != null) {
-                    if (d.effects.isEmpty() && !d.spokenTo && d.personName != null) silent = new Unanswered(d.person, d.personName);
-                    else person = d.person;
+                    if (!d.effects.isEmpty() || d.spokenTo || d.personName == null) answered = true;
+                    if (person == null) person = d.person;
+                    if (silentName == null && d.personName != null) {
+                        silentPerson = d.person;
+                        silentName = d.personName;
+                    }
                 }
                 minds.saveSoon();
             }
         }
-        if (person != null) minds.told.acked(person);
+        Unanswered silent = null;
+        if (!answered && silentName != null) silent = new Unanswered(silentPerson, silentName);
+        else if (person != null) minds.told.acked(person);
         minds.told.limits();
         return silent;
     }

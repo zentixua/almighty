@@ -192,7 +192,7 @@ class MindsTest {
         JsonObject again = kind(poll(m, null), "line").getFirst();
         assertTrue(again.get("redelivered").getAsBoolean());
         assertEquals("build: a hut (change 7)", again.getAsJsonArray("effects").get(0).getAsJsonObject().get("summary").getAsString());
-        m.host().ack("judge", d);
+        m.host().ack("judge", List.of(d));
         m.host().minds();
         assertTrue(kind(poll(m, null), "line").isEmpty(), "acked: never again");
     }
@@ -255,6 +255,44 @@ class MindsTest {
         assertEquals(d, again.get("delivery").getAsString());
         assertTrue(again.get("redelivered").getAsBoolean());
         assertEquals(alex, after.resolveFor("judge", "Alex").person(), "the line still lets it act for Alex");
+    }
+
+    /**
+     * 06.12 P3: lines a person sends in quick succession reach the mind together (one poll, each its own item, text
+     * unchanged), so the host hands them over as one turn; a steady stream still goes after {@code QUIET_MAX} windows;
+     * an ack of the gathered lines answers the person once when the turn said nothing to them.
+     */
+    @Test
+    void linesInQuickSuccessionGoTogether() throws Exception {
+        Minds m = minds(null);
+        m.quiet(() -> 3);
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        String first = "a".repeat(256);
+        String d1 = line(m, "judge", first);
+        now.addAndGet(2_000);
+        String d2 = line(m, "judge", "and the rest of it");
+        assertTrue(kind(poll(m, null), "line").isEmpty(), "inside the window: held");
+        now.addAndGet(2_999);
+        assertTrue(kind(poll(m, null), "line").isEmpty(), "still within 3 s of the last line");
+        now.addAndGet(1);
+        List<JsonObject> both = kind(poll(m, null), "line");
+        assertEquals(List.of(d1, d2), both.stream().map(o -> o.get("delivery").getAsString()).toList(), "one poll, in order");
+        assertEquals(first, both.getFirst().get("text").getAsString(), "text unchanged");
+        assertEquals("and the rest of it", both.get(1).get("text").getAsString());
+        Host.Unanswered silent = m.host().ack("judge", List.of(d2, d1));
+        assertEquals(alex, silent.person(), "a turn that said nothing: the person is answered once");
+        assertTrue(kind(poll(m, null), "line").isEmpty(), "both acked");
+
+        for (int i = 0; i < 6; i++) {
+            line(m, "judge", "line " + i);
+            now.addAndGet(2_000);
+        }
+        assertEquals(6, kind(poll(m, null), "line").size(), "a steady stream goes after 4 windows from its first line");
+
+        m.quiet(() -> 0);
+        line(m, "judge", "at once");
+        assertEquals(1, kind(poll(m, null), "line").size() - 6, "quiet_s 0: each line at once");
     }
 
     /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */

@@ -205,7 +205,8 @@ public final class GmScriptGameTests {
     /**
      * P2: the world never waits for a script. While one script spins on its own thread and another makes a hundred
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
-     * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}; a few ms of slack: one call may finish past it).
+     * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call
+     * tick end always runs, {@code call_ms_max} each).
      * Measured per script: on 26.x other tests' jobs share the same ticks.
      */
     // GameTest ticks do not wait out 50 ms: the timeout is generous, the check counts ticks while the spin lasts.
@@ -229,8 +230,10 @@ public final class GmScriptGameTests {
             check(s.get("value").getAsString().startsWith("Almighty script #"), "its code ran on its own thread: " + s);
             // A second of spinning: the old model held the server thread all that time (no tick at all).
             check(spun[0] >= 10, "the server ticked while it spun: " + spun[0] + " ticks");
-            double worst = c.get("tick_ms_max").getAsDouble(), budget = gm.ticks().budgetNanos() / 1e6;
-            check(worst <= budget + 5, "its calls' time per tick stayed within the budget: worst " + worst + " ms against " + budget + " ms");
+            // A call starts only while the tick's budget lasts: past it run at most the call running then and tick end's one.
+            double worst = c.get("tick_ms_max").getAsDouble(), call = c.get("call_ms_max").getAsDouble(), budget = gm.ticks().budgetNanos() / 1e6;
+            check(worst <= budget + 2 * call + 2, "its calls' time per tick stayed within the budget: worst " + worst + " ms against "
+                    + budget + " ms and its longest call " + call + " ms");
         });
     }
 

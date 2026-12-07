@@ -330,9 +330,12 @@ public final class Journal {
          * one change, one undo, for everything the script did (P2, 06.12 review).
          */
         public volatile boolean joinsCalls;
-        /** Server-thread time of the calls joined into it: the tick now, its time so far and the busiest tick's (ns). */
+        /**
+         * Server-thread time of the calls joined into it: the tick now, its time so far, the busiest tick's and the
+         * longest single call (ns).
+         */
         private int callTick = Integer.MIN_VALUE;
-        private long callTickNanos, callTickMax;
+        private long callTickNanos, callTickMax, callMax;
 
         /** A joined call's world work took {@code nanos} on the server thread in {@code tick}. Server thread. */
         public void onServer(int tick, long nanos) {
@@ -342,11 +345,21 @@ public final class Journal {
             }
             callTickNanos += nanos;
             callTickMax = Math.max(callTickMax, callTickNanos);
+            callMax = Math.max(callMax, nanos);
         }
 
-        /** The most server-thread time its joined calls took in one tick, ns (a script's: always within the GM budget). */
+        /**
+         * The most server-thread time its joined calls took in one tick, ns. The GM budget bounds it: a queued call starts
+         * only while the tick's budget lasts, so a tick holds at most the budget plus the call running when it ran out
+         * and the one call tick end always runs ({@link #longestCallNanos}).
+         */
         public long busiestTickNanos() {
             return callTickMax;
+        }
+
+        /** Its longest single joined call, ns: what one call costs a tick however small the budget. */
+        public long longestCallNanos() {
+            return callMax;
         }
 
         /**

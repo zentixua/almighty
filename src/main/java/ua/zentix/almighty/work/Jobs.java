@@ -354,6 +354,8 @@ public final class Jobs {
         if (!job.announce()) return;
         JsonObject event = job.describe();
         event.addProperty("job", event.remove("id").getAsLong());
+        // A job that failed with no call waiting on it: nobody heard the failure, so its owning mind does (Minds.unasked).
+        if (job.state() == Job.State.FAILED && job.unwatched()) event.addProperty("unasked", true);
         streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("job", event));
     }
 }

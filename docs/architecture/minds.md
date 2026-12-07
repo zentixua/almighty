@@ -27,6 +27,20 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
 - Scopes (C2): a mind opened inside a scope is that scope's item (`ScopeHolders`, kind `mind`): stopping the scope
   closes the mind and stops its tree. `/almighty minds` lists them for the owner.
 
+## The server's own changes to a mind's work
+
+When the server changes the state of work by itself, not in reply to a call, the event's source marks it
+`unasked: true` beside its `scope`: `rule.off` (budget, errors in a row, an event flood, an off-thread event),
+`work.held` (held for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a
+`job` that ended `failed` with no call waiting on it (`Job.unwatched`), a `bot` the server removed (kicked, its bot
+minutes spent). One listener on the streams (`Minds.unasked`) routes each marked event to the live mind whose tree
+holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody. Replies to calls and
+planned ends (`Rule.end`: limit, expiry, a stop someone asked for), `rule.error` and `rule.slow` carry no mark. A
+budget hold keeps the mind's deliveries waiting, so it stays on `system` and the status line. Not marked yet, each a known gap: a held job acting again (its `job` description shows it), a
+bot program the server ended, the lag guard pausing rules, and a bot the mind's own `command` kicked (read as the
+server's). A listener's failure is logged and never reaches the source's bookkeeping. A new kind of unasked
+change only marks its event (game 07.12: a screen rule turned off for its budget, and its mind still said it ran).
+
 ## Rights
 
 One rule (P1, the 06.12 review): every call of a mind is checked, when it happens, against the live rights of its
@@ -37,7 +51,7 @@ One rule (P1, the 06.12 review): every call of a mind is checked, when it happen
   floor, `GmServer.actors`; a rule's `deliver`: its creator, plus the speaker when the firing event carries a person's
   words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
   else nobody; a refused click: the clicker and the button's minter; a confirmation's outcome: whom the asked call
-  acted as). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
+  acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);

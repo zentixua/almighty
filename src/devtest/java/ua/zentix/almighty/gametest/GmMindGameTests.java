@@ -93,6 +93,52 @@ public final class GmMindGameTests {
         return out;
     }
 
+    /** Notes the server put on a mind's inbox for its own changes to that mind's work ({@code Minds.unasked}), of one event type. */
+    private static long unaskedNotes(GmServer gm, String mind, long from, String type) {
+        return gm.streams().stream("mind/" + mind, from).stream()
+                .filter(e -> e.get("event") instanceof JsonObject ev && type.equals(ev.get("type").getAsString())).count();
+    }
+
+    /**
+     * Game 07.12 (B): the server's own changes to a mind's work reach that mind as one note each: a rule it turned off
+     * (here: errors in a row) and a script job that failed with no call waiting; a rule ended by its limit (a planned
+     * end) and a job a call cancelled give none.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_unasked", timeoutTicks = 600)
+    public static void theServersOwnChangesReachTheOwningMind(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-unasked";
+        Caller mind = GM.withMind(name);
+        long from = gm.streams().last();
+        long[] cancelled = {0};
+        try {
+            gm.minds().open(opening(name, List.of()));
+            GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+            GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
+            GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
+            cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
+            GmGameTests.now(as(gm, mind, "cancel", "{\"id\":%d}", cancelled[0]));
+        } catch (Exception | AssertionError e) {
+            close(gm, name);
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(unaskedNotes(gm, name, from, "rule.off") == 1 && unaskedNotes(gm, name, from, "job") == 1,
+                        "a note each for the rule turned off and the failed job: " + gm.streams().stream("mind/" + name, from)))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    try {
+                        check(unaskedNotes(gm, name, from, "rule.off") == 1, "exactly one rule.off note");
+                        check(unaskedNotes(gm, name, from, "job") == 1, "the cancelled job made no note: " + gm.streams().stream("mind/" + name, from));
+                        check(gm.streams().stream("mind/" + name, from).stream().noneMatch(e -> e.toString().contains("mt-unasked-once")),
+                                "a rule ended by its limit makes no note");
+                    } finally {
+                        close(gm, name);
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** C1: the token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {

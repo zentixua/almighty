@@ -52,6 +52,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   nested execution), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
   script, a stuck thread is abandoned and keeps its slot), bot movement packets (`MovePacketsTest`).
+- Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
+  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
   without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
   client speed 0.3993 per tick after 60 ticks and turns; Immersive Aircraft biplane: throttle, takeoff roll, brake,

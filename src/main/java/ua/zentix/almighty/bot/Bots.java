@@ -468,7 +468,7 @@ public final class Bots {
 
     public void remove(Bot bot, String reason) {
         bot.disconnect(Component.literal(reason));
-        gone(bot);
+        gone(bot, false);
     }
 
     public JsonArray describe() {
@@ -495,7 +495,8 @@ public final class Bots {
                 try {
                     chargeMinute(bot.meter);
                 } catch (RpcException e) {
-                    remove(bot, "bot minutes of agent " + bot.meter + " used up ([quotas] bot_minutes)");
+                    bot.disconnect(Component.literal("bot minutes of agent " + bot.meter + " used up ([quotas] bot_minutes)"));
+                    gone(bot, true);
                     continue;
                 }
             }
@@ -503,7 +504,7 @@ public final class Bots {
             // what the GM's own operations recorded); acts that touch others' things or spread ask as their acts are decided.
             if (!bot.tick()) {
                 bot.closed();
-                gone(bot);
+                gone(bot, true);
             }
         }
     }
@@ -710,7 +711,8 @@ public final class Bots {
         }
     }
 
-    private void gone(Bot bot) {
+    /** {@code unasked}: the server removed it by itself (kicked, quota spent), not a call: its owning mind hears it. */
+    private void gone(Bot bot, boolean unasked) {
         // The bot left; it no longer needs its login destination chunks.
         if (!held.isEmpty()) held.removeIf(h -> {
             if (h.bot() != bot) return false;
@@ -722,6 +724,8 @@ public final class Bots {
         d.addProperty("bot", bot.name);
         d.addProperty("event", "left");
         if (bot.leftReason() != null) d.addProperty("reason", bot.leftReason());
+        if (bot.scope != null) d.addProperty("scope", bot.scope);
+        if (unasked) d.addProperty("unasked", true);
         feed("bot", d);
     }
 

@@ -163,6 +163,7 @@ class CeilingsTest {
             Map.entry("view/EyeView.MAX_HEIGHT", TICK + " (an eye view's pixels)"),
             Map.entry("view/EyeView.MAX_DISTANCE", TICK + " (an eye view's reach)"),
             Map.entry("view/EyeView.MAX_BOXES", OUTPUT + " (entities an eye view marks)"),
+            Map.entry("view/EyeView.MAX_PICTURES", OUTPUT + " (maps on frames an eye view draws as pictures)"),
             Map.entry("view/LookView.MAX_DEPTH", TICK + " (a side view's depth)"),
             Map.entry("view/LookView.MAX_FACE", TICK + " (a side view's face)"),
             Map.entry("view/LookView.MAX_VOLUME", TICK + " (blocks one side view reads)"),

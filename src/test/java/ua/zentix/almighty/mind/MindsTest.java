@@ -351,6 +351,41 @@ class MindsTest {
     }
 
     /**
+     * Game 07.12 (B): one routing point. An event marked {@code unasked} whose scope is in a live mind's tree becomes
+     * exactly one note on that mind's inbox, carrying nobody's authority; an unmarked event (a reply, a planned end),
+     * a scope outside every mind's tree, or a closed mind gives none.
+     */
+    @Test
+    void theServersOwnChangesToAMindsWorkReachIt() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        JsonObject off = new JsonObject();
+        off.addProperty("type", "rule.off");
+        off.addProperty("rule", 7);
+        off.addProperty("scope", "mind:judge/screen");
+        off.addProperty("reason", "63.0 ms over 20 ticks with a budget of 2.0 ms per tick (budget_ms)");
+        off.addProperty("unasked", true);
+        streams.append("system", Streams.Source.SERVER, off);
+        List<JsonObject> notes = kind(poll(m, null), "note");
+        assertEquals(1, notes.size(), "one note: " + notes);
+        assertTrue(notes.getFirst().toString().contains("budget_ms") && notes.getFirst().toString().contains("rule.off"), notes.toString());
+        assertEquals(List.of("Artem"), acting(m, "judge"), "nobody wrote the server's note: the mind's owner stands");
+        m.host().report("judge", new JsonArray(), 0, false);
+        m.host().ack("judge", List.of(notes.getFirst().get("delivery").getAsString()));
+        JsonObject planned = off.deepCopy();
+        planned.remove("unasked");
+        streams.append("system", Streams.Source.SERVER, planned);
+        JsonObject elsewhere = off.deepCopy();
+        elsewhere.addProperty("scope", "agent:gm/screen");
+        streams.append("system", Streams.Source.SERVER, elsewhere);
+        assertTrue(kind(poll(m, null), "note").isEmpty(), "unmarked, or another tree: no note");
+        m.close("judge", "test");
+        streams.append("system", Streams.Source.SERVER, off);
+        assertTrue(streams.stream("mind/judge", 0).stream().filter(e -> e.has("event")).count() == 1, "a closed mind gets none");
+    }
+
+    /**
      * Game 07.12 (G): no fixed wait before a line reaches its mind by default ({@code [minds] quiet_s} 0); the window
      * stays the owner's lever (covered above). What merges are lost is a live measurement, not a CI check.
      */

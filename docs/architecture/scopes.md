@@ -63,6 +63,15 @@ paused, stopped or undone as a whole. Package `scope/`.
   (`Jobs.paused` takes the job: its agent paused by the owner or its scope paused), bot programs hold in place with
   keys released (`Bot.runPrograms`), buttons refuse clicks without using them up (`almighty.markup.paused`);
   deliveries to its minds are WP3's (`Scopes.paused`). The owner's `/almighty pause` stays per agent.
+- **Held work** (06.12 P1, `scope/Held`): work whose principal lost a right it needs waits in place, never acting
+  above them: a rule whose creator lacks it (`Rule.hold`, state `held`), a build whose requester (or, unasked, whose
+  agent) lacks `build` (`Job.needs`, asked about once a second and at every policy or role change by `Jobs.held`,
+  state `held`). Each re-checks where it acts and goes on by itself once the right is back. The first piece held in a
+  scope for a person is told once (`Held.Notice` → `GmCommand.held`: a `work.held` event on `system`, the person in
+  chat, the owners and admins online with [Adopt]). `/gm adopt <scope>` (`GmServer.adopt`, typed or clicked by the
+  adopter, never a model's call) moves each held piece there and below to the adopter when their own rights cover
+  it (`Rules.adopt`, `Jobs.adopt`), and the scope then serves them (`Scopes.adopt`); a `work.adopted` event lists
+  what moved and what was refused.
 - **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts (`kind`:
   the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it

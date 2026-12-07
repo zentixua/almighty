@@ -115,4 +115,68 @@ class JobsTest {
         assertEquals(0, frozen.done);
         assertTrue(other.state().finished());
     }
+
+    /** A build: its requester must keep {@code build} while it runs. */
+    private static final class Build extends Units {
+        Build(AtomicLong clock, long units) {
+            super(clock, units);
+        }
+
+        @Override
+        public ua.zentix.almighty.policy.Node needs() {
+            return ua.zentix.almighty.policy.Node.BUILD;
+        }
+
+        @Override
+        public boolean effects() {
+            return true;
+        }
+    }
+
+    /**
+     * 06.12 P1: a build whose requester lost the right it needs is held in place (not run, not ended), told once; it
+     * goes on when the right comes back, and someone whose rights cover it can adopt it.
+     */
+    @Test
+    void aBuildWaitsWhileItsRequesterLacksTheRight() {
+        AtomicLong t = new AtomicLong();
+        Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
+        java.util.UUID ann = java.util.UUID.randomUUID(), bob = java.util.UUID.randomUUID();
+        java.util.Set<java.util.UUID> holders = new java.util.HashSet<>(java.util.Set.of(ann, bob));
+        ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
+        java.util.List<ua.zentix.almighty.scope.Held.Item> told = new java.util.ArrayList<>();
+        held.notice(told::add);
+        jobs.rights(j -> holders.contains(j.requester()) ? null : "no build", held);
+        jobs.scopes(() -> "agent:gm/for-ann", (scope, nanos) -> { });
+        Build b = jobs.submit(new Build(t, 1000), "gm", ann);
+        jobs.tick(2_000_000L);
+        int before = b.done;
+        assertTrue(before > 0, "runs while Ann holds build");
+        holders.remove(ann);
+        ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();   // a role change: asked again at once
+        for (int i = 0; i < 40; i++) jobs.tick(2_000_000L);
+        assertEquals(before, b.done, "held: not one more step");
+        assertEquals("held", b.describe().get("state").getAsString());
+        assertEquals(1, told.size(), "told once, not at every tick");
+        assertEquals(1, held.in(null).size());
+        holders.add(ann);
+        ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+        jobs.tick(2_000_000L);
+        assertTrue(b.done > before, "Ann's right came back: it goes on");
+        assertTrue(held.in(null).isEmpty());
+        before = b.done;
+        holders.remove(ann);
+        ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+        jobs.tick(2_000_000L);
+        assertEquals(before, b.done);
+        assertEquals(2, told.size(), "held again: told again");
+        assertEquals(0, jobs.adopt("agent:gm/other", bob).getAsJsonArray("adopted").size(), "adopt reaches only its scope");
+        holders.remove(bob);
+        assertEquals(1, jobs.adopt("agent:gm", java.util.UUID.randomUUID()).getAsJsonArray("refused").size(), "nobody adopts what their rights do not cover");
+        holders.add(bob);
+        assertEquals(1, jobs.adopt("agent:gm", bob).getAsJsonArray("adopted").size(), "Bob adopts it");
+        assertEquals(bob, b.requester());
+        jobs.tick(2_000_000L);
+        assertTrue(b.done > before, "it goes on for Bob");
+    }
 }

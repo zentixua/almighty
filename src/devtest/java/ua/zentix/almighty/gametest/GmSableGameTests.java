@@ -145,6 +145,7 @@ public final class GmSableGameTests {
         AtomicReference<ServerSubLevel> sub = new AtomicReference<>();
         AtomicReference<Double> yaw = new AtomicReference<>();
         List<Vec3> pos = new ArrayList<>(), vel = new ArrayList<>();
+        AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> shipScript = new AtomicReference<>();
         var seq = h.startSequence()
                 .thenWaitUntil(() -> {
                     for (SubLevel s : container.getAllSubLevels()) {
@@ -176,10 +177,8 @@ public final class GmSableGameTests {
                     check(ship.get().toPlot(inWorld).distanceTo(Vec3.atCenterOf(plot)) < 1e-6, "plot → world → plot");
                     check(ship.get().blockEntities("minecraft:chest").isEmpty(), "chest on a ship without a chest");
                     // The script accesses ships through gm.ship: Groovy cannot load Sable internals (signatures with ClientLevel).
-                    JsonObject r = GmGameTests.now(GmGameTests.call(h, "script", GmGameTests.params("{\"code\":"
-                            + "\"def s = gm.ship('GmTestShip'); return [s.name(), s.blockEntities('minecraft:barrel').size(), s.velocity().y < 1]\"}")))
-                            .getAsJsonObject();
-                    check(r.get("ok").getAsBoolean() && r.get("value").toString().equals("[\"GmTestShip\",1,true]"), "gm.ship from script: " + r);
+                    shipScript.set(GmGameTests.call(h, "script", GmGameTests.params("{\"code\":"
+                            + "\"gm.sync { server, g -> def s = g.ship('GmTestShip'); [s.name(), s.blockEntities('minecraft:barrel').size(), s.velocity().y < 1] }\"}")));
                 });
         for (int i = 0; i < 8; i++) {
             seq = seq.thenExecuteAfter(1, () -> {
@@ -187,6 +186,11 @@ public final class GmSableGameTests {
                 vel.add(ship.get().velocity());
             });
         }
+        seq = seq.thenWaitUntil(() -> {
+            check(shipScript.get() != null && shipScript.get().isDone(), "the ship script has not answered yet");
+            JsonObject r = shipScript.get().join().getAsJsonObject();
+            check(r.get("ok").getAsBoolean() && r.get("value").toString().equals("[\"GmTestShip\",1,true]"), "gm.ship from script: " + r);
+        });
         seq.thenExecute(() -> {
             Vec3 moved = pos.get(pos.size() - 1).subtract(pos.get(1)).scale(20.0 / (pos.size() - 2));
             Vec3 mean = Vec3.ZERO;

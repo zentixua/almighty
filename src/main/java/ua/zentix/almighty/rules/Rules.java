@@ -50,7 +50,7 @@ import java.util.UUID;
 public final class Rules {
     private static final Logger LOG = LogUtils.getLogger();
     public static final int ERRORS_OFF = 10;
-    static final int EMITS_PER_SECOND = 200;
+    public static final int EMITS_PER_SECOND = 200;
     /** Timing and emit counting window, in ticks. */
     static final int WINDOW = 20;
     /** Maximum script text size (one-shot and rule). */

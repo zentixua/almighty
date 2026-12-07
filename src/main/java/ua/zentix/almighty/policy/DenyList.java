@@ -106,7 +106,8 @@ public final class DenyList {
     public static String reason(String method, JsonObject p) {
         switch (method) {
             case "script" -> {
-                return script(string(p.get("code")));
+                // A script call's code runs on its own thread: game objects only inside gm.sync (P2, 06.12 review).
+                return ua.zentix.almighty.script.ScriptGuard.check(string(p.get("code")), true);
             }
             case "rule.add" -> {
                 return script(string(p.get("script")));

@@ -218,7 +218,8 @@ public final class GmLimitsGameTests {
                     .status() == 429, "bot minutes used up");
             check(gm.bots().find("MinutesBot") == null, "no bot spawned");
 
-            // A player granted engine (the LuckPerms path) asks for a script: it runs below owner, so 50 ms at most.
+            // A player granted engine (the LuckPerms path) asks for a script: it runs below owner, so it reaches the world only
+            // through bridge methods; gm.sync (game objects on the server thread) is the owner's (P2, 06.12 review).
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
             Nodes.handler((player, node) -> player.equals(alex.getUUID()) && node == Node.ENGINE ? Boolean.TRUE : null);
             long after = gm.streams().last();
@@ -227,16 +228,15 @@ public final class GmLimitsGameTests {
             for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
                 if (e.getAsJsonObject().get("type").getAsString().equals("gm")) t = e.getAsJsonObject().get("ticket").getAsString();
             }
-            long start = System.nanoTime();
-            JsonObject out = gm.dispatch().invoke(GM, "script", params("{\"code\":\"long n = 0; while (true) { n++ }\",\"timeout_ms\":5000,\"for\":\"%s\"}", t))
+            RpcException sync = refused(gm, "script", params("{\"code\":\"gm.sync { server -> server.tickCount }\",\"for\":\"%s\"}", t));
+            check(sync.status() == 403 && sync.getMessage().contains("owner"), "gm.sync below the owner: " + sync.getMessage());
+            JsonObject started = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.sleep(60000)\",\"wait\":0,\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
-            long ms = (System.nanoTime() - start) / 1_000_000;
-            check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 50 && ms < 2000, "script capped: " + out + " in " + ms + " ms");
-            // E2.8: the cap is the owner's default ([defaults] script_ms_below_owner).
-            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[defaults]\nscript_ms_below_owner = 20"));
-            out = gm.dispatch().invoke(GM, "script", params("{\"code\":\"long n = 0; while (true) { n++ }\",\"timeout_ms\":5000,\"for\":\"%s\"}", t))
-                    .join().getAsJsonObject();
-            check(!out.get("ok").getAsBoolean() && out.get("timeout_ms").getAsInt() == 20, "the owner's default caps it: " + out);
+            check(started.get("kind").getAsString().equals("script"), "a script without gm.sync runs as a job: " + started);
+            // live_scripts = 1 (every shipped profile): one player's requests never hold every script thread.
+            RpcException second = refused(gm, "script", params("{\"code\":\"1 + 1\",\"wait\":0,\"for\":\"%s\"}", t));
+            check(second.status() == 429 && second.code().equals("limit"), "a second script for the same player: " + second.getMessage());
+            gm.jobs().cancel(started.get("id").getAsLong());
         } finally {
             Nodes.handler(null);
             gm.policies().set(before);

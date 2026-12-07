@@ -81,7 +81,9 @@ the model's provider and is not); nothing outside the game is undone.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms). When
   a tick runs longer than the target tick length for 10 seconds (counting the time between ticks once the server
   falls behind), game master work gets a quarter of it until
-  the server recovers. A rule that runs over its time budget, fails 10 times in a row or emits too much turns itself
+  the server recovers. A script runs on its own thread, never the server's: it changes the world only through the game
+  master's methods, each checked against the rights of whoever ran it and run within that tick time, so a long or
+  stuck script never freezes the world. A rule that runs over its time budget, fails 10 times in a row or emits too much turns itself
   off, and bots its script was driving stop.
 
 ## Undo, audit and the red button
@@ -102,7 +104,7 @@ the model's provider and is not); nothing outside the game is undone.
   game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks explosive), sets
   fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this). `clone` is
   undone only in part: what flows or burns out of what it copied stays. `place` is not recorded: an undo leaves what it
-  generated (said as "not fully undoable"). What a script changes through its own code rather than a command, and what
+  generated (said as "not fully undoable"). What a script changes through its own code (a `gm.sync` block) rather than the game master's methods, and what
   a game master's datapack's functions do on the tick, are not recorded either: such a change says it is not fully
   undoable, and below the owner a datapack whose functions change anything needs the owner's yes. Sand and gravel
   are ordinary building: an undo takes back the block it placed, and where one has fallen to stays as it is.

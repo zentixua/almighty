@@ -1,0 +1,108 @@
+package ua.zentix.almighty.script;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.bridge.Caller;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * P2 (06.12 review): a script call's code runs on its own thread. Game objects only inside {@code gm.sync} (read from
+ * the parse), a stop reaches a spinning script at its next loop, and a thread stuck in a Java call after its stop is
+ * abandoned and keeps its slot until it ends (CC:Tweaked's monitor), so a stuck script costs one slot, never the server.
+ */
+class ScriptThreadsTest {
+    @Test
+    void gameObjectsOnlyInsideSync() {
+        for (String code : new String[] {"Blocks.STONE", "new BlockPos(0, 0, 0)", "BlockPos p = null", "net.minecraft.world.level.block.Blocks.AIR",
+                "(ServerPlayer) x", "Component.literal('a')"}) {
+            String why = ScriptGuard.check(code, true);
+            assertNotNull(why, code);
+            assertTrue(why.contains("gm.sync"), why);
+            assertNull(ScriptGuard.check(code), "a rule's script runs on the server thread: " + code);
+        }
+        for (String code : new String[] {"gm.sync { server -> Blocks.STONE }", "gm.sync { s, g -> new BlockPos(1, 2, 3) }",
+                "def n = gm.call('status', [:]); gm.command('say hi'); n", "def m = [x: 1]; m.x + 1"}) {
+            assertNull(ScriptGuard.check(code, true), code);
+        }
+        // The accident guard still applies inside a sync block (it runs on the server thread).
+        assertNotNull(ScriptGuard.check("gm.sync { server -> server.overworld().getChunk(0, 0) }", true));
+    }
+
+    @Test
+    void syncIsReadFromTheParse() {
+        assertTrue(ScriptGuard.syncs("gm.sync { server -> 1 }"));
+        assertTrue(ScriptGuard.syncs("def f = { gm.sync { s -> 2 } }; f()"));
+        assertFalse(ScriptGuard.syncs("// gm.sync { }\n'gm.sync'"), "a comment or a string is not a call");
+        assertFalse(ScriptGuard.syncs("gm.call('status', [:])"));
+    }
+
+    @Test
+    void aStopReachesASpinningScript() throws Exception {
+        ScriptWorkers workers = new ScriptWorkers(() -> 1, d -> { });
+        try (Scripts.Compiled spin = Scripts.compile("test", "long n = 0; while (true) { n++ }", 50, true)) {
+            ScriptJob job = new ScriptJob(null, spin, Map.of(), Caller.INTERNAL, false, 50, 0);
+            Scripts.Result[] result = {null};
+            CountDownLatch done = new CountDownLatch(1);
+            assertTrue(workers.start(job, () -> {
+                result[0] = Scripts.run(spin, Map.of(), 0, new Scripts.Output());
+                done.countDown();
+            }));
+            assertFalse(done.await(200, TimeUnit.MILLISECONDS), "no deadline on its own thread: it runs until stopped");
+            workers.stop(job.worker);
+            assertTrue(done.await(5, TimeUnit.SECONDS), "the stop reached it at its loop");
+            assertTrue(result[0].message().contains("stopped"), result[0].message());
+        }
+    }
+
+    @Test
+    void aStuckThreadIsAbandonedAndKeepsItsSlot() throws Exception {
+        AtomicLong now = new AtomicLong();
+        List<JsonObject> told = new ArrayList<>();
+        ScriptWorkers workers = new ScriptWorkers(() -> 1, told::add, now::get);
+        CountDownLatch release = new CountDownLatch(1);
+        try (Scripts.Compiled code = Scripts.compile("test", "1", 50, true)) {
+            ScriptJob job = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, false, 50, 0);
+            // A Java call that ignores interrupts: what no stop can end.
+            assertTrue(workers.start(job, () -> {
+                while (true) {
+                    try {
+                        if (release.await(10, TimeUnit.SECONDS)) return;
+                    } catch (InterruptedException e) {
+                        // Ignored, as a stuck Java call would.
+                    }
+                }
+            }));
+            ScriptJob second = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, false, 50, 0);
+            assertFalse(workers.start(second, () -> { }), "one slot, taken");
+            workers.stop(job.worker);
+            now.addAndGet((ScriptWorkers.ABANDON_MS - 1) * 1_000_000L);
+            workers.tick();
+            assertTrue(told.isEmpty(), "not yet");
+            now.addAndGet(2_000_000L);
+            workers.tick();
+            assertEquals(1, told.size(), "abandoned, said once");
+            workers.tick();
+            assertEquals(1, told.size(), "said once");
+            assertEquals(1, workers.alive(), "the abandoned thread keeps its slot");
+            assertFalse(workers.start(second, () -> { }), "so the pool is still full");
+            release.countDown();
+            job.worker.join(5000);
+            assertEquals(0, workers.alive(), "its slot frees when it ends");
+            assertTrue(workers.start(second, () -> { }));
+        } finally {
+            release.countDown();
+        }
+    }
+}

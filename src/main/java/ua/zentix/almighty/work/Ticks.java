@@ -33,6 +33,10 @@ public final class Ticks {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
+    /** This tick's GM budget, ns ({@code work.ms_per_tick}, a quarter while the lag guard holds). */
+    public long budgetNanos() {
+        return budget();
+    }
     /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
     private final Pacer pacer = new Pacer();
     /**

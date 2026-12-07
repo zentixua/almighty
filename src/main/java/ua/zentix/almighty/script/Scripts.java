@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.Writer;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -90,13 +91,21 @@ public final class Scripts {
         }
     }
 
-    /** {@code name} is the name in error stacks (letters and digits). */
+    /** {@code name} is the name in error stacks (letters and digits). A rule's script: it runs on the server thread. */
     public static Compiled compile(String name, String code, long timeoutMs) throws CompileError {
+        return compile(name, code, timeoutMs, false);
+    }
+
+    /**
+     * As {@link #compile(String, String, long)}; {@code offThread}: a {@code script} call's code, which runs on its own
+     * thread ({@link ScriptWorkers}) and may touch game objects only inside {@code gm.sync} ({@link ScriptGuard}).
+     */
+    public static Compiled compile(String name, String code, long timeoutMs, boolean offThread) throws CompileError {
         CompilerConfiguration config = new CompilerConfiguration();
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
         // Accident guard (plan 4.11, E2.9): calls known to crash or freeze the server are refused from the parse.
-        config.addCompilationCustomizers(new ScriptGuard(), imports, new ASTTransformationCustomizer(
+        config.addCompilationCustomizers(new ScriptGuard(offThread), imports, new ASTTransformationCustomizer(
                 Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
         GroovyClassLoader loader = new GroovyClassLoader(Scripts.class.getClassLoader(), config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
@@ -123,10 +132,37 @@ public final class Scripts {
         return condition;
     }
 
-    /** Whether the call on this thread has expired. False outside {@link #run}. Called by script code. */
+    /**
+     * Whether the call on this thread has expired: its deadline passed, or, on a script's own thread, the script was
+     * stopped ({@link ScriptWorkers#stop}). False outside {@link #run}. Called by script code.
+     */
     public static boolean expired() {
+        if (Thread.currentThread() instanceof ScriptWorkers.Worker w && w.stopped) return true;
         long deadline = DEADLINE.get()[0];
         return deadline != 0 && System.nanoTime() - deadline > 0;
+    }
+
+    /** The simple names of the game classes imported for every script ({@link ScriptGuard}: off-thread code may not name them). */
+    static Set<String> importedNames() {
+        Set<String> out = new java.util.HashSet<>();
+        for (String i : IMPORTS) out.add(i.substring(i.lastIndexOf('.') + 1));
+        return out;
+    }
+
+    /**
+     * Run {@code work} on this thread with a deadline of {@code ms} for the script code it calls (a {@code gm.sync} block
+     * on the server thread), restoring the outer deadline after. Past it, script code throws {@link TimeoutException}.
+     */
+    static <T> T within(long ms, java.util.function.Supplier<T> work) {
+        long[] deadline = DEADLINE.get();
+        long outer = deadline[0];
+        long own = System.nanoTime() + ms * 1_000_000L;
+        deadline[0] = own == 0 ? 1 : own;
+        try {
+            return work.get();
+        } finally {
+            deadline[0] = outer;
+        }
     }
 
     /**
@@ -135,7 +171,14 @@ public final class Scripts {
      * by a script command) has its own deadline, then restores the outer deadline.
      */
     public static Result run(Compiled script, Map<String, Object> vars) {
-        Output text = new Output();
+        return run(script, vars, script.timeoutMs(), new Output());
+    }
+
+    /**
+     * As {@link #run(Compiled, Map)} with a deadline of {@code timeoutMs} (0: none, a script on its own thread) and
+     * {@code println} into {@code text}, which another thread may read meanwhile (a running script's job).
+     */
+    static Result run(Compiled script, Map<String, Object> vars, long timeoutMs, Output text) {
         Binding binding = new Binding();
         vars.forEach(binding::setVariable);
         binding.setVariable("out", new PrintWriter(text, true));
@@ -143,8 +186,8 @@ public final class Scripts {
         long[] deadline = DEADLINE.get();
         long outer = deadline[0];
         // 0 means "no deadline": shift an actual deadline equal to zero by 1 ns.
-        long own = start + script.timeoutMs() * 1_000_000L;
-        deadline[0] = own == 0 ? 1 : own;
+        long own = start + timeoutMs * 1_000_000L;
+        deadline[0] = timeoutMs <= 0 ? 0 : own == 0 ? 1 : own;
         try {
             Script instance = InvokerHelper.createScript(script.type(), binding);
             Object value = instance.run();
@@ -168,7 +211,10 @@ public final class Scripts {
                 break;
             }
         }
-        String message = cause instanceof TimeoutException
+        String message = cause instanceof TimeoutException && Thread.currentThread() instanceof ScriptWorkers.Worker w && w.stopped
+                ? "Script was stopped; what it did up to then stays (undo its change to revert it)"
+                : cause instanceof ScriptCalls.SyncOverrun o ? o.getMessage()
+                : cause instanceof TimeoutException
                 ? "Script ran longer than " + script.timeoutMs() + " ms and was interrupted; changes made up to that point remain"
                 : cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
         return new Result(null, cause, message, line, text.toString(), System.nanoTime() - start);
@@ -182,13 +228,13 @@ public final class Scripts {
         }
     }
 
-    /** Script output bounded by {@link #MAX_OUTPUT}. */
-    private static final class Output extends Writer {
+    /** Script output bounded by {@link #MAX_OUTPUT}; read from another thread while the script writes. */
+    static final class Output extends Writer {
         private final StringBuilder text = new StringBuilder();
         private boolean cut;
 
         @Override
-        public void write(char[] buf, int off, int len) {
+        public synchronized void write(char[] buf, int off, int len) {
             int room = MAX_OUTPUT - text.length();
             if (len > room) cut = true;
             if (room > 0) text.append(buf, off, Math.min(len, room));
@@ -201,7 +247,7 @@ public final class Scripts {
         public void close() {}
 
         @Override
-        public String toString() {
+        public synchronized String toString() {
             return cut ? text + "\n… output cut at " + MAX_OUTPUT / 1024 + " KB" : text.toString();
         }
     }

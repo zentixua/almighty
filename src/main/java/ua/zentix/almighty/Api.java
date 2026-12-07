@@ -17,7 +17,6 @@ import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.script.Json;
-import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
 import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.LookView;
@@ -43,7 +42,8 @@ public final class Api {
     /** How many ticks a build waits for its chunks to load: 2 minutes at 20 ticks per second. */
     static final long CHUNK_WAIT_TICKS = 2400;
     /** The longest one-shot script: the server thread is blocked for that duration. */
-    static final int MAX_SCRIPT_MS = 10_000;
+    /** The longest a {@code gm.sync} block may hold the server thread, ms (an owner's own; below: script_ms_below_owner). */
+    static final int MAX_SYNC_MS = 1_000;
 
     /**
      * A request's rights name the world's profile beside the preset (G45, live proof: a GM read "preset: friends" in the
@@ -193,7 +193,9 @@ public final class Api {
             try {
                 change = gm.<Long>onMain(() -> {
                     Job of = gm.jobs().get(id);
-                    if (of != null && !(of instanceof BuildJob)) throw RpcException.notFound("Job #" + id + " is not a build or revert: it changed nothing to undo");
+                    if (of != null && !(of instanceof BuildJob || of instanceof ua.zentix.almighty.script.ScriptJob)) {
+                        throw RpcException.notFound("Job #" + id + " is not a build, revert or script: it changed nothing to undo");
+                    }
                     long c = of != null ? of.changeId() : gm.jobs().changeOf(id);
                     if (c == 0) throw of == null ? RpcException.notFound("No job #" + id + " is known; undo {change} with the change id from changes")
                             : RpcException.conflict("Job #" + id + " has no journal change (it wrote nothing)");
@@ -485,9 +487,12 @@ public final class Api {
     }
 
     /**
-     * Groovy script on the server thread between ticks: compilation happens here on the bridge thread; the value
-     * is JSON, {@code println} output is a string; errors return {@code ok: false} with text and script line.
-     * The full code is logged at INFO.
+     * A Groovy script as a job (P2, 06.12 review): compiled here on the bridge thread, run on its own thread
+     * ({@code script/ScriptWorkers}), never the server's. Its world access is bridge methods ({@code gm.call}, as this
+     * call's caller, journaled into this call's change), and the owner's {@code gm.sync} blocks on the server thread under
+     * {@code sync_ms}. Answers the result when the script ends within {@code wait} seconds, else the job (its {@code
+     * calls} and {@code output} so far); {@code job {id}} follows it, {@code cancel} or a scope stop ends it. The full code
+     * is logged at INFO.
      */
     private static CompletableFuture<JsonElement> script(GmServer gm, Args a) throws RpcException {
         if (!GmConfig.SCRIPTS_ENABLED.get()) throw Rules.scriptsOff();
@@ -497,84 +502,82 @@ public final class Api {
         if (named && !scriptName.matches("[a-z0-9_-]{1,40}")) throw RpcException.badRequest("name: lowercase letters, digits, - and _");
         String code = named ? gm.files().approvedScript(scriptName) : a.string("code");
         if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
-        int timeout = a.integer("timeout_ms", 1000, 1, MAX_SCRIPT_MS);
-        // Plan 4.11: below owner (a granted engine node, an approved script run by a builder) a script holds the tick
-        // for at most the owner's default (policy.toml [defaults] script_ms_below_owner, E2.8).
+        int syncMs = a.integer("sync_ms", 50, 1, MAX_SYNC_MS);
+        int timeoutS = a.integer("timeout_s", 0, 0, 86_400);
+        int wait = waitSeconds(a);
+        // Game objects (gm.sync) are the owner's: an owner's call, the console, or a script the owner approved. Below the
+        // owner an approved script's sync blocks hold the tick for at most the owner's default (policy.toml [defaults]
+        // script_ms_below_owner, E2.8).
+        boolean ownerCall = a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
         int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
-        boolean capped = a.caller().agent() != null && timeout > belowOwner
-                && !gm.gate().rights(a.caller(), a.raw()).owner();
-        if (capped) timeout = belowOwner;
+        boolean capped = named && !ownerCall && syncMs > belowOwner;
+        if (capped) syncMs = belowOwner;
+        if (!ownerCall && !named && ua.zentix.almighty.script.ScriptGuard.syncs(code)) {
+            throw new RpcException(403, "owner_only", "gm.sync is the owner's: only the owner's code touches game objects directly. Reach"
+                    + " the world through gm.call('<method>', [...]) and gm.command('...'), or ask the owner to approve the script"
+                    + " (/almighty script approve <name>) and run it by name");
+        }
+        if (!ownerCall) liveScripts(gm, a);
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
         try {
-            compiled = Scripts.compile("script", code, timeout);
+            compiled = Scripts.compile("script", code, syncMs, true);
         } catch (Scripts.CompileError e) {
             JsonObject out = new JsonObject();
             out.addProperty("ok", false);
             out.addProperty("error", "Script failed to compile: " + e.getMessage());
             return CompletableFuture.completedFuture(out);
         }
-        return gm.onMain(() -> {
-            if (named) LOG.info("GM: approved script {}", scriptName);
-            else LOG.info("GM: script\n{}", code);
-            ScriptApi api = new ScriptApi(gm.server(), false, data -> {
-                JsonObject d = new JsonObject();
-                d.addProperty("script", true);
-                d.add("data", data);
-                gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(a.caller()), GmServer.typed("emit", d));
-            });
-            try {
-                Map<String, Object> vars = new java.util.HashMap<>(Map.of("server", gm.server(), "gm", api, "state", gm.state(), "args", args));
-                // Who asked: an approved script may act for its requester (its own code decides how).
-                vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
-                // What its own code edits is not recorded (its commands are, each at the command): its change is partial.
-                ua.zentix.almighty.audit.Journal.Change running = ua.zentix.almighty.audit.Journal.current();
-                if (running != null) running.scripted();
-                Scripts.Result r = Scripts.run(compiled, vars);
-                JsonObject out = new JsonObject();
-                out.addProperty("ok", r.ok());
-                if (r.ok()) out.add("value", Json.from(r.value()));
-                else out.addProperty("error", r.message());
-                if (r.line() > 0) out.addProperty("line", r.line());
-                if (!r.output().isEmpty()) out.addProperty("output", r.output());
-                out.addProperty("ms", Math.round(r.nanos() / 1e4) / 100.0);
-                if (capped) out.addProperty("timeout_ms", belowOwner);
-                String over = overBudget(r.nanos(), compiled.timeoutMs());
-                if (over != null) {
-                    // 06.12 session B2: the deadline stops Groovy code only; a run past its cap froze the world, said to the
-                    // caller and on the server stream (lag watchers see who held the tick).
-                    out.addProperty("over_budget", over);
-                    LOG.warn("Almighty: a script held the server thread {} ms against its {} ms cap", Math.round(r.nanos() / 1e6), compiled.timeoutMs());
-                    JsonObject d = new JsonObject();
-                    d.addProperty("ms", Math.round(r.nanos() / 1e6));
-                    d.addProperty("cap_ms", compiled.timeoutMs());
-                    d.addProperty("by", a.caller().mind() != null ? "mind:" + a.caller().mind() : a.caller().name());
-                    gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("script_overrun", d));
-                }
-                // G13: a command inside another request's hold did not run: the result says busy, naming the holder.
-                ua.zentix.almighty.audit.Journal.Change ch = ua.zentix.almighty.audit.Journal.current();
-                if (ch != null && ch.heldOff() != null) {
-                    // Answered, not thrown: the script ran and what it did elsewhere stays, with its change for undo.
-                    out.addProperty("busy", ch.heldOff() + ". Tell your player whose work is there and choose another place, or ask"
-                            + " again after it is free; what the script did elsewhere stays (undo {change: " + ch.id + "}).");
-                    out.addProperty("change", ch.id);
-                }
-                return out;
-            } finally {
-                compiled.close();
-            }
+        if (named) LOG.info("GM: approved script {}", scriptName);
+        else LOG.info("GM: script\n{}", code);
+        Map<String, Object> vars = new java.util.HashMap<>();
+        vars.put("args", args);
+        // An approved script is the owner's code: its calls run with the owner's rights, and requester says who asked.
+        if (named) vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
+        ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL : a.caller();
+        boolean sync = named || ownerCall;
+        int cap = syncMs;
+        CompletableFuture<JsonElement> out;
+        try {
+            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+        } catch (RuntimeException e) {
+            compiled.close();
+            throw e;
+        }
+        // Not admitted (too many jobs): the job never ran, so its classes unload here.
+        out = out.whenComplete((v, e) -> {
+            if (e != null) compiled.close();
+        });
+        if (!capped) return out;
+        return out.thenApply(v -> {
+            if (!(v instanceof JsonObject o)) return v;
+            JsonObject marked = o.deepCopy();
+            marked.addProperty("sync_ms", belowOwner);
+            return marked;
         });
     }
 
     /**
-     * Why a script run that took {@code nanos} is past its cap of {@code capMs}, or null: the deadline interrupts Groovy
-     * code at loops, methods and closures, never a Java call it made (B2).
+     * Below the owner, how many scripts one person's requests (or the agent's own, unasked) may run at once: the rights
+     * table's {@code live_scripts} row (a profile's {@code [limits]}); none: only the job bounds and {@code scripts.threads}.
      */
-    static String overBudget(long nanos, long capMs) {
-        long ms = Math.round(nanos / 1e6);
-        if (ms <= capMs + 50) return null;
-        return "held the server thread " + ms + " ms against its " + capMs + " ms cap: the deadline cannot stop a Java call or"
-                + " command the script made, so the whole server waited meanwhile. Split long work into a job or a rule";
+    private static void liveScripts(GmServer gm, Args a) throws RpcException {
+        Integer cap = null;
+        for (var h : gm.gate().amounts(a.caller().name(), a.caller().requester()).values()) {
+            if (h.type().equals("live") && h.counter().equals("live_scripts")) cap = (int) Math.min(Integer.MAX_VALUE, h.n());
+        }
+        if (cap == null) return;
+        int limit = cap;
+        java.util.UUID requester = a.caller().requester();
+        String agent = a.caller().name();
+        long running = gm.onMain(() -> gm.jobs().active().stream().filter(j -> j.kind().equals("script") && agent.equals(j.agent())
+                && java.util.Objects.equals(requester, j.requester())).count()).join();
+        if (running >= limit) {
+            RpcException e = new RpcException(429, "limit", limit + " scripts running at once " + (requester == null ? "for the agent's own work"
+                    : "for one player's requests") + " is this server's limit (" + running + " running): wait for one (job {id, wait}) or cancel it");
+            e.detail("limit", new com.google.gson.JsonPrimitive(limit));
+            throw e;
+        }
     }
 
     /** Whether this call may read the audit (node audit); in-process calls may. */

@@ -110,7 +110,8 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 `host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is
 refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
 `set`, `close`), then each mind's `stop` items (they pass every hold), then its deliveries unless held. A live
-mind's deliveries also wait while a person's line to it came less than `[minds] quiet_s` (3 s; 0: off) ago, at most 4
+mind's deliveries also wait while a person's line to it came less than `[minds] quiet_s` (default 0: off; game 07.12: 55 lines held 3 s each, 0 merged, as the host already folds a line
+into a running turn) ago, at most 4
 windows from the first (`Host.gathering`): lines a person sends in quick succession (a thought typed as several
 256-character lines) go out in one poll, and the host hands one person's adjacent lines over as one message, one turn
 (each line its own envelope, text unchanged). Items stay

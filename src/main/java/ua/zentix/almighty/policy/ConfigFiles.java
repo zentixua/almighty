@@ -291,7 +291,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     java.util.UUID owner = a.caller().requester();
                     if (owner == null) return new RpcException(403, "policy", "A profile that grants is proposed with the owner's ticket");
                     Confirmations.Pending pending = decisions.confirmations().ask(Confirmations.Kind.REQUESTER, a.caller(), "file", a.raw(),
-                            owner, Node.POLICY_APPROVE, owner, "the owner", display);
+                            owner, Node.POLICY_APPROVE, owner, ownerName(owner), display);
                     decisions.tellPlayer(owner, display + ":\n" + details);
                     decisions.prompt(pending);
                     return Confirmations.waiting(pending, who);
@@ -318,6 +318,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             }
             }
         };
+    }
+
+    /**
+     * The owner's real name for the confirmation they answer, so the re-run is recorded as them ("as ZentixUA
+     * (owner)"), never as a second actor under a label; the label only where no name is known yet.
+     */
+    static String ownerName(java.util.UUID owner) {
+        String name = Nodes.nameOf(owner);
+        return name != null ? name : "the owner";
     }
 
     static String sha(String text) {

@@ -102,6 +102,31 @@ class MindsTest {
     }
 
     /**
+     * 06.12 session B1: the persons whose live lines a mind holds, newest first: one person is the default for a call
+     * that names nobody (the binder binds their newest ticket, the one naming them resolves to); several must be named.
+     */
+    @Test
+    void servingListsThePersonsWithLiveLines() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        assertTrue(m.serving("judge").isEmpty(), "no line: nobody to act for");
+        line(m, "judge", "judge my build");
+        String d2 = line(m, "judge", "and the roof");
+        List<Minds.Binding> one = m.serving("judge");
+        assertEquals(1, one.size(), "one person, however many lines");
+        assertEquals(d2, one.getFirst().delivery(), "their newest line");
+        assertEquals(m.resolveFor("judge", "Alex").ticket(), one.getFirst().ticket(), "the ticket naming them would bind");
+        UUID bob = UUID.randomUUID();
+        String bobTicket = Tickets.newId();
+        tickets.mint(bobTicket, bob, "Bob", "gm", 1, true);
+        m.line("judge", bob, "Bob", 1, bobTicket, "me too", null, null);
+        assertEquals(List.of("Bob", "Alex"), m.serving("judge").stream().map(Minds.Binding::name).toList(), "several: newest first");
+        now.addAndGet(31 * 60_000);
+        assertTrue(m.serving("judge").isEmpty(), "past ticket_minutes: nobody");
+        assertTrue(m.serving("nobody").isEmpty());
+    }
+
+    /**
      * The default route's companion: a person's lines go to the companion the route opened, never to a mind someone else opened
      * under that name; a ticket for already resolved stays bound (a confirmed call runs again with it).
      */

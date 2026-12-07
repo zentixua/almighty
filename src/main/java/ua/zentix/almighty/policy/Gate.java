@@ -335,6 +335,23 @@ public final class Gate implements Dispatch.Check {
         this.minds = minds;
     }
 
+    /** The names of the persons whose live lines a mind holds (B1): a refusal of its unasked call names them. */
+    private volatile java.util.function.Function<String, java.util.List<String>> serving = m -> java.util.List.of();
+
+    public void serving(java.util.function.Function<String, java.util.List<String>> serving) {
+        this.serving = serving;
+    }
+
+    /** For a mind's unasked call: whom it could have named ("you serve Alex and Bo: pass for"), or nothing. */
+    private String servingHint(Caller caller) {
+        if (caller.mind() == null) return "";
+        java.util.List<String> names = serving.apply(caller.mind());
+        if (names.isEmpty()) return "";
+        String who = names.size() == 1 ? names.get(0)
+                : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.get(names.size() - 1);
+        return ". You serve " + who + ": pass for with the person whose line this call serves";
+    }
+
     /**
      * #618: the powers the GM host enforces (not bridge methods), in the order the host protocol lists them. A mind's
      * powers are those it holds unasked ({@link #powers}); {@link #LENT} are those a line's speaker is told they lack
@@ -513,7 +530,7 @@ public final class Gate implements Dispatch.Check {
                 asks.askAdmins(caller, method, params, r, node, null);
             }
         }
-        String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
+        String as = r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)" + servingHint(caller)
                 : "this request runs with " + r.ticket.name() + "'s rights";
         if (r.ticket != null && !ceilingHolds(r, node)) as = "agent " + r.agent + "'s ceiling is " + r.ceiling.id();
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "); " + as);

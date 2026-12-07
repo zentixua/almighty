@@ -1719,6 +1719,7 @@ public final class GmServer {
                 });
             }
         } else if (!job.done().isDone()) {
+            job.awaited(out);
             CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
                 if (out.isDone()) return;
                 onMain(job::describe).whenComplete((d, e) -> {

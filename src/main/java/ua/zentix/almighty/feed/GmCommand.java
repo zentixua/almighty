@@ -361,6 +361,8 @@ public final class GmCommand {
         if (who == null) who = scope.isEmpty() ? "the game master" : ua.zentix.almighty.scope.ScopePaths.root(scope);
         com.google.gson.JsonObject d = item.json();
         if (item.name() == null) d.addProperty("name", who);
+        // Held by the server for a lost right, not by a call: the owning mind hears it (Minds.unasked), once per hold.
+        d.addProperty("unasked", true);
         gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));
         for (ServerPlayer p : gm.server().getPlayerList().getPlayers()) {
             if (p.getUUID().equals(item.person())) {

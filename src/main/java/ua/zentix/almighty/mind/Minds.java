@@ -131,6 +131,43 @@ public final class Minds {
         this.clock = clock;
         this.file = file == null ? null : new JsonFile(file, "minds", true);
         this.host = new Host(this);
+        if (streams != null) streams.listen(unasked);
+    }
+
+    /** Kept to stop listening at {@link #close}. */
+    private final java.util.function.Consumer<JsonObject> unasked = this::unasked;
+
+    /**
+     * Game 07.12 (B): the one routing point for changes the server made to work by itself. An event on any stream that
+     * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off, work held for a lost
+     * right, a rule resumed, a job failed with no call waiting, a bot the server removed) goes to the live mind whose
+     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate.Actor#FLOOR}).
+     * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
+     */
+    private void unasked(JsonObject e) {
+        if (!(e.get("unasked") instanceof com.google.gson.JsonPrimitive u) || !u.isBoolean() || !u.getAsBoolean()) return;
+        if (!(e.get("scope") instanceof com.google.gson.JsonPrimitive s) || !s.isString()) return;
+        String scope = s.getAsString(), mind = null;
+        synchronized (lock) {
+            for (Mind m : live.values()) {
+                if (ScopePaths.within(scope, m.root())) {
+                    mind = m.name;
+                    break;
+                }
+            }
+        }
+        if (mind == null) return;
+        JsonObject event = e.deepCopy();
+        event.remove("unasked");
+        String type = event.has("type") ? event.get("type").getAsString() : "event";
+        String reason = event.has("reason") && event.get("reason").isJsonPrimitive() ? ": " + event.get("reason").getAsString() : "";
+        JsonObject note = new JsonObject();
+        note.addProperty("type", "note");
+        note.addProperty("origin", "note");
+        note.addProperty("text", "The server changed your work on its own (" + type + " in " + scope + reason + ")");
+        note.add("event", event);
+        long seq = streams.append("mind/" + mind, Streams.Source.SERVER, note);
+        noted(mind, seq, List.of(Gate.Actor.FLOOR));
     }
 
     /** Read the saved registry (after {@link #settings}). */
@@ -890,6 +927,7 @@ public final class Minds {
 
     /** Write what is pending now (server stop). */
     public void close() {
+        if (streams != null) streams.unlisten(unasked);
         if (file != null) file.close(this::json);
     }
 }

@@ -455,6 +455,8 @@ final class Rule {
         heldSticky = false;
         rules.held.release("rule", label());
         JsonObject d = who();
+        // Nothing else tells the resume (its hold was told by work.held): its owning mind hears it.
+        d.addProperty("unasked", true);
         post("system", "rule.resumed", d);
     }
 
@@ -492,6 +494,8 @@ final class Rule {
         d.addProperty("reason", reason);
         JsonArray stopped = stopDriven(reason);
         if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
+        // The server turned it off by itself (budget, errors, flood): its owning mind hears it (Minds.unasked).
+        d.addProperty("unasked", true);
         post("system", "rule.off", d);
     }
 

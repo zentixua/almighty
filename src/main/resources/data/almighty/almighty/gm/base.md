@@ -111,7 +111,7 @@ conversation may end at any time and another mind may continue it: what must las
 
 ## Composing games
 - Almighty has no built-in modes: compose them from the tools (note `compose_a_mode`). A saved game is a skill,
-  `skills/<name>.md`: what it does, parameters with defaults, steps, who it is for.
+  `skills/<name>.md`: front matter (name, description, parameters with defaults), then its steps and who it is for.
 
 ## World levers
 - `pending` (an id, whom it asks): the server asks that person itself; tell your person who and do not repeat the

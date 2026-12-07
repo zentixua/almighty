@@ -237,8 +237,10 @@ public final class ChatActions {
         e.addProperty("text", name + " clicked your button \"" + d.get("label").getAsString() + "\" (" + action.id() + "), refused: " + reason
                 + (reason.equals("expired") ? "; send a new one if it is still wanted" : ""));
         e.add("click", d);
-        // The server's words, not the player's: the clicker is named in the text and the click.
-        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e));
+        // The server's words, not the player's: the clicker is named in the text and the click. The turn it wakes acts as
+        // the clicker (P1: their act woke it).
+        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e),
+                java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(player.getUUID(), name)));
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */

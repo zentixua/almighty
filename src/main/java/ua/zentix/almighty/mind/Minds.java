@@ -6,7 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFile;
-import ua.zentix.almighty.policy.Tickets;
+import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.stream.Streams;
@@ -32,7 +32,7 @@ import java.util.regex.Pattern;
 /**
  * The mind registry (gm-sessions WP3, contracts C1 and C4): every mind the host runs, persisted per world in
  * {@code <world>/almighty/minds.json} (owner-only, written off the server thread). A mind has a name unique among live
- * minds, its opener (and the person whose call opened it), brief, model, effort, what its opener dropped of its own
+ * minds, its opener (and its owner, the person whose request opened it), brief, model, effort, what its opener dropped of its own
  * rights, budget and spend, an end time, live or batch delivery, the scope it was opened in (stopping that scope closes
  * it) and its own root {@code mind:<name>}, the host's session id and a bearer token.
  *
@@ -43,8 +43,9 @@ import java.util.regex.Pattern;
  *
  * <p>Inbox (C4): a line to a mind is an event on {@code mind/<m>} with delivery id {@code d<seq>}; until the host acks
  * it the registry keeps it (and redelivers it after a host or server restart, with what calls made for it already did).
- * A person's line delivered to a mind lets that mind act {@code for} the person ({@link #resolveFor}) for
- * {@code [minds] ticket_minutes} after the line, no longer. The host protocol is {@link Host}.
+ * Every delivery carries whose authority it is (P1, {@link Gate.Actor}): a line its speaker's, a note its writer's;
+ * the mind's calls act as the weakest of those its current work carries ({@link #acting}), however long the work
+ * lives. The host protocol is {@link Host}.
  *
  * <p>Thread-safe: the bridge's threads (mind and host methods) and the server thread (lines, stops) share one lock.
  */
@@ -59,6 +60,7 @@ public final class Minds {
     public static final Set<String> EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
     /** The stability bounds: live minds on one server, closed ones kept for {@code list}, unacked deliveries per mind. */
     static final int MAX_LIVE = 1024, MAX_CLOSED = 64, MAX_INBOX = 512;
+
     /** What one delivery remembers of the calls made for it (redelivery shows them). */
     static final int MAX_EFFECTS = 20;
     public static final int MAX_BRIEF = 20_000, MAX_DROP = 64;
@@ -85,18 +87,13 @@ public final class Minds {
     final Map<String, Mind> live = new LinkedHashMap<>();
     final Map<String, Mind> closed = new LinkedHashMap<>();
     private final Map<String, String> byToken = new HashMap<>();
-    /** Ticket → delivery, for calls a mind made {@code for} a person (C4: the audit and the journal carry the delivery). */
-    private final Map<String, String> ticketDelivery = new LinkedHashMap<>();
     final Streams streams;
     final Scopes scopes;
-    final Tickets tickets;
     final LongSupplier clock;
     private final JsonFile file;
     volatile Told told = new Told() {};
     volatile Supplier<String> hostAgent = () -> "gm";
-    volatile Supplier<Integer> ticketMinutes = () -> 30;
     volatile Supplier<Double> personBudget = () -> 0.0;
-    volatile Predicate<UUID> verified = p -> false;
     volatile Powers powers = new Powers() {};
     final Host host;
 
@@ -126,16 +123,15 @@ public final class Minds {
     }
 
     /** {@code file} null: in memory only (GameTest, unit tests). */
-    public Minds(java.nio.file.Path file, Streams streams, Scopes scopes, Tickets tickets, LongSupplier clock) {
+    public Minds(java.nio.file.Path file, Streams streams, Scopes scopes, LongSupplier clock) {
         this.streams = streams;
         this.scopes = scopes;
-        this.tickets = tickets;
         this.clock = clock;
         this.file = file == null ? null : new JsonFile(file, "minds", true);
         this.host = new Host(this);
     }
 
-    /** Read the saved registry (after {@link #settings} and {@link #verified}: restored tickets use them). */
+    /** Read the saved registry (after {@link #settings}). */
     public void load() {
         if (file != null) load(file.read());
     }
@@ -148,10 +144,9 @@ public final class Minds {
         this.told = t;
     }
 
-    /** The owner's settings: the agent the host runs as, how long a delivered line lets a mind act for its person, the per-person budget. */
-    public void settings(Supplier<String> hostAgent, Supplier<Integer> ticketMinutes, Supplier<Double> personBudget) {
+    /** The owner's settings: the agent the host runs as, the per-person budget. */
+    public void settings(Supplier<String> hostAgent, Supplier<Double> personBudget) {
         this.hostAgent = hostAgent;
-        this.ticketMinutes = ticketMinutes;
         this.personBudget = personBudget;
     }
 
@@ -169,7 +164,7 @@ public final class Minds {
 
     /** Under the lock: the powers the mind holds now (its caps and drops, the table as it stands). */
     List<String> powersOf(Mind m) {
-        return List.copyOf(powers.of(new ua.zentix.almighty.policy.Gate.MindCap(m.capAgent, Set.copyOf(m.capPersons), m.dropAll)));
+        return List.copyOf(powers.of(cap(m)));
     }
 
     /** Under the lock: the host's start info for a mind, its powers now included (and remembered as told). */
@@ -189,7 +184,7 @@ public final class Minds {
         held.forEach(p::add);
         item.add("powers", p);
         JsonObject allow = new JsonObject();
-        var cap = new ua.zentix.almighty.policy.Gate.MindCap(m.capAgent, Set.copyOf(m.capPersons), m.dropAll);
+        var cap = cap(m);
         for (ua.zentix.almighty.policy.Node n : ua.zentix.almighty.policy.Gate.POWERS) {
             if (held.contains(n.id())) continue;
             String who = powers.canAllow(cap, n.id());
@@ -198,17 +193,13 @@ public final class Minds {
         item.add("allow", allow);
     }
 
-    /** Whether a person's identity is verified (online mode): tickets minted again at a restart carry it. */
-    public void verified(Predicate<UUID> v) {
-        this.verified = v;
+    /** Under the lock: what the gate reads of a mind. */
+    static Gate.MindCap cap(Mind m) {
+        return new Gate.MindCap(m.capAgent, m.owner(), m.dropAll);
     }
 
     public String hostAgent() {
         return hostAgent.get();
-    }
-
-    long ticketMs() {
-        return ticketMinutes.get() * 60_000L;
     }
 
     // ---- tokens (C1) ----
@@ -252,18 +243,52 @@ public final class Minds {
     // ---- open, set, close ----
 
     /** What a mind is opened with ({@link #open}); the caller computed who opens it and what it inherits. */
-    public record Opening(String name, String opener, UUID person, String personName, String capAgent, Set<UUID> capPersons,
+    public record Opening(String name, String opener, UUID person, String personName, String capAgent,
                           List<String> drop, Set<String> dropAll, String brief, String model, String effort, double budgetUsd,
                           long ttlMs, boolean batch, int batchS, String scope) {}
 
-    /** What a mind's rights inherit (the gate's caps and the drops), by name; null for a mind not live. */
-    public record Caps(String capAgent, Set<UUID> capPersons, Set<String> drop, String model) {}
+    /** What a mind's rights inherit (the gate's caps and the drops) and whom its own turns act as, by name; null for a mind not live. */
+    public record Caps(String capAgent, Gate.Actor owner, Set<String> drop, String model) {}
 
     public Caps caps(String mind) {
         synchronized (lock) {
             Mind m = live.get(mind);
-            return m == null ? null : new Caps(m.capAgent, Set.copyOf(m.capPersons), m.dropAll, m.model);
+            return m == null ? null : new Caps(m.capAgent, m.owner(), m.dropAll, m.model);
         }
+    }
+
+    /**
+     * Whom {@code mind}'s current work acts for (P1, the gate's {@code acting}): the actors of the deliveries handed to
+     * its host since it was last idle, else its owner. Empty for a mind not live.
+     */
+    public List<Gate.Actor> acting(String mind) {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            if (m == null) return List.of();
+            return m.acting.isEmpty() ? List.of(m.owner()) : List.copyOf(m.acting);
+        }
+    }
+
+    /**
+     * Under the lock: a delivery is handed to the host. Work started while the mind was idle (no turn, no background
+     * task, nothing handed unacked) is new: it acts for this delivery's actors alone; otherwise they join the work's.
+     */
+    void handed(Mind m, Mind.Delivery d) {
+        boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
+        if (m.idle && !open) m.acting.clear();
+        m.idle = false;
+        List<Gate.Actor> by = d.by.isEmpty() ? List.of(m.owner()) : d.by;
+        for (Gate.Actor a : by) {
+            m.acting.remove(a);
+            m.acting.add(a);
+        }
+        // No bound but the people themselves: dropping one could drop the weakest while their work still runs.
+        saveSoon();
+    }
+
+    /** The host's word on whether a mind is busy (a turn runs or a background task lives): idle work ends at the next delivery. */
+    void busy(Mind m, boolean busy) {
+        m.idle = !busy;
     }
 
     public boolean isLive(String mind) {
@@ -296,7 +321,8 @@ public final class Minds {
             m.person = o.person();
             m.personName = o.personName();
             m.capAgent = o.capAgent();
-            m.capPersons.addAll(o.capPersons());
+            // Its opening request's turn is its owner's: the work starts as them.
+            m.acting.add(m.owner());
             m.drop = List.copyOf(o.drop());
             m.dropAll = Set.copyOf(o.dropAll());
             m.brief = o.brief();
@@ -397,8 +423,7 @@ public final class Minds {
             for (Mind.Delivery d : m.inbox.values()) if (d.person != null && "line".equals(d.kind)) unheard.add(d.person);
             m.inbox.clear();
             m.stops.clear();
-            for (Mind.Line l : m.lines) ticketDelivery.remove(l.ticket());
-            m.lines.clear();
+            m.acting.clear();
             closed.put(name, m);
             while (closed.size() > MAX_CLOSED) closed.remove(closed.keySet().iterator().next());
             JsonObject item = new JsonObject();
@@ -421,16 +446,6 @@ public final class Minds {
         List<String> out = new ArrayList<>();
         synchronized (lock) {
             for (Mind m : live.values()) if (m.expires > 0 && now >= m.expires) out.add(m.name);
-            // Lines past ticket_minutes no longer let a mind act for their person.
-            long cut = now - ticketMs();
-            for (Mind m : live.values()) {
-                for (var it = m.lines.iterator(); it.hasNext(); ) {
-                    Mind.Line l = it.next();
-                    if (l.time() >= cut) continue;
-                    if (l.ticket() != null) ticketDelivery.remove(l.ticket());
-                    it.remove();
-                }
-            }
         }
         return out;
     }
@@ -450,13 +465,14 @@ public final class Minds {
         return false;
     }
 
-    /** Whether the mind holds a line of this person it may still act for (it serves them now). */
+    /** Whether the mind serves this person now: its owner, an actor of its current work, or the speaker of a line it holds. */
     public boolean serves(String mind, UUID person) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return false;
-            long now = clock.getAsLong();
-            for (Mind.Line l : m.lines) if (l.person().equals(person) && now - l.time() < ticketMs()) return true;
+            if (person.equals(m.person)) return true;
+            for (Gate.Actor a : m.acting) if (person.equals(a.person())) return true;
+            for (Mind.Delivery d : m.inbox.values()) if (person.equals(d.person)) return true;
             return false;
         }
     }
@@ -484,7 +500,8 @@ public final class Minds {
                 throw RpcException.conflict(mind + " is not the route's companion");
             }
         }
-        open(new Opening(mind, ROUTE, null, null, null, Set.of(), List.of(), Set.of(), companionBrief(name, role.get()), null, null, 0, 0,
+        // Its owner is the person it serves: its own turns act as them, never above (P1).
+        open(new Opening(mind, ROUTE, person, name, null, List.of(), Set.of(), companionBrief(name, role.get()), null, null, 0, 0,
                 false, 60, null));
         String root = "mind:" + mind;
         scopes.serve(root, person, name);
@@ -500,7 +517,8 @@ public final class Minds {
      */
     static String companionBrief(String person, String role) {
         String brief = "You are " + person + "'s companion game master on this server. Their lines to the game master reach you unless"
-                + " a claiming rule takes them; answer with say to/" + person + " and act for them with for: \"" + person + "\". Other players"
+                + " a claiming rule takes them; answer with say to/" + person + ". Each of your calls acts with the rights of the person whose"
+                + " words your turn carries (the server tracks it; a call's result says as whom), never more. Other players"
                 + " have companions of their own, and a game several people share has one owner mind. Open a mind of its own for a"
                 + " role that must think apart (a judge, a game's host), and close it when the role ends.";
         if (role == null || role.isBlank()) return brief;
@@ -510,8 +528,9 @@ public final class Minds {
 
     /**
      * A person's line delivered to {@code mind}: on {@code mind/<m>} as a {@code line} of origin {@code human}, kept until
-     * the host acks it; its ticket lets the mind act for the person for {@code ticket_minutes}. Returns the delivery id,
-     * or null when the mind is not live. Server thread.
+     * the host acks it; the turn that reads it acts as the person (P1). Returns the delivery id, or null when the mind
+     * is not live. {@code ticket}: the line's own, which keys its receipts and answer ({@link #lineTicket}); it is no
+     * authority. Server thread.
      */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where) {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
@@ -554,16 +573,11 @@ public final class Minds {
             long seq = streams.append("mind/" + mind, Streams.Source.player(name), e);
             String id = "d" + seq;
             long now = clock.getAsLong();
-            add(m, new Mind.Delivery(id, seq, "line", person, name, now));
-            if (ticket != null) {
-                tickets.hold(ticket, now + ticketMs());
-                ticketDelivery.put(ticket, id);
-                while (ticketDelivery.size() > 65_536) ticketDelivery.remove(ticketDelivery.keySet().iterator().next());
-            }
-            // A line past its ticket hold no longer lets the mind act for its person: it goes (bounds the list).
-            m.lines.removeIf(l -> now - l.time() >= ticketMs());
-            while (m.lines.size() >= MAX_INBOX) m.lines.remove(0);   // a flood within the hold: the oldest goes
-            m.lines.add(new Mind.Line(id, person, name, now, ticket));
+            Mind.Delivery d = new Mind.Delivery(id, seq, "line", person, name, now);
+            d.by = List.of(new Gate.Actor(person, name));
+            d.ticket = ticket;
+            add(m, d);
+            if (m.readFrom.size() < MAX_INBOX) m.readFrom.add(person);
             saveSoon();
             host.changed();
             return id;
@@ -571,33 +585,18 @@ public final class Minds {
     }
 
     /**
-     * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's deliver): kept until the host acks it. False
-     * when the mind is not live (the note stays on the stream; nobody reads it).
+     * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's deliver, a click, an answer): kept until
+     * the host acks it. {@code by}: whose authority it carries (P1: its writer, and a speaker whose words it quotes);
+     * empty: the mind's owner's (a timer, the mind's own rule). False when the mind is not live (the note stays on the
+     * stream; nobody reads it).
      */
-    public boolean noted(String mind, long seq) {
-        return noted(mind, seq, null, null);
-    }
-
-    /**
-     * A note from a rule a person's request made ({@code person}): the mind may act {@code for} that person on it, with
-     * their rights as the cap (C4: a ticket held for {@code ticket_minutes}, as for their own line), so a note never
-     * lets the mind act on the person's rule with more than the person's rights. Null person: a plain note.
-     */
-    public boolean noted(String mind, long seq, UUID person, String name) {
+    public boolean noted(String mind, long seq, List<Gate.Actor> by) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return false;
-            long now = clock.getAsLong();
-            String id = "d" + seq;
-            add(m, new Mind.Delivery(id, seq, "note", null, null, now));
-            if (person != null && name != null) {
-                String ticket = tickets.restore(person, name, hostAgent(), now, verified.test(person), false, now + ticketMs());
-                ticketDelivery.put(ticket, id);
-                while (ticketDelivery.size() > 65_536) ticketDelivery.remove(ticketDelivery.keySet().iterator().next());
-                m.lines.removeIf(l -> now - l.time() >= ticketMs());
-                while (m.lines.size() >= MAX_INBOX) m.lines.remove(0);
-                m.lines.add(new Mind.Line(id, person, name, now, ticket));
-            }
+            Mind.Delivery d = new Mind.Delivery("d" + seq, seq, "note", null, null, clock.getAsLong());
+            d.by = List.copyOf(new LinkedHashSet<>(by));
+            add(m, d);
             saveSoon();
             host.changed();
             return true;
@@ -620,69 +619,37 @@ public final class Minds {
         m.inbox.put(d.id, d);
     }
 
-    /** A person {@code for} names, resolved for a mind's call (C4): the ticket of their newest live line delivered to it. */
-    public record Binding(String ticket, String delivery, UUID person, String name) {}
-
     /**
-     * {@code for: <person>} on a call of {@code mind}: the newest live ticket of that person's line delivered to it.
-     * None: 403 {@code for}, naming the fix. Naming a person never widens rights: the ticket is the mod's, minted for
-     * their own line.
+     * The delivery a mind's call serves (C4: on its audit row and journal change, and its redelivery lists what was
+     * done): the newest handed delivery of {@code person} ({@code null}: the newest handed one no person carries).
      */
-    public Binding resolveFor(String mind, String person) throws RpcException {
+    public String deliveryOf(String mind, UUID person) {
         synchronized (lock) {
             Mind m = live.get(mind);
-            if (m != null) {
-                for (int i = m.lines.size() - 1; i >= 0; i--) {
-                    Mind.Line l = m.lines.get(i);
-                    if (!l.name().equalsIgnoreCase(person) || l.ticket() == null || tickets.peek(l.ticket()) == null) continue;
-                    return new Binding(l.ticket(), l.delivery(), l.person(), l.name());
-                }
+            if (m == null) return null;
+            String out = null;
+            for (Mind.Delivery d : m.inbox.values()) {
+                if (d.item == 0) continue;
+                boolean theirs = person == null ? d.by.stream().allMatch(a -> a.person() == null)
+                        : d.by.stream().anyMatch(a -> person.equals(a.person()));
+                if (theirs) out = d.id;
             }
+            return out;
         }
-        throw new RpcException(403, "for", "Not allowed: for " + person + ": no line of theirs reached you in the last "
-                + ticketMinutes.get() + " minutes. Act for a person only while serving their line; " + person
-                + " can allow more by a grant (their own rights, through a button they click), or the server's owner by"
-                + " giving you the right itself").detail("for", person);
     }
 
     /**
-     * The persons whose live lines this mind holds (06.12 session B1): for each, the binding of their newest live line,
-     * newest person first. One person: a call without {@code for} serves that person's line by default; several: the
-     * mind must name one, and a refusal names them.
+     * The ticket of {@code person}'s newest handed line to {@code mind}, or null: the key a call made for it answers the
+     * line by (receipts, the "on it" line). A key, not a right: the gate never reads it for a mind (P1).
      */
-    public List<Binding> serving(String mind) {
-        List<Binding> out = new ArrayList<>();
+    public String lineTicket(String mind, UUID person) {
+        if (person == null) return null;
         synchronized (lock) {
             Mind m = live.get(mind);
-            if (m == null) return out;
-            java.util.Set<UUID> seen = new java.util.HashSet<>();
-            for (int i = m.lines.size() - 1; i >= 0; i--) {
-                Mind.Line l = m.lines.get(i);
-                if (l.ticket() == null || tickets.peek(l.ticket()) == null || !seen.add(l.person())) continue;
-                out.add(new Binding(l.ticket(), l.delivery(), l.person(), l.name()));
-            }
-        }
-        return out;
-    }
-
-    /**
-     * Whether {@code ticket} is one of the tickets this mind's {@code for} resolved to (a confirmed call runs again with
-     * its bound parameters: the ticket stands, it is not a name).
-     */
-    public boolean holdsTicket(String mind, String ticket) {
-        synchronized (lock) {
-            Mind m = live.get(mind);
-            if (m == null) return false;
-            for (Mind.Line l : m.lines) if (ticket.equals(l.ticket())) return true;
-            return false;
-        }
-    }
-
-    /** The delivery a ticket was minted for, if it was a line delivered to a mind; else null. */
-    public String deliveryOf(String ticket) {
-        if (ticket == null) return null;
-        synchronized (lock) {
-            return ticketDelivery.get(ticket);
+            if (m == null) return null;
+            String out = null;
+            for (Mind.Delivery d : m.inbox.values()) if (d.item > 0 && person.equals(d.person) && d.ticket != null) out = d.ticket;
+            return out;
         }
     }
 
@@ -814,7 +781,7 @@ public final class Minds {
         o.addProperty("name", m.name);
         o.addProperty("state", m.state == Mind.State.CLOSED ? "closed" : paused ? "paused" : "live");
         o.addProperty("opener", m.opener);
-        if (m.personName != null) o.addProperty("for", m.personName);
+        o.addProperty("owner", m.owner().toString());
         o.addProperty("model", m.model != null ? m.model : "default");
         if (m.effort != null) o.addProperty("effort", m.effort);
         o.addProperty("delivery", m.batch ? "batch" : "live");
@@ -829,6 +796,12 @@ public final class Minds {
         if (m.scope != null) o.addProperty("scope", m.scope);
         if (m.state == Mind.State.LIVE) {
             o.addProperty("inbox", m.inbox.size());
+            // P1: whom its work acts for now (its calls act as the weakest), and how many people's lines it has read:
+            // a mind that read several people's words may be steered by any of them, whoever wakes it.
+            JsonArray acting = new JsonArray();
+            (m.acting.isEmpty() ? List.of(m.owner()) : m.acting).forEach(a -> acting.add(a.toString()));
+            o.add("acting_for", acting);
+            if (m.readFrom.size() > 1) o.addProperty("read_lines_from", m.readFrom.size());
             if (!m.tasks.isEmpty()) o.add("tasks", m.tasks.deepCopy());
             String hold = host.hold(m);
             if (hold != null) o.addProperty("held", hold);
@@ -856,7 +829,7 @@ public final class Minds {
                 c.addProperty("name", m.name);
                 c.addProperty("opener", m.opener);
                 c.addProperty("opened", m.opened);
-                if (m.personName != null) c.addProperty("for", m.personName);
+                if (m.personName != null) c.addProperty("owner", m.personName);
                 c.addProperty("spend_usd", m.spendUsd);
                 gone.add(c);
             });
@@ -867,9 +840,8 @@ public final class Minds {
     }
 
     /**
-     * The registry as saved: each live mind gets a fresh token (only hashes were kept; the host reads the new one), the
-     * lines that still let it act for their people get fresh tickets held as long as the first ones would have lived,
-     * and every delivery the host had not acked goes again marked {@code redelivered}.
+     * The registry as saved: each live mind gets a fresh token (only hashes were kept; the host reads the new one), keeps
+     * whom its work acts for, and every delivery the host had not acked goes again marked {@code redelivered}.
      */
     private void load(JsonObject o) {
         if (o == null) return;
@@ -880,17 +852,6 @@ public final class Minds {
                         Mind m = Mind.from(e.getAsJsonObject());
                         if (m.state != Mind.State.LIVE) continue;
                         mint(m);
-                        long cut = clock.getAsLong() - ticketMs();
-                        List<Mind.Line> fresh = new ArrayList<>();
-                        for (Mind.Line l : m.lines) {
-                            if (l.time() < cut) continue;
-                            String t = tickets.restore(l.person(), l.name(), hostAgent.get(), l.time(), verified.test(l.person()), true,
-                                    l.time() + ticketMs());
-                            ticketDelivery.put(t, l.delivery());
-                            fresh.add(new Mind.Line(l.delivery(), l.person(), l.name(), l.time(), t));
-                        }
-                        m.lines.clear();
-                        m.lines.addAll(fresh);
                         live.put(m.name, m);
                         host.token(m);
                     } catch (RuntimeException ex) {

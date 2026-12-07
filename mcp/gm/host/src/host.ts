@@ -679,6 +679,11 @@ export class Host implements MindEvents {
     if (!tasks.length) this.afterIdle(m);
   }
 
+  busy(m: Mind, busy: boolean) {
+    this.store.ev('busy', { mind: m.name, busy });
+    this.report(m);
+  }
+
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
@@ -826,7 +831,9 @@ export class Host implements MindEvents {
       const egress = this.egress.get(name);
       this.egress.delete(name);
       try {
-        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, egress ? [...egress.values()] : undefined);
+        // Busy as it is when the report goes: the mod reads only the latest word (P1).
+        const busy = this.minds.get(name)?.busy ?? false;
+        await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);
         this.store.save();

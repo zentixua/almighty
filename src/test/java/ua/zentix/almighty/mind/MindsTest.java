@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Tickets;
 import ua.zentix.almighty.scope.Scopes;
 import ua.zentix.almighty.stream.Streams;
@@ -35,15 +36,16 @@ class MindsTest {
     private final Scopes scopes = new Scopes(null, now::get);
     private final Tickets tickets = new Tickets(now::get);
     private final UUID alex = UUID.randomUUID();
+    private static final UUID ARTEM = UUID.randomUUID();
 
     private Minds minds(Path file) {
-        Minds m = new Minds(file, streams, scopes, tickets, now::get);
+        Minds m = new Minds(file, streams, scopes, now::get);
         m.load();
         return m;
     }
 
     private static Minds.Opening opening(String name, List<String> drop, double budget) {
-        return new Minds.Opening(name, "agent:gm", null, null, null, Set.of(), drop, Set.copyOf(drop), "You judge.", "sonnet", null,
+        return new Minds.Opening(name, "agent:gm", ARTEM, "Artem", null, drop, Set.copyOf(drop), "You judge.", "sonnet", null,
                 budget, 0, false, 60, null);
     }
 
@@ -58,9 +60,17 @@ class MindsTest {
     }
 
     private String line(Minds m, String mind, String text) {
+        return line(m, mind, alex, "Alex", text);
+    }
+
+    private String line(Minds m, String mind, UUID person, String name, String text) {
         String ticket = Tickets.newId();
-        tickets.mint(ticket, alex, "Alex", "gm", 1, true);
-        return m.line(mind, alex, "Alex", 1, ticket, text, null, null);
+        tickets.mint(ticket, person, name, "gm", 1, true);
+        return m.line(mind, person, name, 1, ticket, text, null, null);
+    }
+
+    private static List<String> acting(Minds m, String mind) {
+        return m.acting(mind).stream().map(Object::toString).toList();
     }
 
     /** C1: a mind's token authenticates as that mind until it closes; a wrong token never does. */
@@ -78,57 +88,86 @@ class MindsTest {
         assertEquals(1, kind(poll(m, null), "close").size());
     }
 
-    /** C4: for names a person; it resolves only to their line delivered to this mind, and only for ticket_minutes. */
-    @Test
-    void forResolvesOnlyToALineDeliveredToTheMind() throws Exception {
-        Minds m = minds(null);
-        m.open(opening("judge", List.of(), 0));
-        m.open(opening("other", List.of(), 0));
-        String d = line(m, "judge", "judge my build");
-        Minds.Binding b = m.resolveFor("judge", "alex");
-        assertEquals(alex, b.person());
-        assertEquals(d, b.delivery());
-        assertEquals(d, m.deliveryOf(b.ticket()), "the delivery is stamped on the call's audit and journal");
-        assertTrue(m.serves("judge", alex));
-        RpcException other = assertThrows(RpcException.class, () -> m.resolveFor("other", "Alex"), "not delivered to that mind");
-        assertEquals(403, other.status());
-        assertTrue(other.getMessage().contains("can allow"), "a refusal names who can allow it");
-        assertThrows(RpcException.class, () -> m.resolveFor("judge", "Bob"));
-        now.addAndGet(29 * 60_000);
-        assertEquals(b.ticket(), m.resolveFor("judge", "Alex").ticket(), "past the ticket's own 10 minutes, under 30");
-        now.addAndGet(2 * 60_000);
-        assertThrows(RpcException.class, () -> m.resolveFor("judge", "Alex"), "past ticket_minutes");
-        assertFalse(m.serves("judge", alex));
-    }
-
     /**
-     * 06.12 session B1: the persons whose live lines a mind holds, newest first: one person is the default for a call
-     * that names nobody (the binder binds their newest ticket, the one naming them resolves to); several must be named.
+     * P1: a turn acts as whoever's delivery woke it, tracked by the server, never named by the model. A fresh mind acts
+     * as its owner; a line handed to the host makes its work the speaker's; while that work runs (a turn, a background
+     * task) every later delivery joins it, and the calls act as the weakest; once the host says the mind is idle, the
+     * next delivery starts new work. No clock ends it (the 30-minute ticket is gone).
      */
     @Test
-    void servingListsThePersonsWithLiveLines() throws Exception {
+    void aTurnActsAsWhoseDeliveryWokeIt() throws Exception {
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
-        assertTrue(m.serving("judge").isEmpty(), "no line: nobody to act for");
-        line(m, "judge", "judge my build");
-        String d2 = line(m, "judge", "and the roof");
-        List<Minds.Binding> one = m.serving("judge");
-        assertEquals(1, one.size(), "one person, however many lines");
-        assertEquals(d2, one.getFirst().delivery(), "their newest line");
-        assertEquals(m.resolveFor("judge", "Alex").ticket(), one.getFirst().ticket(), "the ticket naming them would bind");
+        poll(m, null);
+        assertEquals(List.of("Artem"), acting(m, "judge"), "its own first turn: its owner's");
+        String d = line(m, "judge", "judge my build");
+        assertEquals(List.of("Artem"), acting(m, "judge"), "not handed yet: the work it runs is still the owner's");
+        poll(m, null);
+        assertEquals(List.of("Alex"), acting(m, "judge"), "handed while idle: new work, Alex's alone");
+        assertEquals(d, m.deliveryOf("judge", alex), "the delivery a call for Alex serves");
+        assertNull(m.deliveryOf("judge", UUID.randomUUID()));
+        // Alex's turn starts a background task, and ends.
+        m.host().report("judge", tasks("t1"), 0, true);
+        m.host().ack("judge", d);
+        now.addAndGet(24 * 3_600_000L);
+        assertEquals(List.of("Alex"), acting(m, "judge"), "a day later the task still acts as Alex: no clock ends it");
         UUID bob = UUID.randomUUID();
-        String bobTicket = Tickets.newId();
-        tickets.mint(bobTicket, bob, "Bob", "gm", 1, true);
-        m.line("judge", bob, "Bob", 1, bobTicket, "me too", null, null);
-        assertEquals(List.of("Bob", "Alex"), m.serving("judge").stream().map(Minds.Binding::name).toList(), "several: newest first");
-        now.addAndGet(31 * 60_000);
-        assertTrue(m.serving("judge").isEmpty(), "past ticket_minutes: nobody");
-        assertTrue(m.serving("nobody").isEmpty());
+        String d2 = line(m, "judge", bob, "Bob", "and mine");
+        poll(m, null);
+        assertEquals(List.of("Alex", "Bob"), acting(m, "judge"), "busy: Bob's line joins Alex's work");
+        m.host().report("judge", new JsonArray(), 0, false);
+        assertEquals(List.of("Alex", "Bob"), acting(m, "judge"), "idle changes nothing until new work starts");
+        m.host().ack("judge", d2);
+        line(m, "judge", "next");
+        poll(m, null);
+        assertEquals(List.of("Alex"), acting(m, "judge"), "idle, then a line: new work");
+        m.host().report("judge", new JsonArray(), 0, false);
+        assertTrue(m.serves("judge", alex));
+        assertTrue(m.serves("judge", ARTEM), "its owner");
+        assertFalse(m.serves("judge", UUID.randomUUID()));
     }
 
     /**
-     * The default route's companion: a person's lines go to the companion the route opened, never to a mind someone else opened
-     * under that name; a ticket for already resolved stays bound (a confirmed call runs again with it).
+     * P1: a note carries its writer (a rule's creator, the speaker whose words it quotes); a note no person wrote (a
+     * timer, the server's own rule) wakes a turn that acts as the mind's owner.
+     */
+    @Test
+    void aNoteCarriesItsWriter() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        UUID q = UUID.randomUUID();
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(alex, "Alex"), new Gate.Actor(q, "Q")));
+        JsonObject n = kind(poll(m, null), "note").getFirst();
+        assertEquals(List.of("Alex", "Q"), acting(m, "judge"), "both: the turn acts as the weaker");
+        m.host().report("judge", new JsonArray(), 0, false);
+        m.host().ack("judge", n.get("delivery").getAsString());
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        poll(m, null);
+        assertEquals(List.of("Artem"), acting(m, "judge"), "a timer's note: its owner");
+    }
+
+    private static JsonObject note() {
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "note");
+        e.addProperty("origin", "note");
+        e.addProperty("text", "tick");
+        return e;
+    }
+
+    private static JsonArray tasks(String... ids) {
+        JsonArray a = new JsonArray();
+        for (String id : ids) {
+            JsonObject t = new JsonObject();
+            t.addProperty("id", id);
+            a.add(t);
+        }
+        return a;
+    }
+
+    /**
+     * The default route's companion: a person's lines go to the companion the route opened, never to a mind someone else
+     * opened under that name; its owner is the person it serves (P1: its own turns act as them, never above).
      */
     @Test
     void onlyTheRoutesCompanionTakesAPersonsLines() throws Exception {
@@ -136,11 +175,8 @@ class MindsTest {
         String name = Minds.companionName("Alex");
         assertEquals(name, m.companion(alex, "Alex"), "opened on first use");
         assertEquals(Minds.ROUTE, m.opener(name));
-        String d = line(m, name, "hi");
-        String ticket = m.resolveFor(name, "Alex").ticket();
-        assertTrue(m.holdsTicket(name, ticket));
-        assertFalse(m.holdsTicket(name, Tickets.newId()));
-        assertEquals(d, m.deliveryOf(ticket));
+        assertEquals(List.of("Alex"), acting(m, name), "its own turns act as Alex");
+        assertEquals(new Gate.Actor(alex, "Alex"), m.caps(name).owner());
         Minds other = minds(null);
         other.open(opening(Minds.companionName("Bob"), List.of(), 0));
         assertThrows(RpcException.class, () -> other.companion(UUID.randomUUID(), "Bob"), "a mind not opened by the route never takes Bob's lines");
@@ -203,7 +239,7 @@ class MindsTest {
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 1.0));
         poll(m, null);
-        m.host().report("judge", new JsonArray(), 1.5);
+        m.host().report("judge", new JsonArray(), 1.5, false);
         line(m, "judge", "one more");
         assertTrue(kind(poll(m, null), "line").isEmpty(), "held");
         poll(m, null);
@@ -254,7 +290,7 @@ class MindsTest {
         JsonObject again = kind(items, "line").getFirst();
         assertEquals(d, again.get("delivery").getAsString());
         assertTrue(again.get("redelivered").getAsBoolean());
-        assertEquals(alex, after.resolveFor("judge", "Alex").person(), "the line still lets it act for Alex");
+        assertEquals(List.of("Alex"), acting(after, "judge"), "its work still acts as Alex");
     }
 
     /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */

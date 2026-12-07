@@ -190,6 +190,7 @@ public final class Host {
             for (Mind.Delivery d : m.inbox.values()) {
                 if (d.item > 0) continue;
                 d.item = ++seq;
+                minds.handed(m, d);
                 sent.put(d.item, item(m, d));
                 if (d.person != null) taken.add(d.person);
             }
@@ -390,12 +391,17 @@ public final class Host {
         else minds.told.unanswered(person);
     }
 
-    /** {@code host.report}: the mind's live tasks (the full set) and what it spent since the last report (USD). */
-    public void report(String mind, JsonArray tasks, double spendUsd) throws RpcException {
+    /**
+     * {@code host.report}: the mind's live tasks (the full set), what it spent since the last report (USD), and whether
+     * it is busy (a turn runs or a background task lives). Work goes on as whom it acts for until the
+     * host says the mind is idle (P1): a background task keeps the authority of the turn that started it.
+     */
+    public void report(String mind, JsonArray tasks, double spendUsd, boolean busy) throws RpcException {
         seen();
         synchronized (minds.lock) {
             Mind m = mind(mind);
             m.tasks = tasks.deepCopy();
+            minds.busy(m, busy || !tasks.isEmpty());
             if (spendUsd > 0) {
                 m.spendUsd += spendUsd;
                 // Rolls up the tree (C2): the mind's own root, and the scope it was opened in (the game it serves).

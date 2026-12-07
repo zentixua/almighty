@@ -3,6 +3,7 @@ package ua.zentix.almighty.mind;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.policy.Gate;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,13 +32,14 @@ final class Mind {
     final long opened;
     /** Who opened it: {@code mind:<m>}, {@code agent:<a>}, {@code agent:internal} or {@link Minds#ROUTE} (the owner's default route). */
     String opener;
-    /** The person whose call opened it ({@code for}), or null. */
+    /**
+     * Its owner (P1): the person whose request opened it (the principal of the opening call; a companion's, the person
+     * it serves), whom its own timer, job and rule turns act as; null: its opener agent at its floor.
+     */
     UUID person;
     String personName;
     /** The agent whose ceiling and floor also cap it (an agent other than the host opened it, or its opener mind's), or null. */
     String capAgent;
-    /** People whose rights cap its unasked rights: the person of the call that opened it, and its opener mind's. */
-    final Set<UUID> capPersons = new LinkedHashSet<>();
     /** What its opener dropped (as asked), and with every drop of the minds above it (what the gate removes). */
     List<String> drop = List.of();
     Set<String> dropAll = Set.of();
@@ -62,8 +64,15 @@ final class Mind {
     JsonArray tasks = new JsonArray();
     /** Deliveries not acked yet, by id, oldest first. */
     final Map<String, Delivery> inbox = new LinkedHashMap<>();
-    /** People's lines delivered to it, newest last, within {@code ticket_minutes}: what {@code for} resolves to. */
-    final List<Line> lines = new ArrayList<>();
+    /**
+     * Whom its current work acts for (P1), newest last: the actor of every delivery handed to the host since the mind
+     * was last idle, else its owner. Its calls act as the weakest ({@code Gate}).
+     */
+    final List<Gate.Actor> acting = new ArrayList<>();
+    /** The host said it is idle (no turn running, no background task); the next delivery handed starts new work. */
+    boolean idle = true;
+    /** Distinct people whose lines it has read since it opened (its listing says when a mind is shared), bounded. */
+    final Set<UUID> readFrom = new LinkedHashSet<>();
     /** Stops the host has not confirmed ({@code host.stopped}), by id. */
     final Map<String, Stop> stops = new LinkedHashMap<>();
     /** When its batch was last handed over (epoch ms). */
@@ -90,9 +99,14 @@ final class Mind {
         final String id;
         final long seq;
         final String kind;
+        /** A line's speaker (null on a note). */
         final UUID person;
         final String personName;
         final long time;
+        /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: the mind's owner. */
+        List<Gate.Actor> by = List.of();
+        /** A line's ticket: the key its receipts go by (in memory only; never authority). */
+        transient String ticket;
         long item;
         boolean redelivered;
         /** A line of this mind reached the person since: the line is answered, whatever its `for` (not kept on disk:
@@ -120,6 +134,7 @@ final class Mind {
             }
             o.addProperty("time", time);
             if (item > 0) o.addProperty("handed", true);
+            if (!by.isEmpty()) o.add("by", actors(by));
             JsonArray e = new JsonArray();
             effects.forEach(e::add);
             if (!e.isEmpty()) o.add("effects", e);
@@ -133,20 +148,37 @@ final class Mind {
             // Handed before the restart: it goes again marked as such.
             d.redelivered = o.has("handed");
             if (o.get("effects") instanceof JsonArray e) e.forEach(x -> d.effects.add(x.getAsString()));
+            d.by = actors(o.get("by"));
             return d;
         }
     }
 
-    /** A person's line delivered to this mind: its delivery id and the ticket minted for it (in memory only). */
-    record Line(String delivery, UUID person, String name, long time, String ticket) {
-        JsonObject json() {
+    static JsonArray actors(List<Gate.Actor> list) {
+        JsonArray a = new JsonArray();
+        for (Gate.Actor x : list) {
             JsonObject o = new JsonObject();
-            o.addProperty("delivery", delivery);
-            o.addProperty("person", person.toString());
-            o.addProperty("name", name);
-            o.addProperty("time", time);
-            return o;
+            if (x.person() != null) {
+                o.addProperty("person", x.person().toString());
+                o.addProperty("name", x.name());
+            }
+            a.add(o);
         }
+        return a;
+    }
+
+    static List<Gate.Actor> actors(com.google.gson.JsonElement e) {
+        if (!(e instanceof JsonArray a)) return List.of();
+        List<Gate.Actor> out = new ArrayList<>();
+        for (var x : a) {
+            JsonObject o = x.getAsJsonObject();
+            out.add(o.has("person") ? new Gate.Actor(UUID.fromString(o.get("person").getAsString()), string(o, "name")) : Gate.Actor.FLOOR);
+        }
+        return out;
+    }
+
+    /** Its owner as an actor. */
+    Gate.Actor owner() {
+        return person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
     }
 
     /** A stop of a scope in this mind's tree the host must read ({@code stop} item) and confirm ({@code host.stopped}). */
@@ -196,9 +228,6 @@ final class Mind {
             if (personName != null) o.addProperty("person_name", personName);
         }
         if (capAgent != null) o.addProperty("cap_agent", capAgent);
-        JsonArray caps = new JsonArray();
-        capPersons.forEach(p -> caps.add(p.toString()));
-        if (!caps.isEmpty()) o.add("cap_persons", caps);
         o.add("drop", strings(drop));
         o.add("drop_all", strings(dropAll));
         o.addProperty("brief", brief);
@@ -217,9 +246,11 @@ final class Mind {
         JsonArray in = new JsonArray();
         inbox.values().forEach(d -> in.add(d.json()));
         if (!in.isEmpty()) o.add("inbox", in);
-        JsonArray ls = new JsonArray();
-        lines.forEach(l -> ls.add(l.json()));
-        if (!ls.isEmpty()) o.add("lines", ls);
+        o.add("acting", actors(acting));
+        if (!idle) o.addProperty("busy", true);
+        JsonArray rf = new JsonArray();
+        readFrom.forEach(p -> rf.add(p.toString()));
+        if (!rf.isEmpty()) o.add("read_from", rf);
         JsonArray st = new JsonArray();
         stops.values().forEach(s -> st.add(s.json()));
         if (!st.isEmpty()) o.add("stops", st);
@@ -243,14 +274,13 @@ final class Mind {
         return o.get(k) instanceof JsonPrimitive p ? p.getAsString() : null;
     }
 
-    /** As saved. Tickets of its people's lines are minted again by the registry (they never touch the disk). */
+    /** As saved. */
     static Mind from(JsonObject o) {
         Mind m = new Mind(o.get("name").getAsString(), o.get("opened").getAsLong());
         m.opener = string(o, "opener");
         if (o.has("person")) m.person = UUID.fromString(o.get("person").getAsString());
         m.personName = string(o, "person_name");
         m.capAgent = string(o, "cap_agent");
-        list(o, "cap_persons").forEach(p -> m.capPersons.add(UUID.fromString(p)));
         m.drop = List.copyOf(list(o, "drop"));
         m.dropAll = Set.copyOf(list(o, "drop_all"));
         m.brief = string(o, "brief");
@@ -270,11 +300,9 @@ final class Mind {
             Delivery d = Delivery.from(e.getAsJsonObject());
             m.inbox.put(d.id, d);
         });
-        if (o.get("lines") instanceof JsonArray ls) ls.forEach(e -> {
-            JsonObject l = e.getAsJsonObject();
-            m.lines.add(new Line(l.get("delivery").getAsString(), UUID.fromString(l.get("person").getAsString()),
-                    l.get("name").getAsString(), l.get("time").getAsLong(), null));
-        });
+        m.acting.addAll(actors(o.get("acting")));
+        m.idle = !o.has("busy");
+        list(o, "read_from").forEach(p -> m.readFrom.add(UUID.fromString(p)));
         if (o.get("stops") instanceof JsonArray st) st.forEach(e -> {
             Stop s = Stop.from(e.getAsJsonObject());
             m.stops.put(s.id, s);

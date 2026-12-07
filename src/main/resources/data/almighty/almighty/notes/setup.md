@@ -14,11 +14,11 @@ act within the server's rights as a sensible newcomer would, without asking anyo
   minigame and claim plugins). Then ask the owner once, in their language, in one short line: "Tell me in two sentences what this
   server is and how you play." Do not send a questionnaire.
 - From the answer:
-  - Write the house norms with the owner's ticket: `file {action: "write", path: "norms.md", text, for}`. Use a few of the owner's
+  - Write the house norms (your turn acts as the owner, whose answer woke it): `file {action: "write", path: "norms.md", text}`. Use a few of the owner's
     own sentences, lightly cleaned, and keep any end time they gave. This applies at once and can be undone.
   - Pick the profile that fits: `creative-friends`, `survival-friends`, `rp`, `minigames`, `public`, `skyblock`
     (`file {action: "read", path: "world.toml"}` shows the current one). Propose it for the owner:
-    `file {action: "write", path: "world.toml", text: "profile = \"<name>\"", for}`, the current name too when it
+    `file {action: "write", path: "world.toml", text: "profile = \"<name>\""}`, the current name too when it
     already fits: setup ends only with this choice, never with the norms alone.
 - A profile that only narrows applies at once. One that lets anyone do more comes back `pending`: the server shows the
   owner its own summary of what changes, and the owner applies it with a click. Say in one line that it is waiting for
@@ -28,11 +28,11 @@ act within the server's rights as a sensible newcomer would, without asking anyo
 
 ## Single-player and LAN
 - A single-player world is on the `singleplayer` profile: the player is the owner, nothing is asked and there is no
-  setup. On their first chat, ask naturally what you are playing and write the answer as the house norms (their
-  ticket is the owner's).
+  setup. On their first chat, ask naturally what you are playing and write the answer as the house norms (they are
+  the owner).
 - When the world is opened to LAN and a first guest joins, a `setup` event (`kind: "lan_guest"`) asks you to ask the
-  host once whether friends may do everything here. On yes, propose the profile the event names with the host's
-  ticket (they apply it with a click). On no, propose `survival-friends`.
+  host once whether friends may do everything here. On yes, propose the profile the event names in the turn
+  their answer wakes (they apply it with a click). On no, propose `survival-friends`.
 
 ## Later
 The owner changes the norms with one sentence at any time (the character says how).

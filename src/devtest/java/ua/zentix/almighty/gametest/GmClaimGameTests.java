@@ -66,7 +66,7 @@ public final class GmClaimGameTests {
     }
 
     private static Minds.Opening opening(String name) {
-        return new Minds.Opening(name, "agent:gm", null, null, null, Set.of(), List.of(), Set.of(), "A test mind.", null, null, 0, 0,
+        return new Minds.Opening(name, "agent:gm", null, null, null, List.of(), Set.of(), "A test mind.", null, null, 0, 0,
                 false, 60, null);
     }
 

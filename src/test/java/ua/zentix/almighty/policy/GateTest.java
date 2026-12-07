@@ -152,7 +152,7 @@ class GateTest {
 
     /**
      * #618: a mind's powers (the host's box, the web, an unboxed engine) are rights-table rows computed like every right
-     * of the mind: the opener unasked (the floor), capped by the persons it was opened for, minus drop. No bridge method
+     * of the mind: its owner's rights (the opener at its floor when no person owns it) under the opener's ceiling, minus drop. No bridge method
      * reaches them; web and workspace are a member's by default.
      */
     @Test
@@ -160,13 +160,13 @@ class GateTest {
         assertNull(MethodNodes.node("web.read", json("{\"url\":\"https://x.example/\"}"), n -> false), "web.read is gone");
         assertEquals(Role.MEMBER, Node.WEB.defaultRole());
         assertEquals(Role.MEMBER, Node.WORKSPACE.defaultRole());
-        Gate.MindCap mine = new Gate.MindCap(null, Set.of(), Set.of());
+        Gate.MindCap mine = new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of());
         assertEquals(List.of("workspace", "web", "engine"), gate("preset = \"private\"").powers("gm", mine), "the owner's own mind");
-        assertEquals(List.of("workspace", "engine"), gate("preset = \"private\"").powers("gm", new Gate.MindCap(null, Set.of(), Set.of("web"))),
+        assertEquals(List.of("workspace", "engine"), gate("preset = \"private\"").powers("gm", new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of("web"))),
                 "drop web");
         assertEquals(List.of("workspace", "web"), gate("preset = \"friends\"").powers("gm", mine), "friends: a member's floor, no engine");
-        assertEquals(List.of(), gate("preset = \"friends\"").powers("gm", new Gate.MindCap(null, Set.of(guest), Set.of())),
-                "opened for a guest: capped by the guest");
+        assertEquals(List.of(), gate("preset = \"friends\"").powers("gm", new Gate.MindCap(null, new Gate.Actor(guest, "Guest"), Set.of())),
+                "owned by a guest: the guest's");
         assertEquals(List.of(), gate("preset = \"public\"").powers("gm", mine), "public: the floor is a guest's");
         Gate pub = gate("preset = \"public\"");
         assertTrue(pub.personHolds("gm", admin, "web"), "an admin holds the web themself");
@@ -176,8 +176,8 @@ class GateTest {
 
     /**
      * #618, principle 4: what the GM host withholds without a call to refuse (a mind's missing power, one a speaker
-     * lacks) comes with who can allow it, the same names a refused call gives: the owners for a mind's own power (its
-     * floor and caps are the owner's), the owners and the admins online for a verified person's (never the person).
+     * lacks) comes with who can allow it, the same names a refused call gives: the owners for the power of a mind no
+     * person owns (its floor is the owner's), the owners and the admins online for a verified person's (never the person).
      */
     @Test
     void aWithheldPowerSaysWhoCanAllowIt() throws Exception {
@@ -187,11 +187,12 @@ class GateTest {
             Nodes.start(null, () -> friends);
             Nodes.snapshot(Map.of(artem, "Artem", carl, "Carl", guest, "Guest"), Map.of(carl, 3), true);
             Gate g = new Gate(Policies.of(friends), tickets, holder, name -> false);
-            Gate.MindCap guests = new Gate.MindCap(null, Set.of(guest), Set.of());
-            assertEquals("Artem can allow it.", g.canAllow("gm", guests, "workspace"), "a mind's own power: the owner");
-            assertEquals("Artem can allow it.", g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of()), "engine"));
+            Gate.MindCap guests = new Gate.MindCap(null, new Gate.Actor(guest, "Guest"), Set.of());
+            assertEquals("Artem or Carl can allow it.", g.canAllow("gm", guests, "workspace"),
+                    "a guest's mind: its powers are the guest's (P1), so whoever can give them to the guest");
+            assertEquals("Artem can allow it.", g.canAllow("gm", new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()), "engine"));
             assertNull(g.canAllow("gm", guests, "nope"));
-            assertEquals(Gate.DROPPED, g.canAllow("gm", new Gate.MindCap(null, Set.of(), Set.of("web")), "web"),
+            assertEquals(Gate.DROPPED, g.canAllow("gm", new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of("web")), "web"),
                     "a drop is structural: nobody can give it back, as a call on it is refused");
             String who = g.canAllowPerson("gm", guest, "web");
             assertTrue(who.contains("Artem") && who.contains("Carl") && who.endsWith("can allow it."), who);
@@ -316,8 +317,8 @@ class GateTest {
     void aMindActsAsItsOpenerMinusDrop() throws Exception {
         Gate g = gate("preset = \"private\"\n[agents.mod]\ndeny = [\"build\"]\n");
         g.minds(m -> switch (m) {
-            case "judge" -> new Gate.MindCap("mod", Set.of(), Set.of());
-            case "blind" -> new Gate.MindCap(null, Set.of(), Set.of("observe.players"));
+            case "judge" -> new Gate.MindCap("mod", Gate.Actor.FLOOR, Set.of());
+            case "blind" -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of("observe.players"));
             default -> null;
         });
         assertDoesNotThrow(() -> g.check(gm, "build", new JsonObject()), "the host agent builds");
@@ -330,5 +331,43 @@ class GateTest {
         assertTrue(g.holds("gm", null, Node.OBSERVE_PLAYERS, null));
         assertFalse(g.holds("gm", null, Node.OBSERVE_PLAYERS, "blind"), "a rule the mind made sees no more than the mind");
         assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
+    }
+
+    /**
+     * P1, the confused deputy: a mind's call acts as the weakest person whose words its turn carries, never as the mind's
+     * owner because the owner opened it. A newcomer's line to the owner's mind cannot make it act above the newcomer;
+     * {@code for} only narrows (naming the stronger owner is refused); the result names whom it acts as.
+     */
+    @Test
+    void aMindsCallActsAsTheWeakestWhoseWordsItsTurnCarries() throws Exception {
+        UUID artem = UUID.randomUUID();
+        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
+        try {
+            Nodes.start(null, () -> friends);
+            Nodes.snapshot(Map.of(artem, "Artem", guest, "Newcomer"), Map.of(), true);
+            Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> (id.equals(artem) ? Role.OWNER : Role.GUEST).atLeast(node.defaultRole()),
+                    name -> false);
+            Gate.Actor owner = new Gate.Actor(artem, "Artem"), newcomer = new Gate.Actor(guest, "Newcomer");
+            java.util.concurrent.atomic.AtomicReference<List<Gate.Actor>> acting = new java.util.concurrent.atomic.AtomicReference<>(List.of(owner));
+            g.minds(m -> m.equals("god") ? new Gate.MindCap(null, owner, Set.of()) : null);
+            g.acting(m -> acting.get());
+            Caller god = gm.withMind("god");
+            JsonObject engine = json("{\"code\":\"1\"}");
+            assertDoesNotThrow(() -> g.check(god, "script", engine), "the owner's own turn: the owner's rights");
+            assertEquals("Artem (owner)", g.as(god, new JsonObject()));
+            acting.set(List.of(newcomer));
+            RpcException deputy = assertThrows(RpcException.class, () -> g.check(god, "script", engine));
+            assertTrue(deputy.getMessage().contains("acts as Newcomer (member)"), "a friends server's newcomer is a member: " + deputy.getMessage());
+            acting.set(List.of(owner, newcomer));
+            assertThrows(RpcException.class, () -> g.check(god, "script", engine), "the owner's later line in the same work: still the newcomer");
+            RpcException wider = assertThrows(RpcException.class, () -> g.check(god, "script", json("{\"code\":\"1\",\"for\":\"Artem\"}")));
+            assertEquals("for", wider.code(), "for never widens");
+            assertDoesNotThrow(() -> g.check(god, "status", json("{\"for\":\"newcomer\"}")), "for may name the weakest");
+            assertEquals("Newcomer (member)", g.as(god, new JsonObject()));
+            acting.set(List.of(Gate.Actor.FLOOR, owner));
+            assertTrue(g.as(god, new JsonObject()).startsWith("nobody (agent gm at its floor: member)"), "the floor is weaker than the owner");
+        } finally {
+            Nodes.snapshot(Map.of(), Map.of(), true);
+        }
     }
 }

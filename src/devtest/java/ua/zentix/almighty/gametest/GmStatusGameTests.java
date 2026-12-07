@@ -449,7 +449,7 @@ public final class GmStatusGameTests {
                     check(gm.status().line(bob.getUUID()) == capacity && b == a + 1, "Bob is next after her: " + b);
                     try {
                         gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.01, null, null, null));
-                        host.report(bobMind, new com.google.gson.JsonArray(), 0.02);
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0.02, false);
                     } catch (Exception e) {
                         throw new GameTestAssertException("budget: " + e);
                     }
@@ -460,7 +460,7 @@ public final class GmStatusGameTests {
                         // The host works again: an ack or a report ends a mind's limit; Bob's budget is raised.
                         host.ack(annMind, annLines.getFirst());
                         gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.0, null, null, null));
-                        host.report(bobMind, new com.google.gson.JsonArray(), 0);
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0, false);
                     } catch (Exception e) {
                         throw new GameTestAssertException("lift: " + e);
                     }

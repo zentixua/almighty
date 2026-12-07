@@ -70,50 +70,6 @@ class TicketsTest {
     }
 
     /**
-     * gm-sessions C4: a line delivered to a mind holds its ticket for [minds] ticket_minutes (30), past its own 10
-     * minutes, so the mind can act for the person while it serves the line; after that it is refused.
-     */
-    @Test
-    void aDeliveredTicketLivesUntilItsHold() throws Exception {
-        String id = Tickets.newId();
-        tickets.mint(id, alex, "Alex", "gm", 1, true);
-        tickets.hold(id, now.get() + 30 * 60_000);
-        now.addAndGet(29 * 60_000);
-        assertEquals(alex, tickets.check(id, "gm").player(), "held: 29 minutes old still works");
-        now.addAndGet(2 * 60_000);
-        assertEquals(403, assertThrows(RpcException.class, () -> tickets.check(id, "gm")).status(), "past the hold it is refused");
-    }
-
-    /** After a restart a restored ticket works until its hold, whatever the line's age, then not. */
-    @Test
-    void aRestoredTicketWorksUntilItsHold() throws Exception {
-        String id = tickets.restore(alex, "Alex", "gm", now.get() - 20 * 60_000, true, true, now.get() + 10 * 60_000);
-        assertEquals(alex, tickets.check(id, "gm").player(), "20 minutes old, held for 10 more");
-        now.addAndGet(11 * 60_000);
-        assertThrows(RpcException.class, () -> tickets.check(id, "gm"));
-    }
-
-    /** A ticket no delivery holds (a chat button's) keeps its own short life. */
-    @Test
-    void aTicketNoRequestHoldsKeepsItsOwnLife() throws Exception {
-        String id = Tickets.newId();
-        tickets.mint(id, alex, "Alex", "gm", 0, true);
-        tickets.hold(null, now.get() + 60 * 60_000);
-        now.addAndGet(Tickets.TTL_MS + 1);
-        assertThrows(RpcException.class, () -> tickets.check(id, "gm"));
-    }
-
-    /** A full table drops tickets no delivery holds first. */
-    @Test
-    void heldTicketsSurviveAFlood() throws Exception {
-        String id = Tickets.newId();
-        tickets.mint(id, alex, "Alex", "gm", 0, true);
-        tickets.hold(id, now.get() + 30 * 60_000);
-        for (int i = 0; i < Tickets.MAX + 50; i++) tickets.mint(Tickets.newId(), alex, "Alex", "gm", i, true);
-        assertEquals(alex, tickets.check(id, "gm").player());
-    }
-
-    /**
      * A click's ticket is the person's own act only for the call they clicked (WP8: only their own click writes their
      * grant): the mind that sent the button, with exactly its parameters; another call or mind reusing the id is not.
      */

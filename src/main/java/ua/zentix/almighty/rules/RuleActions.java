@@ -112,14 +112,29 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        // The creator's ticket only when this fire is their own line (they spoke now, as a line to the mind would
-        // hold it): a note from a timer or another stream never renews it, so the mind acts for them no longer than
-        // their own words allow; without it, for them is refused (their rights stay the cap).
-        boolean own = c.player() != null && fields != null && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
-                && u.getAsString().equals(c.player().toString()) && fields.get("stream") instanceof com.google.gson.JsonPrimitive st
-                && st.getAsString().startsWith("player/");
-        gm.minds().noted(mind, seq, own ? c.player() : null, own ? c.name() : null);
+        gm.minds().noted(mind, seq, noteActors(c, fields));
         return "d" + seq;
+    }
+
+    /**
+     * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and, when the event that
+     * fired it carries a person's words, that speaker's too (words carry their speaker): the turn it wakes acts as the
+     * weaker of them.
+     */
+    static java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteActors(Declarative.Creator c, JsonObject fields) {
+        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
+        // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
+        if (c.player() != null) by.add(new ua.zentix.almighty.policy.Gate.Actor(c.player(), c.name()));
+        else if (c.agent() != null) by.add(ua.zentix.almighty.policy.Gate.Actor.FLOOR);
+        if (fields != null && fields.has("text") && fields.get("uuid") instanceof com.google.gson.JsonPrimitive u
+                && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
+            try {
+                by.add(new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString()));
+            } catch (IllegalArgumentException notAPerson) {
+                // Not a player's id: no speaker to carry.
+            }
+        }
+        return by;
     }
 
     /** A world file as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */

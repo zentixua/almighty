@@ -62,15 +62,14 @@ public final class Tools {
 
     /**
      * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the person the call is
-     * made for. A mind names the person (gm-sessions C4: the server resolves it to their line delivered to that mind,
-     * else refuses); another agent passes the ticket of the person's line. The server then acts with that person's
-     * rights (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends
-     * them a receipt.
+     * made for. A mind need not pass it (P1: the server knows whose words its turn carries and acts as them); naming one
+     * only narrows. Another agent passes the ticket of the person's line. The server then acts with that person's rights
+     * (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends them a
+     * receipt.
      */
-    public static final String FOR = "The person you act for (a player name): the one whose line you are serving. The call is then "
-            + "limited to what that person may do as well as what you may do, and they get its receipt; it works while their line "
-            + "to you is under 30 minutes old. A mind holding live lines of one person only acts for that person when it names "
-            + "nobody (the result says for: <name> (default)); with several, name one; for: null acts on your own. An agent that "
+    public static final String FOR = "A mind need not pass it: the server knows whose words your turn carries and every call acts "
+            + "with that person's rights (the weakest, when several people's lines are in your work), whoever you serve or for "
+            + "however long; the result says as whom (as). Naming a person only narrows, to one of them no stronger. An agent that "
             + "is not a mind passes the ticket of the person's line instead, and without it runs with its own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
@@ -162,7 +161,7 @@ public final class Tools {
             throw new ToolError(name + ": summary is a short phrase");
         }
         Call c = routeTool(name, rest);
-        // An explicit null too: a mind acting on its own, never bound to its person by default (B1).
+        // An explicit null too: no narrowing (the bridge drops it).
         if (ticket != null && !c.params().has("for")) c.params().add("for", ticket);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {
             c.params().add(ua.zentix.almighty.policy.Summary.PARAM, summary);

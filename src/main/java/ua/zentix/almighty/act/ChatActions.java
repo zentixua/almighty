@@ -40,7 +40,11 @@ import java.util.function.LongSupplier;
  * ({@code player/<p>}, type {@code click}). A new kind is one {@link Kind} entry in {@link #KINDS}.
  */
 public final class ChatActions {
-    public static final long TTL_MS = 10 * 60_000;
+    /**
+     * A button's default life: an hour, so a button to a person's own conversation still works when they come back to it
+     * (06.12 session B10: buttons from 18:39 and 19:01 had expired at 20:36 with the old 10 minutes).
+     */
+    public static final long TTL_MS = 60 * 60_000;
     static final int MAX = 4096;
     /** What a button runs; the id follows. */
     public static final String COMMAND = "/almighty act ";
@@ -99,6 +103,7 @@ public final class ChatActions {
                     ua.zentix.almighty.world.Dims.level(source.getServer(), dim);
                 } catch (RpcException e) {
                     source.sendFailure(GmMessages.get("almighty.markup.no_place", lang));
+                    refusedClick(gm, action, player, "no_place", false);
                     return;
                 }
             }
@@ -146,6 +151,7 @@ public final class ChatActions {
             JsonObject params = action.call().getAsJsonObject("params").deepCopy();
             if (beyondSender(gm, action.caller(), source, method, params)) {
                 source.sendFailure(GmMessages.get("almighty.markup.beyond_sender", lang));
+                refusedClick(gm, action, player, "beyond_sender", false);
                 return;
             }
             clicked(gm, action, player);
@@ -181,16 +187,58 @@ public final class ChatActions {
 
     /** The click is the player's own line (C3): {@code player/<p>}, type {@code click}, for the caller that sent it. */
     static void clicked(GmServer gm, Action action, ServerPlayer player) {
+        String name = Mc.name(player.getGameProfile());
+        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", click(action, player)));
+    }
+
+    /** The click event's fields: who clicked, the button's label and call (or its markup kind), and its sender. */
+    private static JsonObject click(Action action, ServerPlayer player) {
         JsonObject d = ua.zentix.almighty.feed.FeedListeners.who(player);
-        d.addProperty("label", action.call().get("label").getAsString());
-        JsonObject call = new JsonObject();
-        call.add("tool", action.call().get("tool"));
-        call.add("args", action.call().get("args"));
-        d.add("call", call);
+        if (action.call() != null) {
+            d.addProperty("label", action.call().get("label").getAsString());
+            JsonObject call = new JsonObject();
+            call.add("tool", action.call().get("tool"));
+            call.add("args", action.call().get("args"));
+            d.add("call", call);
+        } else {
+            d.addProperty("label", "<action:" + action.spec().kind() + (action.spec().args().isEmpty() ? "" : " " + String.join(" ", action.spec().args())) + ">");
+        }
         if (action.caller().agent() != null) d.addProperty("agent", action.caller().name());
         if (action.caller().mind() != null) d.addProperty("mind", action.caller().mind());
+        return d;
+    }
+
+    /**
+     * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, refused, refused_who,
+     * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo): a {@code click} event with {@code refused} on the clicker's
+     * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button (not a second click or one
+     * while its game is paused), a note on that mind's inbox,
+     * so the sender learns why and can send it again (06.12 session B10: refused clicks left no trace anywhere).
+     * {@code ran}: the click's call went through {@code Dispatch}, which audited its refusal; a call button's click is
+     * then already on the stream ({@link #clicked}), so only the note is new.
+     */
+    static void refusedClick(GmServer gm, Action action, ServerPlayer player, String reason, boolean ran) {
         String name = Mc.name(player.getGameProfile());
-        gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", d));
+        JsonObject d = click(action, player);
+        d.addProperty("refused", reason);
+        d.addProperty("button", action.id());
+        if (!ran || action.call() == null) {
+            gm.streams().append("player/" + name, ua.zentix.almighty.stream.Streams.Source.player(name), GmServer.typed("click", d));
+        }
+        if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason);
+        String mind = action.caller().mind();
+        ua.zentix.almighty.mind.Minds minds = gm.minds();
+        // Only what the sender can act on wakes it: a second click (used) or one while its game is paused tells it nothing new.
+        if (reason.equals("used") || reason.equals("paused")) return;
+        if (mind == null || minds == null || !minds.isLive(mind) || !action.recipients().contains(player.getUUID())) return;
+        JsonObject e = new JsonObject();
+        e.addProperty("type", "note");
+        e.addProperty("origin", "note");
+        e.addProperty("text", name + " clicked your button \"" + d.get("label").getAsString() + "\" (" + action.id() + "), refused: " + reason
+                + (reason.equals("expired") ? "; send a new one if it is still wanted" : ""));
+        e.add("click", d);
+        // The server's words, not the player's: the clicker is named in the text and the click.
+        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e));
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
@@ -224,6 +272,7 @@ public final class ChatActions {
             }
             if (change == 0) {
                 source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", GmMessages.language(player)));
+                refusedClick(gm, action, player, "nothing_to_undo", false);
                 return;
             }
             ua.zentix.almighty.command.UndoCommands.undo(source, (int) change, GmMessages.language(player));
@@ -303,19 +352,23 @@ public final class ChatActions {
         if (gm == null || action == null || action.created() + action.ttl() < clock.getAsLong()) {
             if (action != null) ACTIONS.remove(action.id());
             source.sendFailure(GmMessages.get("almighty.markup.expired", lang));
+            if (gm != null && action != null) refusedClick(gm, action, player, "expired", false);
             return 0;
         }
         if (!action.recipients().contains(player.getUUID())) {
             source.sendFailure(GmMessages.get("almighty.markup.not_yours", lang));
+            refusedClick(gm, action, player, "not_yours", false);
             return 0;
         }
         // Its scope paused (scope pause): the click is refused, not used up; it works again after resume.
         if (gm.scopes().paused(action.scope())) {
             source.sendFailure(GmMessages.get("almighty.markup.paused", lang));
+            refusedClick(gm, action, player, "paused", false);
             return 0;
         }
         if (!action.used().add(player.getUUID())) {
             source.sendFailure(GmMessages.get("almighty.markup.used", lang));
+            refusedClick(gm, action, player, "used", false);
             return 0;
         }
         if (action.used().containsAll(action.recipients())) ACTIONS.remove(action.id());
@@ -343,22 +396,26 @@ public final class ChatActions {
                 // while the call waits for a confirmation, which runs it later with the same ticket.
                 if (!(cause instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
                 if (cause != null) {
-                    refused(cause, source, lang);
+                    String why = refused(cause, source, lang);
+                    if (why != null) refusedClick(gm, action, player, why, true);
                 } else if (ua.zentix.almighty.policy.Decisions.failed(result)) {
                     boolean level = result instanceof JsonArray list && list.size() > 0 && list.get(0).getAsJsonObject().has("needs_level");
                     source.sendFailure(GmMessages.get(level ? "almighty.markup.no_level" : "almighty.markup.failed", lang));
+                    refusedClick(gm, action, player, level ? "no_level" : "failed", true);
                 }
                 // Done: the server's receipt says so (one line, as for any request).
             }));
         } catch (RpcException | RuntimeException e) {
             if (!(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
-            refused(e, source, lang);
+            String why = refused(e, source, lang);
+            if (why != null) refusedClick(gm, action, player, why, true);
         }
     }
 
-    private static void refused(Throwable e, CommandSourceStack source, String lang) {
+    /** Tell the clicker why their click did not run; the reason's key, or null while it waits for a confirmation. */
+    private static String refused(Throwable e, CommandSourceStack source, String lang) {
         // Waiting for a confirmation: the server's own question is already on its way.
-        if (e instanceof RpcException r && r.status() == 202) return;
+        if (e instanceof RpcException r && r.status() == 202) return null;
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
         // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
         com.google.gson.JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new com.google.gson.JsonObject();
@@ -367,16 +424,17 @@ public final class ChatActions {
         if (e instanceof RpcException r && r.status() == 403 && d.get("asking") instanceof com.google.gson.JsonPrimitive asking
                 && d.get("asked") instanceof com.google.gson.JsonPrimitive asked && asked.getAsBoolean()) {
             source.sendFailure(GmMessages.get("almighty.markup.refused_asked", lang, asking.getAsString()));
-            return;
+            return "refused_asked";
         }
         if (e instanceof RpcException r && r.status() == 403 && d.get("who_can_allow") instanceof JsonArray who && !who.isEmpty()) {
             List<String> names = new java.util.ArrayList<>();
             for (var n : who) names.add(n.getAsString());
             source.sendFailure(names.equals(List.of("staff")) ? GmMessages.get("almighty.markup.refused_staff", lang)
                     : GmMessages.get("almighty.markup.refused_who", lang, String.join(", ", names)));
-            return;
+            return names.equals(List.of("staff")) ? "refused_staff" : "refused_who";
         }
         source.sendFailure(GmMessages.get(policy ? "almighty.markup.refused" : "almighty.markup.failed", lang));
+        return policy ? "refused" : "failed";
     }
 
     /** "120 64 -40" or "120 64 -40 in the Nether", in the reader's language. */
@@ -395,7 +453,7 @@ public final class ChatActions {
     public static Map<String, String> scoped() {
         long now = clock.getAsLong();
         Map<String, String> out = new java.util.LinkedHashMap<>();
-        for (Action a : ACTIONS.values()) if (a.scope() != null && a.created() + TTL_MS >= now) out.put(a.id(), a.scope());
+        for (Action a : ACTIONS.values()) if (a.scope() != null && a.created() + a.ttl() >= now) out.put(a.id(), a.scope());
         return out;
     }
 

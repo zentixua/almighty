@@ -33,10 +33,20 @@ import java.util.List;
  * the image comes with what {@link Eye} sees without it.
  */
 public final class EyeView extends View {
-    public static final int MAX_WIDTH = 480, MAX_HEIGHT = 270, MAX_DISTANCE = 256, MAX_BOXES = 128;
+    public static final int MAX_WIDTH = 480, MAX_HEIGHT = 270, MAX_DISTANCE = 256, MAX_BOXES = 128, MAX_PICTURES = 512;
     private static final int GLASS = 0xF0FAFF, WATER = 0x3F76E4, LAVA = 0xFF6A00;
 
+    /** Face axes of a map picture: flat (no face shading), and on a glow frame also fully lit. */
+    private static final int FLAT = -1, GLOWING = -2;
+
     private record Box(AABB box, int colour, int x0, int y0, int x1, int y1) {}
+
+    /**
+     * A filled map on an item frame, as a player sees it: a 1x1 picture on the frame's front face ({@code centre},
+     * facing {@code normal}; {@code right} and {@code down} span it in the picture's own orientation), its 128x128
+     * packed map colours; {@code glow}: a glow frame, lit fully.
+     */
+    private record Picture(Vec3 centre, Vec3 normal, Vec3 right, Vec3 down, byte[] colours, boolean glow, int x0, int y0, int x1, int y1) {}
 
     private final ServerLevel level;
     private final Eye.Camera cam;
@@ -44,6 +54,7 @@ public final class EyeView extends View {
     private final double distance;
     private final JsonObject seen;
     private final List<Box> boxes = new ArrayList<>();
+    private final List<Picture> pictures = new ArrayList<>();
     private final Png png;
     private final Rays.Chunks chunks;
     private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -83,7 +94,19 @@ public final class EyeView extends View {
     private void collect(Entity self) {
         AABB around = new AABB(cam.eye(), cam.eye()).inflate(distance);
         Entity root = self == null ? null : self.getRootVehicle();
-        List<Entity> found = new ArrayList<>(level.getEntities(self, around, e -> !e.isSpectator() && !e.isInvisible()
+        // A map on a frame is drawn as its picture, also on an invisible frame (a player still sees the map there;
+        // game 07.12: a screen of maps on invisible frames looked black).
+        // Nearest first, each frame's map resolved once (the first read of a map not yet in memory reads its file, as a
+        // player's client asking for it would); a picture is a cheap rectangle test per pixel, so its cap is larger than
+        // the boxes'. Only a frame that got its picture leaves the boxes: past the cap it is still drawn as a box.
+        List<Entity> frames = new ArrayList<>(level.getEntities(self, around, e -> e instanceof net.minecraft.world.entity.decoration.ItemFrame));
+        frames.sort(Comparator.comparingDouble(e -> e.distanceToSqr(cam.eye())));
+        java.util.Set<Entity> drawn = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (Entity e : frames) {
+            if (pictures.size() >= MAX_PICTURES) break;
+            if (e instanceof net.minecraft.world.entity.decoration.ItemFrame f && picture(f)) drawn.add(e);
+        }
+        List<Entity> found = new ArrayList<>(level.getEntities(self, around, e -> !e.isSpectator() && !e.isInvisible() && !drawn.contains(e)
                 && (root == null || e.getRootVehicle() != root) && shown.test(e)));
         found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(cam.eye())));
         double tanH = cam.tanH(), tanV = cam.tanV();
@@ -118,6 +141,74 @@ public final class EyeView extends View {
         }
     }
 
+    /**
+     * The map's colours on this frame (server data: {@code MapItemSavedData}), or null when it holds no map. A map is
+     * any stack with a map id, as vanilla's frame renderer decides ({@code ItemFrame.getFramedMapId}).
+     */
+    private byte[] mapOf(net.minecraft.world.entity.decoration.ItemFrame f) {
+        net.minecraft.world.level.saveddata.maps.MapId id = f.getFramedMapId(f.getItem());
+        if (id == null) return null;
+        net.minecraft.world.level.saveddata.maps.MapItemSavedData data = net.minecraft.world.item.MapItem.getSavedData(id, level);
+        return data == null ? null : data.colors;
+    }
+
+    /** A frame's map as a picture on its front face, oriented by its facing and rotation (90 degrees a step). */
+    private boolean picture(net.minecraft.world.entity.decoration.ItemFrame f) {
+        byte[] colours = mapOf(f);
+        if (colours == null) return false;
+        net.minecraft.core.Direction facing = f.getDirection();
+        Vec3 normal = new Vec3(facing.getStepX(), facing.getStepY(), facing.getStepZ());
+        AABB b = f.getBoundingBox();
+        // The front face of the frame: its box's side toward the facing.
+        Vec3 centre = b.getCenter().add(normal.scale(0.5 * Math.abs(normal.x * b.getXsize() + normal.y * b.getYsize() + normal.z * b.getZsize()) + 0.001));
+        // Up in the picture: world up on a wall, north on the floor, south on a ceiling (vanilla's rotation 0).
+        Vec3 up = facing.getAxis() != net.minecraft.core.Direction.Axis.Y ? new Vec3(0, 1, 0)
+                : facing == net.minecraft.core.Direction.UP ? new Vec3(0, 0, -1) : new Vec3(0, 0, 1);
+        Vec3 right = normal.scale(-1).cross(up);
+        // Each rotation step turns the picture 90 degrees clockwise as the viewer sees it.
+        for (int k = f.getRotation() % 4; k > 0; k--) {
+            Vec3 oldUp = up;
+            up = right;
+            right = oldUp.scale(-1);
+        }
+        Vec3 down = up.scale(-1);
+        int x0 = width, y0 = height, x1 = -1, y1 = -1;
+        boolean behind = false;
+        for (int i = 0; i < 4; i++) {
+            Vec3 c = centre.add(right.scale((i & 1) == 0 ? -0.5 : 0.5)).add(down.scale((i & 2) == 0 ? -0.5 : 0.5)).subtract(cam.eye());
+            double z = c.dot(cam.forward());
+            if (z <= 0.05) {
+                behind = true;
+                continue;
+            }
+            int px = (int) Math.floor((c.dot(cam.right()) / (z * cam.tanH()) + 1) / 2 * width);
+            int py = (int) Math.floor((1 - c.dot(cam.up()) / (z * cam.tanV())) / 2 * height);
+            x0 = Math.min(x0, px);
+            x1 = Math.max(x1, px);
+            y0 = Math.min(y0, py);
+            y1 = Math.max(y1, py);
+        }
+        if (behind) {
+            x0 = 0;
+            y0 = 0;
+            x1 = width - 1;
+            y1 = height - 1;
+        }
+        // Off screen: nothing to draw, and nothing to box either.
+        if (x1 < 0 || y1 < 0 || x0 >= width || y0 >= height) return true;
+        pictures.add(new Picture(centre, normal, right, down, colours, f instanceof net.minecraft.world.entity.decoration.GlowItemFrame,
+                Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(width - 1, x1 + 1), Math.min(height - 1, y1 + 1)));
+        return true;
+    }
+
+    /** A packed map colour (id and shade, as the client draws it) to RGB; 0 for a transparent texel. */
+    static int mapRgb(byte packed) {
+        int id = packed & 255;
+        if (id < 4) return 0;
+        // As MapView shades a map; not MapColor.getColorFromPackedId, whose channel order differs between game versions.
+        return Png.shade(MapColor.byId(id >> 2).col, MapColor.Brightness.byId(id & 3).modifier / 255.0);
+    }
+
     @Override
     protected void step(Budget budget) {
         running();
@@ -145,6 +236,22 @@ public final class EyeView extends View {
                 entityColour = b.colour;
                 entityAxis = (int) hit[1];
             }
+        }
+        // A map picture in front of everything else at this pixel is what the eye sees there (flat, not face-shaded).
+        for (Picture p : pictures) {
+            if (i < p.x0 || i > p.x1 || j < p.y0 || j > p.y1) continue;
+            double facing = dir.dot(p.normal);
+            if (facing >= -1e-6) continue;
+            double t = p.centre.subtract(cam.eye()).dot(p.normal) / facing;
+            if (t <= 0 || t >= entityT) continue;
+            Vec3 on = cam.eye().add(dir.scale(t)).subtract(p.centre);
+            double u = on.dot(p.right) + 0.5, v = on.dot(p.down) + 0.5;
+            if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+            int rgb = mapRgb(p.colours[(int) (v * 128) * 128 + (int) (u * 128)]);
+            if (rgb == 0) continue;
+            entityT = t;
+            entityColour = rgb;
+            entityAxis = p.glow ? GLOWING : FLAT;
         }
         return march(dir, entityT, entityColour, entityAxis);
     }
@@ -228,7 +335,9 @@ public final class EyeView extends View {
         if (entityT <= distance) {
             BlockPos at = BlockPos.containing(eye.add(dir.scale(entityT)));
             int l = Math.max(level.getBrightness(LightLayer.SKY, at) - darken, level.getBrightness(LightLayer.BLOCK, at));
-            return surface(entityColour, entityAxis, stepY, Math.max(l, 6), entityT, glass, water);
+            // A glow frame's map is fully lit (vanilla draws it at full light); any other in the light where it hangs.
+            int lit = entityAxis == GLOWING ? 15 : Math.max(l, 6);
+            return surface(entityColour, entityAxis, stepY, lit, entityT, glass, water);
         }
         return tone(sky, distance, glass, water);
     }
@@ -314,10 +423,16 @@ public final class EyeView extends View {
         legend.addProperty("fov_vertical", cam.fov());
         legend.addProperty("distance", distance);
         legend.addProperty("colours", "blocks in map colours, tops lighter, bottoms and sides darker, lit by time of day and light sources; sky-coloured haze in the distance; "
-                + "entities as boxes: red player, purple hostile mob, yellow other living entity, white item, orange projectile, light blue anything else (vehicles); "
+                + "maps on item frames as their pictures (invisible frames too); entities as boxes: red player, purple hostile mob, yellow other living entity, white item, orange projectile, light blue anything else (vehicles); "
                 + "blue tint water, whitish film glass, checkerboard chunk not loaded; crosshair marks the centre of view");
         image(png, 0, 0, 0);
         finish();
+    }
+
+    /** Tests (a seam: the job path slices the same {@link #step}): the whole picture at once on the server thread, outside the tick budget. */
+    public Png drawAll() {
+        while (next < width * height) step(new Budget(() -> 0L, Long.MAX_VALUE / 2));
+        return png;
     }
 
     private void mark(int x, int y, int colour) {

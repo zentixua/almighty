@@ -11,9 +11,11 @@ however long it runs (owner only by default). `script {name, args?}` runs a scri
 a stream, a game event, a time or ticks, without you.
 
 ## A script's variables
-`gm`: `gm.call('<method>', [params])` calls any of your methods as you (checked against your rights, run within the
-server's tick budget, journaled) and returns its result as plain data; a refusal throws an error with `status` and
-`code` you may catch. `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+`gm`: `gm.call('<tool>', [arguments])` calls one of your tools with the arguments you would give it, as you (checked
+against your rights, run within the server's tick budget, journaled): `gm.call('area', [action: 'prepare', start:
+[0, 60, 0], end: [64, 80, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
+returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
+text, which you may catch. A name that is no tool is a server method by its own name (`gm.call('ships')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers. The
 last value comes back as JSON; `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
 `job {id, wait}` shows its calls and output so far, `cancel {id}` stops it, `timeout_s` stops it by itself.

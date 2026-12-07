@@ -203,6 +203,45 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * 07.12b A, the script tool description: {@code gm.call} takes a tool's name and the tool's arguments, routed as the
+     * MCP endpoint routes them ({@code area} prepare with {@code start}/{@code end} reaches {@code area.prepare} with
+     * {@code from}/{@code to}; {@code status} with {@code player} answers that player); a wrong argument throws the
+     * tool's own text; a name that is neither a tool nor a method throws a 404 naming the tools; a method no tool
+     * reaches ({@code players}) still answers.
+     */
+    @GameTest(template = "floor", batch = "gm_script_tools", timeoutTicks = 2000)
+    public static void aScriptCallsItsTools(GameTestHelper h) {
+        GmGameTests.player(h, "gt-tooler", java.util.UUID.randomUUID());
+        BlockPos p = h.absolutePos(new BlockPos(1, 2, 1));
+        JsonObject args = new JsonObject();
+        args.addProperty("x", p.getX());
+        args.addProperty("z", p.getZ());
+        var main = script(h, """
+                def r = [:]
+                def area = gm.call('area', [action: 'prepare', start: [args.x, args.z], end: [args.x, args.z]])
+                r.area = area.id != null
+                gm.call('area', [action: 'release', id: area.id])
+                r.pos = gm.call('status', [player: 'gt-tooler']).pos
+                try { gm.call('status', [nonsense: 1]) } catch (e) { r.bad = [status: e.status, message: e.message] }
+                try { gm.call('rule.list') } catch (e) { r.missing = [status: e.status, message: e.message] }
+                r.players = gm.call('players') != null
+                r
+                """, args, null);
+        h.succeedWhen(() -> {
+            JsonObject r = answer(main);
+            check(r.get("ok").getAsBoolean(), "script: " + r);
+            JsonObject v = r.getAsJsonObject("value");
+            check(v.get("area").getAsBoolean(), "area prepare with start/end: " + v);
+            check(v.get("pos").isJsonArray() && v.getAsJsonArray("pos").size() == 3, "status with player answers that player's position: " + v);
+            JsonObject bad = v.getAsJsonObject("bad");
+            check(bad.get("status").getAsInt() == 400 && bad.get("message").getAsString().contains("nonsense"), "the tool's own text: " + bad);
+            JsonObject missing = v.getAsJsonObject("missing");
+            check(missing.get("status").getAsInt() == 404 && missing.get("message").getAsString().contains("rule,"), "a 404 naming the tools: " + missing);
+            check(v.get("players").getAsBoolean(), "a method no tool reaches: " + v);
+        });
+    }
+
+    /**
      * P2: the world never waits for a script. While one script spins on its own thread and another makes a hundred
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
      * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call

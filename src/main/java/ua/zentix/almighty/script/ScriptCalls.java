@@ -16,7 +16,8 @@ import java.util.function.Consumer;
 
 /**
  * The {@code gm} variable of a {@code script} call (P2, 06.12 review), which runs on its own thread ({@link ScriptWorkers}).
- * Its world access is the bridge's methods: {@link #call} goes through {@code Dispatch.invoke} as the script's caller,
+ * Its world access is your tools (and the bridge methods no tool reaches): {@link #call} goes through
+ * {@code Dispatch.invoke} as the script's caller,
  * so each call meets the gate, deny list, pause and audit, runs on the server thread within the per-tick budget
  * ({@code GmServer.onMain}, {@code work.ms_per_tick}) and records into the script's change, so one undo reverts what the
  * script did. Values in and out are plain data (maps, lists, strings, numbers), never game objects. Prior art:
@@ -80,37 +81,65 @@ public final class ScriptCalls {
     }
 
     /**
-     * Call a bridge method as the script's caller: {@code gm.call('blocks', [from: [0, 60, 0], to: [4, 64, 4]])}. The
-     * result as plain data; a refusal or error throws {@link CallError} (status, code, details).
+     * Call a tool as the script's caller, with the arguments your tools take: {@code gm.call('area', [action: 'prepare',
+     * start: [0, 60, 0], end: [64, 80, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
+     * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; game 07.12b A: 106 failed
+     * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
+     * own name and parameters ({@code gm.call('ships')}, {@code players}, {@code changes}). The result as plain data; a
+     * refusal, a wrong argument or an error throws {@link CallError} (status, code, details).
      */
-    public Object call(String method, Map<String, ?> params) {
+    public Object call(String name, Map<String, ?> params) {
         offServerThread("gm.call");
-        if (method == null || method.equals("script")) throw new CallError("a script does not start scripts: loop inside this one");
+        if (name == null || name.equals("script")) throw new CallError(SCRIPT_REFUSED);
         job.ready();
         JsonElement p = Json.from(params == null ? Map.of() : params);
-        if (!p.isJsonObject()) throw new CallError(method + ": parameters are a map");
+        if (!p.isJsonObject()) throw new CallError(name + ": arguments are a map");
+        String method = name;
+        JsonObject args = p.getAsJsonObject();
+        if (ua.zentix.almighty.mcp.Tools.names().contains(name)) {
+            try {
+                ua.zentix.almighty.mcp.Tools.Call routed = ua.zentix.almighty.mcp.Tools.route(name, args);
+                method = routed.method();
+                args = routed.params();
+            } catch (ua.zentix.almighty.mcp.Tools.ToolError e) {
+                throw new CallError(name, RpcException.badRequest(e.getMessage()));
+            }
+            if (method.equals("script")) throw new CallError(SCRIPT_REFUSED);
+        }
         job.called();
         try {
-            return Json.toJava(gm.dispatch().invoke(caller, method, p.getAsJsonObject()).get());
+            return Json.toJava(gm.dispatch().invoke(caller, method, args).get());
         } catch (RpcException e) {
-            throw new CallError(method, e);
+            throw error(name, method, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new Stopped();
         } catch (ExecutionException e) {
             Throwable cause = e.getCause() instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e.getCause();
-            if (cause instanceof RpcException r) throw new CallError(method, r);
-            throw new CallError(method + ": " + cause);
+            if (cause instanceof RpcException r) throw error(name, method, r);
+            throw new CallError(name + ": " + cause);
         }
     }
 
-    public Object call(String method) {
-        return call(method, Map.of());
+    private static final String SCRIPT_REFUSED = "a script does not start scripts: loop inside this one";
+
+    /** A refusal as the script sees it; a name that is neither a tool nor a method lists the tools (rule.list: rule). */
+    private static CallError error(String name, String method, RpcException e) {
+        if (e.status() == 404 && name.equals(method) && !ua.zentix.almighty.mcp.Tools.names().contains(name)
+                && e.getMessage().startsWith("No method " + name + ";")) {
+            return new CallError(name, RpcException.notFound(ua.zentix.almighty.mcp.Tools.noTool(name)
+                    + "; with your tools' arguments, e.g. gm.call('rule', [action: 'list'])"));
+        }
+        return new CallError(name, e);
+    }
+
+    public Object call(String name) {
+        return call(name, Map.of());
     }
 
     /**
      * Groovy's hook for a method {@code gm} does not have (game 07.12: {@code gm.ships()}, which a rule's {@code gm}
-     * has): the error names the form a script may use, the bridge method through {@link #call}, instead of a bare
+     * has): the error names the form a script may use, the tool or method through {@link #call}, instead of a bare
      * {@code MissingMethodException}.
      */
     public Object methodMissing(String name, Object args) {
@@ -126,8 +155,8 @@ public final class ScriptCalls {
             throw new CallError("gm." + name + " takes " + String.join(" or ", forms) + (name.equals("call")
                     ? "; parameters go in one map after the method: gm.call('ships', [name: 'Drone'])" : ""));
         }
-        throw new CallError("gm." + name + "(...) is not a script's: gm in a script calls bridge methods, gm.call('<method>', [...])"
-                + " (here: gm.call('" + name + "'), its parameters in the map); game objects directly only in the owner's gm.sync");
+        throw new CallError("gm." + name + "(...) is not a script's: gm in a script calls your tools, gm.call('<tool>', [...])"
+                + " (here: gm.call('" + name + "'), its arguments in the map); game objects directly only in the owner's gm.sync");
     }
 
     /** Commands as the script's caller, like the {@code command} method: each line's result ({@code ok}, {@code output}). */
@@ -187,7 +216,7 @@ public final class ScriptCalls {
     public Object sync(Closure<?> block) {
         offServerThread("gm.sync");
         if (!owner) {
-            throw new CallError("gm.sync is the owner's: game objects are touched directly only by the owner's code; use gm.call('<method>', [...])");
+            throw new CallError("gm.sync is the owner's: game objects are touched directly only by the owner's code; use gm.call('<tool>', [...])");
         }
         job.ready();
         job.called();

@@ -56,7 +56,7 @@ public final class ScriptGuard extends CompilationCustomizer {
      * effort (Groovy is dynamic): the imported game classes and any {@code net.minecraft} or {@code com.mojang} name.
      */
     static final String GAME = "game objects are touched only inside gm.sync { server -> ... } (the owner's code, on the server thread,"
-            + " a few ms at most); elsewhere a script reaches the world through gm.call('<method>', [...]) and gm.command('...')";
+            + " a few ms at most); elsewhere a script reaches the world through gm.call('<tool>', [...]) and gm.command('...')";
     private static final Set<String> GAME_NAMES = Scripts.importedNames();
 
     /** Names that are refused wherever the parse names them (a class, a static member). */

@@ -279,7 +279,7 @@ public final class Api {
                 int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
                 if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
                     throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
-                            + " prepared areas: release some (area.release) or let them expire");
+                            + " prepared areas: release some (area {action: \"release\", id}) or let them expire");
                 }
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
                 lease.owner("area #" + lease.id());
@@ -488,7 +488,7 @@ public final class Api {
 
     /**
      * A Groovy script as a job (P2, 06.12 review): compiled here on the bridge thread, run on its own thread
-     * ({@code script/ScriptWorkers}), never the server's. Its world access is bridge methods ({@code gm.call}, as this
+     * ({@code script/ScriptWorkers}), never the server's. Its world access is the caller's tools ({@code gm.call}, as this
      * call's caller, journaled into this call's change), and the owner's {@code gm.sync} blocks on the server thread under
      * {@code sync_ms}. Answers the result when the script ends within {@code wait} seconds, else the job (its {@code
      * calls} and {@code output} so far); {@code job {id}} follows it, {@code cancel} or a scope stop ends it. The full code
@@ -514,7 +514,7 @@ public final class Api {
         if (capped) syncMs = belowOwner;
         if (!ownerCall && !named && ua.zentix.almighty.script.ScriptGuard.syncs(code)) {
             throw new RpcException(403, "owner_only", "gm.sync is the owner's: only the owner's code touches game objects directly. Reach"
-                    + " the world through gm.call('<method>', [...]) and gm.command('...'), or ask the owner to approve the script"
+                    + " the world through gm.call('<tool>', [...]) and gm.command('...'), or ask the owner to approve the script"
                     + " (/almighty script approve <name>) and run it by name");
         }
         if (!ownerCall) liveScripts(gm, a);

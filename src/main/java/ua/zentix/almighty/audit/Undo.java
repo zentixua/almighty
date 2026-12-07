@@ -583,12 +583,20 @@ public final class Undo {
                     return (JsonElement) o;
                 });
             }
-            return gm.onMain(() -> this.jobs.get(jobs.get(jobs.size() - 1).getAsLong())).thenCompose(j -> gm.await(j, waitSeconds))
+            // Every piece is awaited by this call: a piece failing reaches the mind in this reply, not also as a note.
+            CompletableFuture<Void> replied = new CompletableFuture<>();
+            return gm.onMain(() -> {
+                for (JsonElement piece : jobs) {
+                    var j = this.jobs.get(piece.getAsLong());
+                    if (j != null) j.awaited(replied);
+                }
+                return this.jobs.get(jobs.get(jobs.size() - 1).getAsLong());
+            }).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));
                         o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
                         return (JsonElement) o;
-                    });
+                    }).whenComplete((v, e) -> replied.complete(null));
         });
     }
 

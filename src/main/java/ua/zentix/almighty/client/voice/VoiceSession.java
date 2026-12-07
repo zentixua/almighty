@@ -299,10 +299,15 @@ public final class VoiceSession {
         until = now + ERROR_MS;
     }
 
-    /** At most {@link #MAX_TEXT} characters, cut at a word where possible. */
+    /**
+     * At most {@link #MAX_TEXT} characters, cut at a word where possible, never inside a surrogate pair; control
+     * characters become spaces (JSON writes each as six characters, so 2000 of them would outgrow the packet).
+     */
     static String clip(String text) {
+        text = text.replaceAll("\\p{Cntrl}", " ");
         if (text.length() <= MAX_TEXT) return text;
-        String cut = text.substring(0, MAX_TEXT);
+        int end = Character.isHighSurrogate(text.charAt(MAX_TEXT - 1)) ? MAX_TEXT - 1 : MAX_TEXT;
+        String cut = text.substring(0, end);
         int space = cut.lastIndexOf(' ');
         return (space > MAX_TEXT / 2 ? cut.substring(0, space) : cut).strip();
     }

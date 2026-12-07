@@ -37,7 +37,7 @@ public final class UiProtocol {
     /** Longest payload text either side accepts (characters; a token result is well under 1 KB). */
     public static final int MAX_CHARS = 8192;
     /**
-     * Longest text a player may send through {@code ask}: what about two minutes of speech yields. Not the chat box's
+     * Longest text a player may send through {@code ask}: a full 60-second utterance with room to spare. Not the chat box's
      * 256 (a typed line's limit is the client's, not ours): on 06.12 a minute of speech was cut to its first 255
      * characters (B14). Well under {@link #MAX_CHARS}.
      */

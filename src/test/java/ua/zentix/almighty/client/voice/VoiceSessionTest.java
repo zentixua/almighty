@@ -359,5 +359,9 @@ class VoiceSessionTest {
         assertTrue(clipped.length() <= VoiceSession.MAX_TEXT);
         assertTrue(clipped.endsWith("слово"));
         assertEquals("short", VoiceSession.clip("short"));
+        // A transcript without spaces is cut hard, never inside a surrogate pair; control characters never reach the packet.
+        String emoji = "a".repeat(VoiceSession.MAX_TEXT - 1) + "\uD83D\uDE00";
+        assertEquals(VoiceSession.MAX_TEXT - 1, VoiceSession.clip(emoji).length());
+        assertEquals("a b", VoiceSession.clip("a\u0001b"));
     }
 }

@@ -26,6 +26,7 @@ public final class GmConfig {
     public static final Setting<Integer> JOBS_PER_WORKER, JOBS_PER_AGENT;
     public static final Setting<String> MINDS_HOST_AGENT;
     public static final Setting<Integer> MINDS_TICKET_MINUTES, MINDS_OPEN_GUEST, MINDS_OPEN_MEMBER, MINDS_OPEN_BUILDER;
+    public static final Setting<Integer> MINDS_QUIET_S;
     public static final Setting<Double> MINDS_PERSON_BUDGET_USD;
     public static final Setting<Integer> STREAMS_MAX_EVENTS, STREAMS_DAYS, KEPT_LINES;
     public static final Setting<Double> WORK_MS_PER_TICK;
@@ -102,6 +103,7 @@ public final class GmConfig {
         MINDS_HOST_AGENT = b.string("host_agent", "gm", "The agent the GM host runs as (its token: config/almighty/token for gm). Only it gets the minds'",
                         "tokens (host.minds) and their lines (host.poll); people's lines routed to it go to their minds.");
         MINDS_TICKET_MINUTES = b.integer("ticket_minutes", 30, 1, 1440, "How long after a person's line reached a mind that mind may still act for them (for: <name>).");
+        MINDS_QUIET_S = b.integer("quiet_s", 3, 0, 10, "A person's lines to a mind that follow each other within this many seconds reach it together, as one turn (0: each at once).");
         MINDS_PERSON_BUDGET_USD = b.real("person_budget_usd", 0.0, 0.0, 1_000_000.0, "What one person's companion mind may spend, with all it opens (USD); its lines wait past it",
                         "and the system stream says so. 0: no budget per person.");
         MINDS_OPEN_GUEST = b.integer("open_guest", 0, 0, 1000, "Live minds a guest may have open (opened by their own call or for them); admins and owners: no bound.");

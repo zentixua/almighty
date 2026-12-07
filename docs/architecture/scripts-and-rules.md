@@ -43,6 +43,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
   most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`: at most the budget plus two
   calls, the one running when the budget ran out and tick end's one; `call_ms_max`: its longest call) or the running job.
+  `job {id}` answers all of it; a row of the `jobs` list leaves out `value`, `output`, `undo_partial` and the
+  `*_ms_max` timings unless `detail` (`ApiDetail.jobs`).
 - One change, one undo: the job holds the `script` call's change open while its thread lives (`Change.joinsCalls`), and
   `Dispatch.Around.begin` lets a call made on that thread join it (`Change.tryRetain`; `retain`/`release` are
   synchronized for this), so `undo {job}` or `undo {change}` reverts everything the script's calls recorded. Only a

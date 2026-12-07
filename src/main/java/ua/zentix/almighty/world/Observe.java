@@ -55,7 +55,12 @@ public final class Observe {
         out.addProperty("frozen", server.tickRateManager().isFrozen());
         out.addProperty("mspt", round(mspt, 2));
         out.addProperty("mspt_max", round(max / 1e6, 2));
-        out.addProperty("tps", round(Math.min(rate, 1000.0 / Math.max(mspt, 1e-3)), 2));
+        // Measured: ticks started per second of wall time (5 s, and 60 s as tps_60s), never derived from mspt, which
+        // misses time between ticks (06.12 session, B3: 16 TPS from mspt while the server ran 7).
+        double tps = gm.ticks().tps(ua.zentix.almighty.work.TickRate.SHORT_NANOS);
+        double tps60 = gm.ticks().tps(ua.zentix.almighty.work.TickRate.LONG_NANOS);
+        out.addProperty("tps", round(Double.isNaN(tps) ? rate : tps, 2));
+        out.addProperty("tps_60s", round(Double.isNaN(tps60) ? rate : tps60, 2));
         JsonArray players = new JsonArray();
         for (ServerPlayer p : server.getPlayerList().getPlayers()) players.add(Mc.name(p.getGameProfile()));
         out.add("players", players);

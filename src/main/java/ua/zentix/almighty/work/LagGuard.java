@@ -1,7 +1,8 @@
 package ua.zentix.almighty.work;
 
 /**
- * Lag guard (plan 4.11): when the server's average tick time stays above the target tick length (50 ms at 20 ticks per
+ * Lag guard (plan 4.11): when the server's tick (its average tick time, or the measured tick period while it falls
+ * behind its rate: {@link TickRate#guardMspt}) stays above the target tick length (50 ms at 20 ticks per
  * second; follows {@code /tick rate}) for {@value #HOLD_MS} ms, the GM budget drops to a quarter until it stays below
  * that for as long. GM work then deepens the lag less, yet builds and views still progress. The margin above the target
  * and the hold are the owner's defaults (G3: a modpack server that runs a little slow need not keep every rule paused);

@@ -66,7 +66,8 @@ paused, stopped or undone as a whole. Package `scope/`.
 - **Held work** (06.12 P1, `scope/Held`): work whose principal lost a right it needs waits in place, never acting
   above them: a rule whose creator lacks it (`Rule.hold`, state `held`), a build whose requester (or, unasked, whose
   agent) lacks `build` (`Job.needs`, asked about once a second and at every policy or role change by `Jobs.held`,
-  state `held`). Each re-checks where it acts and goes on by itself once the right is back. The first piece held in a
+  state `held`; only a build its requester held `build` for at submission is watched, so one the gate let through
+  another way, a profile deciding by effect or a consent, is not held for lacking the node). Each re-checks where it acts and goes on by itself once the right is back. The first piece held in a
   scope for a person is told once (`Held.Notice` → `GmCommand.held`: a `work.held` event on `system`, the person in
   chat, the owners and admins online with [Adopt]). `/gm adopt <scope>` (`GmServer.adopt`, typed or clicked by the
   adopter, never a model's call) moves each held piece there and below to the adopter when their own rights cover

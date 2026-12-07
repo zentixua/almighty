@@ -16,6 +16,7 @@ import java.util.function.LongSupplier;
  * pixels. Undo is the journal's: a job's change id outlives its history entry ({@link #changeOf}). Server thread only.
  */
 public final class Jobs {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Almighty");
     static final int HISTORY = 50;
     /** Retained payloads after completion (views' images, in pixels) at most this much in all. */
     static final long RETAINED = 4_000_000L;
@@ -67,12 +68,12 @@ public final class Jobs {
     }
 
     /**
-     * Whether {@code job} is held: its requester lacks what it needs, asked about once a second and at every policy or
+     * Whether {@code job} is held: its requester held what it needs at submission and lacks it now, asked about once a second and at every policy or
      * role change. Held work waits in place (as a paused one) and goes on when the rights come back or it is adopted;
      * the person and the admins are told once ({@link ua.zentix.almighty.scope.Held}).
      */
     private boolean held(Job job) {
-        if (job.needs() == null) return false;
+        if (!job.watched) return false;
         long changes = ua.zentix.almighty.policy.Policies.CHANGES.get();
         if (ticks - job.checkedTick >= 20 || job.checkedChanges != changes) {
             job.checkedTick = ticks;
@@ -80,6 +81,7 @@ public final class Jobs {
             String why = lacks.of(job);
             if (why != null && !why.equals(job.heldFor)) {
                 job.heldFor = why;
+                LOG.info("Job {} held in {}: {}", job.id(), job.scope, why);
                 held.hold(new ua.zentix.almighty.scope.Held.Item("job", String.valueOf(job.id()), job.scope, job.requester(), null, why));
             } else if (why == null && job.heldFor != null) {
                 job.heldFor = null;
@@ -188,6 +190,7 @@ public final class Jobs {
         ua.zentix.almighty.policy.Confirmations.Pending approved = ua.zentix.almighty.policy.Confirmations.running();
         if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) job.approvedBy = approved.decider;
         job.scope = scope.get();
+        job.watched = job.needs() != null && lacks.of(job) == null;
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         if (c != null && job.effects()) {
             job.change = c.retain();

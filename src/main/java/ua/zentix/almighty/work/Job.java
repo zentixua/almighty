@@ -89,17 +89,28 @@ public abstract class Job {
     /** The admin whose approval let its call run (an ask_admin answer): re-checked instead of the requester. */
     java.util.UUID approvedBy;
 
+    /** Why it is held, or null. */
+    public String heldFor() {
+        return heldFor;
+    }
+
     public java.util.UUID approvedBy() {
         return approvedBy;
     }
 
     /** Why it is held (its requester lost what it needs), or null; when its rights were last asked (Jobs' tick, the policy's change count). */
     String heldFor;
+    /**
+     * Whether it is re-checked: it held what it {@link #needs} when submitted. A build the gate admitted another way (a
+     * profile deciding by effect, a consent, a zone grant the node check does not see) is not: only a loss is held.
+     */
+    boolean watched;
     long checkedTick = Long.MIN_VALUE, checkedChanges = -1;
 
     /** Adopted ({@code /gm adopt}): it acts for {@code requester} from now on; asked again at the next tick. */
     void adopt(java.util.UUID requester) {
         this.requester = requester;
+        this.watched = true;
         this.checkedChanges = -1;
     }
 

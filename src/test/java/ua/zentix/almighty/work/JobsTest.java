@@ -178,5 +178,10 @@ class JobsTest {
         assertEquals(bob, b.requester());
         jobs.tick(2_000_000L);
         assertTrue(b.done > before, "it goes on for Bob");
+        // A build the gate admitted another way (a profile deciding by effect): lacking the node from the start is no loss.
+        jobs.cancel(b.id());
+        Build other = jobs.submit(new Build(t, 1000), "gm", java.util.UUID.randomUUID());
+        jobs.tick(2_000_000L);
+        assertTrue(other.done > 0, "not held for a node it never needed");
     }
 }

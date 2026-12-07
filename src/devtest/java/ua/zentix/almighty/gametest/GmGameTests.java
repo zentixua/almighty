@@ -67,6 +67,9 @@ public final class GmGameTests {
         GmServer gm = GmServer.of(h.getLevel().getServer());
         if (gm == null) throw new GameTestAssertException("game master is not running");
         startOnProfile(h, gm);
+        // Tests leave builds started with wait 0 and put their policy back; such a build's requester then lacks its
+        // rights and it waits held, as promised, keeping its chunks: each test starts without those leftovers.
+        for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
         return gm;
     }
 
@@ -803,7 +806,13 @@ public final class GmGameTests {
     public static void ticketsHeldAndReleased(GameTestHelper h) {
         GmServer gm = gm(h);
         ServerLevel level = h.getLevel();
-        check(GmTickets.count(level) == 0, "GM tickets before test: " + GmTickets.count(level));
+        h.startSequence()
+                .thenWaitUntil(() -> check(GmTickets.count(level) == 0, "GM tickets before test: " + GmTickets.count(level)))
+                // The rest is its own sequence, which succeeds the test.
+                .thenExecute(() -> ticketsHeldAndReleased(h, gm, level));
+    }
+
+    private static void ticketsHeldAndReleased(GameTestHelper h, GmServer gm, ServerLevel level) {
         BlockPos c = h.absolutePos(new BlockPos(24, 0, 24));
         int x0 = c.getX() & ~15, z0 = c.getZ() & ~15;
         JsonObject area = result(call(h, "area.prepare", params("{\"from\":[%d,%d],\"to\":[%d,%d]}", x0, z0, x0 + 15, z0 + 15)));

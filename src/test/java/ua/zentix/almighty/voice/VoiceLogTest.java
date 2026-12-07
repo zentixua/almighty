@@ -30,7 +30,7 @@ class VoiceLogTest {
             String line = Voice.usageLine("Bob", ID, "elevenlabs", 1e12, 1e9, outcome, 1e9);
             assertFalse(line.contains(TOKEN) || line.contains(ElevenLabsTest.KEY) || line.contains("\n"), line);
             assertTrue(line.contains("unknown"), "an unknown outcome is a known word: " + line);
-            assertTrue(line.contains("first words 600000 ms") && line.contains("speech 65.0 s") && line.contains("text 256 characters"), line);
+            assertTrue(line.contains("first words 600000 ms") && line.contains("speech 65.0 s") && line.contains("text " + ua.zentix.almighty.ui.UiProtocol.MAX_ASK + " characters"), line);
         }
         String nan = Voice.usageLine("Bob", ID, "elevenlabs", Double.NaN, Double.NaN, "sent", Double.NaN);
         assertTrue(nan.contains("first words none") && nan.contains("speech -1.0 s") && nan.contains("text 0"), nan);

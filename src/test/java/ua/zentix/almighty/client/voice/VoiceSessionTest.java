@@ -350,10 +350,18 @@ class VoiceSessionTest {
 
     @Test
     void longTextIsClippedAtAWord() {
-        String text = "слово ".repeat(80).strip();
+        // 06.12 session B14: a minute of speech (about 1000 characters) reaches the server whole.
+        String minute = "слово ".repeat(250).strip();
+        assertEquals(minute, VoiceSession.clip(minute), "a minute of speech is not cut");
+        assertEquals(ua.zentix.almighty.ui.UiProtocol.MAX_ASK, VoiceSession.MAX_TEXT, "the client sends what the server takes");
+        String text = "слово ".repeat(500).strip();
         String clipped = VoiceSession.clip(text);
         assertTrue(clipped.length() <= VoiceSession.MAX_TEXT);
         assertTrue(clipped.endsWith("слово"));
         assertEquals("short", VoiceSession.clip("short"));
+        // A transcript without spaces is cut hard, never inside a surrogate pair; control characters never reach the packet.
+        String emoji = "a".repeat(VoiceSession.MAX_TEXT - 1) + "\uD83D\uDE00";
+        assertEquals(VoiceSession.MAX_TEXT - 1, VoiceSession.clip(emoji).length());
+        assertEquals("a b", VoiceSession.clip("a\u0001b"));
     }
 }

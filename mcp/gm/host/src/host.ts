@@ -308,13 +308,16 @@ export class Host implements MindEvents {
     if (!fresh.length) return;
     const m = await this.mindFor(fresh[0].mind);
     if (!m) return;
-    const ids = new Set(fresh.map(d => d.delivery));
-    const held = (p: Pending) => p.kind === 'delivery' && [p.id, ...(p.also ?? [])].some(id => ids.has(id));
-    if (m.backlog.some(held) || [...m.outstanding.values()].some(held)) return;
-    for (const d of fresh)
+    // A delivery the mind already holds (the mod sent it again) is not handed over twice; the rest of the group goes.
+    const holding = new Set<string>();
+    for (const p of [...m.backlog, ...m.outstanding.values()])
+      if (p.kind === 'delivery') for (const id of [p.id, ...(p.also ?? [])]) holding.add(id);
+    const ds = fresh.filter(d => !holding.has(d.delivery));
+    if (!ds.length) return;
+    for (const d of ds)
       this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    const [first, ...rest] = fresh;
-    const msg = rest.length ? humanMessage(fresh.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
+    const [first, ...rest] = ds;
+    const msg = rest.length ? humanMessage(ds.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
     this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
@@ -820,7 +823,6 @@ export class Host implements MindEvents {
     const [delivery, ...also] = deliveries;
     this.call('ack', () => this.api.ack(mind, delivery, reply, also.length ? also : undefined));
   }
-
 
   private remember(key: string) {
     this.recent.add(key);

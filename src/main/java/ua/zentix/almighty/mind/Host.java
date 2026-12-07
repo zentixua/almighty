@@ -399,6 +399,12 @@ public final class Host {
                 if (d == null) continue;
                 if (d.item > 0) sent.remove(d.item);
                 if ("line".equals(d.kind) && d.person != null) {
+                    // One person's lines (the host gathers by person); another's line in the list is answered on its own.
+                    if (person != null && !person.equals(d.person)) {
+                        if (d.effects.isEmpty() && !d.spokenTo && d.personName != null) minds.told.unanswered(d.person);
+                        else minds.told.acked(d.person);
+                        continue;
+                    }
                     if (!d.effects.isEmpty() || d.spokenTo || d.personName == null) answered = true;
                     if (person == null) person = d.person;
                     if (silentName == null && d.personName != null) {

@@ -107,7 +107,10 @@ public final class MindMethods {
             if (a.has("also")) {
                 JsonArray also = a.array("also");
                 if (also.size() > MAX_ALSO) throw RpcException.badRequest("also: at most " + MAX_ALSO + " deliveries");
-                for (JsonElement e : also) deliveries.add(e.getAsString());
+                for (JsonElement e : also) {
+                    if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) throw RpcException.badRequest("also: delivery ids");
+                    deliveries.add(p.getAsString());
+                }
             }
             Host.Unanswered silent = host.ack(mind, deliveries);
             if (silent != null) reply(gm, a.caller().withMind(mind), silent, reply);

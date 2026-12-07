@@ -284,15 +284,17 @@ class MindsTest {
         assertEquals(alex, silent.person(), "a turn that said nothing: the person is answered once");
         assertTrue(kind(poll(m, null), "line").isEmpty(), "both acked");
 
+        long next = m.host().poll(null, 0).get("next").getAsLong();
         for (int i = 0; i < 6; i++) {
             line(m, "judge", "line " + i);
             now.addAndGet(2_000);
         }
-        assertEquals(6, kind(poll(m, null), "line").size(), "a steady stream goes after 4 windows from its first line");
+        JsonObject stream = m.host().poll(next, 0);
+        assertEquals(6, kind(stream.getAsJsonArray("items"), "line").size(), "a steady stream goes after 4 windows from its first line");
 
         m.quiet(() -> 0);
         line(m, "judge", "at once");
-        assertEquals(1, kind(poll(m, null), "line").size() - 6, "quiet_s 0: each line at once");
+        assertEquals(1, kind(poll(m, stream.get("next").getAsLong()), "line").size(), "quiet_s 0: each line at once");
     }
 
     /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */

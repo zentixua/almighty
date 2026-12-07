@@ -70,7 +70,10 @@ class DenyListTest {
             // E2.9 review: Groovy's own thread starters, an explicit this, and imports that hide a name.
             "Thread.startDaemon { gm.command('say hi') }", "Thread.startVirtualThread { }", "this.sleep(1000)",
             "import static java.lang.Thread.sleep as nap\nnap(1000)", "import java.util.concurrent.Executors as E\nE.newCachedThreadPool()",
-            "import java.lang.Thread as T\nnew T({ }).start()"})
+            "import java.lang.Thread as T\nnew T({ }).start()",
+            // 06.12 session B2: file IO on the server thread runs past any deadline (region and NBT reads froze the world 27 s).
+            "NbtIo.readCompressed(path, acc)", "def f = new File('x'); f.text", "Files.readAllBytes(p)", "java.nio.file.Files.list(dir)",
+            "new RegionFile(a, b, c, true)", "path.toFile()", "import java.nio.file.Files as F\nF.size(p)", "Paths.get('world')"})
     void deniedScripts(String code) {
         assertNotNull(DenyList.script(code), code);
     }
@@ -81,7 +84,7 @@ class DenyListTest {
             "list.collect { it * 2 }",
             // E2.9: read from the parse, so words that only name a call are not refused.
             "// never Thread.sleep(5) here\n1", "gm.command('say do not getChunk(0,0)')", "def note = 'System.exit(0)'; note",
-            "/* new Thread() */ 2", "entity.sleep(pos)"})
+            "/* new Thread() */ 2", "entity.sleep(pos)", "mob.navigation.createPath(pos, 1)", "gm.command('say Files are fine')"})
     void allowedScripts(String code) {
         assertNull(DenyList.script(code), code);
     }

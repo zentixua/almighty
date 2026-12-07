@@ -29,7 +29,7 @@ import java.util.Set;
 /**
  * The script accident guard (plan 4.11, E2.9) on the Groovy AST rather than the source text: calls known to crash or
  * freeze the server (chunk tickets, synchronous chunk loads, threads and deferred tasks handed to the game, event-bus
- * listeners, sleeping, JVM exit and processes) are read from the parse, so a comment or a string that names them is
+ * listeners, sleeping, file IO, JVM exit and processes) are read from the parse, so a comment or a string that names them is
  * not refused and a call is not hidden by spacing. Groovy's own {@code SecureASTCustomizer} checks receivers by
  * resolved class only, which a dynamic script rarely has (most receivers are untyped variables); this visitor matches
  * the names the parse gives at conversion, as the regexes did, which is what an accident guard needs (not security: a
@@ -43,18 +43,29 @@ public final class ScriptGuard extends CompilationCustomizer {
     static final String BUS = "no event bus listeners from a script: react to events with rule.add";
     static final String SLEEP = "sleeping on the server thread freezes the game: wait between calls, and use every in a rule";
     static final String EXIT = "no JVM exit or processes from the game";
+    /**
+     * 06.12 session B2: region and NBT file reads held the server thread 13-27 s against a 10 s cap, since the deadline
+     * cannot stop a Java call; the world froze for everyone.
+     */
+    static final String IO = "file reads and writes on the server thread freeze the game past any deadline: read the world with view"
+            + " or blocks, files with the file tool, and do long work as a job or a rule";
 
     /** Names that are refused wherever the parse names them (a class, a static member). */
-    private static final Map<String, String> NAMES = Map.of(
-            "TicketType", TICKETS, "Executors", THREADS, "CompletableFuture", THREADS, "ProcessBuilder", EXIT, "EVENT_BUS", BUS);
+    private static final Map<String, String> NAMES = Map.ofEntries(
+            Map.entry("TicketType", TICKETS), Map.entry("Executors", THREADS), Map.entry("CompletableFuture", THREADS),
+            Map.entry("ProcessBuilder", EXIT), Map.entry("EVENT_BUS", BUS),
+            Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", IO),
+            Map.entry("RegionFileStorage", IO), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
+            Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO));
     /** Methods refused whatever they are called on. */
     private static final Map<String, String> METHODS = Map.ofEntries(
             Map.entry("addRegionTicket", TICKETS), Map.entry("addTicket", TICKETS), Map.entry("forceChunk", TICKETS),
             Map.entry("setChunkForced", TICKETS), Map.entry("getChunk", CHUNK), Map.entry("getChunkAt", CHUNK),
-            Map.entry("addListener", BUS));
+            Map.entry("addListener", BUS), Map.entry("toFile", IO), Map.entry("readCompressed", IO), Map.entry("writeCompressed", IO),
+            Map.entry("newInputStream", IO), Map.entry("newBufferedReader", IO), Map.entry("readAllLines", IO));
     /** Methods refused on an explicit receiver (a task handed to an executor, a bus registration). */
     private static final Map<String, String> ON_RECEIVER = Map.of("execute", THREADS, "submit", THREADS, "schedule", THREADS, "register", BUS);
-    private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder");
+    private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder", "File");
 
     public ScriptGuard() {
         super(CompilePhase.CONVERSION);
@@ -182,7 +193,8 @@ public final class ScriptGuard extends CompilationCustomizer {
         @Override
         public void visitConstructorCallExpression(ConstructorCallExpression call) {
             String type = call.getType().getNameWithoutPackage();
-            if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? EXIT : THREADS, call);
+            if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? EXIT : type.equals("File") ? IO : THREADS, call);
+            else if (NAMES.containsKey(type)) deny(NAMES.get(type), call);
             super.visitConstructorCallExpression(call);
         }
 

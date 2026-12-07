@@ -175,6 +175,22 @@ public final class Dispatch {
         this.binder = b;
     }
 
+    /**
+     * Where a call carrying {@code scope} acts: the parameter resolved in the caller's own tree (made on first use,
+     * refused when stopped and the call has effects, 400 in another principal's tree). Game 07.12: a mind's subagents
+     * share its token, so where each acts travels with the call, as {@code for} does.
+     */
+    @FunctionalInterface
+    public interface Scoper {
+        String scope(Caller caller, String method, JsonObject params, String given) throws RpcException;
+    }
+
+    private volatile Scoper scoper = (c, m, p, s) -> null;
+
+    public void scoper(Scoper s) {
+        this.scoper = s;
+    }
+
     /** Whom a mind's call acts as, in words ({@code Ann (member)}), said in its result as {@code as} (P1); null: not said. */
     @FunctionalInterface
     public interface As {
@@ -317,6 +333,7 @@ public final class Dispatch {
         JsonObject given = params == null ? new JsonObject() : params;
         JsonObject bound;
         try {
+            agentCaller = scoped(agentCaller, name, given);
             bound = binder.bind(agentCaller, name, given);
         } catch (RpcException e) {
             // A refused for is a refusal like any other: audited.
@@ -370,6 +387,20 @@ public final class Dispatch {
             marked.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
             return marked;
         });
+    }
+
+    /**
+     * The caller acting in the call's {@code scope}, when it carries one. The parameter stays in the call, so a call run
+     * again after a confirmation acts in the same scope.
+     */
+    private Caller scoped(Caller caller, String name, JsonObject params) throws RpcException {
+        JsonElement s = params.get("scope");
+        if (s == null || s.isJsonNull()) return caller;
+        if (!(s instanceof com.google.gson.JsonPrimitive p) || !p.isString()) {
+            throw RpcException.badRequest("scope: the path of the scope this call acts in (set by a mind's host for its subagents)");
+        }
+        String path = scoper.scope(caller, name, params, p.getAsString());
+        return path == null ? caller : caller.withScope(path);
     }
 
     private void tell(Caller caller, String name, JsonObject p, String text, JsonElement result, Throwable error, long start, long change) {

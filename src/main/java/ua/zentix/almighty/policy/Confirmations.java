@@ -126,6 +126,7 @@ public final class Confirmations {
             this.requesterName = requesterName;
             this.shown = params.deepCopy();
             this.shown.remove("for");
+            this.shown.remove("scope");
             this.shown.remove(Summary.PARAM);
             this.expires = expires;
         }
@@ -438,7 +439,15 @@ public final class Confirmations {
         RUNNING.set(p);
         try {
             Caller as = console ? Caller.INTERNAL : p.caller.withRequester(null);
-            return dispatch.invoke(as, p.method, params).whenComplete((v, e) -> ended(p, v, e));
+            JsonObject run = params;
+            if (console && p.caller.scope() != null) {
+                // The console runs it in-process, outside the asking principal's tree: where it acts goes on the
+                // caller (resolved when it was asked), not as a parameter the console's own tree would refuse.
+                as = as.withScope(p.caller.scope());
+                run = params.deepCopy();
+                run.remove("scope");
+            }
+            return dispatch.invoke(as, p.method, run).whenComplete((v, e) -> ended(p, v, e));
         } catch (RpcException e) {
             ended(p, null, e);
             return CompletableFuture.failedFuture(e);

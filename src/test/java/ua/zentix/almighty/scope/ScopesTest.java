@@ -325,4 +325,70 @@ class ScopesTest {
         o.addProperty("time", time);
         return o;
     }
+
+    /**
+     * Game 07.12: a call carrying its own scope (a mind's subagent, set by its host) acts there, made on first use as an
+     * implicit child that is nobody's current scope; two workers of one mind act in two scopes, and neither moves the
+     * mind's current scope, not even by opening one. A stopped one refuses calls with effects; another principal's tree is
+     * 400; a call for a person still lands in their for- child.
+     */
+    @Test
+    void aCallsOwnScopeIsWhereItActs() throws RpcException {
+        Scopes s = scopes();
+        s.names(u -> "Alex");
+        Caller m = GM.withMind("companion-alex");
+        s.open(m, "mind:companion-alex/game", null, null);
+        String a = s.callScope(m, "mind:companion-alex/game/worker-aaaaaaaa", true);
+        String b = s.callScope(m, "game/worker-bbbbbbbb", true);
+        assertEquals("mind:companion-alex/game/worker-aaaaaaaa", a);
+        assertEquals("mind:companion-alex/game/worker-bbbbbbbb", b, "a relative path resolves below the root");
+        assertEquals(a, s.acting(m.withScope(a)));
+        assertEquals(b, s.acting(m.withScope(b)));
+        assertEquals("mind:companion-alex/game", s.acting(m), "the mind's own calls act in its current scope");
+        s.open(m.withScope(a), "mind:companion-alex/game/worker-aaaaaaaa/wave", null, null);
+        s.use(m.withScope(a), "mind:companion-alex/game/worker-aaaaaaaa");
+        assertEquals("mind:companion-alex/game", s.current(m), "a worker's open and use do not move the mind's current scope");
+        // for a person: the for- child of the call's own scope
+        assertEquals(a + "/for-Alex", s.acting(m.withScope(a).withRequester(UUID.randomUUID())));
+        // another principal's tree
+        RpcException other = assertThrows(RpcException.class, () -> s.callScope(m, "agent:other/x", true));
+        assertEquals(400, other.status());
+        // stopped: refused for effects, a read still reads
+        s.stop(b, null, "mind:companion-alex", false);
+        RpcException stopped = assertThrows(RpcException.class, () -> s.callScope(m, b, true));
+        assertEquals(409, stopped.status());
+        assertEquals(b, s.callScope(m, b, false), "a read in a stopped scope reads");
+        assertEquals(a, s.callScope(m, a, true), "the other worker's scope goes on");
+    }
+
+    /** An implicit scope that is idle, empty, a leaf and nobody's current is pruned; a used one or one with a child stays. */
+    @Test
+    void anIdleImplicitLeafIsPruned() throws RpcException {
+        long[] now = {1000L};
+        Scopes s = new Scopes(null, () -> now[0]);
+        Fake rules = new Fake();
+        s.hold(Scopes.Kind.RULE, rules);
+        Caller m = GM.withMind("judge");
+        assertEquals("mind:judge/peek", s.callScope(m, "peek", false));
+        assertFalse(s.exists("mind:judge/peek"), "a read makes no scope");
+        s.callScope(m, "w1", true);
+        rules.live.put("waves", "mind:judge/w1");
+        s.callScope(m, "w2/inner", true);
+        now[0] += Scopes.IDLE_MS + 1;
+        s.callScope(m, "w3", true);
+        assertTrue(s.prune(), "an idle implicit leaf goes");
+        assertTrue(s.prune(), "and the next");
+        assertFalse(s.exists("mind:judge/w1") || s.exists("mind:judge/w2/inner"), "both idle leaves went first");
+        assertTrue(s.exists("mind:judge/w2") && s.exists("mind:judge/w3"), "a parent waits for its leaf to go, a used one stays");
+        s.open(m, "mind:judge/kept", null, null);
+        now[0] += Scopes.IDLE_MS + 1;
+        s.use(m, "mind:judge/w3");
+        assertTrue(s.prune(), "w2 is a leaf now");
+        assertFalse(s.prune(), "w3 is the current scope and kept was opened by hand: neither goes");
+        assertTrue(s.exists("mind:judge/kept") && s.exists("mind:judge/w3"));
+        // w1 was pruned while its rule lives on (idle by its clock): it still stops by name, rule and all.
+        s.stop("mind:judge/w1", null, "mind:judge", false);
+        assertTrue(rules.live.isEmpty(), "the pruned scope's rule stopped with it");
+        assertEquals(404, assertThrows(RpcException.class, () -> s.stop("mind:judge/nothing", null, "mind:judge", false)).status());
+    }
 }

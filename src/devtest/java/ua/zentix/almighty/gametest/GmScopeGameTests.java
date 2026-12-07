@@ -88,6 +88,12 @@ public final class GmScopeGameTests {
         return null;
     }
 
+    /** One gold block at (x, 2, 2), built in the given scope. */
+    private static String setBlock(GameTestHelper h, int x, String scope) {
+        return String.format(java.util.Locale.ROOT, "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"wait\":0,\"scope\":\"%s\"}",
+                at(h, x, 2, 2), scope);
+    }
+
     /** A 32×8×32 fill (8192 positions): it runs over several ticks. */
     private static String fill(GameTestHelper h, int x, int z, String extra) {
         return String.format(java.util.Locale.ROOT, "{\"ops\":[{\"op\":\"fill\",\"from\":%s,\"to\":%s,\"block\":\"minecraft:stone\"}],\"wait\":0%s}",
@@ -170,6 +176,73 @@ public final class GmScopeGameTests {
                     }
                     check(cause instanceof RpcException r && r.status() == 409 && r.code().equals("stopped"), "refused as stopped: " + cause);
                     check(!h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "nothing placed");
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Game 07.12: a call's own {@code scope} (a mind's host sets it per subagent) is where it acts. Two concurrent builds
+     * in w/a and w/b each carry their own scope, a rule and a script job started in a join a, the script's own
+     * {@code gm.call}s act in a too, and the principal's current scope never moves. {@code scope stop} of a cancels a's
+     * build and removes a's rules in that tick while b's build runs on; a's later calls with effects are refused 409.
+     * In-process (scripts are the owner's here), with per-call scopes only, so the server-wide current scope of
+     * {@code agent:internal} is never touched. Not here: a confirmed call acting in its scope again (its stored
+     * parameters keep {@code scope}; Confirmations).
+     */
+    @GameTest(template = "floor", batch = "gm_scope_percall", timeoutTicks = 400)
+    public static void eachCallActsInItsOwnScope(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller w = Caller.INTERNAL;
+        String a = "agent:internal/scope-w/a", b = "agent:internal/scope-w/b";
+        String before = gm.scopes().current(w);
+        String ruleA = "scope-w-rule-a", ruleScript = "scope-w-script";
+        AtomicReference<Job> script = new AtomicReference<>();
+        Job[] builds = new Job[2];
+        Runnable cleanUp = () -> {
+            for (String name : List.of(ruleA, ruleScript)) if (rule(gm, name) != null) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
+            for (Job j : builds) if (j != null && !j.state().finished()) GmGameTests.call(h, "cancel", params("{\"id\":%d}", j.id()));
+        };
+        try {
+            loadNow(h, 0, 0, 4, 4);
+            now(as(gm, w, "rule.add", "{\"on\":\"tick:72000\",\"name\":\"%s\",\"then\":[" + Gt.EMIT + "],\"scope\":\"%s\"}", ruleA, a));
+            builds[1] = gm.jobs().get(now(as(gm, w, "build", setBlock(h, 3, b))).get("id").getAsLong());
+            check(b.equals(builds[1].scope()), "b's build acts in b: " + builds[1].describe());
+            JsonObject r = rule(gm, ruleA);
+            check(r != null && r.get("scope").getAsString().equals(a), "a's rule joined a: " + r);
+            long id = now(as(gm, w, "script", "{\"code\":\"gm.call('rule.add', [on: 'tick:72000', name: '%s', then: [[say: [[to: 'out/gm-test', text: 'fired']]]]])\",\"wait\":0,\"scope\":\"%s\"}",
+                    ruleScript, a)).get("id").getAsLong();
+            script.set(gm.jobs().get(id));
+            check(gm.scopes().current(w).equals(before), "per-call scopes never move the current scope");
+            JsonObject listed = now(as(gm, w, "scopes", "{\"scope\":\"%s\",\"name\":\"%s\"}", b, b));
+            check(b.equals(listed.get("current").getAsString()), "scopes reports the call's own scope: " + listed.get("current"));
+        } catch (RuntimeException e) {
+            cleanUp.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(script.get().state() == Job.State.DONE && rule(gm, ruleScript) != null,
+                        "the script ran: " + script.get().describe()))
+                .thenExecute(() -> {
+                    try {
+                        check(rule(gm, ruleScript).get("scope").getAsString().equals(a), "the script's own gm.call acted in a: " + rule(gm, ruleScript));
+                        // a is paused first, so its build is surely unfinished at the stop (no timing: a GameTest tick is not 50 ms).
+                        now(as(gm, w, "scope.pause", "{\"name\":\"%s\"}", a));
+                        builds[0] = gm.jobs().get(now(as(gm, w, "build", setBlock(h, 1, a))).get("id").getAsLong());
+                        check(a.equals(builds[0].scope()), "a's build acts in a: " + builds[0].describe());
+                        check(!builds[0].state().finished(), "a's paused build waits: " + builds[0].describe());
+                        now(as(gm, w, "scope.stop", "{\"name\":\"%s\"}", a));
+                        check(builds[0].state() == Job.State.CANCELLED, "a's build is cancelled in the stop's tick: " + builds[0].describe());
+                        check(rule(gm, ruleA) == null && rule(gm, ruleScript) == null, "a's rules are gone");
+                        check(builds[1].state() != Job.State.CANCELLED, "b's build is not touched: " + builds[1].describe());
+                        try {
+                            gm.dispatch().invoke(w, "build", params(fill(h, 8, 8, ",\"scope\":\"" + a + "\"")));
+                            throw new GameTestAssertException("a call with effects in the stopped scope ran");
+                        } catch (RpcException e) {
+                            check(e.status() == 409 && e.code().equals("stopped"), "refused as stopped: " + e.getMessage());
+                        }
+                    } finally {
+                        cleanUp.run();
+                    }
                 })
                 .thenSucceed();
     }

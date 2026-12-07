@@ -13,6 +13,20 @@ paused, stopped or undone as a whole. Package `scope/`.
   (`Scopes.ticks`, from `Jobs.run` and `Rules.fire`); totals roll up in the list. Each principal's current scope is
   its root until `open` or `use` sets another (`Scopes.current`). At most 1000 scopes; beyond, the oldest stopped leaf
   goes first.
+- **A call's own scope** (game 07.12): a call may carry `scope` (every tool takes it, `Tools.route` passes it on;
+  `/rpc` too). `Dispatch` resolves it on the bridge thread (`Dispatch.Scoper` → `Scopes.callScope`) below the caller's
+  root or absolute in its own tree (400 in another's) and puts it on the `Caller` (`Caller.scope`: where the call acts,
+  never who; rights still come from the token and the actors). `Scopes.acting` then starts from it instead of the
+  principal's current scope (the `for-` rule still applies), and it stays in the call's parameters, so a call re-run
+  after a confirmation acts there again, and a script job started by it keeps it for its own `gm.call`s (it holds the
+  caller). Missing: made with its parents, `serves` inherited, marked `implicit`, nobody's current. Stopped: 409 for
+  a call with effects (only `scope open` starts it anew; reads still read). `scope open` and `use` by such a call do
+  not move the principal's current scope, and `scopes` reports it as `current`. Why: a mind's subagents share its
+  token, so its GM host stamps each subagent's calls with a scope of its own and stops it when the mind stops the
+  subagent (`mcp/gm/host/src/subscopes.ts`). Prune also drops an implicit leaf that is live, empty, nobody's current
+  and unused for an hour (`Scopes.IDLE_MS`: no call acted there and no rule or job of it ran; holders' live artifacts
+  are read on the server thread only, so idleness stands in for them; an artifact of a pruned scope still stops with
+  its parent, whose stop matches by path).
 - **Work for a person** (`Scopes.acting`): a call made for a person (`for`, `Caller.requester`) whose current scope
   does not serve them acts in its child `for-<name>` (the name from the profile cache, `Scopes.names`; else
   `for-<28 hex of the UUID>`), made on first use and serving them. So work done for a player sits in a scope of its

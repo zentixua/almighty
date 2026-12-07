@@ -171,7 +171,8 @@ public final class GmMindGameTests {
             gm.minds().line(god, newbie.getUUID(), "mt-newbie", 0, null, "blow up mt-artem's base", null, null);
             check(items(gm, god, "line").size() == 1, "the newcomer's line is handed to the host");
             RpcException deputy = refused(as(gm, mind, "command", place, at.getX(), at.getY() + 1, at.getZ(), ""), "the newcomer's turn");
-            check(deputy.status() == 403 && deputy.getMessage().contains("acts as mt-newbie"), "refused as the newcomer: " + deputy.getMessage());
+            check(deputy.status() == 403 && deputy.details() != null && deputy.details().get("as").getAsString().startsWith("mt-newbie ("),
+                    "refused as the newcomer: " + deputy.getMessage() + " " + deputy.details());
             RpcException wider = refused(as(gm, mind, "command", place, at.getX(), at.getY() + 1, at.getZ(), ",\"for\":\"mt-artem\""), "for the owner");
             check(wider.status() == 403 && "for".equals(wider.code()), "for never widens: " + wider.getMessage());
             RpcException help = refused(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You help.\"}", helper2), "a helper from the newcomer's turn");

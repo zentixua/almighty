@@ -78,8 +78,18 @@ public final class Dispatch {
 
     private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit", "ask_limit", "jobs", "rate");
 
-    private Throwable explained(Caller caller, Throwable error) {
+    private Throwable explained(Caller caller, JsonObject params, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
+        // A mind's refusal says whom the call acted as (P1), as its results do: whichever layer refused it.
+        if (cause instanceof RpcException r && r.status() == 403 && caller.mind() != null
+                && (r.details() == null || !r.details().has("as"))) {
+            try {
+                String who = as.of(caller, params);
+                if (who != null) r.detail("as", who);
+            } catch (RuntimeException ignored) {
+                // Saying whom never changes the outcome.
+            }
+        }
         if (cause instanceof RpcException r && (r.status() == 403 && "policy".equals(r.code()) || ownerDefault(r))) {
             try {
                 explain.accept(caller, r);
@@ -326,13 +336,13 @@ public final class Dispatch {
         try {
             out = as(caller, () -> token == null ? run(caller, name, p, key) : a.within(token, () -> run(caller, name, p, key)));
         } catch (RpcException | RuntimeException e) {
-            explained(caller, e);
+            explained(caller, p, e);
             if (token != null) a.end(token);
             tell(caller, name, shown, text, null, e, start, change);
             throw e;
         }
         out = out.whenComplete((v, e) -> {
-            if (e != null) explained(caller, e);
+            if (e != null) explained(caller, p, e);
         });
         if (caller.mind() != null) {
             // Said in the result (P1): the mind sees whose rights the call ran with, as the server worked it out. A

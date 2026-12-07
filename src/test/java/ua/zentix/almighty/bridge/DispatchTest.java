@@ -160,6 +160,8 @@ class DispatchTest {
         Dispatch d = new Dispatch(Map.of("echo", a -> {
             seen.set(a.caller());
             return CompletableFuture.completedFuture(new JsonObject());
+        }, "deny", a -> {
+            throw new RpcException(403, "policy", "Not allowed: guest may not blocks");
         }), List.of(), (m, p) -> false, () -> 0L);
         d.requester((caller, params) -> caller.mind() != null ? ann : null);
         d.as((caller, params) -> caller.mind() != null ? "Ann (member)" : null);
@@ -167,6 +169,8 @@ class DispatchTest {
         JsonObject out = d.invoke(judge, "echo", new JsonObject()).get().getAsJsonObject();
         assertEquals("Ann (member)", out.get("as").getAsString());
         assertEquals(ann, seen.get().requester(), "the person's rights, with no for");
+        RpcException refused = assertThrows(RpcException.class, () -> d.invoke(judge, "deny", new JsonObject()));
+        assertEquals("Ann (member)", refused.details().get("as").getAsString(), "a refusal says whom too, whichever layer refused");
         Caller gm = new Caller(agents.get("gm"), "127.0.0.1");
         JsonObject plain = d.invoke(gm, "echo", new JsonObject()).get().getAsJsonObject();
         assertFalse(plain.has("as"), "an agent's call without a ticket names nobody");

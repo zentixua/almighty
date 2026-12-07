@@ -69,7 +69,7 @@ public final class Tools {
      */
     public static final String FOR = "A mind need not pass it: the server knows whose words your turn carries and every call acts "
             + "with that person's rights (the weakest, when several people's lines are in your work), whoever you serve or for "
-            + "however long; the result says as whom (as). Naming a person only narrows, to one of them no stronger. An agent that "
+            + "however long; the result, or the refusal, says as whom (as). Naming a person only narrows, to one of them no stronger. An agent that "
             + "is not a mind passes the ticket of the person's line instead, and without it runs with its own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */

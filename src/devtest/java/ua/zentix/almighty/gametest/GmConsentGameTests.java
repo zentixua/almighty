@@ -254,7 +254,7 @@ public final class GmConsentGameTests {
         JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", params("{\"wait\":0}"))).getAsJsonObject();
         for (JsonElement e : r.getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();
-            if (o.has("delivery") && o.get("mind").getAsString().equals(mind)) {
+            if (o.has("delivery") && o.has("mind") && o.get("mind").getAsString().equals(mind)) {
                 GmGameTests.now(as(gm, GM, "host.ack", params("{\"mind\":\"%s\",\"delivery\":\"%s\"}", mind, o.get("delivery").getAsString())));
             }
         }
@@ -297,6 +297,7 @@ public final class GmConsentGameTests {
             String claimB = "{\"on\":\"player/jn_b\",\"name\":\"jn-b\",\"claim\":true,\"priority\":10,\"for\":\"jn_boss\",\"then\":[{\"deliver\":\"mind/" + host + "\"}]}";
 
             // The builder starts the game: their own companion owns it and acts for them.
+            try { // DEBUG
             say(gm, boss, "start a game, I host it");
             check(received(gm, host).size() == 1, "the builder's line reached their companion: " + received(gm, host));
 
@@ -369,6 +370,7 @@ public final class GmConsentGameTests {
             say(gm, b, "the game ended?");
             check(received(gm, host).size() == 6, "the game hears nothing more");
             check(gm.minds().isLive(companionB) && received(gm, companionB).size() == 2, "jn_b's companion took the line: " + received(gm, companionB));
+            } catch (NullPointerException npe) { npe.printStackTrace(); throw npe; } // DEBUG
         } finally {
             for (String r : List.of("jn-a", "jn-b")) {
                 try {

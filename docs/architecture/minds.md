@@ -48,7 +48,8 @@ One rule (P1, the 06.12 review): every call of a mind is checked, when it happen
   to a person, then the newest). `for: "<name>"` only narrows: it must name one of them no stronger than the
   weakest, else 403 `for`; `for: null` changes nothing. A call re-run after a confirmation acts as whom it was asked
   for (`Confirmations.running`). A click on a button the mind sent runs with that click's ticket (`ChatActions`).
-- The result of every mind call names its principal: `as: "Ann (member)"` (`Dispatch.As`, `Gate.as`); `status`
+- The result of every mind call names its principal: `as: "Ann (member)"` (`Dispatch.As`, `Gate.as`), and so does
+  every 403 to a mind, whichever layer refused it (the error's `as` detail, `Dispatch.explained`); `status`
   shows it too. A refusal says `this call acts as Ann (member), whose words or request this turn carries` and who can
   allow it.
 - Residual risk, not prevented by code: a mind that read several people's lines may be steered by their words on a

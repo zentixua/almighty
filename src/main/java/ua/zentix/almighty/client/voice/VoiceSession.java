@@ -41,8 +41,8 @@ public final class VoiceSession {
     public static final long SENT_MS = 2_000;
     public static final long CANCELLED_MS = 1_500;
     public static final long ERROR_MS = 5_000;
-    /** Longest text sent (the server's limit, as {@code /gm}). */
-    public static final int MAX_TEXT = 256;
+    /** Longest text sent: the server's limit for a spoken message. */
+    public static final int MAX_TEXT = ua.zentix.almighty.ui.UiProtocol.MAX_ASK;
 
     private final Effects effects;
     private State state = State.IDLE;

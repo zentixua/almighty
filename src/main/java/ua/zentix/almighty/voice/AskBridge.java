@@ -8,7 +8,7 @@ import ua.zentix.almighty.ui.UiProtocol;
  * A spoken message (the client part's {@code ask}) goes the way of {@code /gm <text>}: the same inbox path (rights,
  * hourly limit, routing, ticket, away replies), the same {@code gm} feed event (still {@code via: "gm"}, the way it was addressed), marked {@code input: "voice"}. The text
  * is the player's own words, so it is untrusted as any {@code /gm} text, and at most {@value UiProtocol#MAX_ASK}
- * characters, the chat limit {@code /gm} has. Server thread.
+ * characters: a long recording arrives whole (a typed {@code /gm} line is held to 256 by the client's chat box). Server thread.
  */
 public final class AskBridge {
     public static final String VIA = "voice";

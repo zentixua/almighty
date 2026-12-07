@@ -100,20 +100,33 @@ public final class Effects {
 
     /** The lowest permission level at which every command parses whole (0: any), with the source's own entity and place. */
     public int levelNeeded(CommandSourceStack source, List<String> commands) {
-        var dispatcher = server.getCommands().getDispatcher();
         int max = 0;
+        for (int l : levelsNeeded(source, commands)) max = Math.max(max, l);
+        return max;
+    }
+
+    /**
+     * Each command's lowest permission level at which it parses whole, in the order of {@link #read} (the same lines
+     * skipped), so a refusal can name the command that needs more.
+     */
+    public List<Integer> levelsNeeded(CommandSourceStack source, List<String> commands) {
+        var dispatcher = server.getCommands().getDispatcher();
+        List<Integer> out = new ArrayList<>();
         for (String c : commands) {
             String line = ua.zentix.almighty.policy.FunctionLines.command(c);
             if (line == null) continue;
             String text = ua.zentix.almighty.policy.CommandWalk.unslash(line);
+            // A line that parses at no level (a typo) needs none here: it runs and fails as typed, as before.
+            int needed = 0;
             for (int l = 0; l <= 4; l++) {
                 if (CommandWalk.complete(dispatcher.parse(text, Mc.withLevel(source, l)))) {
-                    max = Math.max(max, l);
+                    needed = l;
                     break;
                 }
             }
+            out.add(needed);
         }
-        return max;
+        return out;
     }
 
     /**

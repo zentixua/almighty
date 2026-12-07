@@ -332,10 +332,13 @@ public final class EffectDecisions {
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
         var profile = gm.profile();
-        var allowance = allowance(profile, role, op, r.ceiling(), gm.effects().levelNeeded(source, commands), requester, r.agent());
+        var levels = gm.effects().levelsNeeded(source, commands);
+        int levelNeeded = 0;
+        for (int l : levels) levelNeeded = Math.max(levelNeeded, l);
+        var allowance = allowance(profile, role, op, r.ceiling(), levelNeeded, requester, r.agent());
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester,
                 requester == null || ua.zentix.almighty.policy.Identity.verified(requester), r.agent(), r.ceiling(), op), list, source);
-        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
+        var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance, levels);
         decidedAt = server.getTickCount();
         switch (d.outcome()) {
             case REFUSE -> {

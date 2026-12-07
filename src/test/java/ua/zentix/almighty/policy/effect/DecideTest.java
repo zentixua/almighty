@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -109,6 +110,37 @@ class DecideTest {
         Decide.Decision d = Decide.decide(List.of(effect("self.items"), effect("others.harm")), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 0));
         assertEquals(Decide.Outcome.REFUSE, d.outcome());
         assertEquals(Set.of("others.harm"), d.missing());
+    }
+
+    static Effect effect(String kind, String command) {
+        return new Effect(command, true, List.of(command.split(" ")[0]), kind.equals(Effect.MODS) ? null : "x", kind, Set.of(), EffectTable.Target.NONE, Map.of(), false,
+                "minecraft:overworld", List.of(), ContentLimits.Amounts.NONE, 0, 1, null);
+    }
+
+    /**
+     * 06.12 B4: a refusal of a call of several commands names the refused ones; a mod command that takes a batch to the
+     * player's own level is named with the way out (its own call), so it does not hide the commands that would run.
+     */
+    @Test
+    void aBatchRefusalNamesTheRefusedCommands() throws Exception {
+        Profiles.Profile p = template("survival-friends");
+        Decide.Decision kinds = Decide.decide(List.of(effect("self.items", "give @s apple"), effect("others.harm", "kill Bob")),
+                Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 0));
+        assertTrue(kinds.reason().contains("/kill Bob") && !kinds.reason().contains("/give"), kinds.reason());
+        List<Effect> batch = List.of(effect("self.state", "scoreboard players get #a war"), effect("self.state", "scoreboard players get #b war"),
+                effect(Effect.MODS, "incoming status"));
+        Decide.Decision level = Decide.decide(batch, Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2, 2));
+        assertEquals(Decide.LEVEL, level.layer());
+        assertTrue(level.reason().contains("/scoreboard players get #a war") && level.reason().contains("/incoming status runs at the player's own level")
+                && level.reason().contains("a call of its own"), level.reason());
+        // A command beyond the member's own power is not helped by splitting: no such advice.
+        Decide.Decision beyond = Decide.decide(List.of(effect("self.state", "gamerule x true"), effect(Effect.MODS, "incoming status")),
+                Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 3), List.of(3, 2));
+        assertTrue(beyond.reason().contains("/gamerule x true") && !beyond.reason().contains("a call of its own"), beyond.reason());
+        // Without the mod command the reads run at the member's level 2.
+        assertEquals(Decide.Outcome.RUN, Decide.decide(batch.subList(0, 2), Effects.allowance(p, Role.MEMBER, 0, Role.OWNER, 2), List.of(2, 2)).outcome());
+        // One command: the reason is as before, naming no command.
+        assertFalse(Decide.decide(List.of(effect("self.state", "gamerule x")), Effects.allowance(p, Role.MEMBER, 0, Role.ADMIN, 3), List.of(3)).reason().contains("/"));
     }
 
     /**

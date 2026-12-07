@@ -17,6 +17,6 @@ class ScriptBudgetTest {
         assertNull(Api.overBudget(1_040_000_000L, 1000), "a few ms over is the clock's grain");
         String over = Api.overBudget(26_900_000_000L, 10_000);
         assertNotNull(over);
-        assertTrue(over.contains("26900 ms against its 10000 ms cap") && over.contains("job"), over);
+        assertTrue(over.contains("26900 ms against its 10000 ms cap") && over.contains("job") && !over.contains("file"), over);
     }
 }

@@ -73,7 +73,9 @@ class DenyListTest {
             "import java.lang.Thread as T\nnew T({ }).start()",
             // 06.12 session B2: file IO on the server thread runs past any deadline (region and NBT reads froze the world 27 s).
             "NbtIo.readCompressed(path, acc)", "def f = new File('x'); f.text", "Files.readAllBytes(p)", "java.nio.file.Files.list(dir)",
-            "new RegionFile(a, b, c, true)", "path.toFile()", "import java.nio.file.Files as F\nF.size(p)", "Paths.get('world')"})
+            "new RegionFile(a, b, c, true)", "path.toFile()", "import java.nio.file.Files as F\nF.size(p)", "Paths.get('world')",
+            "server.getWorldPath(LevelResource.ROOT).resolve('region/r.0.0.mca').bytes", "p.eachLine { println it }",
+            "import java.io.File as F\nnew F('x').text"})
     void deniedScripts(String code) {
         assertNotNull(DenyList.script(code), code);
     }

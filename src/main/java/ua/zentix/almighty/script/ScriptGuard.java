@@ -56,13 +56,18 @@ public final class ScriptGuard extends CompilationCustomizer {
             Map.entry("ProcessBuilder", EXIT), Map.entry("EVENT_BUS", BUS),
             Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", IO),
             Map.entry("RegionFileStorage", IO), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
-            Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO));
+            Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO),
+            Map.entry("File", IO));
     /** Methods refused whatever they are called on. */
     private static final Map<String, String> METHODS = Map.ofEntries(
             Map.entry("addRegionTicket", TICKETS), Map.entry("addTicket", TICKETS), Map.entry("forceChunk", TICKETS),
             Map.entry("setChunkForced", TICKETS), Map.entry("getChunk", CHUNK), Map.entry("getChunkAt", CHUNK),
             Map.entry("addListener", BUS), Map.entry("toFile", IO), Map.entry("readCompressed", IO), Map.entry("writeCompressed", IO),
-            Map.entry("newInputStream", IO), Map.entry("newBufferedReader", IO), Map.entry("readAllLines", IO));
+            Map.entry("newInputStream", IO), Map.entry("newBufferedReader", IO), Map.entry("readAllLines", IO),
+            // Groovy's own shortcuts on a Path or File (the world folder from getWorldPath): the usual way a script reads one.
+            Map.entry("getWorldPath", IO), Map.entry("readLines", IO), Map.entry("eachLine", IO), Map.entry("eachFile", IO),
+            Map.entry("eachFileRecurse", IO), Map.entry("withReader", IO), Map.entry("withInputStream", IO), Map.entry("newReader", IO),
+            Map.entry("readBytes", IO));
     /** Methods refused on an explicit receiver (a task handed to an executor, a bus registration). */
     private static final Map<String, String> ON_RECEIVER = Map.of("execute", THREADS, "submit", THREADS, "schedule", THREADS, "register", BUS);
     private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder", "File");

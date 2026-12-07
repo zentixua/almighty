@@ -548,9 +548,8 @@ public final class Api {
     static String overBudget(long nanos, long capMs) {
         long ms = Math.round(nanos / 1e6);
         if (ms <= capMs + 50) return null;
-        return "held the server thread " + ms + " ms against its " + capMs + " ms cap: the deadline cannot stop a Java call the"
-                + " script made (game code, a file read), so the whole server froze meanwhile. Read the world with view or blocks,"
-                + " files with the file tool, and split long work into a job or a rule";
+        return "held the server thread " + ms + " ms against its " + capMs + " ms cap: the deadline cannot stop a Java call or"
+                + " command the script made, so the whole server waited meanwhile. Split long work into a job or a rule";
     }
 
     /** Whether this call may read the audit (node audit); in-process calls may. */

@@ -78,7 +78,7 @@ p50 1.8–2.0 s, the server's tick p50 6–8 ms.
 
 ## Budget
 
-Measured cost with Opus 5.5 at low effort and Sonnet 5.5 helpers: about **$4 for 10 players talking for 20 minutes**,
+Measured cost with Opus 5.5 at low effort and Sonnet 5.5 helpers (helpers now default to Opus, which costs more): about **$4 for 10 players talking for 20 minutes**,
 i.e. about **$1.20 per hour of a player actively talking**. Quiet players and an empty server cost nothing.
 
 `budget_usd_per_hour` (US dollars over the last hour, `0` = none) caps the spend of every mind together: once
@@ -89,6 +89,6 @@ for now; their lines wait and go in once the last hour's spend is below the cap.
 
 A mind's model comes from the server (`mind open {model}`; the owner's default route for companions), mapped by
 `[models]` in `host.toml` (Opus, Sonnet or Haiku 5.5); `default_model` (Opus) and `effort` (low) apply where the
-server names none. Long work goes to a background `worker` helper (Sonnet), so the conversation stays free to answer.
+server names none. Long work goes to a background `worker` helper (Opus at medium effort), so the conversation stays free to answer.
 
 All settings: [the host's README](../../mcp/gm/host/README.md).

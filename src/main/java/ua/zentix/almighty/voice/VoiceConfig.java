@@ -23,9 +23,9 @@ public final class VoiceConfig {
         ENABLED = b.bool("enabled", true, "Voice to the game master for players whose client has Almighty installed (optional client part).",
                 "Needs the owner's speech-to-text key: /almighty voice key elevenlabs <key> in the console, or config/almighty/voice.key.",
                 "Without a key, voice is off. Players need the permission almighty.voice (default: member).");
-        PLAYER_MINUTES_PER_HOUR = b.integer("player_minutes_per_hour", 10, 0, 600,
+        PLAYER_MINUTES_PER_HOUR = b.integer("player_minutes_per_hour", 60, 0, 600,
                 "Minutes of speech each player may send in any hour. Each utterance reserves up to 60 seconds until the client reports its length.");
-        SERVER_MINUTES_PER_DAY = b.integer("server_minutes_per_day", 120, 0, 14400,
+        SERVER_MINUTES_PER_DAY = b.integer("server_minutes_per_day", 600, 0, 14400,
                 "Minutes of speech the whole server may send in any 24 hours (the provider bills the owner per hour of audio).");
         MODEL = b.string("model", ScribeModels.AUTO, "ElevenLabs realtime speech-to-text model. auto: the newest known to this release ("
                 + ScribeModels.NEWEST_KNOWN + "), or a newer realtime Scribe model if ElevenLabs ever lists one; or a model id to pin it.");

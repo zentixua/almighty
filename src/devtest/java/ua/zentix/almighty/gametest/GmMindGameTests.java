@@ -386,7 +386,11 @@ public final class GmMindGameTests {
      * C4 with confirmations: a mind's call for a person that the person must confirm first ({@code [safety]
      * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to. WP7 (the
      * {@code command} tool's promise "the outcome arrives as a note on your inbox mind/<you>"): when the question ends,
-     * the mind's inbox gets a note with the outcome, so the mind never polls {@code pending}.
+     * the mind's inbox gets a note with the outcome, so the mind never polls {@code pending}. Game 07.12 (D): once that
+     * note is handed to the host, the mind's next call acts as Alex once, not "Alex with Alex" (one person is one
+     * actor, {@code Gate.Actor} equality on the person). Here the note and the line label Alex alike; the case of two
+     * different labels for one person ("the owner" beside a name) is pinned by
+     * {@code MindsTest.onePersonIsOneActorWhateverTheName}, since no GameTest path labels one person two ways.
      */
     @GameTest(template = "floor", batch = "gm_mind_confirm", timeoutTicks = 100)
     public static void aConfirmedCallOfAMindRuns(GameTestHelper h) throws Exception {
@@ -400,11 +404,17 @@ public final class GmMindGameTests {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[safety]\nconfirm_first = [\"blocks\"]\n");
             GmDecideGameTests.ticket(h, gm, alex, "a gold block here");
             check(gm.minds().isLive(name), "the line opened Alex's companion");
+            // The host takes the line; the turn that answers it ends after the ask, so the outcome note later starts
+            // new work on an idle mind (where the mind's actors are worked out afresh).
+            List<JsonObject> handed = items(gm, name, "line");
+            check(handed.size() == 1, "the line is handed to the host: " + handed);
             RpcException asked = refused(as(gm, GM.withMind(name), "command", "{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"for\":\"mt-confirm\"}",
                     at.getX(), at.getY(), at.getZ()), "asked first");
             check(asked.status() == 202, "confirm_first asks Alex: " + asked.status() + " " + asked.getMessage());
             ua.zentix.almighty.policy.Confirmations.Pending p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
             check(gm.decisions().decide(p.nonce(), alex, true).decided(), "Alex allows it");
+            GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, handed.getFirst().get("delivery").getAsString()));
+            GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", name));
         } catch (Exception | AssertionError e) {
             GmDecideGameTests.restore(h, gm, before);
             close(gm, name);
@@ -418,12 +428,26 @@ public final class GmMindGameTests {
                             && e.has("confirmation") && "done".equals(e.getAsJsonObject("confirmation").get("state").getAsString()));
                     if (!noted) throw new GameTestAssertException("the mind's inbox has the outcome note: " + gm.streams().stream("mind/" + name, from));
                 })
+
                 .thenExecute(() -> {
-                    GmDecideGameTests.restore(h, gm, before);
-                    close(gm, name);
-                    h.getLevel().getServer().getPlayerList().remove(alex);
+                    try {
+                        // The outcome note, handed to the idle mind, starts its next work: as Alex once. (The re-run's own
+                        // result is the command's list, which carries no `as`: Dispatch labels object results only.)
+                        List<JsonObject> notes = items(gm, name, "note");
+                        check(notes.size() == 1, "the outcome note is handed to the host alone: " + notes);
+                        String who = GmGameTests.now(as(gm, GM.withMind(name), "status", "{}")).getAsJsonObject().get("as").getAsString();
+                        check(once(who, "mt-confirm"), "after the confirmed run the mind acts as Alex once: " + who);
+                    } finally {
+                        GmDecideGameTests.restore(h, gm, before);
+                        close(gm, name);
+                        h.getLevel().getServer().getPlayerList().remove(alex);
+                    }
                 })
                 .thenSucceed();
+    }
+
+    private static boolean once(String text, String name) {
+        return text.contains(name) && text.indexOf(name) == text.lastIndexOf(name);
     }
 
     private static List<String> powers(JsonObject mind) {

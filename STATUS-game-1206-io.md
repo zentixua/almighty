@@ -11,3 +11,37 @@ Updated 2026-12-07.
 
 ## Log
 - started; reading code
+- P3 quiet window coded (mod + host), unit and host tests green; P5 draft written
+
+## P5: issue draft for zentixua/incoming (the lead files it)
+
+```markdown
+### Nuke cleanup: most outer damage of a 300 kt detonation is unfinished when `incoming clear` runs
+
+**Seen in:** the 06.12.2026 Open Skies game session (Almighty game master driving Incoming through its commands).
+
+**What happened.** The game master detonated 300 kt nukes (`incoming.nuke`). The destruction near ground zero
+completed, but most of the outer damage rings (the blast and fire zones farther out) were still unfinished when
+`incoming clear` was run afterwards. `clear` ended the detonation's pending work, so the outer area stayed
+half-done: the crater and inner ring finished, the outer rings partly or not applied.
+
+**Expected.** One of:
+1. a detonation's damage completes in full (bounded per tick) unless it is explicitly cancelled, and `incoming clear`
+   says what it cancels (e.g. "3 detonations had N of M chunks left; cancelled"); or
+2. `incoming status` reports per-detonation progress (chunks done / total, rings pending), so a caller can wait for
+   it before `clear`; or both.
+
+**Why it matters.** An automated caller (an AI game master, a datapack, a script) cannot tell a finished detonation
+from one still working, so it clears too early. With a progress readout or a completion event it can wait; with a
+`clear` that reports what it cut, the operator at least knows the result is partial.
+
+**Notes for reproduction.**
+- Large yields reach far beyond the loaded area; outer rings wait on chunk loading (Incoming's `StopDrain` path).
+  Run `/incoming nuke` with a 300 kt yield on a dedicated server with players near ground zero only, then
+  `incoming clear` after the inner crater finishes; the outer rings stay unfinished.
+- Worth checking whether outer rings stall on chunks nobody holds a ticket for (then they never finish without
+  players nearby), separately from `clear` cutting them.
+
+**Asks.** (a) progress per detonation in `incoming status` (machine-readable), (b) `clear` reports what it cancelled,
+(c) optionally an event when a detonation finishes, so callers can react instead of polling.
+```

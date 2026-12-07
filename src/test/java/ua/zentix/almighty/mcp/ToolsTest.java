@@ -137,6 +137,25 @@ class ToolsTest {
         }
     }
 
+    /**
+     * Game 07.12: every tool, read-only ones too, takes {@code scope} (set by a mind's host for its subagents) and passes
+     * it to the bridge call, where Dispatch resolves it; a scope that is not a path string is refused here.
+     */
+    @Test
+    void everyToolTakesTheCallsScope() throws Tools.ToolError {
+        for (Profile profile : Profile.values()) {
+            for (var e : Tools.list(profile)) {
+                JsonObject t = e.getAsJsonObject();
+                assertTrue(t.getAsJsonObject("inputSchema").getAsJsonObject("properties").has("scope"), profile + " " + t.get("name"));
+            }
+        }
+        call("command", "{\"commands\":[\"time set day\"],\"scope\":\"mind:judge/worker-ac857e89\"}", "command",
+                "{\"commands\":[\"time set day\"],\"scope\":\"mind:judge/worker-ac857e89\"}");
+        call("status", "{\"scope\":\"worker-ac857e89\"}", "status", "{\"scope\":\"worker-ac857e89\"}");
+        call("scope", "{\"action\":\"list\",\"scope\":\"w\"}", "scopes", "{\"scope\":\"w\"}");
+        assertThrows(Tools.ToolError.class, () -> route("status", "{\"scope\":5}"));
+    }
+
     /** Mission almighty-prompts: every tool takes the agent's short summary and passes it through, as for. */
     @Test
     void everyToolPassesTheSummary() throws Tools.ToolError {

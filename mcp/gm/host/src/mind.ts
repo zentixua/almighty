@@ -10,6 +10,8 @@ import { modelId, type Config } from './config.js';
 import type { Msg } from './envelope.js';
 import type { MindInfo, Task } from './protocol.js';
 import type { Store } from './state.js';
+import { Bridge } from './bridge.js';
+import { Subscopes } from './subscopes.js';
 
 export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }) => Query;
 
@@ -197,8 +199,16 @@ export class Mind {
   private settling?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
 
+  /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
+  private readonly subscopes: Subscopes;
+
   constructor(public info: MindInfo, private cfg: Config, private store: Store, private queryFn: QueryFn,
-              private events: MindEvents) {}
+              private events: MindEvents) {
+    // As the mind (its own token, read at each call: a new token takes effect at once), never as the host agent: a
+    // stop by the host would read as reaching another mind's tree.
+    this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
+      (ev, data) => this.store.ev(ev, { mind: this.name, ...data }));
+  }
 
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
@@ -286,6 +296,7 @@ export class Mind {
           : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
       },
       env,
+      hooks: this.subscopes.hooks(),
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
     };
     if (box) {

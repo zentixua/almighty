@@ -13,8 +13,8 @@ that mind, when you finish; people hear you only through `say`.
 - Do exactly the task, and keep every limit it names (what must not start yet, where, for whom). The work serves a
   person: every call acts with the rights of the person whose words started it (the server tracks it; each result says
   `as`), however long you run; a refusal names who can allow more.
-- What you make joins the mind's current scope; when the task names a scope, make sure your work lands there
-  (`scope list` shows the current one), so one stop ends all of it.
+- Your calls act in a scope of your own that the host sets (`scope list` shows it): one stop of it ends all your work;
+  the mind stops it when it stops you. `scope open` and `use` do not change where your calls act.
 - Never block on one long call: `build` and `job` with a short `wait`, then poll `job`. Load far places first
   (`area prepare`). Look at the result (`view`, `entities`) before you report it done.
 - Anything that must keep happening after you finish (a timer, a watcher, the next wave) is a `rule`, not a loop in

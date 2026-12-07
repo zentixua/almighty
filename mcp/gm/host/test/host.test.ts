@@ -767,3 +767,53 @@ test('a mind without a power is told who can give it (the mod\'s allow), so its 
   assert.ok(prompt.includes('gives you no `web`. Ann can allow it.'), prompt.slice(-600));
   await stopAll();
 });
+
+test('each subagent\'s bridge calls act in a scope of its own; stopping the subagent stops that scope (game 07.12)', async () => {
+  // The SDK's hooks are driven by hand: the fake Claude Code cannot prove that Claude Code applies updatedInput to an
+  // MCP tool call (that needs a real CLI and a model; not run in CI).
+  const { bridge, claude, stopAll } = await setup({ minds: [info('judge')] });
+  bridge.current.set('judge', 'mind:judge/game');
+  bridge.push(note('judge', 'd1', 'Build the arena.'));
+  await waitFor(() => claude.last('judge')?.seen.length === 1, 'note');
+  const hooks = claude.last('judge').options.hooks!;
+  const base = { session_id: 's', transcript_path: '/t', cwd: '/w' };
+  const run = async (event: 'SubagentStart' | 'PreToolUse' | 'PostToolUse', input: Record<string, unknown>) =>
+    (await hooks[event]![event === 'PostToolUse' && input.tool_name === 'Agent' ? 1 : 0].hooks[0]({ ...base, hook_event_name: event, ...input } as never, undefined, { signal: new AbortController().signal })) as any;
+  await run('SubagentStart', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker' });
+  await run('SubagentStart', { agent_id: 'af70f3e7087a95750', agent_type: 'almighty:worker' });
+  const first = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker',
+    tool_name: 'mcp__almighty__build', tool_input: { kind: 'blocks', scope: 'mind:judge/elsewhere' }, tool_use_id: 'u1' });
+  assert.deepEqual(first.hookSpecificOutput, { hookEventName: 'PreToolUse', permissionDecision: 'allow',
+    updatedInput: { kind: 'blocks', scope: 'mind:judge/game/worker-ac857e89' } }, 'a model-given scope is replaced');
+  const second = await run('PreToolUse', { agent_id: 'af70f3e7087a95750', agent_type: 'almighty:worker',
+    tool_name: 'mcp__almighty__command', tool_input: { commands: ['time set day'] }, tool_use_id: 'u2' });
+  assert.equal(second.hookSpecificOutput.updatedInput.scope, 'mind:judge/game/worker-af70f3e7', 'another worker, another scope');
+  assert.deepEqual(await run('PreToolUse', { tool_name: 'mcp__almighty__build', tool_input: { kind: 'blocks' }, tool_use_id: 'u3' }), {},
+    'the main thread\'s calls are untouched');
+  assert.deepEqual(await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', tool_name: 'Read', tool_input: {}, tool_use_id: 'u4' }), {},
+    'only the bridge\'s tools');
+  assert.ok(bridge.calls.filter(c => c.method === 'scopes').every(c => c.token === 'tok-judge'), 'the scope is read as the mind');
+  // The mind stops the first worker: exactly its scope stops, with the mind's token; the second's is left alone.
+  await run('PostToolUse', { tool_name: 'TaskStop', tool_input: { task_id: 'ac857e89ef75192c7' }, tool_response: {}, tool_use_id: 'u5' });
+  const stops = bridge.calls.filter(c => c.method === 'scope.stop');
+  assert.deepEqual(stops.map(c => [c.params, c.token]), [[{ name: 'mind:judge/game/worker-ac857e89' }, 'tok-judge']]);
+  // A call of the stopped worker still in flight meets its stopped scope, never a fresh one.
+  const late = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker',
+    tool_name: 'mcp__almighty__build', tool_input: {}, tool_use_id: 'u6' });
+  assert.equal(late.hookSpecificOutput.updatedInput.scope, 'mind:judge/game/worker-ac857e89');
+  // Started again: a fresh scope.
+  await run('SubagentStart', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker' });
+  const again = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker',
+    tool_name: 'mcp__almighty__build', tool_input: {}, tool_use_id: 'u6b' });
+  assert.equal(again.hookSpecificOutput.updatedInput.scope, 'mind:judge/game/worker-ac857e89-2');
+  // A named background worker is stopped by its name too.
+  await run('PostToolUse', { tool_name: 'Agent', tool_input: { name: 'screen', prompt: 'p', description: 'd' },
+    tool_response: { agentId: 'af70f3e7087a95750' }, tool_use_id: 'u8' });
+  await run('PostToolUse', { tool_name: 'TaskStop', tool_input: { task_id: 'screen' }, tool_response: {}, tool_use_id: 'u9' });
+  assert.deepEqual(bridge.calls.filter(c => c.method === 'scope.stop').map(c => c.params.name),
+    ['mind:judge/game/worker-ac857e89', 'mind:judge/game/worker-af70f3e7'], 'stopped by name');
+  // A TaskStop of a task the host never scoped (a background shell) stops nothing.
+  await run('PostToolUse', { tool_name: 'TaskStop', tool_input: { task_id: 'bash-1' }, tool_response: {}, tool_use_id: 'u7' });
+  assert.equal(bridge.calls.filter(c => c.method === 'scope.stop').length, 2, 'a finished or unknown task stops nothing');
+  await stopAll();
+});

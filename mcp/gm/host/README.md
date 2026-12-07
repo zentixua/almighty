@@ -32,7 +32,11 @@ brings its own Claude Code and the sandbox runtime comes with the host's package
 - **One session per mind.** Each mind is one `query()` with streaming input, started on its first delivery (or
   resumed by its session id, which the host reports with `host.session` and the mod keeps). Its MCP server is the
   bridge's `/mcp` with the mind's own token from the mod, so every call it and its subagents make is the mind's,
-  with the mind's rights. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
+  with the mind's rights. Each subagent's bridge calls act in a scope of its own (`subscopes.ts`, the SDK's hooks):
+  at its start the host fixes `<mind's current scope>/<type>-<first 8 of its id>` (at the depth limit it shares the
+  current one), stamps `scope` on each of its `mcp__almighty__*` calls (replacing one the model gave), and when the
+  mind stops it (`TaskStop`) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
+  `curl` to `/rpc` is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
   appended (`systemPrompt` preset, not recorded, so a new base or brief applies to the next start).
 - **Deliveries.** A person's line goes in as human input read at the next tool boundary (`priority: "next"`,
   `origin: {kind: "human"}`); a note from a rule, another mind, a timer or the server goes in as a declared scheduled
@@ -249,6 +253,6 @@ Keep it on a local disk.
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
 resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
 options each mind is started with (each shape: box, bridge only, `isolation = "none"`), egress reports, workspace
-removal, the relay's credential handling, the box spec's boundary and the control socket. Where the machine can build
+removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
 runner ends every process in it. CI runs them on every pull request.

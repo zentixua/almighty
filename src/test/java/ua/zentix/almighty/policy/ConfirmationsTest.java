@@ -97,6 +97,29 @@ class ConfirmationsTest {
         assertEquals("/kill @e", p.describe().get("call").getAsString());
     }
 
+    /**
+     * 06.12 session B11: an allowed run that meets another check reads "allowed by …, then the run asked again (id): …"
+     * in the mind's note, never "failed by" the person who allowed it; a run that fails carries its error.
+     */
+    @Test
+    void anAllowedRunThatAsksAgainIsNoFailure() throws Exception {
+        var p = c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @e"), alex, Node.COMMAND, alex, "Alex");
+        assertNull(c.decide(p, alex, "Alex", true, n -> true));
+        RpcException again = new RpcException(202, "pending", "Waiting for an admin to confirm in game: /kill @e");
+        again.detail("id", "c9");
+        Confirmations.ended(p, null, new java.util.concurrent.CompletionException(again));
+        assertEquals(Confirmations.State.ASKED_AGAIN, p.state());
+        String note = Decisions.outcomeText(p.id, "Alex", p.done.getNow(null), p.text);
+        assertTrue(note.contains("allowed by Alex, then the run asked again (c9): Waiting for an admin"), note);
+        assertFalse(note.contains("failed"), note);
+
+        var q = c.ask(Confirmations.Kind.REQUESTER, gm, "command", cmd("kill @e[type=pig]"), alex, Node.COMMAND, alex, "Alex");
+        assertNull(c.decide(q, alex, "Alex", true, n -> true));
+        Confirmations.ended(q, null, RpcException.badRequest("no such entity"));
+        String failed = Decisions.outcomeText(q.id, "Alex", q.done.getNow(null), q.text);
+        assertTrue(failed.contains("allowed by Alex, then the run failed: no such entity"), failed);
+    }
+
     /** E2.8: the admin asks' limits are the owner's defaults ([defaults] admin_asks_per_hour, admin_ask_minutes). */
     @Test
     void adminAskLimitsAreTheOwnersDefaults() throws Exception {

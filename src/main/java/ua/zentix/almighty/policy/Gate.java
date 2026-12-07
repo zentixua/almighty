@@ -469,7 +469,8 @@ public final class Gate implements Dispatch.Check {
                 }
                 for (String t : texts) {
                     // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
-                    String why = Forgery.text(t);
+                    // Strict: a sign line is a label, never running text (review of B12).
+                    String why = Forgery.text(t, true);
                     if (why != null) throw new RpcException(403, "policy", why);
                     // A bot's own slash command is not decided by effect (it runs as the bot): its clicks and content are
                     // read on its parse when the step runs (EffectDecisions.botCommand, #591).

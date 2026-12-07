@@ -234,4 +234,53 @@ class FileTreeTest {
         assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}").status());
         call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a2\"}");
     }
+
+    /**
+     * Game 07.12 (C): search covers everything list shows the reader, the owner's tables included, so "search, else
+     * list" never answers a false "nowhere"; a table the reader may not read (its own rows, or a mind's {@code file:}
+     * drop) gives no hit; the root list names the tables.
+     */
+    @Test
+    void searchFindsKeysInTheOwnersTablesTheReaderMayRead() throws Exception {
+        java.util.Map<String, String> texts = java.util.Map.of(
+                "settings.toml", "[voice]\nplayer_minutes_per_hour = 10\n",
+                "policy.toml", "preset = \"friends\"\n[quotas]\n",
+                "rights/secret.json", "{\"voice\": \"owner\"}",
+                "effects/huge.json", "{\"voice\": \"" + "x".repeat(FileTree.MAX_CHARS) + "\"}");
+        FileTree t = tree().tables(new FileTree.Tables() {
+            @Override
+            public JsonObject call(Args a) throws RpcException {
+                String action = a.string("action");
+                JsonObject out = new JsonObject();
+                if (action.equals("list")) {
+                    com.google.gson.JsonArray files = new com.google.gson.JsonArray();
+                    for (String p : List.of("settings.toml", "policy.toml", "rights/secret.json", "effects/huge.json")) {
+                        JsonObject f = new JsonObject();
+                        f.addProperty("path", p);
+                        files.add(f);
+                    }
+                    out.add("files", files);
+                    return out;
+                }
+                String path = a.string("path");
+                if (path.startsWith("rights/")) throw new RpcException(403, "policy", "the owner's");
+                out.addProperty("text", texts.get(path));
+                return out;
+            }
+
+            @Override
+            public FileTree.StoredAt stored(String path) {
+                return null;
+            }
+        });
+        JsonObject found = call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}");
+        String hits = found.toString();
+        assertTrue(hits.contains("settings.toml") && hits.contains("\"line\":\"[voice]\""), "the table and its first matching line: " + hits);
+        assertTrue(call(t, OTHER, "{\"action\":\"search\",\"query\":\"minutes\"}").toString().contains("player_minutes_per_hour = 10"), "a key by its name");
+        assertFalse(hits.contains("rights/secret.json"), "a table its rows refuse this reader: no hit");
+        assertFalse(hits.contains("effects/huge.json"), "a table past the size bound is not read on the bridge thread");
+        t.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("settings.toml"));
+        assertFalse(call(t, OTHER, "{\"action\":\"search\",\"query\":\"voice\"}").toString().contains("settings.toml"), "a file: drop hides it");
+        assertTrue(call(t, OTHER, "{\"action\":\"list\"}").get("folders").getAsString().contains("settings.toml"), "the root hint names the tables");
+    }
 }

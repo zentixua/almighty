@@ -118,6 +118,11 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   write, undo, purge); a world file never shadows one. Data notes are scanned once per resource manager
   (`Knowledge.fromData`; `/reload` makes a new one), not per list or search. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
+- **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
+  thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`
+  drop hides, or one past `MAX_CHARS` gives no hit), then the manual, then the world's tree. The root `list` names the
+  tables (`settings.toml`, the mod's settings file, among them), so "search, else list" never answers a false
+  "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
 - **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the current text and
   version. Empty `text` removes the file (history kept). At most `max_files` world files (policy, 2000; 429 `limit`).

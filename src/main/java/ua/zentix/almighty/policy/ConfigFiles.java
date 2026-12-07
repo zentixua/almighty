@@ -517,6 +517,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 });
             }
         }
+        // The mod's settings file first: every setting of the mod is a table of this list (game 07.12: the GM looked
+        // for a setting and found no file holding it).
+        Path settings = dir.getParent().resolve(ua.zentix.almighty.documents.Settings.FILE);
+        if (Files.isRegularFile(settings)) {
+            JsonObject f = new JsonObject();
+            f.addProperty("path", SETTINGS);
+            f.addProperty("bytes", Files.size(settings));
+            files.add(f);
+        }
         for (Path p : paths) {
             if (!Files.isRegularFile(p)) continue;
             JsonObject f = new JsonObject();

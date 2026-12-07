@@ -107,6 +107,40 @@ final class FileTables {
         return out;
     }
 
+    /**
+     * Search the owner's tables under {@code folder} that {@code a}'s caller may read (each read through the tables'
+     * own reader, so their rights rows decide; a refused or missing one is skipped, as an unreadable file is) and
+     * {@code visible} keeps (a mind's {@code file:} drop): each hit with its path and first matching line, at most
+     * {@link FileTree#MAX_FOUND} tables read past the first {@code MAX_FOUND} hits. Bridge thread.
+     */
+    static List<JsonObject> search(FileTree.Tables t, Args a, String folder, String[] words, java.util.function.Predicate<String> visible) {
+        List<JsonObject> hits = new java.util.ArrayList<>();
+        if (t == null) return hits;
+        JsonArray all;
+        try {
+            all = list(t, folder);
+        } catch (RpcException e) {
+            return hits;
+        }
+        for (JsonElement e : all) {
+            if (hits.size() > FileTree.MAX_FOUND) break;
+            String path = e.getAsJsonObject().get("path").getAsString();
+            if (path.endsWith("/") || !visible.test(path)) continue;
+            String text;
+            try {
+                JsonObject read = t.call(tableArgs(a, "read", path));
+                if (!read.has("text") || !read.get("text").isJsonPrimitive()) continue;
+                text = read.get("text").getAsString();
+            } catch (RpcException | RuntimeException refused) {
+                continue;
+            }
+            if (text.length() > FileTree.MAX_CHARS) continue;   // a large datapack file: the bridge thread reads within bounds
+            JsonObject hit = FileTree.hit(path, text, words);
+            if (hit != null) hits.add(hit);
+        }
+        return hits;
+    }
+
     // ---- the catalog ------------------------------------------------------------------------------------------
 
     /** {@code file} under {@code catalog/}: the live catalog, listed by kind or searched, paged by {@code offset}. */

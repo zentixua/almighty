@@ -70,7 +70,9 @@ public final class FileTree {
     private static final Pattern SEGMENT = Pattern.compile("[a-z0-9_-][a-z0-9_.-]{0,63}");
     /** Windows device names: a file named so would be a device on a Windows server. */
     private static final Pattern RESERVED = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
-    private static final Set<String> TABLE_FILES = Set.of("policy.toml", "settings.toml", "norms.md", "world.toml");
+    /** The owner's single-file tables, in the order the root hint names them. */
+    private static final List<String> TABLE_FILES_SHOWN = List.of("settings.toml", "policy.toml", "norms.md", "world.toml");
+    private static final Set<String> TABLE_FILES = Set.copyOf(TABLE_FILES_SHOWN);
     private static final List<String> TABLE_DIRS = List.of("rights/", "effects/", "profiles/", "scripts/", "roles/", "datapacks/");
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
@@ -224,7 +226,9 @@ public final class FileTree {
         String given = clean(a.has("path") ? a.string("path") : "", folderAction);
         String path = folderAction ? given : grantPath(given, action, a, who);
         try {
-            if (!path.isEmpty() && table(path)) return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
+            if (!path.isEmpty() && table(path) && !(action.equals("search") && path.endsWith("/"))) {
+                return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
+            }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);
             return switch (action) {
@@ -234,7 +238,9 @@ public final class FileTree {
                 case "search" -> {
                     String query = a.string("query", "").strip();
                     if (query.isEmpty()) throw RpcException.badRequest("query: the words to find (in names and text)");
-                    yield manual.get().thenApply(m -> unchecked(() -> search(path, query, who, m)));
+                    // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
+                    List<JsonObject> tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
+                    yield manual.get().thenApply(m -> unchecked(() -> search(path, query, who, m, tableHits)));
                 }
                 case "history" -> manualOr(path, m -> {
                     if (m != null) throw RpcException.badRequest(path + " is the mod's manual: it keeps no history here");
@@ -673,15 +679,29 @@ public final class FileTree {
         if (more > 0) res.addProperty("more", more + " more: list a narrower folder or search");
         if (folder.isEmpty()) {
             res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, games/<name>/, "
-                    + "world/ (facts about places), rights/ and the owner's tables, catalog/<kind> (what is installed: search it)");
+                    + "world/ (facts about places), catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
+                    + String.join(", ", TABLE_FILES_SHOWN) + ", " + String.join(", ", TABLE_DIRS) + " (search finds a key in them)");
         }
         return res;
     }
 
-    private JsonElement search(String folder, String query, FileAccess.Who who, List<Manual> manual) throws IOException {
-        String[] words = query.toLowerCase(Locale.ROOT).split("\\s+");
+    static String[] words(String query) {
+        return query.toLowerCase(Locale.ROOT).split("\\s+");
+    }
+
+    /**
+     * Everything {@code list} shows this reader, searched: the owner's tables it may read first ({@code tableHits},
+     * read on the bridge thread by {@link FileTables#search}), then the manual, then the world's tree, so "search,
+     * else list" never answers a false "nowhere".
+     */
+    private JsonElement search(String folder, String query, FileAccess.Who who, List<Manual> manual, List<JsonObject> tableHits) throws IOException {
+        String[] words = words(query);
         JsonArray found = new JsonArray();
         int more = 0;
+        for (JsonObject h : tableHits) {
+            if (found.size() < MAX_FOUND) found.add(h);
+            else more++;
+        }
         Set<String> seen = new java.util.HashSet<>();
         for (Manual m : manual) {
             if (!m.path().startsWith(folder)) continue;
@@ -708,7 +728,7 @@ public final class FileTree {
     }
 
     /** A search hit: every word in the path or the text; with the first line holding a word. */
-    private static JsonObject hit(String path, String text, String[] words) {
+    static JsonObject hit(String path, String text, String[] words) {
         String hay = (path + "\n" + text).toLowerCase(Locale.ROOT);
         for (String w : words) if (!hay.contains(w)) return null;
         JsonObject h = new JsonObject();

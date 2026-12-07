@@ -109,4 +109,7 @@ again (a new click for `attack`/`use`).
 - Vision (`see`): eyes of a player, bot, any entity, or a free camera; rays use `Rays` (only `getChunkNow`, unloaded
   chunks are walls). Entity visibility: three rays through blocks' visual shapes to its bounding box. The image
   (`EyeView`) is a job under the tick budget: one ray per point through blocks (shape, map color, brighter/darker
-  faces, sky/block light, water/glass tint, haze); entities are boxes colored by kind.
+  faces, sky/block light, water/glass tint, haze); entities are boxes colored by kind. A filled map on an item frame
+  (glow frames too) is drawn as its picture from the server's `MapItemSavedData`, oriented by the frame's facing and
+  rotation, also on an invisible frame (a player sees the map there; game 07.12: a map screen on invisible frames looked
+  black); a frame with any other item stays a box (`GmViewGameTests`).

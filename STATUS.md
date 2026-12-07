@@ -1,24 +1,29 @@
 # game-1206-fixes status
 
-Updated 2026-12-07T00:54:41Z.
+Updated 2026-12-07T01:18:31Z.
 
-## Merged
-- #625 B3 measured TPS (status tps/tps_60s, lag guard)
-- #626 B8 one reply is one message
-- #627 B11 + B12 confirmation note "asked again"; forgery guard refuses the prompt shape (two security review rounds)
-- #630 B1 + B9 default `for` for a mind serving one person; a mind's own rules/jobs/changes
+## Final report
 
-## Open PRs
-- #631 B2 script file IO refused + over_budget/script_overrun: review done; CI re-run (flaky testClockHoldEndsByItself on 26.1.2-fabric). Not changed: the 10 s owner script cap (needs Artem)
-- #632 B15 skill example front matter: review done, CI was green; merged origin/main, CI again
-- #633 B14 voice up to 2000 characters: review done (nothing blocks), notes fixed; CI again after a GameTest fix
-- #634 B10 refused/expired clicks traced (player stream, audit, note to the sending mind), buttons live 60 min: review done (nothing blocks), notes fixed; CI
-- #635 B4 (a) mind.open returns `unasked` (role, lacking nodes, dropped, who can allow), (c) batch refusal names the refused commands and the mod command that lowers the batch: review done (nothing blocks), notes fixed; CI
-- #636 B6 host compacts a mind past compact_at_tokens (120000) after that turn: review running
+### Merged PRs
+- #625 B3 measured TPS (status `tps`/`tps_60s`; the lag guard reads the measured tick period)
+- #626 B8 one reply is one message (base, say tool, worker; test against per-line character counts)
+- #627 B11 + B12 confirmation note says "asked again"; the forgery guard refuses the prompt's shape, not the word
+- #630 B1 + B9 default `for` for a mind serving one person (several persons: the refusal names them); a mind's own rules, jobs and changes stay its own
+- #631 B2 script file IO refused (ScriptGuard); a run past its cap is said (`over_budget`, `script_overrun`)
+- #632 B15 the shipped skill example has front matter (checked by FileTree.check in a test); base names the front matter
+- #633 B14 spoken asks up to 2000 characters (the chat box's 256 no longer cuts voice)
+- #634 B10 refused or expired button clicks are traced (player stream, audit, note to the sending mind); buttons live 60 min
+- #635 B4 (a) `mind.open` returns `unasked` (role, lacking nodes, dropped, who can allow); (c) a batch refusal names the refused commands and the mod command that lowers the batch
+- #636 B6 the GM host compacts a mind past `compact_at_tokens` (120000) after that turn (see below for merge state)
 
-## Queue
-All OURS items are coded and in PRs. Left for Artem: B4(b) lending a bounded grant to a mind by the person's click (a new
-consent-grant shape, not a repair); B2 lowering the owner's 10 s script cap; B14 typed-input features (new features).
+### Left for Artem (decisions, not repairs)
+- B2: lowering the owner's 10 s script cap (the cap is the owner's setting; a run past it is now said).
+- B4(b): lending a bounded grant to a mind by the person's click (a new consent-grant shape).
+- B14: typed-input features (a 26.x dialog for long typed lines, merging /gm lines) are new features.
+- B4: the rule that one unclassified mod command runs the whole batch at the player's own level is unchanged (now said in the refusal).
+- B6: shortening `status`/`job` results behind a `detail` flag changes tool output for every agent; not done.
+
+No paid model runs were made; the live measurement was not rerun for the base edits (B8, B15): the paper checks and tests only.
 
 ## Skipped / out of scope
 - B5 MODEL (tools adequate; the time went into worker model steps).
@@ -36,3 +41,4 @@ consent-grant shape, not a repair); B2 lowering the owner's 10 s script cap; B14
 - 2026-12-07T00:29:40Z merged #627, #630; opened #631 #632 #633
 - 2026-12-07T00:38:36Z #633 review fixes pushed; B10 and B4(c) coded
 - 2026-12-07T00:54:41Z opened #634 (B10), #635 (B4), #636 (B6); review fixes pushed for #633 #634 #635; #631 CI re-run
+- 2026-12-07T01:18:31Z merged #631 #632 #633 #634 #635; #636 review blocker (repeat compaction) fixed, CI running

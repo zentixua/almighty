@@ -23,3 +23,10 @@ Updated 2026-12-07.
   fixed both blockers (timed-out stuck script now fails its job; change closes before the job answers) and the
   emit bound, paused time vs timeout_s, `live_scripts = 1` in shipped profiles (+ GameTest). 1.21.1 GameTest 321/321.
   Waiting for CI, then merge.
+- 09:40 UTC DONE. Merged PR #640 (squash fc5e0c78) after green "Сборка и тесты" on every node and one review round.
+  Not done (reasons):
+  - Leased-chunk read job for scripts (REVIEW P2 item 5): scripts read through gm.call methods; a dedicated
+    lease-and-read job was out of scope for this PR.
+  - No GameTest for the below-owner sync_ms cap of approved scripts (script_ms_below_owner); code path only.
+  - Non-blocking review notes left open: live_scripts count/submit race (concurrent calls may both pass),
+    ScriptCalls fields reachable from Groovy (gm.@gm), one gm.sync block may exceed the tick budget up to sync_ms.

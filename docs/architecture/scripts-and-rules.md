@@ -22,7 +22,9 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no
-  `state` (that map is the rules'; shared with another thread it would race).
+  `state` (that map is the rules'; shared with another thread it would race). A method `gm` lacks (`gm.ships()`, a
+  rule's) answers with the form a script may use, `gm.call('<method>')`; one it has, called with arguments that fit
+  none of its forms, lists them (`ScriptCalls.methodMissing`).
 - Game objects only inside `gm.sync { server -> … }` (`{ server, g -> … }`: `g` is a rule's `gm`): the closure runs on the
   server thread through `onMain` with a deadline of `sync_ms` (default 50, at most `Api.MAX_SYNC_MS` 1000; an approved
   script below the owner `[defaults] script_ms_below_owner`), and its value is converted to plain data there, so no

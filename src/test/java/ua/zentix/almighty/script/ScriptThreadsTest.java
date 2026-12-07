@@ -53,6 +53,11 @@ class ScriptThreadsTest {
             Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
             assertTrue(r.message() != null && r.message().contains("gm.call('ships')"), "through Groovy's dispatch: " + r.message());
         }
+        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('ships', name: 'Drone')", 50, true)) {
+            Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
+            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[name: 'Drone']"),
+                    "a method gm has, with arguments that fit none of its forms, names its forms: " + r.message());
+        }
     }
 
     @Test

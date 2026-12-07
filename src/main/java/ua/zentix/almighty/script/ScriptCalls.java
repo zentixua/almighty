@@ -114,6 +114,18 @@ public final class ScriptCalls {
      * {@code MissingMethodException}.
      */
     public Object methodMissing(String name, Object args) {
+        // Groovy also lands here for a method gm has, called with arguments that fit none of its forms
+        // (gm.call('ships', name: 'x') passes the named map first): name the forms it takes.
+        List<String> forms = new java.util.ArrayList<>();
+        for (java.lang.reflect.Method m : ScriptCalls.class.getMethods()) {
+            if (!m.getName().equals(name) || m.getDeclaringClass() != ScriptCalls.class) continue;
+            forms.add(name + "(" + String.join(", ", Arrays.stream(m.getParameterTypes()).map(Class::getSimpleName).toList()) + ")");
+        }
+        if (!forms.isEmpty()) {
+            java.util.Collections.sort(forms);
+            throw new CallError("gm." + name + " takes " + String.join(" or ", forms) + (name.equals("call")
+                    ? "; parameters go in one map after the method: gm.call('ships', [name: 'Drone'])" : ""));
+        }
         throw new CallError("gm." + name + "(...) is not a script's: gm in a script calls bridge methods, gm.call('<method>', [...])"
                 + " (here: gm.call('" + name + "'), its parameters in the map); game objects directly only in the owner's gm.sync");
     }

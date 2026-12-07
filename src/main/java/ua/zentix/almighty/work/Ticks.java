@@ -150,7 +150,8 @@ public final class Ticks {
         if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
         JsonObject d = new JsonObject();
         d.addProperty("on", lagGuard.lagging());
-        d.addProperty("mspt", Math.round(mspt * 100) / 100.0);
+        // What the guard read: the average tick time, or the measured tick period while the server falls behind (B3).
+        d.addProperty("tick_ms", Math.round(mspt * 100) / 100.0);
         if (lagGuard.lagging() && defaults.lagPausesRules()) {
             JsonObject paused = gm.rules().pauseForLag();
             paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
@@ -165,7 +166,7 @@ public final class Ticks {
         gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag_guard", d));
         LOG.info("Almighty: lag guard {} (tick {} ms, measured or average)", lagGuard.lagging()
                         ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
-                d.get("mspt"));
+                d.get("tick_ms"));
     }
 
     /** Ticks started per second over the last {@code window} nanoseconds (NaN before two ticks); any thread. */

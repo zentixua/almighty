@@ -147,6 +147,23 @@ class MindsTest {
         assertEquals(List.of("Artem"), acting(m, "judge"), "a timer's note: its owner");
     }
 
+    /**
+     * Game 07.12 (D): a person is one actor whatever name string a delivery carries (a confirmation once labelled the
+     * owner "the owner"), so the owner's own note never reads "Artem with the owner".
+     */
+    @Test
+    void onePersonIsOneActorWhateverTheName() throws Exception {
+        assertEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "the owner"));
+        assertEquals(new Gate.Actor(ARTEM, "Artem").hashCode(), new Gate.Actor(ARTEM, "the owner").hashCode());
+        assertNotEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "Artem").through("other", Set.of()), "via still bounds");
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(ARTEM, "the owner")));
+        poll(m, null);
+        assertEquals(1, m.acting("judge").size(), "its owner once, not twice: " + acting(m, "judge"));
+    }
+
     private static JsonObject note() {
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
@@ -366,6 +383,21 @@ class MindsTest {
         m.close("judge", "test");
         streams.append("system", Streams.Source.SERVER, off);
         assertTrue(streams.stream("mind/judge", 0).stream().filter(e -> e.has("event")).count() == 1, "a closed mind gets none");
+    }
+
+    /**
+     * Game 07.12 (G): no fixed wait before a line reaches its mind by default ({@code [minds] quiet_s} 0); the window
+     * stays the owner's lever (covered above). What merges are lost is a live measurement, not a CI check.
+     */
+    @Test
+    void byDefaultALineGoesOutOnTheNextPoll() throws Exception {
+        Minds m = minds(null);
+        m.quiet(ua.zentix.almighty.GmConfig.MINDS_QUIET_S::get);
+        assertEquals(0, ua.zentix.almighty.GmConfig.MINDS_QUIET_S.fallback());
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        line(m, "judge", "build a tower");
+        assertEquals(1, kind(poll(m, null), "line").size(), "the default: at once");
     }
 
     /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */

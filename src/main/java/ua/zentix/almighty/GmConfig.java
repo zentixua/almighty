@@ -102,7 +102,8 @@ public final class GmConfig {
         b.section("minds");
         MINDS_HOST_AGENT = b.string("host_agent", "gm", "The agent the GM host runs as (its token: config/almighty/token for gm). Only it gets the minds'",
                         "tokens (host.minds) and their lines (host.poll); people's lines routed to it go to their minds.");
-        MINDS_QUIET_S = b.integer("quiet_s", 3, 0, 10, "A person's lines to a mind that follow each other within this many seconds reach it together, as one turn (0: each at once).");
+        MINDS_QUIET_S = b.integer("quiet_s", 0, 0, 10, "A person's lines to a mind that follow each other within this many seconds reach it together, as one turn (0: each at once;",
+                        "a line that arrives while a turn runs joins that turn anyway). Raise it when an input splits one thought into fast lines.");
         MINDS_PERSON_BUDGET_USD = b.real("person_budget_usd", 0.0, 0.0, 1_000_000.0, "What one person's companion mind may spend, with all it opens (USD); its lines wait past it",
                         "and the system stream says so. 0: no budget per person.");
         MINDS_OPEN_GUEST = b.integer("open_guest", 0, 0, 1000, "Live minds a guest may have open (opened by their own call or for them); admins and owners: no bound.");

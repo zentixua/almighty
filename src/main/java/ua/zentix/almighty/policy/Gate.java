@@ -364,6 +364,21 @@ public final class Gate implements Dispatch.Check {
             this(person, name, null, Set.of());
         }
 
+        /**
+         * One person is one actor whatever their name string (a display name, a confirmation's label): identity is
+         * the UUID with what bounds it ({@code via}, {@code drop}); {@code name} is only a label.
+         */
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Actor a && java.util.Objects.equals(person, a.person) && java.util.Objects.equals(via, a.via)
+                    && drop.equals(a.drop);
+        }
+
+        @Override
+        public int hashCode() {
+            return java.util.Objects.hash(person, via, drop);
+        }
+
         /** This actor bounded by a writer's agent and drops as well. */
         public Actor through(String agent, Set<String> dropped) {
             Set<String> d = new java.util.HashSet<>(drop);

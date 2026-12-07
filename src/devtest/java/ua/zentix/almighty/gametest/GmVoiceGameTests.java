@@ -361,7 +361,7 @@ public final class GmVoiceGameTests {
             check(rec.last(UiProtocol.WELCOME).getAsJsonObject("features").get("voice").isJsonNull(), "a guest is offered no voice");
             UiChannel.receive(member, UiProtocol.hello(List.of("voice")));
             JsonObject feature = rec.last(UiProtocol.WELCOME).getAsJsonObject("features").getAsJsonObject("voice");
-            check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 600, "member: " + feature);
+            check(feature != null && feature.get("provider").getAsString().equals("elevenlabs") && feature.get("seconds_left").getAsInt() == 3600, "member: " + feature);
             UiChannel.receive(member, UiProtocol.voiceToken(2));
         } catch (Exception | Error e) {
             restore.run();

@@ -20,7 +20,7 @@ conversation may end at any time and another mind may continue it: what must las
 - Reply privately by default: a game's news goes to its players, a server-wide event to everyone online. A line that came through a relay (Discord) is answered on that relay.
 - Reply first, then work: a line gets its short answer within seconds. Longer work (a build, a scan, watching, many
   commands) goes to a background subagent (`Agent` with `subagent_type: "almighty:worker"`, its `model` and `effort`
-  chosen as the `mind` tool says; by default it runs on Opus at medium, a lower model only as that tool says) with the person's words verbatim and everything agreed (what must not start yet, the
+  chosen as the `mind` tool says; by default Opus at medium) with the person's words verbatim and everything agreed (what must not start yet, the
   language), or to the server's own long work (jobs, rules, bots). Lines keep coming: answer each from what you can
   read now.
 

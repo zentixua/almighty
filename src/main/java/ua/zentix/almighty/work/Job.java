@@ -81,6 +81,18 @@ public abstract class Job {
         return null;
     }
 
+    /** Where it acts, for that re-check (a zone's grant or deny decides there); null: anywhere. */
+    public ua.zentix.almighty.policy.rights.RightsTable.Place place() {
+        return null;
+    }
+
+    /** The admin whose approval let its call run (an ask_admin answer): re-checked instead of the requester. */
+    java.util.UUID approvedBy;
+
+    public java.util.UUID approvedBy() {
+        return approvedBy;
+    }
+
     /** Why it is held (its requester lost what it needs), or null; when its rights were last asked (Jobs' tick, the policy's change count). */
     String heldFor;
     long checkedTick = Long.MIN_VALUE, checkedChanges = -1;

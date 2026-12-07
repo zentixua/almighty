@@ -54,6 +54,12 @@ public final class BuildJob extends Job {
     }
 
     @Override
+    public ua.zentix.almighty.policy.rights.RightsTable.Place place() {
+        return new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, new int[]{bounds[0], bounds[1], bounds[2]},
+                new int[]{bounds[3], bounds[4], bounds[5]});
+    }
+
+    @Override
     public boolean effects() {
         return true;
     }

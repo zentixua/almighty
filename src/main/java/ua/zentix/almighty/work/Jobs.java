@@ -184,6 +184,9 @@ public final class Jobs {
 
     <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
         job.assign(nextId++, agent, requester, worker);
+        // A call an admin approved (ask_admin) runs on their rights: the build keeps asking for theirs.
+        ua.zentix.almighty.policy.Confirmations.Pending approved = ua.zentix.almighty.policy.Confirmations.running();
+        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) job.approvedBy = approved.decider;
         job.scope = scope.get();
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         if (c != null && job.effects()) {

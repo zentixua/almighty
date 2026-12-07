@@ -32,5 +32,18 @@ The update is on zentixua/test, branch `almighty-incoming-1207`:
 ## Needs Artem's word / not done
 
 - No live measurement and no paid model runs.
-- The host's `PreToolUse` `updatedInput` path was tested against the SDK's hook types and fakes only, not against a real Claude Code CLI session.
 - Nothing public was done, and no live server was touched.
+
+## Real-CLI check of item A (design.en.md A, review M5): passed
+
+The check ran on a local trial server (`tools/live/server.py`, NeoForge 1.21.1, loopback only), with the real GM host (built from main `c6a5e08`) and a real Claude Code CLI. One mind (`probe`) ran on Haiku at low effort, and its `almighty:worker` subagent also ran on Haiku.
+
+1. The driver said one line to `mind/probe`. The mind started the worker in the background, and the worker called `build` (one stone block) and `rule add` (`probe-rule`). Neither call named a scope.
+2. Both landed in the worker's own scope below the mind's:
+   - build job 1: `scope: mind:probe/worker-acb31655`, done, changed 1;
+   - rule `probe-rule`: `scope: mind:probe/worker-acb31655`.
+
+   So Claude Code applied the host's `PreToolUse` `updatedInput` to the subagent's MCP calls.
+3. A second line asked the mind to `TaskStop` the worker. The host logged `subagent_scope_stopped` for agent `acb31655634250212` and scope `mind:probe/worker-acb31655`. After that, `scopes` showed `mind:probe/worker-acb31655` as `state: stopped, stopped_by: mind:probe, items: {}`, and `probe-rule` was gone.
+
+Cost: the mind reported $0.0127. With a first attempt that broke on a driver bug after the mind's first turn, the total was a few cents. No fix was needed, the host is unchanged, and the Incoming archive stays as it is.

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The tick budget between agents (plan S6, F2): one agent's huge build never starves another's. */
@@ -146,7 +147,7 @@ class JobsTest {
         ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
         java.util.List<ua.zentix.almighty.scope.Held.Item> told = new java.util.ArrayList<>();
         held.notice(told::add);
-        jobs.rights(j -> holders.contains(j.requester()) ? null : "no build", held);
+        jobs.rights(j -> holders.contains(j.approvedBy() != null ? j.approvedBy() : j.requester()) ? null : "no build", held);   // as the server asks
         jobs.scopes(() -> "agent:gm/for-ann", (scope, nanos) -> { });
         Build b = jobs.submit(new Build(t, 1000), "gm", ann);
         jobs.tick(2_000_000L);
@@ -179,6 +180,20 @@ class JobsTest {
         jobs.tick(2_000_000L);
         assertTrue(b.done > before, "it goes on for Bob");
         // A build the gate admitted another way (a profile deciding by effect): lacking the node from the start is no loss.
+        // A build an admin approved re-checks the admin; adopting it checks the adopter on their own rights.
+        b.approvedBy = ann;
+        holders.remove(ann);
+        ua.zentix.almighty.policy.Policies.CHANGES.incrementAndGet();
+        jobs.tick(2_000_000L);
+        assertEquals("held", b.describe().get("state").getAsString(), "the approving admin lost it: held");
+        holders.add(ann);
+        java.util.UUID carol = java.util.UUID.randomUUID();
+        assertEquals(1, jobs.adopt("agent:gm", carol).getAsJsonArray("refused").size(), "the admin's right is no adopter's");
+        assertEquals(ann, b.approvedBy(), "a refused adoption leaves it as it was");
+        holders.add(carol);
+        assertEquals(1, jobs.adopt("agent:gm", carol).getAsJsonArray("adopted").size());
+        assertNull(b.approvedBy(), "adopted: on Carol's own rights");
+        assertEquals(0, jobs.adopt("agent:gm", carol).getAsJsonArray("adopted").size(), "nothing held: adopting again does nothing");
         jobs.cancel(b.id());
         Build other = jobs.submit(new Build(t, 1000), "gm", java.util.UUID.randomUUID());
         jobs.tick(2_000_000L);

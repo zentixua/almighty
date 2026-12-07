@@ -96,14 +96,14 @@ public final class Jobs {
      * if they hold what it needs. Server thread. {@code adopted}: ids; {@code refused}: id and why.
      */
     public JsonObject adopt(String path, java.util.UUID person) {
-        JsonArray adopted = new JsonArray(), refused = new JsonArray();
+        JsonArray adopted = new JsonArray(), refused = new JsonArray(), scopes = new JsonArray();
         for (Job job : active) {
             if (job.heldFor == null || job.scope == null || !ua.zentix.almighty.scope.ScopePaths.within(job.scope, path)) continue;
-            java.util.UUID before = job.requester();
-            job.adopt(person);
+            java.util.UUID before = job.requester(), approved = job.approvedBy;
+            job.adopt(person, null);
             String why = lacks.of(job);
             if (why != null) {
-                job.adopt(before);
+                job.adopt(before, approved);
                 JsonObject o = new JsonObject();
                 o.addProperty("job", job.id());
                 o.addProperty("why", why);
@@ -113,10 +113,12 @@ public final class Jobs {
             job.heldFor = null;
             held.release("job", String.valueOf(job.id()));
             adopted.add(job.id());
+            if (!scopes.contains(new com.google.gson.JsonPrimitive(job.scope))) scopes.add(job.scope);
         }
         JsonObject out = new JsonObject();
         out.add("adopted", adopted);
         out.add("refused", refused);
+        out.add("scopes", scopes);
         return out;
     }
 

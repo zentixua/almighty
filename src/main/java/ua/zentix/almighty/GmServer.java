@@ -252,7 +252,7 @@ public final class GmServer {
         held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
         rules.held(held);
         jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED)
-                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), null, j.place())
+                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), mindOf(j.scope()), j.place())
                 ? null : (j.approvedBy() != null ? "the admin who approved it" : j.requester() == null ? "agent " + j.agent() : "its requester")
                 + " may no longer " + j.needs().description() + " there", held);
         rules.paused(pause::all);
@@ -1162,14 +1162,23 @@ public final class GmServer {
 
     /**
      * {@code /gm adopt} (06.12 P1): the held work in {@code path} and below acts as {@code person} from now on, each
-     * piece only if their own rights cover it; the scope serves them when any moved. Server thread.
+     * piece only if their own rights cover it; each moved piece's own scope then serves them too. Server thread.
      */
+    /** The mind whose scope tree {@code scope} is in (its drops bound work made there), or null. */
+    private static String mindOf(String scope) {
+        if (scope == null) return null;
+        String root = ua.zentix.almighty.scope.ScopePaths.root(scope);
+        return root.startsWith("mind:") ? root.substring(5) : null;
+    }
+
     public JsonObject adopt(String path, java.util.UUID person, String name) {
         JsonObject r = rules.adopt(path, null, person, name);
         JsonObject j = jobs.adopt(path, person);
         r.getAsJsonArray("adopted").addAll(j.getAsJsonArray("adopted"));
         r.getAsJsonArray("refused").addAll(j.getAsJsonArray("refused"));
-        if (!r.getAsJsonArray("adopted").isEmpty()) scopes.adopt(path, person, name);
+        // Only the scopes of the pieces that moved serve the adopter too; whom they served keeps their stop.
+        r.getAsJsonArray("scopes").addAll(j.getAsJsonArray("scopes"));
+        for (var s : r.getAsJsonArray("scopes")) scopes.adopt(s.getAsString(), person);
         JsonObject d = new JsonObject();
         d.addProperty("scope", path);
         d.addProperty("person", person.toString());

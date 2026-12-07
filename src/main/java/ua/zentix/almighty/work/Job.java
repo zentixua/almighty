@@ -107,9 +107,13 @@ public abstract class Job {
     boolean watched;
     long checkedTick = Long.MIN_VALUE, checkedChanges = -1;
 
-    /** Adopted ({@code /gm adopt}): it acts for {@code requester} from now on; asked again at the next tick. */
-    void adopt(java.util.UUID requester) {
+    /**
+     * Adopted ({@code /gm adopt}): it acts for {@code requester} on their own rights from now on (an admin's approval
+     * no longer stands in for them); asked again at the next tick.
+     */
+    void adopt(java.util.UUID requester, java.util.UUID approvedBy) {
         this.requester = requester;
+        this.approvedBy = approvedBy;
         this.watched = true;
         this.checkedChanges = -1;
     }

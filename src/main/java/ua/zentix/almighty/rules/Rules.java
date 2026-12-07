@@ -194,13 +194,14 @@ public final class Rules {
      * only if they hold what it needs. Server thread. {@code adopted}: labels; {@code refused}: label and why.
      */
     public JsonObject adopt(String path, String agentOf, UUID person, String name) {
-        JsonArray adopted = new JsonArray(), refused = new JsonArray();
+        JsonArray adopted = new JsonArray(), refused = new JsonArray(), scopes = new JsonArray();
         for (Rule r : List.copyOf(rules.values())) {
             Declarative.Creator c = r.spec.creator();
             if (r.heldFor == null || c.scope() == null || !ua.zentix.almighty.scope.ScopePaths.within(c.scope(), path)) continue;
             String why = r.adopt(new Declarative.Creator(c.agent() != null ? c.agent() : agentOf, person, name, c.scope()));
             if (why == null) {
                 adopted.add(r.label());
+                if (!scopes.contains(new com.google.gson.JsonPrimitive(c.scope()))) scopes.add(c.scope());
             } else {
                 JsonObject o = new JsonObject();
                 o.addProperty("rule", r.label());
@@ -212,6 +213,7 @@ public final class Rules {
         JsonObject out = new JsonObject();
         out.add("adopted", adopted);
         out.add("refused", refused);
+        out.add("scopes", scopes);
         return out;
     }
 

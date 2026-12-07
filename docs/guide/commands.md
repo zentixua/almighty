@@ -15,7 +15,7 @@ player's game language.
 | `/gm undo` | Undo your latest change, made at your request. |
 | `/gm who` | Which rules take your lines to the game master (your companion mind by default, a game while you play it), each but the owner's with `[Take back]`: your lines go past that rule from then on. |
 | `/gm leave [game]` | End your consent to that game (a mind's name or a scope) and its hold on your lines; without a name, your consent to every game. The game goes on for the others. |
-| `/gm adopt <scope>` | Take over work the game master holds because the person it was for lost the rights it needs (you are offered [Adopt] when it happens, if you are an admin). Each piece that your own rights cover acts with your rights from now on, and `/gm stop` stops it for you. Anyone whose rights cover the work may adopt it. |
+| `/gm adopt <scope>` | Take over work the game master holds because the person it was for lost the rights it needs (you are offered [Adopt] when it happens, if you are an admin). Each piece that your own rights cover acts with your rights from now on, and your `/gm stop` stops it too (as the person's own still does). Anyone whose rights cover the work may adopt it. |
 | `/gm mute`, `/gm unmute` | Hide the game master's messages to everyone, or show them again; messages to you still arrive. |
 | `/almighty whoami` | Your UUID, whether the server counts it as verified, and your role. |
 | `/almighty confirm <id>`, `/almighty deny <id>` | Answer a confirmation the server asked you for. Clicking `[Allow]` or `[Deny]` in chat types these for you; only the player asked can answer. The id is 8 hex characters; five unknown ids (with `confirm`, `deny` or `show`) in 10 minutes block your lookups until 10 minutes after the first. |

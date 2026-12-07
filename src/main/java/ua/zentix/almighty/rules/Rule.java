@@ -131,7 +131,9 @@ final class Rule {
             }
             if (heldFor != null) {
                 if (heldSticky && heldChanges == ua.zentix.almighty.policy.Policies.CHANGES.get()) return Fired.SKIPPED;
-                unhold();
+                // A refusal's hold is tried again after a change and released only once the rule runs: a change that
+                // did not help holds it again without telling anyone a second time.
+                if (!heldSticky) unhold();
             }
             // A stream event only as the creator could read it with events (C3's reader).
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
@@ -170,6 +172,7 @@ final class Rule {
         }
         // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
         // must not get it too (exactly one taker).
+        if (ok && heldFor != null) unhold();
         Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
         if (off != null) return out;
         if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) end("limit = " + spec.limit() + " reached");
@@ -472,7 +475,9 @@ final class Rule {
             ownerChecked = false;
             return lacks;
         }
-        unhold();
+        // A refusal of what it ran is tried as the adopter at its next fire, and released once it runs.
+        if (heldSticky) heldChanges = -1;
+        else unhold();
         return null;
     }
 

@@ -31,6 +31,8 @@ final class Scope {
     /** The person it serves (the {@code for} person at open, inherited from the parent), or null. */
     UUID serves;
     String servesName;
+    /** Who adopted held work here ({@code /gm adopt}, 06.12 P1): their {@code /gm stop} reaches it too, as its person's still does. */
+    final LinkedHashSet<UUID> adopters = new LinkedHashSet<>();
     State state = State.LIVE;
     /** The stop count ({@link Scopes#seq}) at its last stop; 0: never stopped. A call that began before it is fenced. */
     long stoppedAt;
@@ -63,6 +65,11 @@ final class Scope {
             o.addProperty("serves", serves.toString());
             if (servesName != null) o.addProperty("serves_name", servesName);
         }
+        if (!adopters.isEmpty()) {
+            JsonArray a = new JsonArray();
+            adopters.forEach(u -> a.add(u.toString()));
+            o.add("adopted_by", a);
+        }
         o.addProperty("state", state.id());
         if (stoppedAt > 0) {
             o.addProperty("stopped_time", stoppedTime);
@@ -89,6 +96,7 @@ final class Scope {
         if (o.has("agent")) s.agent = o.get("agent").getAsString();
         if (o.has("serves")) s.serves = UUID.fromString(o.get("serves").getAsString());
         if (o.has("serves_name")) s.servesName = o.get("serves_name").getAsString();
+        if (o.has("adopted_by")) o.getAsJsonArray("adopted_by").forEach(u -> s.adopters.add(UUID.fromString(u.getAsString())));
         if (o.has("state")) s.state = State.of(o.get("state").getAsString());
         if (o.has("stopped_time")) s.stoppedTime = o.get("stopped_time").getAsLong();
         if (o.has("stopped_by")) s.stoppedBy = o.get("stopped_by").getAsString();

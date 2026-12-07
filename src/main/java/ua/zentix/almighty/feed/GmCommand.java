@@ -322,7 +322,8 @@ public final class GmCommand {
             com.mojang.authlib.GameProfile p = gm.knownPlayer(null, item.person());
             who = p == null ? item.person().toString() : Mc.name(p);
         }
-        if (who == null) who = "?";
+        // Nobody's request: the agent acting on its own (the scope's root names it).
+        if (who == null) who = scope.isEmpty() ? "the game master" : ua.zentix.almighty.scope.ScopePaths.root(scope);
         com.google.gson.JsonObject d = item.json();
         if (item.name() == null) d.addProperty("name", who);
         gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));

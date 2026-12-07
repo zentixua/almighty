@@ -71,8 +71,12 @@ paused, stopped or undone as a whole. Package `scope/`.
   scope for a person is told once (`Held.Notice` → `GmCommand.held`: a `work.held` event on `system`, the person in
   chat, the owners and admins online with [Adopt]). `/gm adopt <scope>` (`GmServer.adopt`, typed or clicked by the
   adopter, never a model's call) moves each held piece there and below to the adopter when their own rights cover
-  it (`Rules.adopt`, `Jobs.adopt`), and the scope then serves them (`Scopes.adopt`); a `work.adopted` event lists
-  what moved and what was refused.
+  it (`Rules.adopt`, `Jobs.adopt`; a build an admin approved then runs on the adopter's own rights). Only each
+  moved piece's own scope then serves the adopter too (`Scopes.adopt`, `adopted_by`): their `/gm stop` reaches it,
+  the person it served keeps theirs, and the rest of that person's tree stays theirs alone. A rule held for a refusal
+  of what it ran is tried again after a policy or role change (or as its adopter) and released only once it runs,
+  so a change that did not help holds it without a second notice. A `work.adopted` event lists what moved and what
+  was refused. Known limit: a build admitted other than by the `build` node is not re-checked while it runs.
 - **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts (`kind`:
   the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it

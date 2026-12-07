@@ -40,6 +40,26 @@ class ScriptThreadsTest {
         assertNotNull(ScriptGuard.check("gm.sync { server -> server.overworld().getChunk(0, 0) }", true));
     }
 
+    /**
+     * Game 07.12 (E): a method the script's {@code gm} lacks ({@code gm.ships()}, a rule's) answers with the form a
+     * script may use, {@code gm.call('ships')}, not a bare {@code MissingMethodException}.
+     */
+    @Test
+    void aMissingMethodNamesTheCallForm() throws Exception {
+        ScriptCalls calls = new ScriptCalls(null, Caller.INTERNAL, null, false, 50, e -> { });
+        ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("ships", new Object[0]));
+        assertTrue(e.getMessage().contains("gm.call('ships')") && e.getMessage().contains("gm.sync"), e.getMessage());
+        try (Scripts.Compiled code = Scripts.compile("test", "gm.ships().collect { it.name() }", 50, true)) {
+            Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
+            assertTrue(r.message() != null && r.message().contains("gm.call('ships')"), "through Groovy's dispatch: " + r.message());
+        }
+        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('ships', name: 'Drone')", 50, true)) {
+            Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
+            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[name: 'Drone']"),
+                    "a method gm has, with arguments that fit none of its forms, names its forms: " + r.message());
+        }
+    }
+
     @Test
     void syncIsReadFromTheParse() {
         assertTrue(ScriptGuard.syncs("gm.sync { server -> 1 }"));

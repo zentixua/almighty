@@ -171,7 +171,7 @@ public final class GmJournalGameTests {
                 check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.DIAMOND_BLOCK) && h.getLevel().getBlockState(q).is(Blocks.GOLD_BLOCK)
                         && h.getLevel().getBlockState(s).is(Blocks.STONE), "script ran: " + r);
                 check(r.has("undo_partial") && r.get("undo_partial").getAsString().contains("script"), "the result says its own edits are not undone: " + r);
-                long id = newest(gm);
+                long id = r.get("change").getAsLong(); // its own change: on 26.x other tests write changes side by side
                 JsonObject d = gm.journal().describe(id);
                 check(d.get("method").getAsString().equals("script") && d.get("positions").getAsLong() == 2 && d.has("script"),
                         "both calls' writes are in the script's one change, which says why it is partial: " + d);
@@ -203,7 +203,7 @@ public final class GmJournalGameTests {
             JsonObject r = f.join().getAsJsonObject();
             check(r.get("ok").getAsBoolean() && h.getLevel().getBlockState(p).is(Blocks.STONE), "script ran: " + r);
             check(!r.has("undo_partial"), "the result says nothing is lost to undo: " + r);
-            JsonObject d = gm.journal().describe(newest(gm));
+            JsonObject d = gm.journal().describe(r.get("change").getAsLong());
             check(d.get("method").getAsString().equals("script") && !d.has("unrecorded") && !d.has("script"), "the change is whole: " + d);
         });
     }

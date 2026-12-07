@@ -66,7 +66,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
 `mind.close {name}`, `minds`, and the host protocol for the host agent only ([minds](minds.md)): `host.poll {after?, wait? ≤55}`,
-`host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery}`, `host.report {mind, tasks?, spend_usd?}`,
+`host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery, reply?}`, `host.report {mind, tasks?, spend_usd?}`,
 `host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed), mind?, detail?}`,
 `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
 whose line it serves; another agent passes the ticket of the person's line) and, on `/rpc`, a top-level idempotency

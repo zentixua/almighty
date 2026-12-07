@@ -305,7 +305,7 @@ class VoiceSessionTest {
         s.failed(1, "too_long", 40_000);
         assertEquals(VoiceSession.State.SENT, s.state());
         assertEquals("send a very long story", did.get(did.size() - 1));
-        assertEquals("sent " + "a very long story".length(), ends.get(ends.size() - 1));
+        assertEquals("sent:too_long " + "a very long story".length(), ends.get(ends.size() - 1), "the log says the provider cut it");
         s.tick(40_000 + VoiceSession.SENT_MS);
         s.press(50_000);
         s.failed(2, "too_long", 50_500);

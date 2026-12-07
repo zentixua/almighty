@@ -23,7 +23,7 @@ class VoiceQuotaTest {
     /** One utterance: reserved, issued, reported. */
     private VoiceQuota.Reservation speak(UUID who, double seconds, int perHour, int perDay) {
         long id = ++n;
-        VoiceQuota.Reservation r = quota.reserve(who, id, perHour, perDay, 60);
+        VoiceQuota.Reservation r = quota.reserve(who, id, perHour, perDay, VoiceConfig.UTTERANCE_SECONDS.get());
         if (r.granted()) {
             quota.issued(who, id);
             quota.settle(who, id, seconds);
@@ -123,8 +123,8 @@ class VoiceQuotaTest {
         int tokens = 0;
         while (speak(alex, 0, 600, 7200).granted()) tokens++;
         assertEquals(600 / VoiceQuota.MIN_CHARGE, tokens);
-        assertTrue(tokens * (60 + ElevenLabs.SESSION_GRACE) <= 600 * 5,
-                "at most about " + (60 + ElevenLabs.SESSION_GRACE) / VoiceQuota.MIN_CHARGE + " times the quota");
+        assertTrue(tokens * (VoiceConfig.UTTERANCE_SECONDS.get() + ElevenLabs.SESSION_GRACE) <= 600 * 5,
+                "at most about " + (VoiceConfig.UTTERANCE_SECONDS.get() + ElevenLabs.SESSION_GRACE) / VoiceQuota.MIN_CHARGE + " times the quota");
     }
 
     /** Item 6 of 07.12b: the owner's [voice] utterance_seconds is the reservation, within what is left. */

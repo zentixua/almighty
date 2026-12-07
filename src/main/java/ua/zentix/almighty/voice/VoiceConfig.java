@@ -34,7 +34,8 @@ public final class VoiceConfig {
         UTTERANCE_SECONDS = b.integer("utterance_seconds", 60, VoiceQuota.MIN_START, 3600,
                 "Longest single voice message in seconds: each one reserves this much of the minutes until the client reports its length,",
                 "the provider's session closes after it (plus 5 s), and the client stops recording at it. A session the provider ends by",
-                "its own limit is treated the same: what was heard is sent.");
+                "its own limit is treated the same: what was heard is sent. A modified client that under-reports pays 15 s per message",
+                "while the provider may run each session to this cap: raising it raises that bound on the bill ((cap + 5) / 15 times the minutes).");
         MODEL = b.string("model", ScribeModels.AUTO, "ElevenLabs realtime speech-to-text model. auto: the newest known to this release ("
                 + ScribeModels.NEWEST_KNOWN + "), or a newer realtime Scribe model if ElevenLabs ever lists one; or a model id to pin it.");
         ALL = b.all();

@@ -267,7 +267,7 @@ public final class Voice {
     }
 
     /** How an utterance may end, as the client reports it; anything else is logged as {@code unknown}. */
-    static final java.util.Set<String> OUTCOMES = java.util.Set.of("sent", "cancelled", "error:no_mic", "error:network",
+    static final java.util.Set<String> OUTCOMES = java.util.Set.of("sent", "sent:too_long", "cancelled", "error:no_mic", "error:network",
             "error:provider", "error:nothing_heard", "error:not_sent", "error:too_long", "error:refused.key_rejected",
             "error:refused.provider_busy", "error:refused.provider_error", "error:refused.busy");
 

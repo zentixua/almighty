@@ -207,9 +207,11 @@ public final class VoiceSession {
             return;
         }
         // The provider's own session limit (session_time_limit_exceeded), which no document gives a number for: like
-        // the cap, the utterance ends and what was heard goes (its report settles the reservation).
+        // the cap, the utterance ends and what was heard goes, the live words too (the provider cut the segment, so
+        // no final words will come for them; after our own stop they still might, hence the branch below). Its report
+        // says the provider cut it, and settles the reservation.
         if (key.equals("too_long") && !text().isEmpty()) {
-            finish(now);
+            finish(now, "sent:too_long");
             return;
         }
         // Anything failing after the stop (the provider, the network) once words were committed: send what was committed.
@@ -286,13 +288,17 @@ public final class VoiceSession {
     }
 
     private void finish(long now) {
+        finish(now, "sent");
+    }
+
+    private void finish(long now, String outcome) {
         String text = text();
         if (text.isEmpty()) {
             fail("nothing_heard", now);
             return;
         }
         text = clip(text);
-        effects.abort(id, "sent", text.length());
+        effects.abort(id, outcome, text.length());
         sent = text;
         effects.send(text);
         state = State.SENT;

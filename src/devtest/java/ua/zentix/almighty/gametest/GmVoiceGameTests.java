@@ -177,13 +177,17 @@ public final class GmVoiceGameTests {
             long after = gm.streams().last();
             h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm build a bridge");
             UiChannel.receive(p, UiProtocol.ask("  build a tower\n", "voice"));
+            // A minute of speech arrives whole (B14: the chat box's 256 cut it).
+            String minute = "word ".repeat(300).strip();
+            UiChannel.receive(p, UiProtocol.ask(minute, "voice"));
             UiChannel.receive(p, UiProtocol.ask("x".repeat(UiProtocol.MAX_ASK + 1), "voice"));
             List<JsonObject> events = new ArrayList<>();
             for (JsonElement e : gm.streams().read(after, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("type").getAsString().equals("gm") && "voice_ask".equals(o.has("player") ? o.get("player").getAsString() : null)) events.add(o);
             }
-            check(events.size() == 2, "two gm events (the too long one never reaches the feed): " + events);
+            check(events.size() == 3, "three gm events (the too long one never reaches the feed): " + events);
+            check(events.get(2).get("text").getAsString().equals(minute), "the long ask whole: " + events.get(2).get("text").getAsString().length());
             JsonObject typed = events.get(0), spoken = events.get(1);
             check(typed.get("via").getAsString().equals("gm") && !typed.has("input"), "typed: " + typed);
             check(spoken.get("via").getAsString().equals("gm") && spoken.get("input").getAsString().equals("voice"), "spoken: " + spoken);
@@ -196,7 +200,7 @@ public final class GmVoiceGameTests {
                     "the ticket is the speaker's");
             JsonObject result = rec.last(UiProtocol.ASK_RESULT);
             check(result != null && !result.get("ok").getAsBoolean() && result.get("refusal").getAsString().equals("too_long"), "last result: " + result);
-            check(rec.sent.stream().filter(s -> s.contains("\"ok\":true")).count() == 1, "the first was delivered: " + rec.sent);
+            check(rec.sent.stream().filter(s -> s.contains("\"ok\":true")).count() == 2, "the short and the long ask were delivered: " + rec.sent);
         } finally {
             UiChannel.transport(real);
             gm.policies().set(before);

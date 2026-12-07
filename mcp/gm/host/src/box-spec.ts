@@ -99,56 +99,43 @@ export function runtimeTmp(tmp: string, denyRead: string[], allowRead: string[])
   return denied ? '/tmp' : tmp;
 }
 
-/** The top-level folders a program needs (its binaries, libraries, settings, the kernel's views, the temp folder where
- * the runtime keeps its proxy sockets, `runtimeTmp`); every other entry of `/` is closed to a box. `lib*` covers
- * `lib32`, `lib64`, `libx32` and `libexec`. */
-export const PROGRAM_ROOTS = ['usr', 'bin', 'sbin', 'etc', 'proc', 'dev', 'sys', 'tmp'];
+/** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, the temp
+ * folder where the runtime keeps its proxy sockets (`runtimeTmp`), and the package stores of Nix and Guix, whose
+ * programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the runtime mounts itself. */
+export const PROGRAM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/libexec', '/etc', '/tmp', '/nix', '/gnu'];
 
 /**
  * A box reads only what it is given (VISION, Limits; game 07.12b D: workers listed other servers' uploaded backups
- * under `/srv`). Every entry of `root` but the program roots is denied by its own literal name: a symlink is judged by
- * its name, so a merged-usr `/lib -> usr/lib` is kept and cannot deny `/usr`; a closed name linking into a kept root
- * (`/opt -> usr`) is left alone, as it shows nothing new and denying it would deny its target. `open` re-opens the folder the
- * resolver file points into when it lies under a denied root (`/etc/resolv.conf -> /run/systemd/resolve/...`).
- * The mind's folders and `[workspace] read_only` are re-opened by `allow_read` as before.
+ * under `/srv`). The deny list holds `/` itself, and the program roots that exist are re-opened read-only: the sandbox
+ * runtime expands a `/` deny into the root's children at each box start, skipping `/proc`, `/dev`, `/sys` and every
+ * child an allowed path covers by where it lands (so `/bin -> usr/bin` stays, and a closed name never denies a program
+ * root through a link). Every other top-level folder (`/srv`, `/opt`, `/mnt`, `/var`, `/run`, `/home`, ...) is an empty
+ * folder inside; the mind's folders and `[workspace] read_only` are re-opened as before.
  */
-export function closedRoots(root = '/', resolvConf = path.join(root, 'etc', 'resolv.conf')): { deny: string[]; open: string[] } {
+export const CLOSED_ROOT = '/';
+
+/** The program roots present on this machine. */
+export function programRoots(exists: (p: string) => boolean = fs.existsSync): string[] {
+  return PROGRAM_ROOTS.filter(p => exists(p));
+}
+
+/** A closed folder the probe's canary looks into, and one entry the host sees there: inside a box a closed folder is an
+ * empty one (the runtime mounts a tmpfs over it), so the entry must be gone. A top-level folder outside the program
+ * roots and the kernel's, holding something, under none of the re-opened folders. */
+export function closedCanary(allow: string[], root = '/'): { dir: string; entry: string } | undefined {
   let names: string[] = [];
-  try { names = fs.readdirSync(root); } catch { /* an unreadable root denies nothing more */ }
-  const kept = (n: string) => PROGRAM_ROOTS.includes(n) || n.startsWith('lib');
-  const deny = names.filter(n => !kept(n) && !intoKept(root, n, kept)).sort().map(n => path.join(root, n));
-  const open: string[] = [];
-  try {
-    const dns = fs.realpathSync(resolvConf);
-    if (deny.some(d => dns === d || dns.startsWith(d + path.sep))) open.push(path.dirname(dns));
-  } catch { /* no resolver file: nothing to re-open */ }
-  return { deny, open };
-}
-
-/** Whether `root/name` is a symlink into a kept root: it shows nothing a box cannot read already, and denying it would
- * deny its target wherever the runtime follows links (`/opt -> usr` must not close `/usr`). */
-function intoKept(root: string, name: string, kept: (n: string) => boolean): boolean {
-  try {
-    if (!fs.lstatSync(path.join(root, name)).isSymbolicLink()) return false;
-    const rel = path.relative(real(root), real(path.join(root, name)));
-    if (rel === '' || rel.startsWith('..') || path.isAbsolute(rel)) return rel === '';
-    return kept(rel.split(path.sep)[0]);
-  } catch {
-    return false;
-  }
-}
-
-/** A denied path the probe's canary tries to read: one the host itself can list and no re-opened folder lies under
- * (inside a box such a parent shows the skeleton the runtime mounts for the re-opened folder). */
-export function closedCanary(deny: string[], allow: string[]): string | undefined {
-  return deny.find(d => {
-    if (allow.some(a => under(a, d) || under(d, a))) return false;
+  try { names = fs.readdirSync(root).sort(); } catch { return undefined; }
+  for (const n of names) {
+    const dir = path.join(root, n);
+    if (PROGRAM_ROOTS.includes('/' + n) || ['proc', 'dev', 'sys'].includes(n)) continue;
+    if (allow.some(a => under(a, dir) || under(dir, a))) continue;
     try {
-      return fs.statSync(d).isDirectory() && (fs.readdirSync(d), true);
-    } catch {
-      return false;
-    }
-  });
+      if (!fs.statSync(dir).isDirectory()) continue;
+      const entry = fs.readdirSync(dir)[0];
+      if (entry !== undefined) return { dir, entry };
+    } catch { /* not readable here: no canary */ }
+  }
+  return undefined;
 }
 
 export interface SpecInput {

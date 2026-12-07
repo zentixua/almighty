@@ -126,8 +126,8 @@ unattended runs.
 
 - **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
   `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. A box reads
-  only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/proc`, `/dev`,
-  `/sys`, `/tmp`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
+  only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/tmp`, `/nix`,
+  `/gnu`; the kernel's `/proc`, `/dev`, `/sys`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
   `/root`, other servers) is closed, and a folder a mind needs there goes in `[workspace] read_only`. The host user's home, `state_dir` (every other mind), the host's secrets wherever they live (the token
   file, the host config, systemd's credentials folder), the server the token file belongs to (the folder holding
   `config/almighty/token`), `[workspace] deny_read` and whatever lies under them are unreadable, except the host's

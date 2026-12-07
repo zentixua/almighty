@@ -80,7 +80,10 @@ public final class Chat {
         // The server's marker, or a GM's name as a speaker: the server writes the name before the agent's text, and
         // text that writes it again ("Almighty: …", "Almighty → you: …") would read as a second, separate line of the
         // game master's (a forged private answer). One check for every shown text (#593).
-        String forged = owner ? null : ua.zentix.almighty.policy.Forgery.text(line.shown().getString());
+        // A component (or MiniMessage with translated parts) is read strictly: its shown form here is the server's
+        // language, and another client's translation may put a part where the shape check would not see it (review of B12).
+        boolean strict = component != null || text != null && (text.contains("<lang") || text.contains("<tr") || text.contains("<key"));
+        String forged = owner ? null : ua.zentix.almighty.policy.Forgery.text(line.shown().getString(), strict);
         if (forged != null) throw new RpcException(403, "policy", forged);
         return line;
     }

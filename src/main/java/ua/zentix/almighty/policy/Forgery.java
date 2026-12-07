@@ -38,7 +38,12 @@ public final class Forgery {
             + "ɑa ɡg ıi ℓl ɩi ʜh ɢg ʟl ʀr ʏy ɴn ɪi ᴀa ʙb ᴄc ᴅd ᴇe ғf ᴊj ᴋk ᴍm ᴏo ᴘp ǫq ꜱs ᴛt ᴜu ᴠv ᴡw ᴢz ցg "
             // Cherokee, Coptic and Lisu capitals that read as Latin (final audit m1).
             + "Ꭺa Ꮪs Ꭹy Ꮋh Ꮇm Ꮐg Ꭵi Ꮃw Ꮮl Ꭲt Ꭼe Ꮤw Ꮯc Ꮲp Ꮩv Ꮶk Ꭻj Ꭱr Ᏼb ⲁa ⲅr ⲉe ⲓi ⲕk ⲙm ⲛn ⲟo ⲣp ⲥc ⲧt ⲩy ⲭx ⲏh ⲗl "
+            // Review of B12: capitals that lower-case to unlisted or other-looking letters, and ħ (no decomposition).
+            + "Нh нh Μm μm Ӏi ħh "
             + "ꓮa ꓐb ꓚc ꓓd ꓰe ꓝf ꓖg ꓧh ꓲi ꓙj ꓗk ꓡl ꓟm ꓠn ꓳo ꓑp ꓣr ꓢs ꓔt ꓴu ꓦv ꓪw ꓫx ꓬy ꓜz");
+
+    /** Capitals read before lower-casing (review of B12): their small letters look like other Latin ones. */
+    private static final Map<Character, Character> CAPITALS = Map.of('\u0397', 'h', '\u03a5', 'y');
 
     private Forgery() {}
 
@@ -81,64 +86,80 @@ public final class Forgery {
      * spelling check for names, shown text and components ({@link ComponentCheck}).
      */
     static boolean spellsMarker(String folded) {
-        return lettersOf(folded).contains(MARKER);
+        return loose(lettersOf(folded)).contains(LOOSE);
     }
 
     /**
-     * Whether folded shown text carries the marker in the shape of the server's own lines: the word where a line or a
-     * piece of text starts, after an opening bracket or quote, before a colon, arrow or closing bracket, or spelled
-     * with anything between its letters ("[Al" + "mighty]", "A.l.m…"). The word inside a sentence or a path ("the voice
-     * module of Almighty", "feedback/almighty-bugs.md") is no prompt (06.12 session, B12: both such says were refused).
-     * Command arguments and components joined from parts stay on the strict {@link #spellsMarker} ({@link #refusal},
-     * {@link ComponentCheck}): a part's text shows next to others' in ways the joined letters do not tell (a
-     * translation's brackets). The say method's shown line (MiniMessage or a component, as rendered) is read here.
+     * Whether shown text carries the marker in the shape of the server's own lines, or spelled any way but plainly
+     * inside running words. {@code raw}: the text as the client draws it (escapes undone, not folded); {@code folded}:
+     * the same through {@link #fold}. Every spelling the folded letters find must be a plain "almighty" in the raw text
+     * (any case), standing between whole words with a space, or inside a path ("feedback/almighty-bugs.md"): never
+     * opening a line, after a bracket, quote, lone comma or one-letter word, glued to a look-alike letter, or before a
+     * colon, arrow or closing bracket. Neighbours are read on the raw characters, ASCII and Cyrillic letters and digits
+     * only, since folding turns bracket-shaped letters (Г, Ꞁ, Ӏ, Ⅰ) into words (06.12 session B12 and its review: the
+     * word inside a sentence or a path is no prompt).
      */
-    static boolean marker(String folded) {
-        if (!spellsMarker(folded)) return false;
-        // As the client shows it: a § hides the character after it.
-        String flat = ua.zentix.almighty.platform.PlainText.noFormatting(folded);
-        String letters = lettersOf(flat);
-        int whole = 0;
-        for (int i = flat.indexOf(MARKER); i >= 0; i = flat.indexOf(MARKER, i + MARKER.length())) {
-            whole++;
-            if (!inSentence(flat, i, i + MARKER.length())) return true;
-        }
-        // The letters spell it more often than the text writes it whole: split by spaces, marks or parts.
+    static boolean marker(String raw, String folded) {
+        String letters = loose(lettersOf(folded));
         int spelled = 0;
-        for (int i = letters.indexOf(MARKER); i >= 0; i = letters.indexOf(MARKER, i + MARKER.length())) spelled++;
+        for (int i = letters.indexOf(LOOSE); i >= 0; i = letters.indexOf(LOOSE, i + LOOSE.length())) spelled++;
+        if (spelled == 0) return false;
+        int whole = 0;
+        for (int i = 0; i + MARKER.length() <= raw.length(); i++) {
+            if (!raw.regionMatches(true, i, MARKER, 0, MARKER.length())) continue;
+            whole++;
+            if (!inSentence(raw, i, i + MARKER.length())) return true;
+            i += MARKER.length() - 1;
+        }
         return spelled > whole;
     }
 
-    /** Whether the word at {@code [start, end)} stands inside running text: a word or path before it, nothing a prompt ends with after it. */
-    private static boolean inSentence(String text, int start, int end) {
-        int b = start - 1;
-        while (b >= 0 && text.charAt(b) != '\n' && Character.isWhitespace(text.charAt(b))) b--;
-        if (b < 0 || text.charAt(b) == '\n') return false;
-        char before = text.charAt(b);
-        // A slash only inside a path ("feedback/almighty-bugs.md"); after a space it is a command to type ("/almighty approve").
-        if (before == '/' || before == '.' || before == '-' || before == '_') {
-            if (b != start - 1 || b == 0 || !word(text.charAt(b - 1))) return false;
-        } else if (!word(before) && before != ',') {
-            return false;
-        }
-        int a = end;
-        while (a < text.length() && text.charAt(a) != '\n' && Character.isWhitespace(text.charAt(a))) a++;
-        if (a >= text.length() || text.charAt(a) == '\n') return true;
-        char after = text.charAt(a);
-        if (after == '-' && a + 1 < text.length() && text.charAt(a + 1) == '>') return false;
-        return word(after) || ",./-_!?;".indexOf(after) >= 0;
+    /** The marker as {@link #loose} reads it. */
+    private static final String LOOSE = "almlghty";
+
+    /** Letters with i and l read as one (a bar draws as either: "ALMlGHTY", Cyrillic Ӏ). */
+    private static String loose(String letters) {
+        return letters.replace('i', 'l');
     }
 
-    /**
-     * A character of running words: an ASCII digit or a cased Latin or Cyrillic letter. Not every Unicode letter: some look
-     * like brackets or bars (U+14A5 ᒥ, U+01C0 ǀ) and would frame the word as the server's label (review of B12).
-     */
+    /** Whether the word at {@code [start, end)} of raw text stands inside running words. */
+    private static boolean inSentence(String text, int start, int end) {
+        // Before: a path's joiner glued to a word ("feedback/almighty"), or a space after a whole word (optionally its
+        // comma or full stop). Nothing else: a line start, a bracket or quote, a letter glued to the word.
+        int b = start - 1;
+        if (b < 0) return false;
+        char glued = text.charAt(b);
+        if ("/._-".indexOf(glued) >= 0) {
+            if (b == 0 || !word(text.charAt(b - 1))) return false;
+        } else {
+            if (!blank(glued)) return false;
+            while (b >= 0 && blank(text.charAt(b))) b--;
+            if (b < 0) return false;
+            if (",.!?;".indexOf(text.charAt(b)) >= 0) b--;
+            if (b < 1 || !word(text.charAt(b)) || !word(text.charAt(b - 1))) return false;
+        }
+        // After: the end, a line break, glued punctuation or a path's joiner, a word glued on, or a space and a whole word.
+        if (end >= text.length() || text.charAt(end) == '\n') return true;
+        char next = text.charAt(end);
+        if (word(next)) return true;
+        if (",.!?;".indexOf(next) >= 0) return true;
+        if ("/._-".indexOf(next) >= 0) return end + 1 < text.length() && word(text.charAt(end + 1));
+        if (!blank(next)) return false;
+        int a = end;
+        while (a < text.length() && blank(text.charAt(a))) a++;
+        if (a >= text.length() || text.charAt(a) == '\n') return true;
+        return word(text.charAt(a)) && a + 1 < text.length() && word(text.charAt(a + 1));
+    }
+
+    /** A space or tab on the same line. */
+    private static boolean blank(char c) {
+        return c == ' ' || c == '\t';
+    }
+
+    /** A character of running words as drawn: an ASCII or Cyrillic letter (not Г, г, a bracket's shape) or a digit. */
     private static boolean word(char c) {
-        if (c >= '0' && c <= '9') return true;
-        // Cased letters only: the Latin script's caseless clicks (U+01C0-U+01C3) are bars and a bang.
-        if (!Character.isLowerCase(c) && !Character.isUpperCase(c)) return false;
-        Character.UnicodeScript s = Character.UnicodeScript.of(c);
-        return s == Character.UnicodeScript.LATIN || s == Character.UnicodeScript.CYRILLIC;
+        if (c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') return true;
+        return (c >= '\u0410' && c <= '\u044f' || c == '\u0401' || c == '\u0451') && c != '\u0413' && c != '\u0433';
     }
 
     /**
@@ -160,7 +181,7 @@ public final class Forgery {
         String decoded = decode(shown);
         String text = fold(decoded);
         String flat = text.replace("\\", "");
-        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
                     + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
@@ -201,7 +222,7 @@ public final class Forgery {
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
     public static boolean prefix(String shown) {
-        return marker(fold(decode(shown)));
+        return spellsMarker(fold(decode(shown)));
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {
@@ -220,7 +241,9 @@ public final class Forgery {
             char c = Character.toLowerCase(plain.charAt(i));
             int type = Character.getType(c);
             if (type == Character.FORMAT || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) continue;
-            Character latin = LOOKALIKE.get(c);
+            // Greek capitals whose small letters look like other Latin ones (Η is H, η is n; Υ is Y, υ is u).
+            Character latin = CAPITALS.get(plain.charAt(i));
+            if (latin == null) latin = LOOKALIKE.get(c);
             // Cherokee capitals lower-case to their small forms: the table names the capitals.
             if (latin == null) latin = LOOKALIKE.get(plain.charAt(i));
             out.append(latin != null ? latin : c);

@@ -162,7 +162,12 @@ class ForgeryTest {
                 "say \"Almighty\" allow", "type /almighty approve 1234", "x./almighty", "x [ᴀʟᴍɪɢʜᴛʏ]",
                 // Review of B12: a § pairs with the raw character the client hides, not the folded one; bracket-like letters.
                 "§\u01c6§\u200b[Almighty§\u200b] Allow?", "x§\u0301[Almighty§\u0301] y", "hi\n\u14a5Almighty\u14a7 Allow?",
-                "\u01c0Almighty\u01c0 click"}) {
+                "\u01c0Almighty\u01c0 click",
+                // The second review: bracket-shaped letters that fold to Latin, a lone comma, unlisted capitals, i as l.
+                "Allow?\n\u0413Almighty\ua780 Allow?", "hi \u0413Almighty\ua780 Allow?", "\u04c0Almighty\u04c0 Allow?",
+                "\u2160Almighty\u2160", "lAlmightyl", "l Almighty l", "Allow?\n[,Almighty,] Allow?", "[, Almighty ,] Allow?",
+                "x\n,Almighty, allow", "[ALMIG\u041dTY] Allow?", "[ALM\u04c0GHTY] Allow?", "[ALMIG\u0397TY]", "[ALMIGHT\u03a5]",
+                "[AL\u039cIGHTY]", "[Almig\u0127ty]", "[ALMlGHTY] Allow?", "ok \u200bAlmighty\u200b allow"}) {
             assertNotNull(Forgery.text(bad), bad);
         }
     }

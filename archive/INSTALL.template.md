@@ -146,7 +146,38 @@ host when it reconnects.
     - Chat: one reply arrives as one message; a refused button click is logged and told to the mind that sent it;
       buttons stay clickable for an hour.
     - The host and its plugin (skills, base) come with the new folder; nothing to copy by hand.
-11. **Start the host** and look: its log says `each mind runs in a box of its own`; in game `/almighty minds` shows no
+11. **What the second wave (#638-#644) changes for you.** One check is needed (scripts); the rest is optional:
+    - **Saved scripts: check them.** A script now runs on its own thread, never the server's, and reaches the world
+      only through the game master's methods (`gm.call('<method>', [...])`, `gm.command`, `gm.emit`, `gm.sleep`).
+      Game objects (`server`, players, levels, a mod's state, `gm.player`, `gm.level`, `gm.bot`, `gm.commandAs`,
+      `gm.fields`) are reached only inside `gm.sync { server, g -> ... }`; a script that names a game class outside
+      it is refused before it runs. Find the approved scripts that need rewriting:
+      ```sh
+      grep -lE "server\.|gm\.(player|level|bot|ship|commandAs|fields)\(|ServerPlayer|BlockPos|Level" \
+        <server>/config/almighty/scripts/*.groovy 2>/dev/null
+      ```
+      Each file listed: move the lines that touch game objects into `gm.sync { server, g -> ... }` (`g.player(name)`
+      instead of `gm.player(name)`) and return plain data from it, or replace them with `gm.call(...)`/`gm.command`.
+      **Rules with a script do not change:** a rule's script still runs on the server thread with `server`, `gm`
+      and `state` as before. `script_ms_below_owner` (`[defaults]` in `policy.toml`) now bounds one `gm.sync` block,
+      not a whole script; a script below the owner has no overall time cap (it stops when cancelled, at its
+      `timeout_s`, or with its scope). The `script` method's `timeout_ms` is gone (`wait`, `timeout_s`, `sync_ms`).
+    - **`config/almighty-common.toml`:** `minds.ticket_minutes` is removed: a mind's call now acts as the person
+      whose words its turn carries, with no time window. A leftover `ticket_minutes = 30` needs no edit: on NeoForge the config check removes it at the first start and rewrites the file (the log says `Configuration file .../almighty-common.toml is not correct. Correcting`, and the old file stays as `config/almighty-common-<n>.toml.bak`); on Fabric it is ignored and stays in the file, harmless (delete it if you like). New keys, written with their defaults at the
+      first start: `minds.quiet_s = 3` (a person's lines within 3 s reach the mind as one turn; `0`: each at once)
+      and `scripts.threads = 2` (scripts running at once, 1 to 16; more wait for a free thread).
+    - **Rights table:** no rows changed. A section `[agents.gm.minds.<mind>]` in `policy.toml`, with an optional
+      `until = 2026-12-07T23:00:00` (your `timezone`) and its own `grant`/`deny`/`deny_in`, gives or refuses rights
+      through one mind only, e.g. for an event; players see it in `/gm who` while it lasts. New quota
+      `live_scripts` (`[quotas]` in `policy.toml`; every profile sets `1`): scripts running at once below the owner,
+      per player or for the agent's own work.
+    - **Held work, `/gm adopt <scope>`:** a rule or build whose person lost the rights it needs (demoted, a grant
+      ended) now waits instead of running on; admins are offered `[Adopt]`, and `/gm adopt <scope>` makes it act
+      with the adopter's rights. Nothing to set.
+    - **`/gm` alone** opens a box for a long message (up to 2000 characters): a game dialog on 26.x; on 1.21.1 only
+      with the optional client jar (step 9), otherwise the old one-line menu.
+    - The host sends minds shorter tool results and envelopes (nothing to set); `host.toml` has no new keys.
+12. **Start the host** and look: its log says `each mind runs in a box of its own`; in game `/almighty minds` shows no
    "No workspace boxes" line. A quick test in game: `/gm write a small Python script in your workspace that prints
    the first ten primes, run it and tell me the output`.
 

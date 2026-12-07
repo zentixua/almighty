@@ -2,13 +2,20 @@
 
 DONE
 
-ARCHIVE: almighty-1.0.0-1f4da49.zip from 1f4da49 (zentixua/test branch almighty-incoming-618-night, commit 29c61d1)
+ARCHIVE: almighty-1.0.0-b18b0bd.zip from b18b0bd (zentixua/test branch almighty-incoming-618-night, commit 7f09e14)
 
-Updated: 2026-12-07 01:55 UTC
+Updated: 2026-12-07 10:55 UTC
 
 READY-FOR-REAL-RUN: 156742ccf56d963b2a2ef5add0f5b094ed929d5c (round 2 ran on it: case 4 PASS, case 2 model behaviour)
 
 ## Done
+- Rebuilt from final main b18b0bd (second wave #638-#644): INSTALL.md step 11 covers saved approved scripts
+  (now on their own thread; game objects only in `gm.sync`; a grep finds the ones to rewrite; rules' scripts
+  unchanged), `minds.ticket_minutes` removed (NeoForge's config check deletes a leftover key and keeps a .bak,
+  Fabric ignores it), new `minds.quiet_s` and `scripts.threads`, `script_ms_below_owner` now per `gm.sync` block,
+  `[agents.gm.minds.<mind>]` rows with `until`, the `live_scripts` quota, held work and `/gm adopt`, `/gm` long-text
+  box; no host.toml keys. Trial update as gmhost: unzip, `npm ci && npm run build`, jar replaced on a server whose
+  config still had `ticket_minutes = 30` (removed at start, new keys written), `--check` all `ok`.
 - Rebuilt from final main 1f4da49 (the 06.12 game fixes #625-#636 merged): archive/build-incoming.sh; INSTALL.md
   "Update an existing install" now also covers `compact_at_tokens` (host), the client jar (voice up to 2000
   characters), the lag guard's new reading of `lag_margin_ms`, and the behaviour changes (a mind serving one person

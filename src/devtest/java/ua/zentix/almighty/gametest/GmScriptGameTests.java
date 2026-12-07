@@ -148,7 +148,7 @@ public final class GmScriptGameTests {
         check(concise.size() == 1, "listed once: " + concise);
         JsonObject row = concise.get(0).getAsJsonObject();
         check(row.get("state").getAsString().equals("off") && row.has("reason"), "off with its reason: " + row);
-        check(row.get("script").getAsBoolean() && !concise.toString().contains("intentional"), "no script body without detail: " + row);
+        check(row.get("script").getAsBoolean() && !concise.toString().contains("throw new"), "no script body without detail: " + row);
         JsonObject full = now(call(h, "rules", params("{\"query\":\"gm-test-throw\",\"detail\":true}"))).getAsJsonArray().get(0).getAsJsonObject();
         check(full.get("script").getAsString().contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
         JsonObject p = params("{\"on\":\"tick\",\"name\":\"gm-test-then-script\",\"limit\":1000000,\"every\":1000000,"

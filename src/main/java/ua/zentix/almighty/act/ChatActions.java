@@ -103,6 +103,7 @@ public final class ChatActions {
                     ua.zentix.almighty.world.Dims.level(source.getServer(), dim);
                 } catch (RpcException e) {
                     source.sendFailure(GmMessages.get("almighty.markup.no_place", lang));
+                    refusedClick(gm, action, player, "no_place", false);
                     return;
                 }
             }
@@ -209,8 +210,9 @@ public final class ChatActions {
 
     /**
      * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, refused, refused_who,
-     * refused_staff, refused_asked, no_level, failed): a {@code click} event with {@code refused} on the clicker's
-     * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button, a note on that mind's inbox,
+     * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo): a {@code click} event with {@code refused} on the clicker's
+     * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button (not a second click or one
+     * while its game is paused), a note on that mind's inbox,
      * so the sender learns why and can send it again (06.12 session B10: refused clicks left no trace anywhere).
      * {@code ran}: the click's call went through {@code Dispatch}, which audited its refusal; a call button's click is
      * then already on the stream ({@link #clicked}), so only the note is new.
@@ -226,6 +228,8 @@ public final class ChatActions {
         if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason);
         String mind = action.caller().mind();
         ua.zentix.almighty.mind.Minds minds = gm.minds();
+        // Only what the sender can act on wakes it: a second click (used) or one while its game is paused tells it nothing new.
+        if (reason.equals("used") || reason.equals("paused")) return;
         if (mind == null || minds == null || !minds.isLive(mind) || !action.recipients().contains(player.getUUID())) return;
         JsonObject e = new JsonObject();
         e.addProperty("type", "note");
@@ -233,7 +237,8 @@ public final class ChatActions {
         e.addProperty("text", name + " clicked your button \"" + d.get("label").getAsString() + "\" (" + action.id() + "), refused: " + reason
                 + (reason.equals("expired") ? "; send a new one if it is still wanted" : ""));
         e.add("click", d);
-        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.player(name), e));
+        // The server's words, not the player's: the clicker is named in the text and the click.
+        minds.noted(mind, gm.streams().append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e));
     }
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
@@ -267,6 +272,7 @@ public final class ChatActions {
             }
             if (change == 0) {
                 source.sendFailure(GmMessages.get("almighty.markup.nothing_to_undo", GmMessages.language(player)));
+                refusedClick(gm, action, player, "nothing_to_undo", false);
                 return;
             }
             ua.zentix.almighty.command.UndoCommands.undo(source, (int) change, GmMessages.language(player));

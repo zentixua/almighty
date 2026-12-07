@@ -23,7 +23,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   recipient's, paused, used, beyond its sender) is a `click` event with `refused: <reason>` and `button` on the
   clicker's `player/<p>` and an audit entry (method `click`, outcome `refused`); one whose call the gate refused or
   that failed is already audited as that call (a markup button's click also gets the `refused` event). Either way a
-  recipient's refused click on a mind's button is a note on that mind's inbox with the reason (`ChatActions.refusedClick`;
+  recipient's refused click on a mind's button (except a second click or one while its game is paused) is a note on that
+  mind's inbox with the reason (`ChatActions.refusedClick`;
   `GmMarkupGameTests.aMindsButtonRunsForItsPersonAndARefusedClickIsANote`). A tp button's click is decided as the clicker's
   own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512 and more than 32

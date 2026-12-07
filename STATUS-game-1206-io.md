@@ -12,6 +12,7 @@ Updated 2026-12-07.
 ## Merged PRs
 - #638 P3 layer 1: a person's lines in quick succession reach the mind as one turn (`[minds] quiet_s` 3 s; `host.ack also`)
 - #639 P3 long-text box: `/gm` alone opens a vanilla dialog (26.x, multiline up to 2000) or the client part's box (1.21.1, `compose`); text marked `input: box`; the host marks continuation lines so no line forges an envelope
+- #641 P4 tool output: compact JSON; per-tool result budget with `truncated {cut, rest}` and the call for the rest; `status`/`job` concise with `detail`; profile, style and norms once in the MCP instructions; host sends `in:` only on change; CI GameTest on result sizes
 
 ## Log
 - started; reading code
@@ -53,3 +54,11 @@ from one still working, so it clears too early. With a progress readout or a com
 - P4 PR #641 opened (1.21.1 build + 319 GameTests green locally); review round running. P3 dialog/client box PR in CI (fork)
 - #641 review blockers fixed (Brief from the cut result, file read whole, hints route, jobs owner, area) with tests; #639 review blocker fixed (envelope forging by a line break, host marks continuation lines); both in CI
 - #639 merged (review blocker fixed; one flaky lag-guard GameTest on 26.1.2-fabric passed on re-run). #641: size GameTest dropped minds/scopes (they hold every earlier test's); main merged, CI running
+- #641 merged. Done.
+
+## Not done, with reasons
+- `[✎]` button on GM messages (REVIEW.md Step 1): not in the approved task text.
+- `status`/`job` deltas with `after`: the concise forms are already small; a delta needs per-caller state.
+- `gm/base.md` lines 52/126 still say norms/profile are "in `status`" (now with `detail` and in the instructions): base.md is pinned; changing it needs the paper and live measurements.
+- Live harness does not record tokens per tool result; the CI bound is `GmStatusGameTests.typicalResultsFitTheirBudgets`.
+- Load-gate p90 now includes the 3 s quiet window (`[minds] quiet_s`); the baseline was not re-measured (no live runs in this task).

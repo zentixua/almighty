@@ -30,8 +30,10 @@ function head(d: Delivery): string {
   return KINDS.has(kind) && kind !== 'player' ? `${kind}${name}` : `event ${kind}${name}`;
 }
 
-/** `in: scope mind:raid-host/raid (paused), claim raid-join→raid-host`: what touches the line's person, or ''. */
+/** `in: scope mind:raid-host/raid (paused), claim raid-join→raid-host`: what touches the line's person, or ''. An
+ * empty list (not an absent one) is a change to nothing: `in: nothing now`. */
 export function touchingText(touching: Touch[] | undefined): string {
+  if (touching && !touching.length) return 'in: nothing now';
   const parts: string[] = [];
   for (const t of touching ?? []) {
     if (t.more) parts.push(`${t.more} more`);
@@ -46,6 +48,7 @@ export function deliveryText(d: Delivery, at: Clock): string {
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
   if (touching) tail += ` · ${touching}`;
   const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];
+  if (d.kind === 'line' && d.lacks && !d.lacks.length) tail += ' · speaker lacks: nothing now';
   if (lacks.length) {
     // One sentence when every power has the same; otherwise each says which power it is for.
     const said = lacks.filter(p => d.allow?.[p]);
@@ -121,4 +124,28 @@ export function compactMessage(): Msg {
 export function deliveryMessage(d: Delivery, at: Clock): Msg {
   const text = deliveryText(d, at);
   return d.kind === 'line' ? humanMessage(text) : noteMessage(text, d.source?.kind ?? 'note');
+}
+
+/**
+ * A person's line with its `in:` only when it changed since this person's last line to the mind (`speaker lacks`, a
+ * warning, stays on every line; its going away is said)
+ * (`said`: what the session was last told, by person), so a conversation does not carry the same envelope tail on
+ * every line (06.12 P4: resend only changes). A change to nothing is said (an empty list). The caller clears `said`
+ * when the session may have lost it (a new process, a compaction).
+ */
+export function onlyChanges(d: Delivery, said: Map<string, string>): Delivery {
+  if (d.kind !== 'line' || d.redelivered) return d;
+  const who = d.source?.name ?? '';
+  const touching = JSON.stringify(d.touching ?? []);
+  const lacks = JSON.stringify([d.lacks ?? [], d.allow ?? {}]);
+  const before = said.get(who);
+  said.set(who, JSON.stringify([touching, lacks]));
+  if (before === undefined) return d;
+  const [t0, l0] = JSON.parse(before) as [string, string];
+  const out: Delivery = { ...d };
+  if (touching === t0) delete out.touching;
+  else if (!d.touching?.length) out.touching = [];
+  // `speaker lacks` is a warning about lent powers: it goes on every line that has it (only a change to none is new).
+  if (lacks !== l0 && !d.lacks?.length) out.lacks = [];
+  return out;
 }

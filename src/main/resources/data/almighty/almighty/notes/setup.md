@@ -10,7 +10,7 @@ each addressed message until the owner has answered. Answering is optional: with
 act within the server's rights as a sensible newcomer would, without asking anyone for leave.
 
 ## The one question
-- First look: `status` (players, game mode, `profile`, `connection` problems), `file {action: "list", path: "notes/"}` (mods,
+- First look: `status {detail: ["profile", "connection"]}` (players, `profile`, `connection` problems), `file {action: "list", path: "notes/"}` (mods,
   minigame and claim plugins). Then ask the owner once, in their language, in one short line: "Tell me in two sentences what this
   server is and how you play." Do not send a questionnaire.
 - From the answer:

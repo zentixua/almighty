@@ -205,9 +205,10 @@ public final class Tools {
                 yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
-                a.allow("code", "name", "args", "timeout_ms");
+                a.allow("code", "name", "args", "wait", "timeout_s", "sync_ms");
                 if (a.has("code") == a.has("name")) throw new ToolError("script: exactly one of code (Groovy) or name (a script the owner approved)");
-                yield call("script", "code", a.get("code"), "name", a.get("name"), "args", a.get("args"), "timeout_ms", a.get("timeout_ms"));
+                yield call("script", "code", a.get("code"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
+                        "timeout_s", a.get("timeout_s"), "sync_ms", a.get("sync_ms"));
             }
             case "rule" -> rule(a);
             case "events" -> {

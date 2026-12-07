@@ -92,6 +92,12 @@ public abstract class Job {
         return worker;
     }
 
+    /**
+     * Told each tick whether the job is held by a pause (its agent's or its scope's) instead of stepping: a job whose
+     * work runs elsewhere (a script's worker thread) waits on it. Server thread.
+     */
+    protected void held(boolean held) {}
+
     /** The job has received an id and entered the queue (server thread). */
     protected void submitted() {}
 

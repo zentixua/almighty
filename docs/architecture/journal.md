@@ -164,9 +164,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   adds records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
   `conflicts`); score edits and other team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
-  the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' and scripts' commands
-  are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
-  `Consistency.unrecordedGlobal` on the lane's parse; `GmJournalGameTests.aScriptsGlobalSettingLeavesItsChangePartial`); a function the owner runs in one go records the settings its lines name, read around the whole run
+  the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
+  and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
+  `Consistency.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
+  lane records them (`GmJournalGameTests.aScriptsGlobalSettingIsRecordedByTheLane`); a function the owner runs in one go records the settings its lines name, read around the whole run
   (`Consistency.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state

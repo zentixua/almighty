@@ -50,6 +50,15 @@ public final class ScriptGuard extends CompilationCustomizer {
     static final String IO = "file reads and writes on the server thread freeze the game past any deadline: read the world with view"
             + " or blocks, files with the file tool, and do long work as a job or a rule";
 
+    /**
+     * P2 (06.12 review): a {@code script} call's code runs on its own thread, where touching a game object races the
+     * server thread (world corruption, which Paper's {@code AsyncCatcher} exists to catch). Read from the parse, best
+     * effort (Groovy is dynamic): the imported game classes and any {@code net.minecraft} or {@code com.mojang} name.
+     */
+    static final String GAME = "game objects are touched only inside gm.sync { server -> ... } (the owner's code, on the server thread,"
+            + " a few ms at most); elsewhere a script reaches the world through gm.call('<method>', [...]) and gm.command('...')";
+    private static final Set<String> GAME_NAMES = Scripts.importedNames();
+
     /** Names that are refused wherever the parse names them (a class, a static member). */
     private static final Map<String, String> NAMES = Map.ofEntries(
             Map.entry("TicketType", TICKETS), Map.entry("Executors", THREADS), Map.entry("CompletableFuture", THREADS),
@@ -72,13 +81,21 @@ public final class ScriptGuard extends CompilationCustomizer {
     private static final Map<String, String> ON_RECEIVER = Map.of("execute", THREADS, "submit", THREADS, "schedule", THREADS, "register", BUS);
     private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder", "File");
 
+    /** Whether the code runs on its own thread (a {@code script} call): game names only inside {@code gm.sync}. */
+    private final boolean offThread;
+
     public ScriptGuard() {
+        this(false);
+    }
+
+    public ScriptGuard(boolean offThread) {
         super(CompilePhase.CONVERSION);
+        this.offThread = offThread;
     }
 
     @Override
     public void call(SourceUnit source, GeneratorContext context, ClassNode classNode) throws CompilationFailedException {
-        Visitor v = new Visitor(source);
+        Visitor v = new Visitor(source, offThread);
         String imported = imports(source.getAST());
         if (imported != null) v.deny(imported, classNode);
         v.visitClass(classNode);
@@ -88,8 +105,13 @@ public final class ScriptGuard extends CompilationCustomizer {
         }
     }
 
-    /** The reason this script source is refused, or null (also null when it does not parse: the compile reports that). */
+    /** The reason this rule script source is refused, or null (also null when it does not parse: the compile reports that). */
     public static String check(String code) {
+        return check(code, false);
+    }
+
+    /** As {@link #check(String)}; {@code offThread}: a {@code script} call's code ({@link #GAME}). */
+    public static String check(String code, boolean offThread) {
         if (code == null) return null;
         CompilationUnit unit = new CompilationUnit(new CompilerConfiguration());
         SourceUnit source = unit.addSource("guard.groovy", code);
@@ -102,11 +124,41 @@ public final class ScriptGuard extends CompilationCustomizer {
         String imported = imports(source.getAST());
         if (imported != null) return imported;
         for (ClassNode c : unit.getAST().getClasses()) {
-            Visitor v = new Visitor(source);
+            Visitor v = new Visitor(source, offThread);
             v.visitClass(c);
             if (v.why != null) return v.why;
         }
         return null;
+    }
+
+    /**
+     * Whether a script call's code calls {@code sync} (a {@code gm.sync} block: game objects, the owner's), read from the
+     * parse; false when it does not parse (the compile reports that).
+     */
+    public static boolean syncs(String code) {
+        CompilationUnit unit = new CompilationUnit(new CompilerConfiguration());
+        unit.addSource("sync.groovy", code);
+        try {
+            unit.compile(Phases.CONVERSION);
+        } catch (RuntimeException e) {
+            return false;
+        }
+        boolean[] found = {false};
+        for (ClassNode c : unit.getAST().getClasses()) {
+            new ClassCodeVisitorSupport() {
+                @Override
+                protected SourceUnit getSourceUnit() {
+                    return null;
+                }
+
+                @Override
+                public void visitMethodCallExpression(MethodCallExpression call) {
+                    if ("sync".equals(call.getMethodAsString())) found[0] = true;
+                    super.visitMethodCallExpression(call);
+                }
+            }.visitClass(c);
+        }
+        return found[0];
     }
 
     /** Types whose import under another name, or whose static members imported, would hide a refused call. */
@@ -135,11 +187,39 @@ public final class ScriptGuard extends CompilationCustomizer {
 
     private static final class Visitor extends ClassCodeVisitorSupport {
         private final SourceUnit source;
+        private final boolean offThread;
+        /** How deep inside {@code sync} closures the visit is (game names are allowed there). */
+        private int sync;
         String why;
         ASTNode at;
 
-        Visitor(SourceUnit source) {
+        Visitor(SourceUnit source, boolean offThread) {
             this.source = source;
+            this.offThread = offThread;
+        }
+
+        /** Off the server thread, outside {@code sync}: a game class named here is refused ({@link #GAME}). */
+        private void game(String name, ASTNode node) {
+            if (!offThread || sync > 0 || name == null) return;
+            if (GAME_NAMES.contains(name) || name.startsWith("net.minecraft.") || name.startsWith("com.mojang.")) deny(GAME, node);
+        }
+
+        private void game(ClassNode type, ASTNode node) {
+            if (type == null) return;
+            game(type.getName(), node);
+            game(type.getNameWithoutPackage(), node);
+        }
+
+        @Override
+        public void visitDeclarationExpression(org.codehaus.groovy.ast.expr.DeclarationExpression d) {
+            if (d.getLeftExpression() instanceof VariableExpression v) game(v.getOriginType(), d);
+            super.visitDeclarationExpression(d);
+        }
+
+        @Override
+        public void visitCastExpression(org.codehaus.groovy.ast.expr.CastExpression c) {
+            game(c.getType(), c);
+            super.visitCastExpression(c);
         }
 
         @Override
@@ -184,12 +264,25 @@ public final class ScriptGuard extends CompilationCustomizer {
                 }
             }
             if (on != null && NAMES.containsKey(on)) deny(NAMES.get(on), call);
+            boolean block = offThread && "sync".equals(method);
+            if (block) {
+                // The receiver is outside the block; only its closure argument runs on the server thread.
+                call.getObjectExpression().visit(this);
+                sync++;
+                try {
+                    call.getArguments().visit(this);
+                } finally {
+                    sync--;
+                }
+                return;
+            }
             super.visitMethodCallExpression(call);
         }
 
         @Override
         public void visitStaticMethodCallExpression(StaticMethodCallExpression call) {
             String method = call.getMethod();
+            game(call.getOwnerType(), call);
             if (METHODS.containsKey(method)) deny(METHODS.get(method), call);
             else if (method.equals("sleep")) deny(SLEEP, call);
             super.visitStaticMethodCallExpression(call);
@@ -198,6 +291,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         @Override
         public void visitConstructorCallExpression(ConstructorCallExpression call) {
             String type = call.getType().getNameWithoutPackage();
+            game(call.getType(), call);
             if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? EXIT : type.equals("File") ? IO : THREADS, call);
             else if (NAMES.containsKey(type)) deny(NAMES.get(type), call);
             super.visitConstructorCallExpression(call);
@@ -207,12 +301,14 @@ public final class ScriptGuard extends CompilationCustomizer {
         public void visitPropertyExpression(PropertyExpression p) {
             String n = p.getPropertyAsString();
             if (n != null && NAMES.containsKey(n)) deny(NAMES.get(n), p);
+            game(p.getText(), p);
             super.visitPropertyExpression(p);
         }
 
         @Override
         public void visitVariableExpression(VariableExpression v) {
             if (NAMES.containsKey(v.getName())) deny(NAMES.get(v.getName()), v);
+            game(v.getName(), v);
             super.visitVariableExpression(v);
         }
 
@@ -220,6 +316,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         public void visitClassExpression(ClassExpression c) {
             String n = c.getType().getNameWithoutPackage();
             if (NAMES.containsKey(n)) deny(NAMES.get(n), c);
+            game(c.getType(), c);
             super.visitClassExpression(c);
         }
     }

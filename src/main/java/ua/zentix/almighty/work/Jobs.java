@@ -147,7 +147,9 @@ public final class Jobs {
         for (Job job : active) {
             // A paused agent's builds and undos are frozen in place (resume continues them, cancel ends them); views
             // and area preparation go on, so the paused agent can still look.
-            if (job.effects() && paused.test(job)) continue;
+            boolean held = job.effects() && paused.test(job);
+            job.held(held);
+            if (held) continue;
             runnable.add(job);
             agents.add(job.agent());
         }

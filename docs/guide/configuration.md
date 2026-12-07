@@ -45,6 +45,7 @@ mistake keeps the current settings, and the log names the key.
 | `journal.max_days` | `30` | Days of changes kept undoable. Older changes are dropped, and the server log says how many. |
 | `journal.max_mb` | `256` | Megabytes of changes kept undoable on disk; beyond it the oldest go first. One change records at most half of it. 4 million changed blocks take about 73 MB. |
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script. Off: both are refused, and saved rules with a script stay in the file but do not load. |
+| `scripts.threads` | `2` | How many game master scripts run at once (1 to 16), each on its own thread, never the server's, so a long script never freezes the world. More wait for a free one. |
 | `packs.host` | `true` | Serve the game master's resource packs on the game port of a dedicated server (HTTP on the same port as Minecraft; players fetch them at the address they joined with). Off: only `packs.public_url`. |
 | `packs.public_url` | `""` | Where players download packs when they cannot reach the game port over HTTP (behind Velocity or BungeeCord, a Minecraft-only tunnel, a CDN): a base URL serving `<world>/almighty/packs/<sha1>.zip`, for example `"https://packs.example.org/"`. Empty: the game port. |
 | `restart.supervised` | `false` | Whether something starts the server again after it stops (a start script that loops, a systemd unit with `Restart=`, a Docker restart policy, a panel). The server cannot see that itself. `true`: your stop through the game master ends with `restart.exit_code`, so the supervisor starts it again. `false`: it stops as `stop` does, and the game master tells you it stays down. |
@@ -61,7 +62,7 @@ game master proposes the change, so it waits for you.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `script_ms_below_owner` | `50` | How long one script call made below the owner may run, in ms. Your own scripts may run up to 10 s. |
+| `script_ms_below_owner` | `50` | How long one `gm.sync` block of a script you approved may hold the server thread when someone below the owner runs it, in ms. Your own blocks may take up to 1 s. |
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when it was made below the owner. |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days. |
 | `max_rules` | `100` | Rules on the server at once. |
@@ -80,8 +81,10 @@ game master proposes the change, so it waits for you.
 
 ## Stability caps
 
-These protect the server from crashing or stalling and are not settings: a script never runs past 10 s (the tick
-watchdog), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
+These protect the server from crashing or stalling and are not settings: a script runs on its own thread and reaches
+the world only through the game master's methods within the tick budget, a `gm.sync` block on the server thread never
+runs past 1 s, a script that does not stop within 8.5 s of being told is given up (its thread keeps a slot until it
+ends), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
 `clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
 time budget, 10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
 coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.

@@ -2,8 +2,63 @@
 
 Groovy scripts and event rules.
 
-- `script/`: Groovy scripts (`Scripts`: compilation with a deadline, execution), scripts' `gm` variable (`ScriptApi`),
-  values ↔ JSON (`Json`: position `[x, y, z]`, block string as in `/setblock`, NBT as SNBT, event via its `getX()`).
+- `script/`: Groovy scripts (`Scripts`: compilation with a deadline, execution; `ScriptGuard`, the accident guard on the
+  parse), a `script` call's runtime (`ScriptJob`, `ScriptWorkers`, its `gm` variable `ScriptCalls`), rules' `gm` variable
+  (`ScriptApi`, also a `gm.sync` block's second argument), values ↔ JSON (`Json`: position `[x, y, z]`, block string as
+  in `/setblock`, NBT as SNBT, event via its `getX()`).
+
+## Script calls: their own thread, the world through methods (P2, 06.12 review)
+
+The 06.12 session's scripts froze the world for 7–27 s: a script ran on the server thread, and its deadline stops
+Groovy code only, never a Java call it made. A `script` call now runs on its own thread, never the server's. Prior art:
+CC:Tweaked, whose Lua computers run on `computer_threads` and reach the world only through API functions marshalled to
+the main thread under a per-tick time budget, with a monitor that aborts a computer that does not yield (soft abort at
+7 s, hard 1.5 s later). Moving the old scripts off-thread as they were would have traded freezes for world corruption
+(a game object touched from two threads; Paper's `AsyncCatcher` exists to catch that), so a script's access is split:
+
+- `gm` (`ScriptCalls`) is the bridge's methods: `gm.call(method, params)` goes through `Dispatch.invoke` as the
+  `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
+  `status`, `code`, `details`), and the method touches the world on the server thread through `GmServer.onMain`, whose
+  queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
+  `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
+  plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no
+  `state` (that map is the rules'; shared with another thread it would race).
+- Game objects only inside `gm.sync { server -> … }` (`{ server, g -> … }`: `g` is a rule's `gm`): the closure runs on the
+  server thread through `onMain` with a deadline of `sync_ms` (default 50, at most `Api.MAX_SYNC_MS` 1000; an approved
+  script below the owner `[defaults] script_ms_below_owner`), and its value is converted to plain data there, so no
+  game object leaves the server thread. Only the owner's code may: an owner's call, the console, or an approved script
+  (`script {name}`, which runs as the owner, `Caller.INTERNAL`). Below the owner a script calling `sync` is refused
+  before it runs (403 `owner_only`, read from the parse: `ScriptGuard.syncs`), and `ScriptCalls.sync` refuses again at
+  run time. Outside `sync` a game class (the imported ones, any `net.minecraft.`/`com.mojang.` name) is refused at
+  compile time and by the deny list (`ScriptGuard` with `offThread`, best effort: Groovy is dynamic, and a script
+  needs `engine` anyway, which is the owner's by default and equals access to the host). A sync block past its cap by
+  50 ms (a Java call the deadline cannot stop) says `script_overrun` on `server` with `ms`, `cap_ms`, `job`, `by`.
+- A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
+  call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
+  (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile
+  `[limits]` key, per requester, 1 in every shipped profile) bounds how many run at once (429 `limit`), so nobody
+  below the owner holds every thread. The call answers within `wait` seconds
+  (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
+  most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`: at most the budget plus two
+  calls, the one running when the budget ran out and tick end's one; `call_ms_max`: its longest call) or the running job.
+- One change, one undo: the job holds the `script` call's change open while its thread lives (`Change.joinsCalls`), and
+  `Dispatch.Around.begin` lets a call made on that thread join it (`Change.tryRetain`; `retain`/`release` are
+  synchronized for this), so `undo {job}` or `undo {change}` reverts everything the script's calls recorded. Only a
+  `sync` block marks the change partial (`script`).
+- Stop: `cancel`, a scope stop (`/gm stop`, `scope stop`) and `timeout_s` end the job and set its thread's flag, which
+  `Scripts.expired` reads at every Groovy loop, method and closure entry, and interrupt the thread (a `gm.sleep` or a
+  call's wait ends); the next call refuses. A pause of its agent or scope holds the script before its next call
+  (`Job.held`; paused time does not count toward `timeout_s`). `gm.emit` is held the same way and refused past a
+  rule's `Rules.EMITS_PER_SECOND` a second. The job releases its own hold on the change before it answers, so an undo
+  right after the result is never refused as running. The JVM cannot kill a thread (`Thread.stop` throws since JDK 20): a thread still running
+  `ScriptWorkers.ABANDON_MS` (8.5 s) after its stop is abandoned, said once as `script_abandoned` on `server`, its
+  change closed, its job failed (a `timeout_s` stop too), and it keeps its slot until its Java call returns. Server stop stops every script (daemon threads).
+- Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot),
+  `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
+  `GmJournalGameTests.scriptWritesAreRecorded`, `GmLimitsGameTests` (the `live_scripts` 429).
+
+Rules stay synchronous: a rule on a loader event decides `cancel` inside the event, so its script runs on the server
+thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget (below).
 
 - `rules/`: rules (`Rules`, the registry and the line router; `Rule`, one rule's fire, counters and budget;
   `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
@@ -53,10 +108,10 @@ and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `G
 
 ## Scripts, declarative rules and budgets
 
-Scripts and rules run Groovy on the server thread. Variables: `server`, `gm` (`command`, `commandAs(entity, …)`
+Rules run Groovy on the server thread. Variables: `server`, `gm` (`command`, `commandAs(entity, …)`
 as an entity, `emit(data)` as an `emit` event on `game/emit`, `fields(event)`, `player(name)`, `level(dim)`, `bot(name)` with
 `act(steps[, replace])`, `send(packet)`, `ship(name)`/`ships()` for Sable ships), `state` (shared map until server
-stop), plus `args` for scripts, `event` and `rule` for rules. Common game classes are imported (`Scripts.IMPORTS`).
+stop), `event` and `rule`. Common game classes are imported (`Scripts.IMPORTS`).
 A rule's script return value is ignored; `gm.emit` writes `emit` on `game/emit`. Below owner, a rule whose
 actions carry event fields beyond who (a place, a dimension, what they hold; G78, `Declarative.observes`: a
 `deliver`'s note always, a `say`'s text unless sent to the event's own person, a command or file template) needs
@@ -77,7 +132,7 @@ One rule lever (E5.1, ADR-5): a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each
 at the command; a script's own Java edits are not, so a fire that ran a script marks the change partial, `script`;
-a `script` call likewise), and a script alone builds no
+a `script` call's `gm.sync` block likewise), and a script alone builds no
 event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `to` and
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
@@ -103,7 +158,7 @@ through an admin's one-call approval. Saved rules keep their file's `expires` ve
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
 `almighty.scripts.run`, builder) runs `config/almighty/scripts/<name>.groovy` only while its SHA-256 matches the
 one `/almighty script approve <name>` pinned (`scripts/approved.json`); any edit needs a new approval. The script
-gets `requester` (UUID or null) and runs with the GM's full rights: it is the owner's code.
+gets `requester` (UUID or null) and runs as the owner's code: its calls with the owner's rights, `gm.sync` allowed.
 
 A rule disables itself (`rule.off` with a reason; stays in `rules`) on: average time above `budget_ms` per tick
 over the last 20 ticks; one run over 20×`budget_ms` (at least 50 ms; the first such abort emits only `rule.error`);

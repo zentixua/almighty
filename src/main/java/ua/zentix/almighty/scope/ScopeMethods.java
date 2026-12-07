@@ -66,7 +66,8 @@ public final class ScopeMethods {
             String under = a.has("name") ? ScopePaths.resolve(caller.principal(), a.string("name")) : null;
             if (under != null) may(gm, a, under);
             String root = caller.principal();
-            String current = scopes.current(caller);
+            // Where this call acts: its own scope when it carries one (a mind's subagent sees its own), else the principal's.
+            String current = caller.scope() != null ? caller.scope() : scopes.current(caller);
             // The caller's own tree; in-process callers (the owner's console, GameTest) see every tree.
             Predicate<String> visible = under != null ? p -> ScopePaths.within(p, under)
                     : caller.agent() == null ? p -> true : p -> ScopePaths.within(p, root);

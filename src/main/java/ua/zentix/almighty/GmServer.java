@@ -599,6 +599,8 @@ public final class GmServer {
             return params;
         });
         dispatch.as((caller, params) -> gate.as(caller, params));
+        // A call's own scope (a mind's subagent, game 07.12): resolved in the caller's tree, before anything reads where it acts.
+        dispatch.scoper(scopes::callScope);
         dispatch.delivery((caller, params) -> caller.mind() == null ? null : minds.deliveryOf(caller.mind(), caller.requester()));
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
             if (error != null || caller.mind() == null || Api.readOnly(method, params)) return;

@@ -5,7 +5,8 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Item, MindInfo } from '../src/protocol.js';
 
-export interface Call { method: string; params: any }
+/** `token`: the bearer the call came with (`host-token`, or a mind's own). */
+export interface Call { method: string; params: any; token?: string }
 
 export class FakeBridge {
   url = '';
@@ -19,6 +20,8 @@ export class FakeBridge {
   down = false;
   /** Methods answered with an error (recorded all the same). */
   refuse = new Set<string>();
+  /** A mind's current scope as `scopes` answers its own token (absent: its root, `mind:<name>`). */
+  current = new Map<string, string>();
   private seq = 0;
   private waiters: (() => void)[] = [];
   private server = http.createServer((req, res) => this.serve(req, res));
@@ -47,8 +50,10 @@ export class FakeBridge {
     for await (const c of req) body += c;
     if (this.down) { res.destroy(); return; }
     const { method, params } = JSON.parse(body);
-    if (req.headers.authorization !== 'Bearer host-token') return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
-    this.calls.push({ method, params });
+    const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+    const mind = this.minds.find(m => m.token === token);
+    if (token !== 'host-token' && !mind) return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
+    this.calls.push({ method, params, token });
     if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
     const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
     switch (method) {
@@ -69,6 +74,8 @@ export class FakeBridge {
         if (again.length) setTimeout(() => this.push(...again), 10);
         return ok(this.minds);
       }
+      case 'scopes':
+        return ok({ current: mind ? this.current.get(mind.name) ?? `mind:${mind.name}` : 'agent:host', scopes: [] });
       case 'file':
         return ok({ text: this.base, version: 'v1' });
       default:

@@ -52,6 +52,7 @@ public final class Tools {
             for (JsonElement e : root.getAsJsonArray("tools")) {
                 JsonObject tool = e.getAsJsonObject();
                 if (!readOnlyTool(tool)) withFor(tool);
+                withScope(tool);
                 out.put(tool.get("name").getAsString(), tool);
             }
             return out;
@@ -89,6 +90,21 @@ public final class Tools {
         return a != null && a.has("readOnlyHint") && a.get("readOnlyHint").getAsBoolean();
     }
 
+    /**
+     * Every tool takes {@code scope} (game 07.12): where the call acts. A mind's host sets it on each call of a subagent,
+     * so concurrent workers of one mind each act in a scope of their own; a model leaves it unset.
+     */
+    public static final String SCOPE = "Set by your host when you are a subagent: the scope this call acts in. Leave it unset.";
+
+    private static void withScope(JsonObject tool) {
+        JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
+        if (props.has("scope")) throw new IllegalStateException(tool.get("name").getAsString() + ": scope is every tool's own parameter");
+        JsonObject s = new JsonObject();
+        s.addProperty("type", "string");
+        s.addProperty("description", SCOPE);
+        props.add("scope", s);
+    }
+
     private static void withFor(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");
         JsonObject f = new JsonObject();
@@ -110,7 +126,10 @@ public final class Tools {
         }
         for (String name : COMPACT) {
             JsonObject t = name.equals("act") ? act() : compact(FULL.get(name));
-            if (name.equals("act")) withFor(t);
+            if (name.equals("act")) {
+                withFor(t);
+                withScope(t);
+            }
             out.add(t);
         }
         return out;
@@ -148,8 +167,8 @@ public final class Tools {
     }
 
     /**
-     * The bridge call for a tool call; {@link ToolError} for arguments the tool does not take. {@code for} and
-     * {@code summary} go through to the bridge call as is.
+     * The bridge call for a tool call; {@link ToolError} for arguments the tool does not take. {@code for},
+     * {@code summary} and {@code scope} go through to the bridge call as is.
      */
     public static Call route(String name, JsonObject args) throws ToolError {
         JsonObject rest = args == null ? new JsonObject() : args.deepCopy();
@@ -161,7 +180,12 @@ public final class Tools {
         if (summary != null && !summary.isJsonNull() && !(summary.isJsonPrimitive() && summary.getAsJsonPrimitive().isString())) {
             throw new ToolError(name + ": summary is a short phrase");
         }
+        JsonElement scope = rest.remove("scope");
+        if (scope != null && !scope.isJsonNull() && !(scope.isJsonPrimitive() && scope.getAsJsonPrimitive().isString())) {
+            throw new ToolError(name + ": scope is the path of a scope, set by your host");
+        }
         Call c = routeTool(name, rest);
+        if (scope != null && !scope.isJsonNull()) c.params().add("scope", scope);
         // An explicit null too: no narrowing (the bridge drops it).
         if (ticket != null && !c.params().has("for")) c.params().add("for", ticket);
         if (summary != null && !summary.isJsonNull() && !c.params().has(ua.zentix.almighty.policy.Summary.PARAM)) {

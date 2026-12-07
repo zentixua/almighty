@@ -8,10 +8,16 @@ import java.util.UUID;
  * none), which only keys the call rate. The bridge builds it from the request and the server's own ticket table,
  * never from parameters. {@link #INTERNAL} is an in-process call (GameTest, the server itself), not reachable over
  * the network. {@code mind} is the mind whose own token made the call (null: not a mind); the bridge resolves it from
- * the token, never from parameters.
+ * the token, never from parameters. {@code scope} is where the call acts (null: its principal's current scope): a
+ * call's {@code scope} parameter after {@code Dispatch} resolved it in the principal's own tree. It says where, never who:
+ * rights still come from the token and the call's actors (game 07.12: a mind's workers each act in a scope of their own).
  */
-public record Caller(Agent agent, String address, UUID requester, String worker, String mind) {
+public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
+
+    public Caller(Agent agent, String address, UUID requester, String worker, String mind) {
+        this(agent, address, requester, worker, mind, null);
+    }
 
     public Caller(Agent agent, String address, UUID requester, String worker) {
         this(agent, address, requester, worker, null);
@@ -39,14 +45,18 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
     }
 
     public Caller withRequester(UUID player) {
-        return new Caller(agent, address, player, worker, mind);
+        return new Caller(agent, address, player, worker, mind, scope);
     }
 
     public Caller withWorker(String name) {
-        return new Caller(agent, address, requester, name, mind);
+        return new Caller(agent, address, requester, name, mind, scope);
     }
 
     public Caller withMind(String name) {
-        return new Caller(agent, address, requester, worker, name);
+        return new Caller(agent, address, requester, worker, name, scope);
+    }
+
+    public Caller withScope(String path) {
+        return new Caller(agent, address, requester, worker, mind, path);
     }
 }

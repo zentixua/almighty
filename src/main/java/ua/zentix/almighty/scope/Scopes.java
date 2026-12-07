@@ -65,8 +65,10 @@ public final class Scopes {
         void stopped(String path, UUID person, String by, JsonObject removed);
     }
 
-    /** The most scopes the tree keeps; beyond, the oldest stopped leaf goes first. */
+    /** The most scopes the tree keeps; beyond, the oldest stopped leaf goes first, then the oldest idle implicit one. */
     static final int MAX = 1000;
+    /** How long an implicit scope stays unused before {@link #prune} may drop it (empty, a leaf, nobody's current). */
+    static final long IDLE_MS = 60 * 60_000L;
 
     private final Map<String, Scope> tree = new TreeMap<>();
     /** Principal → its current scope (absent: its root). */
@@ -130,7 +132,8 @@ public final class Scopes {
     public String acting(Caller caller) {
         String a = ACTING.get();
         if (a != null) return a;
-        String at = current(caller);
+        // A call carrying its own scope acts there (Dispatch resolved it, callScope); else the principal's current one.
+        String at = caller.scope() != null ? caller.scope() : current(caller);
         return caller.requester() != null ? personal(at, caller.requester()) : at;
     }
 
@@ -206,6 +209,49 @@ public final class Scopes {
             saveSoon();
         }
         return s;
+    }
+
+    /**
+     * The scope a call carrying {@code scope} acts in (game 07.12: a mind's subagents share its token, so the host gives
+     * each its own scope per call): {@code given} resolved below the caller's root, or absolute in its own tree (400 in
+     * another's). Missing: made with its missing parents, {@code serves} inherited, marked implicit, and nobody's
+     * current scope. Stopped: 409 for a call with effects (only {@code scope open} starts it anew); a read still reads.
+     */
+    public synchronized String callScope(Caller caller, String given, boolean effects) throws RpcException {
+        String root = caller.principal();
+        String path = ScopePaths.resolve(root, given);
+        if (!ScopePaths.root(path).equals(root)) {
+            throw RpcException.badRequest("scope: a call acts in its own tree (" + root + "), not in " + ScopePaths.root(path));
+        }
+        root(root, caller.name());
+        if (isStopped(path)) {
+            if (!effects) return path;
+            throw new RpcException(409, "stopped", "Scope " + path + " was stopped: nothing more happens in it (what it changed stays"
+                    + " until scope undo); scope open starts it anew").detail("scope", path);
+        }
+        long now = clock.getAsLong();
+        boolean made = false;
+        List<String> chain = new ArrayList<>();
+        for (String p = path; !ScopePaths.isRoot(p); p = ScopePaths.parent(p)) chain.addFirst(p);
+        for (String p : chain) {
+            Scope s = tree.get(p);
+            if (s == null) {
+                if (tree.size() >= MAX && !prune()) {
+                    throw new RpcException(429, "limit", "Already " + MAX + " scopes: stop and undo finished ones, they are pruned then");
+                }
+                s = new Scope(p, now);
+                Scope parent = tree.get(ScopePaths.parent(p));
+                s.agent = caller.name();
+                s.serves = parent.serves;
+                s.servesName = parent.servesName;
+                s.implicit = true;
+                tree.put(p, s);
+                made = true;
+            }
+            s.used = now;
+        }
+        if (made) saveSoon();
+        return path;
     }
 
     // ---- Checks on every call ----
@@ -314,6 +360,7 @@ public final class Scopes {
                 tree.put(p, s);
             }
             made = true;
+            s.implicit = false;
             s.state = Scope.State.LIVE;
             s.fenced = false;
             s.fenceFor = null;
@@ -325,8 +372,10 @@ public final class Scopes {
             s.servesName = leaf && serves != null ? servesName : parent.servesName;
         }
         if (budgetUsd != null) tree.get(path).budgetUsd = budgetUsd;
-        // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one.
-        boolean own = root.equals(caller.principal());
+        tree.get(path).implicit = false;
+        // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one; a call
+        // acting in its own scope (a mind's subagent) makes it without moving its principal's.
+        boolean own = root.equals(caller.principal()) && caller.scope() == null;
         if (own) current.put(root, path);
         recount();
         saveSoon();
@@ -346,10 +395,15 @@ public final class Scopes {
             throw new RpcException(409, "stopped", "Scope " + path + " is stopped: open it again to start it anew").detail("scope", path);
         }
         if (!ScopePaths.root(path).equals(root)) throw RpcException.badRequest("name: your current scope is in your own tree (" + root + ")");
-        current.put(root, path);
-        saveSoon();
+        // A call acting in its own scope (a mind's subagent) never moves its principal's current scope.
+        boolean moves = caller.scope() == null;
+        if (moves) {
+            current.put(root, path);
+            saveSoon();
+        }
         JsonObject out = describe(s);
-        out.addProperty("current", true);
+        out.addProperty("current", moves);
+        if (!moves) out.addProperty("acting_in", caller.scope());
         return out;
     }
 
@@ -581,6 +635,7 @@ public final class Scopes {
         Scope s = tree.get(path);
         if (s != null && usd > 0) {
             s.usd += usd;
+            s.used = clock.getAsLong();
             saveSoon();
         }
     }
@@ -588,7 +643,10 @@ public final class Scopes {
     /** Server tick time a rule or job of {@code path} used (saved with the next change of the tree). */
     public synchronized void ticks(String path, long nanos) {
         Scope s = path == null ? null : tree.get(path);
-        if (s != null) s.tickNanos += nanos;
+        if (s != null) {
+            s.tickNanos += nanos;
+            s.used = clock.getAsLong();
+        }
     }
 
     // ---- list ----
@@ -674,17 +732,33 @@ public final class Scopes {
         return out;
     }
 
-    /** Drop the oldest stopped leaf with nobody acting in it; false when there is none. Under the lock. */
-    private boolean prune() {
+    /**
+     * Drop the oldest stopped leaf with nobody acting in it; else the oldest idle implicit leaf (a finished subagent's
+     * scope: live, nothing joined, nobody's current, no call or tick of its work for {@link #IDLE_MS}; its holders' live
+     * artifacts are read on the server thread only, so idleness stands in for "holds nothing": a rule or job of it
+     * that runs keeps it used). False when there is none. Under the lock.
+     */
+    boolean prune() {
         Scope oldest = null;
         for (Scope s : tree.values()) {
-            if (s.state != Scope.State.STOPPED || ScopePaths.isRoot(s.path) || s.fenced) continue;
-            if (tree.keySet().stream().anyMatch(p -> !p.equals(s.path) && ScopePaths.within(p, s.path))) continue;
+            if (s.state != Scope.State.STOPPED || ScopePaths.isRoot(s.path) || s.fenced || hasChild(s.path)) continue;
             if (oldest == null || s.stoppedTime < oldest.stoppedTime) oldest = s;
+        }
+        if (oldest == null) {
+            long idle = clock.getAsLong() - IDLE_MS;
+            for (Scope s : tree.values()) {
+                if (!s.implicit || s.state != Scope.State.LIVE || s.used > idle || !s.joined.isEmpty() || s.budgetUsd > 0
+                        || current.containsValue(s.path) || hasChild(s.path)) continue;
+                if (oldest == null || s.used < oldest.used) oldest = s;
+            }
         }
         if (oldest == null) return false;
         tree.remove(oldest.path);
         return true;
+    }
+
+    private boolean hasChild(String path) {
+        return tree.keySet().stream().anyMatch(p -> !p.equals(path) && ScopePaths.within(p, path));
     }
 
     private void recount() {

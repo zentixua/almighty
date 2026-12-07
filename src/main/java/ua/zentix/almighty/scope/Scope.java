@@ -48,6 +48,13 @@ final class Scope {
     long tickNanos;
     /** The most its minds may spend with everything below it (USD; 0: no budget of its own), {@code scope open {budget_usd}}. */
     double budgetUsd;
+    /**
+     * Made by a call's own {@code scope} (a mind's subagent, game 07.12), not by {@code scope open}: when idle and empty
+     * it may be pruned ({@link Scopes#prune}). An explicit open makes it a scope like any other.
+     */
+    boolean implicit;
+    /** Epoch ms a call last acted here or its work last ran (an implicit scope's idleness). */
+    long used;
     /** Artifacts that joined by {@link Scopes#join} (kinds without a holder that stamps them): kind → ids. */
     final Map<Scopes.Kind, LinkedHashSet<String>> joined = new EnumMap<>(Scopes.Kind.class);
 
@@ -78,6 +85,8 @@ final class Scope {
         if (usd > 0) o.addProperty("usd", usd);
         if (budgetUsd > 0) o.addProperty("budget_usd", budgetUsd);
         if (tickNanos > 0) o.addProperty("tick_ns", tickNanos);
+        if (implicit) o.addProperty("implicit", true);
+        if (used > 0) o.addProperty("used", used);
         if (!joined.isEmpty()) {
             JsonObject j = new JsonObject();
             joined.forEach((k, ids) -> {
@@ -103,6 +112,8 @@ final class Scope {
         if (o.has("usd")) s.usd = o.get("usd").getAsDouble();
         if (o.has("budget_usd")) s.budgetUsd = o.get("budget_usd").getAsDouble();
         if (o.has("tick_ns")) s.tickNanos = o.get("tick_ns").getAsLong();
+        s.implicit = o.has("implicit") && o.get("implicit").getAsBoolean();
+        if (o.has("used")) s.used = o.get("used").getAsLong();
         if (o.get("joined") instanceof JsonObject j) {
             for (var e : j.entrySet()) {
                 Scopes.Kind k = Scopes.Kind.of(e.getKey());

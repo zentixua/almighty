@@ -1,6 +1,6 @@
 # game-1206-fixes status
 
-Updated 2026-12-07T00:29:40Z.
+Updated 2026-12-07T00:38:36Z.
 
 ## Merged
 - #625 B3 measured TPS (status tps/tps_60s, lag guard)
@@ -9,12 +9,14 @@ Updated 2026-12-07T00:29:40Z.
 - #630 B1 + B9 default `for` for a mind serving one person; a mind's own rules/jobs/changes
 
 ## Open PRs
-- #631 B2 script file IO refused + over_budget/script_overrun (review notes fixed; CI pending). Not changed: the 10 s owner script cap (needs Artem)
-- #632 B15 skill example front matter (review notes fixed; CI pending)
-- #633 B14 voice up to 2000 characters (review running)
+- #631 B2 script file IO refused + over_budget/script_overrun (review done, CI green; re-running CI after merging origin/main). Not changed: the 10 s owner script cap (needs Artem)
+- #632 B15 skill example front matter (review done; CI pending)
+- #633 B14 voice up to 2000 characters (review: nothing blocks; minor notes fixed: surrogate/control chars, long-ask GameTest)
 
 ## In progress
-- B10 click refusals recorded; B4 (rights on mind.open, batch refusal names the command); B6 host compaction
+- B10 click refusals recorded (player stream, audit, note to the sending mind), default button life 60 min: coded, GameTest running
+- B4(c) a batch refusal names the refused commands and the mod command that lowers the batch: coded
+- next: B4(a) rights on mind.open, B6 host compaction
 
 ## Queue (OURS, by player impact)
 B2 script time cap, B4 (rights statement on mind.open, lend grant, batch refusal names the command), B10 (click refusals recorded),
@@ -34,3 +36,4 @@ B14 voice cap, B6 host compaction, B15 skill example (compose_a_mode.md, base.md
 - 2026-12-07T00:14:54Z merged #625, #626; opened #630 (B1+B9)
 - 2026-12-07T00:21:08Z #627 and #630 review fixes pushed; next B2 (script time cap)
 - 2026-12-07T00:29:40Z merged #627, #630; opened #631 #632 #633
+- 2026-12-07T00:38:36Z #633 review fixes pushed; B10 and B4(c) coded

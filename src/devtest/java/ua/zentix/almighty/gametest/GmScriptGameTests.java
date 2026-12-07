@@ -56,6 +56,19 @@ public final class GmScriptGameTests {
         return call(h, "script", p);
     }
 
+    /**
+     * Wait a few ms of wall time on the server thread while a test waits for a script's seconds: GameTest ticks do not
+     * wait out 50 ms (an idle 26.x test server ran 40 000 ticks in about a second), so a tick timeout alone cannot hold
+     * a wait of seconds. The script's own thread runs meanwhile; only the test's ticks slow down.
+     */
+    private static void pace(int ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     /** A script's answer, once it came. */
     private static JsonObject answer(java.util.concurrent.CompletableFuture<JsonElement> f) {
         check(f.isDone(), "the script has not answered yet");
@@ -209,6 +222,7 @@ public final class GmScriptGameTests {
         long[] worst = {0};
         h.succeedWhen(() -> {
             worst[0] = Math.max(worst[0], gm.ticks().usedLastTickNanos());
+            pace(5);
             if (spun[0] < 0 && spin.isDone()) spun[0] = h.getLevel().getServer().getTickCount() - start;
             check(spin.isDone() && calls.isDone(), "scripts still running");
             JsonObject s = answer(spin), c = answer(calls);
@@ -235,6 +249,7 @@ public final class GmScriptGameTests {
         check(running.get("kind").getAsString().equals("script") && !running.has("ok"), "wait 0 answers the running job: " + running);
         boolean[] cancelled = {false};
         h.succeedWhen(() -> {
+            pace(10);
             if (!cancelled[0]) {
                 check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "the script started");
                 JsonObject c = new JsonObject();

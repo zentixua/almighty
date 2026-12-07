@@ -200,6 +200,21 @@ public abstract class Job {
     /** Discard what it retains after completion (old images when space runs out). */
     public void dropRetained() {}
 
+    /** Calls waiting on this job now ({@code GmServer.await}); at its end, whether none was. */
+    private final java.util.concurrent.atomic.AtomicInteger waiting = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean unwatched;
+
+    /** A call waits on this job until {@code until} completes (its answer, or its wait running out). */
+    public void awaited(java.util.concurrent.CompletableFuture<?> until) {
+        waiting.incrementAndGet();
+        until.whenComplete((v, e) -> waiting.decrementAndGet());
+    }
+
+    /** Whether no call was waiting when it ended (its end then reached nobody). */
+    public boolean unwatched() {
+        return unwatched;
+    }
+
     protected final void running() {
         if (state == State.WAITING) state = State.RUNNING;
     }
@@ -227,6 +242,7 @@ public abstract class Job {
 
     private void end(State to, String message) {
         if (state.finished()) return;
+        unwatched = waiting.get() == 0;
         state = to;
         error = message;
         release();

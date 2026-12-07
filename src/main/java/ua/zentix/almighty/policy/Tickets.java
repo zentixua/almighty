@@ -11,15 +11,14 @@ import java.util.function.LongSupplier;
 
 /**
  * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
- * (player UUID, agent, feed event, time). A ticket of a line delivered to a mind lives {@code [minds] ticket_minutes}
- * from the line (gm-sessions C4: the delivery is the authority for acting for its person; {@link #hold}); any other
- * ticket (a chat button's) lives {@value #TTL_MS} ms from its message, never extended. A ticket says who asked; it never
+ * (player UUID, agent, feed event, time); it lives {@value #TTL_MS} ms from its message, never extended. A mind never
+ * acts on a ticket (P1: its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
  * raises rights (the gate evaluates the requester's rights live at each call, so an old ticket never widens anything).
  * Unguessable: 128 random bits. Thread-safe: minted on the server thread, checked on bridge threads.
  */
 public final class Tickets {
     public static final long TTL_MS = 10 * 60_000;
-    /** The table's bound: a flood of lines cannot grow it; held tickets are dropped last. */
+    /** The table's bound: a flood of lines cannot grow it. */
     static final int MAX = 32_768;
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -54,8 +53,6 @@ public final class Tickets {
 
     private final LongSupplier clockMillis;
     private final Map<String, Ticket> byId = new ConcurrentHashMap<>();
-    /** Tickets of lines delivered to a mind: they live until this time (epoch ms), whatever their own life. */
-    private final Map<String, Long> held = new ConcurrentHashMap<>();
 
     public Tickets(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
@@ -76,39 +73,17 @@ public final class Tickets {
         return mint(id, player, name, agent, seq, verified, named, clockMillis.getAsLong());
     }
 
-    /**
-     * A ticket minted again after a restart for a line delivered to a mind ({@code mind/Minds}): a fresh id, its
-     * original time, held until {@code until}, so it lives no longer than the first one would have.
-     */
-    public String restore(UUID player, String name, String agent, long created, boolean verified, boolean named, long until) {
-        String id = newId();
-        mint(id, player, name, agent, 0, verified, named, created);
-        held.put(id, until);
-        return id;
-    }
-
-    /** The ticket's line was delivered to a mind: it lives until {@code until} (epoch ms), at least its own life. */
-    public void hold(String id, long until) {
-        if (id != null && byId.containsKey(id)) held.merge(id, until, Math::max);
-    }
-
     private boolean alive(Ticket t, long now) {
-        return t.expires() >= now || held.getOrDefault(t.id(), Long.MIN_VALUE) >= now;
+        return t.expires() >= now;
     }
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
         long now = clockMillis.getAsLong();
         if (byId.size() >= MAX) {
             byId.values().removeIf(t -> !alive(t, now));
-            held.values().removeIf(until -> until < now);
-            // Still full: drop the oldest not held for a delivery, then the oldest, so a flood cannot grow the table.
+            // Still full: drop the oldest, so a flood cannot grow the table.
             while (byId.size() >= MAX) {
-                var oldest = byId.values().stream().filter(t -> !held.containsKey(t.id())).min(java.util.Comparator.comparingLong(Ticket::created))
-                        .or(() -> byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)));
-                oldest.ifPresent(t -> {
-                    byId.remove(t.id());
-                    held.remove(t.id());
-                });
+                byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)).ifPresent(t -> byId.remove(t.id()));
             }
             own.keySet().removeIf(k -> !byId.containsKey(k));
         }
@@ -123,7 +98,7 @@ public final class Tickets {
      */
     public Ticket check(String id, String agent) throws RpcException {
         Ticket t = byId.get(id);
-        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart unless their line was delivered to a mind): ask the player to repeat");
+        if (t == null) throw new RpcException(403, "ticket", "Unknown ticket (tickets end with a server restart): ask the player to repeat");
         if (!alive(t, clockMillis.getAsLong())) {
             byId.remove(id);
             own.remove(id);
@@ -186,7 +161,6 @@ public final class Tickets {
     /** End a ticket before its time (a chat button's ticket lives only for its one call). */
     public void forget(String id) {
         byId.remove(id);
-        held.remove(id);
         own.remove(id);
     }
 

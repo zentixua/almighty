@@ -11,6 +11,7 @@ import { Bridge } from '../src/bridge.js';
 import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host, type Boxes } from '../src/host.js';
+import { timing } from '../src/mind.js';
 import type { BoxStart, Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Store } from '../src/state.js';
@@ -302,6 +303,31 @@ test('the provider\'s rate limit holds new turns for a while and tells the mod',
   assert.equal(claude.last('alex').seen.length, 1, 'held');
   await waitFor(() => bridge.of('host.ack').length === 2, 'released after the pause', 2000);
   await stopAll();
+});
+
+test('busy (P1): a turn, a live task, and a task just ended keep the mind busy; it is idle only after all have passed', async () => {
+  const settle = timing.settleMs;
+  timing.settleMs = 150;
+  try {
+    const { bridge, claude, stopAll } = await setup();
+    claude.manual = true;
+    const busy = () => bridge.of('host.report').filter(r => r.mind === 'alex').at(-1)?.busy;
+    bridge.push(line('alex', 'd1', 'build a tower'));
+    await waitFor(() => busy() === true, 'the turn is busy');
+    const q = claude.last('alex');
+    q.setTasks([{ task_id: 't1', description: 'tower builder' }]);
+    q.finish();
+    await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
+    await new Promise(r => setTimeout(r, 300));
+    assert.equal(busy(), true, 'the turn ended, its task still runs: busy');
+    q.setTasks([]);
+    await new Promise(r => setTimeout(r, 50));
+    assert.equal(busy(), true, 'a task just ended: its result may still wake a turn');
+    await waitFor(() => busy() === false, 'idle once the settle time passed', 2000);
+    await stopAll();
+  } finally {
+    timing.settleMs = settle;
+  }
 });
 
 test('a process that dies is resumed: unanswered lines go again and the mind hears which tasks ended', async () => {

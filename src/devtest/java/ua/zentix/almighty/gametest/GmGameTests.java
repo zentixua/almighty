@@ -128,7 +128,7 @@ public final class GmGameTests {
     static void mind(GmServer gm, String name) {
         if (gm.minds().isLive(name)) return;
         try {
-            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(name, "agent:gm", null, null, null, java.util.Set.of(),
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(name, "agent:gm", null, null, null,
                     java.util.List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
         } catch (ua.zentix.almighty.bridge.RpcException e) {
             throw new GameTestAssertException("open mind " + name + ": " + e.getMessage());

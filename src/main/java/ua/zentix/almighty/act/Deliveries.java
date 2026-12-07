@@ -318,7 +318,8 @@ public final class Deliveries {
                 long seq = gm.streams().append(d.to(), source, e);
                 result.addProperty("seq", seq);
                 if (d.audience() instanceof ToMind m) {
-                    gm.minds().noted(m.name(), seq);
+                    // The note carries its writer's authority (P1): the turn it wakes acts as no more than the call that wrote it.
+                    gm.minds().noted(m.name(), seq, gm.actors(caller));
                     result.addProperty("delivery", "d" + seq);
                 }
                 results.add(result);

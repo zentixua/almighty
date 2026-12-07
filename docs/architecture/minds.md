@@ -29,51 +29,81 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
 
 ## Rights
 
-A mind's rights are its opener's (`Gate.capped`): the host agent's, or, for a mind an agent X opened, X's as the
-table's subject (X's ceiling, floor, its own deny rows and quotas), each person it was opened for capping ceiling and
-floor (`capPersons`), minus `drop` (`Gate.MindCap`, `RightsTable.Subject.drop`): a dropped node is missing from the
-table for that subject, a 403 with no ask. A mind a mind opens inherits its parent's caps and drops. What a mind made
-keeps its rights at each use: a rule's fires (`Declarative.Creator.mind`, from its scope's root) and a button it sent
-(`Gate.holds(…, mind)`), nothing once it closed. `mind.open`'s result carries `unasked` (`Gate.unasked`): the role
-the new mind acts as with no person's live line, the rights-table nodes it then lacks outside zones, those of them dropped (nobody gives them back), and who can
-allow the first of the rest (`who_can_allow {node, who}`), so
-its opener briefs it for what it can do (06.12 B4; `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the mind
-(`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+One rule (P1, the 06.12 review): every call of a mind is checked, when it happens, against the live rights of its
+**principal**, the person whose request it carries. The code tracks the principal; the model never picks it.
+
+- Every delivery records whose authority it carries (`Mind.Delivery.by`, `Gate.Actor`): a line its speaker; a note
+  its writer (a `say` to the mind: the calling mind's actors, or the agent's ticket person, else the agent at its
+  floor, `GmServer.actors`; a rule's `deliver`: its creator, plus the speaker when the firing event carries a person's
+  words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
+  else nobody; a refused click: the clicker and the button's minter; a confirmation's outcome: whom the asked call
+  acted as). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
+  writing mind's opener agent and drops). A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
+- A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
+  no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
+- Its current work acts for `Mind.acting`: a fresh mind for its owner; a delivery handed to the host while the mind
+  is idle starts new work, for that delivery's actors alone; while it is busy (a turn runs, a background task lives,
+  or one just ended: `host.report busy`) each handed delivery's actors join (`Minds.handed`). The host says idle only
+  after its turns and tasks have ended (`Mind.busy` in the host, `timing.settleMs` after a task ends), so a background
+  task keeps the authority of the turn that started it; no clock ends work (the 30-minute `ticket_minutes` is gone).
+- A mind whose owner is a person always counts them among its actors (`Minds.acting`): it never acts above whoever
+  opened it or whom it serves, whoever's note woke it.
+- A call acts as all of those actors at once (`Gate.acting`, `Gate.Rights.with`, `RightsTable.Subject.also`): every
+  row is read for each of them (their roles, per-person rows, plugin nodes and grants), a kind passes only when every
+  one is allowed it, each amount (quotas, the command level) is the smallest of theirs. It is recorded as one of them
+  (the requester: receipts, the journal, quotas): the lowest role, a tie going to a person, then the newest.
+  `for: "<name>"` picks another of them to record it as and never widens; naming anyone else is 403 `for`;
+  `for: null` changes nothing. A call re-run after a confirmation acts as whom it was asked
+  for (`Confirmations.running`). A click on a button the mind sent runs with that click's ticket (`ChatActions`).
+- The result of every mind call names its principal: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
+  several) (`Dispatch.As`, `Gate.as`), and so does
+  every 403 to a mind, whichever layer refused it (the error's `as` detail, `Dispatch.explained`); `status`
+  shows it too. A refusal says `this call acts as Ann (member), whose words or request this turn carries` and who can
+  allow it.
+- Residual risk, not prevented by code: a mind that read several people's lines may be steered by their words on a
+  later turn another person wakes (VISION: no secrets kept from an AI). One companion per person narrows it; a mind's
+  listing says `read_lines_from: N` when more than one person's lines reached it, and `acting_for` lists whom its
+  work acts for now.
+
+The mind's ceiling: its opener's (`Gate.capped`): the host agent's, or, for a mind an agent X opened, X's as the
+table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop` (`Gate.MindCap`,
+`RightsTable.Subject.drop`): a dropped node is missing from the table for that subject, a 403 with no ask. A mind a
+mind opens inherits its parent's ceiling and drops, and its owner is the principal of the call that opened it (a
+helper opened by a newcomer's turn is the newcomer's). What a mind made keeps its rights at each use: a rule's fires
+(`Declarative.Creator.mind`, from its scope's root) and a button it sent (`Gate.holds(…, mind)`), nothing once it
+closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own timer, job and rule turns act as
+(`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
+can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;
+`GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the
+mind (`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and
 curl from the owner's IP; outside actions are audited, not undone), both `member` by default, and `engine` (the host
 runs a mind unboxed only for a holder, and only when its owner set `isolation = "none"`). No bridge method needs them;
-`Gate.powers` computes them like every right of the mind (`Gate.capped`: the opener unasked, at its floor, capped by
-the persons it was opened for, minus drop), so they are dropped and capped like any node. A mind lends its box and web
+`Gate.powers` computes them like every right of the mind (its owner's rights under the opener's ceiling, minus drop),
+so they are dropped and capped like any node. A mind lends its box and web
 to everyone it serves; a line tells it when the speaker lacks one (`lacks`, below). The name
 `companion-<person>` is the default route's alone (`mind.open` refuses it; the route takes only its own).
 
-## Lines, notes and `for` (C4)
+## Lines and notes (C4)
 
 - A person's line addressed to the host agent goes to a mind through the rules (gm-sessions WP4: the claiming rule
   of the highest priority, else the owner's default route rule to the person's companion `companion-<name>`, opened
   on first use by `Minds.companion` with the owner's per-person budget `[minds] person_budget_usd` on its
   root, its root serving the person so their `/gm stop` stops it). The line is appended to `mind/<m>` as `type: line,
-  origin: human` (its delivery id is `d<seq>`), its ticket held for `[minds] ticket_minutes` (30), and the
-  `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox;
-  a note from a rule a person's request made carries that person's ticket only when the fire was that person's own
-  line (`Minds.noted`; a timer's never renews it). Each line also carries `touching` (`mind/Touching`,
+  origin: human` (its delivery id is `d<seq>`; its ticket only keys the line's receipts, `Minds.lineTicket`), and the
+  `player/<p>` event names the `mind`. A say to `mind/<m>` and a rule's `deliver` to it are `note`s on its inbox,
+  each carrying its writer (Rights, above). Each line also carries `touching` (`mind/Touching`,
   `GmServer.touching`): the claiming rules on the person's lines (not the owner's route) and the live scopes serving
   them or reached by their live grants (path, owner mind, paused), the receiving mind's own root left out, at most 6
   entries then `{more}`; the host renders it as `in: …` in the envelope, so a mind sees which games run for the
   person without asking (`TouchingTest`, `GmClaimGameTests`, the host's `config.test`).
-- `for` on a mind's call names a person: `Dispatch.Binder` resolves it to the ticket of that person's newest line
-  delivered to the mind while its hold lives (`Minds.resolveFor`), else 403 `for`, naming who can allow more. A mind's
-  call that names nobody while it holds live lines of exactly one person binds to that person's newest ticket
-  (`Minds.serving`; the result carries `for: "<name> (default)"`, `Dispatch.FOR_DEFAULT`): the same ticket naming them
-  would bind, so nothing widens. Several persons: the call stays unasked and a policy refusal names them
-  (`Gate.serving`); `for: null` is the mind acting on its own (kept by `Tools.route`, dropped by the binder before the
-  gate). A default-bound call is the person's like a named one (their `/gm stop`, quota, receipts, delivery effects); the
-  `for` marker is added to object results only. A mind's own jobs and changes stay its own to `cancel` and `undo` whoever
-  they were made for (`ScopePaths.ofMind`), so a lapsed ticket never locks it out of its work. A mind's own rules are its own whatever person they were
-  made for (`Api.sameCreator`: listed and removable unasked). Other agents still pass the ticket. The delivery id is stamped on the call's audit and journal entry (`Dispatch.Delivery`,
-  `Journal.begin`), and each call with effects is remembered on its delivery (`Minds.effect`, at most 20).
+- A mind's own jobs and changes stay its own to `cancel` and `undo` whoever they were made for
+  (`ScopePaths.ofMind`). A mind's own rules are its own whatever person they were made for (`Api.sameCreator`). The
+  delivery a call serves (the principal's newest handed delivery, `Minds.deliveryOf`) is stamped on the call's audit
+  and journal entry (`Dispatch.Delivery`, `Journal.begin`), and each call with effects is remembered on it
+  (`Minds.effect`, at most 20). Other agents still pass a line's ticket as `for`.
 
 ## The host protocol (C5)
 
@@ -91,8 +121,9 @@ reached them once the host had the line, `Minds.spoke`, whatever its `for`; no c
 turn's last text) goes to the person as the mind's own `say` `for` them through `Dispatch.invoke`, as a plain-text
 component cut at `MAX_REPLY`; with no reply, or one the gate refuses, the person reads `almighty.gm.unanswered`. A line
 never ends in silence, whatever path the model took (#618 live: a refusal written as text); `host.report {tasks,
-spend_usd, egress?}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
-the scope tree); `egress: [{host, allowed, denied}]` (`MindMethods.egress`) is what the mind's box reached outside
+spend_usd, busy, egress?}` keeps the live tasks and adds spend to the mind, its root and the scope it was opened in (spend rolls up
+the scope tree); `busy` (a turn runs, a task lives or just ended; default: tasks are live) is the host's word on whether the
+mind's work goes on (P1, Rights above); `egress: [{host, allowed, denied}]` (`MindMethods.egress`) is what the mind's box reached outside
 since the last report, written after the tasks and spend as one audit entry of the mind (`Audit.egress`: method
 `egress`, destinations summarised in `params`, `undoable: none`). It never sinks a report: at most 64 entries, a host
 of at most 255 characters, counts whole from 0; an entry whose host cannot be shown and every entry past the bound fold

@@ -36,6 +36,9 @@ export interface Pending {
 export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
+/** After a background task ends, how long the mind stays busy for the turn Claude Code may start on its result
+ * (`settleMs`; tests shorten it). */
+export const timing = { settleMs: 15_000 };
 
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
@@ -54,6 +57,8 @@ export interface MindEvents {
   modelLimit(mind: Mind, until: number | undefined): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
+  /** `busy` changed (a turn runs, a background task lives, or one just ended): the mod keeps whom the work acts for. */
+  busy(mind: Mind, busy: boolean): void;
 }
 
 /** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
@@ -188,6 +193,9 @@ export class Mind {
   private inTurn = false;
   private turnMark = 0;
   private interrupted = false;
+  /** A background task ended and no turn has run since (Claude Code may wake one on its result), for `timing.settleMs`. */
+  private settling?: ReturnType<typeof setTimeout>;
+  private wasBusy = false;
 
   constructor(public info: MindInfo, private cfg: Config, private store: Store, private queryFn: QueryFn,
               private events: MindEvents) {}
@@ -195,6 +203,25 @@ export class Mind {
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
+  /**
+   * Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
+   * a turn runs, a background task lives, or one just ended and its result may still wake a turn (`timing.settleMs`).
+   */
+  get busy() { return this.inTurn || this.tasks.length > 0 || this.settling !== undefined; }
+
+  private busyChanged() {
+    const b = this.busy;
+    if (b === this.wasBusy) return;
+    this.wasBusy = b;
+    this.events.busy(this, b);
+  }
+
+  private settle(on: boolean) {
+    if (this.settling) clearTimeout(this.settling);
+    this.settling = on ? setTimeout(() => { this.settling = undefined; this.busyChanged(); }, timing.settleMs) : undefined;
+    this.settling?.unref?.();
+  }
+
   /** No message waits for a result and none is held. */
   get idle() { return this.outstanding.size === 0 && this.input.length === 0; }
 
@@ -319,7 +346,10 @@ export class Mind {
     this.input = [];
     for (const p of unanswered) { p.sent = false; p.echoed = false; }
     this.backlog.unshift(...unanswered);
+    this.inTurn = false;
     if (!this.closed) this.events.ended(this, error);
+    // Its tasks ended with it (the host moved them to the lost list).
+    this.turnEnded();
   }
 
   private handle(m: SDKMessage) {
@@ -346,9 +376,12 @@ export class Mind {
           this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
+          const ended = this.tasks.some(t => !tasks.some(n => n.id === t.id));
           this.store.mind(this.name).tasks = tasks;
           this.store.save();
+          if (ended) this.settle(true);
           this.events.tasks(this, tasks);
+          this.busyChanged();
         }
         break;
       case 'result':
@@ -380,6 +413,7 @@ export class Mind {
     if (this.inTurn) return;
     this.inTurn = true;
     this.turnMark = this.yielded;
+    this.busyChanged();
   }
 
   private onResult(r: SDKResultMessage) {
@@ -415,6 +449,7 @@ export class Mind {
       || (!uuids && r.queued_turn_count === undefined);
     if (zeroed) {
       this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
+      this.busyChanged();
       return;
     }
     const consumed: Pending[] = [];
@@ -437,10 +472,18 @@ export class Mind {
       // The provider refused or failed (rate limit, overload, server error): nobody was answered.
       this.failures++;
       this.events.failedTurn(this, consumed, spend, r);
+      this.turnEnded();
       return;
     }
     this.failures = 0;
     this.events.result(this, consumed, spend, r);
+    this.turnEnded();
+  }
+
+  /** A turn ended: whatever a finished task woke has run. */
+  private turnEnded() {
+    this.settle(false);
+    this.busyChanged();
   }
 
   /** Interrupt the running turn. False when Claude Code did not answer within CONTROL_TIMEOUT_MS. The receipt's
@@ -480,6 +523,8 @@ export class Mind {
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();
+    this.inTurn = false;
+    this.turnEnded();
   }
 
   /** End the process; the next message resumes the same session. Only for a mind with no turn and no task. */

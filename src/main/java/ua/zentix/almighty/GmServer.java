@@ -170,10 +170,9 @@ public final class GmServer {
         rules.scopes(scopes::paused, scopes::ticks);
         // The minds (gm-sessions WP3): GameTest keeps them in memory, as the tree.
         this.minds = new ua.zentix.almighty.mind.Minds(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
-                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("minds.json"), streams, scopes, tickets, System::currentTimeMillis);
-        minds.settings(GmConfig.MINDS_HOST_AGENT::get, GmConfig.MINDS_TICKET_MINUTES::get, GmConfig.MINDS_PERSON_BUDGET_USD::get);
+                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("minds.json"), streams, scopes, System::currentTimeMillis);
+        minds.settings(GmConfig.MINDS_HOST_AGENT::get, GmConfig.MINDS_PERSON_BUDGET_USD::get);
         minds.quiet(GmConfig.MINDS_QUIET_S::get);
-        minds.verified(ua.zentix.almighty.policy.Identity::verified);
         minds.load();
         // A stop a mind's host has not read keeps its fence through the person's next line (it lifts on host.stopped).
         scopes.keepFence(minds::stopPending);
@@ -355,6 +354,11 @@ public final class GmServer {
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
         dispatch.requester((caller, params) -> {
             try {
+                if (caller.mind() != null) {
+                    // P1: the person the mind's turn acts as (the gate works it out from the registry, never from words).
+                    Gate.Rights r = gate.rights(caller, params);
+                    return r.ticket() == null ? null : r.ticket().player();
+                }
                 String ticket = ua.zentix.almighty.platform.JsonFields.string(params, "for");
                 return ticket != null ? tickets.check(ticket, caller.name()).player() : null;
             } catch (RpcException e) {
@@ -440,7 +444,7 @@ public final class GmServer {
                 // request is no answer to another's); the players named are answered by name.
                 boolean askerReached = askerName != null && reached.many().stream().anyMatch(askerName::equalsIgnoreCase);
                 java.util.List<String> to = askerReached ? java.util.List.of() : reached.direct();
-                String ticket = caller.requester() != null ? ticket(params) : null;
+                String ticket = caller.requester() != null ? ticket(caller, params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
                 // The line ends for the players the reply reaches: those it named; of a line for many, the request's own
                 // player (brief X5: a public line for one request is no answer to another's), or everyone it reached
@@ -464,7 +468,7 @@ public final class GmServer {
             // with a reply, or nothing of it makes a receipt): a global setting of it that another request overrode,
             // or overrides later, is told to its player then (VISION V22), after the reply. Queued after the receipt
             // bookkeeping below, so a call that starts a receipt is not taken for an answered request.
-            String answers = Api.readOnly(method, params) ? null : ticket(params);
+            String answers = Api.readOnly(method, params) ? null : ticket(caller, params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                     // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
@@ -491,7 +495,7 @@ public final class GmServer {
                 server.execute(() -> status.onIt(player));
                 // Commands report per command; a receipt only for what actually happened.
                 if (ua.zentix.almighty.policy.Decisions.failed(result)) return;
-                String ticket = ticket(params);
+                String ticket = ticket(caller, params);
                 if (ticket == null) return;
                 JsonObject kept = params.deepCopy();
                 JsonElement res = result instanceof JsonElement e ? e.deepCopy() : null;
@@ -550,8 +554,9 @@ public final class GmServer {
     private void wireMinds() {
         gate.minds(name -> {
             var c = minds.caps(name);
-            return c == null ? null : new Gate.MindCap(c.capAgent(), c.capPersons(), c.drop());
+            return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop());
         });
+        gate.acting(minds::acting);
         // #618: the powers the host enforces (box, web, unboxed engine), computed by the gate like every right of the mind.
         minds.powers(new ua.zentix.almighty.mind.Minds.Powers() {
             @Override
@@ -575,40 +580,20 @@ public final class GmServer {
             }
         });
         dispatch.binder((caller, method, params) -> {
-            // An explicit "for": null is the caller acting on its own (unasked): never bound, and dropped before the gate.
+            // An explicit "for": null is no narrowing: dropped before the gate (an agent then acts unasked; a mind's turn
+            // acts as whom it carries, P1).
             if (params.has("for") && params.get("for").isJsonNull()) {
                 JsonObject own = params.deepCopy();
                 own.remove("for");
                 return own;
             }
-            if (caller.mind() == null) return params;
-            if (!params.has("for")) {
-                // 06.12 session B1: a mind serving one person's line acts for that person unless it says otherwise; the
-                // same ticket naming them would bind, so nothing widens (the ticket is the mod's, minted for their line).
-                var serving = minds.serving(caller.mind());
-                if (serving.size() != 1) return params;
-                JsonObject bound = params.deepCopy();
-                bound.addProperty("for", serving.get(0).ticket());
-                bound.addProperty(ua.zentix.almighty.bridge.Dispatch.FOR_DEFAULT, serving.get(0).name());
-                return bound;
-            }
-            if (!(params.get("for") instanceof com.google.gson.JsonPrimitive f) || !f.isString()) {
-                throw RpcException.badRequest("for: the name of the person whose line you serve");
-            }
-            // A confirmed call runs again with the parameters it was bound with: its ticket stands.
-            if (minds.holdsTicket(caller.mind(), f.getAsString())) return params;
-            // A click on a button this mind sent runs as the clicker with the ticket the server minted for that click.
-            if (tickets.isOwnBy(f.getAsString(), caller.mind())) return params;
-            var b = minds.resolveFor(caller.mind(), f.getAsString());
-            JsonObject bound = params.deepCopy();
-            bound.addProperty("for", b.ticket());
-            return bound;
+            return params;
         });
-        gate.serving(mind -> minds.serving(mind).stream().map(ua.zentix.almighty.mind.Minds.Binding::name).toList());
-        dispatch.delivery((caller, params) -> caller.mind() == null ? null : minds.deliveryOf(ticket(params)));
+        dispatch.as((caller, params) -> gate.as(caller, params));
+        dispatch.delivery((caller, params) -> caller.mind() == null ? null : minds.deliveryOf(caller.mind(), caller.requester()));
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
             if (error != null || caller.mind() == null || Api.readOnly(method, params)) return;
-            String d = minds.deliveryOf(ticket(params));
+            String d = minds.deliveryOf(caller.mind(), caller.requester());
             if (d == null) return;
             String summary = ua.zentix.almighty.platform.JsonFields.string(params, ua.zentix.almighty.policy.Summary.PARAM);
             minds.effect(caller.mind(), d, method + (summary != null ? ": " + summary : "") + (change > 0 ? " (change " + change + ")" : ""));
@@ -690,7 +675,7 @@ public final class GmServer {
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
-     * which hands it on with its ticket, held for {@code [minds] ticket_minutes}). Nobody: the person is told, in their
+     * whose turn then acts as them, P1). Nobody: the person is told, in their
      * language, that nobody is listening and why (never silent). Not for a GM bot's lines.
      */
     public ua.zentix.almighty.rules.Rules.Taken heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
@@ -805,9 +790,42 @@ public final class GmServer {
         streams.append("to/" + name, ua.zentix.almighty.stream.Streams.Source.SERVER, shown);
     }
 
-    /** A call's ticket ({@code for}), or null. */
-    private static String ticket(JsonObject params) {
+    /**
+     * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, everyone its work acts for; an
+     * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
+     * owner).
+     */
+    public java.util.List<Gate.Actor> actors(ua.zentix.almighty.bridge.Caller c) {
+        // A writer's limits travel with its words (P1): its opener agent and drops for a mind, its own agent otherwise.
+        if (c.mind() != null) {
+            ua.zentix.almighty.mind.Minds.Caps caps = minds.caps(c.mind());
+            java.util.List<Gate.Actor> out = new java.util.ArrayList<>();
+            for (Gate.Actor a : minds.acting(c.mind())) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            return out;
+        }
+        if (c.agent() == null) return java.util.List.of();
+        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), nameOf(c.requester()));
+        return java.util.List.of(a.through(c.name(), null));
+    }
+
+    /**
+     * The ticket of the line a call answers: an agent's {@code for}; for a mind, its principal's newest handed line (P1:
+     * a key for receipts and the "on it" line, never the call's rights).
+     */
+    private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
+        if (caller.mind() != null) return minds.lineTicket(caller.mind(), caller.requester());
         return params.get("for") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+    }
+
+    /** A person's name for what people read (an actor, a notice): online or seen since start, else the newest join, else the profile cache, else the id. */
+    public String nameOf(java.util.UUID id) {
+        // The snapshots first: callers run on the bridge threads too, which never read the server's lists.
+        String seen = ua.zentix.almighty.policy.Nodes.nameOf(id);
+        if (seen != null) return seen;
+        com.mojang.authlib.GameProfile known = knownPlayer(null, id);
+        if (known != null) return Mc.name(known);
+        String cached = Mc.cachedName(server, id);
+        return cached != null ? cached : id.toString();
     }
 
     public ua.zentix.almighty.act.Reloads reloads() {

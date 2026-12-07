@@ -524,7 +524,7 @@ public final class GmRuleGameTests {
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         Caller judge = GM.withMind("note-judge");
         try {
-            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("note-judge", "agent:gm", null, null, null, java.util.Set.of(),
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("note-judge", "agent:gm", null, null, null,
                     java.util.List.of(), java.util.Set.of(), "You watch the floor.", null, null, 0, 0, false, 60, null));
             long before = gm.streams().last();
             GmGameTests.now(gm.dispatch().invoke(judge, "rule.add", params(String.format(Locale.ROOT,

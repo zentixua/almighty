@@ -51,8 +51,8 @@ export class Bridge implements HostApi {
   async ack(mind: string, delivery: string, reply?: string, also?: string[]) {
     await this.call('host.ack', { mind, delivery, ...(reply === undefined ? {} : { reply }), ...(also ? { also } : {}) });
   }
-  async report(mind: string, tasks: Task[], spendUsd: number, egress?: EgressCount[]) {
-    const params: Record<string, unknown> = { mind, tasks, spend_usd: spendUsd };
+  async report(mind: string, tasks: Task[], spendUsd: number, busy: boolean, egress?: EgressCount[]) {
+    const params: Record<string, unknown> = { mind, tasks, spend_usd: spendUsd, busy };
     if (egress?.length) params.egress = egress;
     await this.call('host.report', params);
   }

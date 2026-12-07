@@ -78,8 +78,18 @@ public final class Dispatch {
 
     private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit", "ask_limit", "jobs", "rate");
 
-    private Throwable explained(Caller caller, Throwable error) {
+    private Throwable explained(Caller caller, JsonObject params, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
+        // A mind's refusal says whom the call acted as (P1), as its results do: whichever layer refused it.
+        if (cause instanceof RpcException r && r.status() == 403 && caller.mind() != null
+                && (r.details() == null || !r.details().has("as"))) {
+            try {
+                String who = as.of(caller, params);
+                if (who != null) r.detail("as", who);
+            } catch (RuntimeException ignored) {
+                // Saying whom never changes the outcome.
+            }
+        }
         if (cause instanceof RpcException r && (r.status() == 403 && "policy".equals(r.code()) || ownerDefault(r))) {
             try {
                 explain.accept(caller, r);
@@ -116,7 +126,10 @@ public final class Dispatch {
         T get() throws E;
     }
 
-    /** Who asked, from the call's ticket ({@code for}); null if none or not valid (the gate then refuses it). */
+    /**
+     * Who asked: from the call's ticket ({@code for}), or for a mind the person its turn acts as (P1); null if none or
+     * not valid (the gate then refuses it).
+     */
     @FunctionalInterface
     public interface Requester {
         java.util.UUID of(Caller caller, JsonObject params);
@@ -150,11 +163,7 @@ public final class Dispatch {
         return delivery.of(caller, params);
     }
 
-    /**
-     * C4: what a call's {@code for} names, bound before anything else reads it. A mind names a person; the mind registry
-     * turns that into the ticket of that person's newest line delivered to the mind, or refuses (403 {@code for}): naming
-     * a person never widens rights. Other callers' {@code for} is a ticket as it is. Returns the parameters to run with.
-     */
+    /** What a call's {@code for} means, settled before anything else reads it. Returns the parameters to run with. */
     @FunctionalInterface
     public interface Binder {
         JsonObject bind(Caller caller, String method, JsonObject params) throws RpcException;
@@ -162,15 +171,20 @@ public final class Dispatch {
 
     private volatile Binder binder = (c, m, p) -> p;
 
-    /**
-     * Set by the binder on parameters it bound to a person by default (a mind's call that named nobody while it serves
-     * one person's line, 06.12 session B1): the person's name, said in the result as {@code for: "<name> (default)"}.
-     * Dropped from incoming parameters, and taken off before the method runs.
-     */
-    public static final String FOR_DEFAULT = "\u0000for_default";
-
     public void binder(Binder b) {
         this.binder = b;
+    }
+
+    /** Whom a mind's call acts as, in words ({@code Ann (member)}), said in its result as {@code as} (P1); null: not said. */
+    @FunctionalInterface
+    public interface As {
+        String of(Caller caller, JsonObject params);
+    }
+
+    private volatile As as = (c, p) -> null;
+
+    public void as(As a) {
+        this.as = a;
     }
 
     /** A check on every call before it runs; throws to refuse. */
@@ -301,26 +315,16 @@ public final class Dispatch {
     public CompletableFuture<JsonElement> invoke(Caller agentCaller, String name, JsonObject params, String key) throws RpcException {
         long start = System.nanoTime();
         JsonObject given = params == null ? new JsonObject() : params;
-        if (given.has(FOR_DEFAULT)) {
-            given = given.deepCopy();
-            given.remove(FOR_DEFAULT);
-        }
         JsonObject bound;
-        String forDefault = null;
         try {
             bound = binder.bind(agentCaller, name, given);
-            if (bound.has(FOR_DEFAULT)) {
-                forDefault = bound.get(FOR_DEFAULT).getAsString();
-                if (bound == given) bound = bound.deepCopy();
-                bound.remove(FOR_DEFAULT);
-            }
         } catch (RpcException e) {
             // A refused for is a refusal like any other: audited.
             tell(agentCaller, name, heard(name, given), listeners.isEmpty() ? "" : clipped(heard(name, given), MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
         }
         JsonObject p = bound;
-        Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && p.has("for")
+        Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && (p.has("for") || agentCaller.mind() != null)
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
         JsonObject shown = heard(name, p);
@@ -332,22 +336,22 @@ public final class Dispatch {
         try {
             out = as(caller, () -> token == null ? run(caller, name, p, key) : a.within(token, () -> run(caller, name, p, key)));
         } catch (RpcException | RuntimeException e) {
-            explained(caller, e);
+            explained(caller, p, e);
             if (token != null) a.end(token);
             tell(caller, name, shown, text, null, e, start, change);
             throw e;
         }
         out = out.whenComplete((v, e) -> {
-            if (e != null) explained(caller, e);
+            if (e != null) explained(caller, p, e);
         });
-        if (forDefault != null) {
-            // Said in the result: the mind sees whose rights the call ran with although it named nobody. A copy: a job's
-            // description is shared by every waiter.
-            String who = forDefault + " (default)";
-            out = out.thenApply(v -> {
-                if (!(v instanceof JsonObject o) || o.has("for")) return v;
+        if (caller.mind() != null) {
+            // Said in the result (P1): the mind sees whose rights the call ran with, as the server worked it out. A
+            // copy: a job's description is shared by every waiter.
+            String who = as.of(caller, p);
+            if (who != null) out = out.thenApply(v -> {
+                if (!(v instanceof JsonObject o) || o.has("as")) return v;
                 JsonObject marked = o.deepCopy();
-                marked.addProperty("for", who);
+                marked.addProperty("as", who);
                 return marked;
             });
         }

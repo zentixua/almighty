@@ -63,7 +63,7 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual or people's
   grants). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
 - `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
-  this rule delivers it, as the person's own line with their ticket. Among claiming rules the highest priority whose
+  this rule delivers it, as the person's own line (the turn it wakes acts as them). Among claiming rules the highest priority whose
   `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's
   default route (`default-route`, priority -1000) gives it to the person's companion mind; if nothing takes it the
   person is told nobody is listening and why. A person sees the claims on their lines with `/gm who` and takes their

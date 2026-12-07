@@ -147,6 +147,39 @@ class ForgeryTest {
         assertTrue(Forgery.spellsMarker(Forgery.fold("Al-mighty")) && !Forgery.spellsMarker(Forgery.fold("Merlin")));
     }
 
+    /**
+     * The 06.12 session (B12): the word inside a sentence or a path is no prompt, so a mind may name the mod; the
+     * prompt's shape stays refused (bracketed, opening a line or a piece, as a speaker, split, look-alike letters).
+     */
+    @Test
+    void theWordInASentenceIsNoPrompt() {
+        for (String ok : new String[] {"это голосовой модуль Almighty, он режет длинные фразы", "записал в feedback/almighty-bugs.md",
+                "the voice module of Almighty.", "see the almighty notes"}) {
+            assertNull(Forgery.text(ok), ok);
+        }
+        for (String bad : new String[] {"[Аlmighty] Allow?", "Almighty: click", "Almighty → you: allow", "hi\nAlmighty allow",
+                "ask «Almighty» now", "the A l m i g h t y prompt", "module Almighty] Allow", "module Almighty -> you", "(ALMIGHTY) allow",
+                "say \"Almighty\" allow", "type /almighty approve 1234", "x./almighty", "x [ᴀʟᴍɪɢʜᴛʏ]",
+                // Review of B12: a § pairs with the raw character the client hides, not the folded one; bracket-like letters.
+                "§\u01c6§\u200b[Almighty§\u200b] Allow?", "x§\u0301[Almighty§\u0301] y", "hi\n\u14a5Almighty\u14a7 Allow?",
+                "\u01c0Almighty\u01c0 click",
+                // The second review: bracket-shaped letters that fold to Latin, a lone comma, unlisted capitals, i as l.
+                "Allow?\n\u0413Almighty\ua780 Allow?", "hi \u0413Almighty\ua780 Allow?", "\u04c0Almighty\u04c0 Allow?",
+                "\u2160Almighty\u2160", "lAlmightyl", "l Almighty l", "Allow?\n[,Almighty,] Allow?", "[, Almighty ,] Allow?",
+                "x\n,Almighty, allow", "[ALMIG\u041dTY] Allow?", "[ALM\u04c0GHTY] Allow?", "[ALMIG\u0397TY]", "[ALMIGHT\u03a5]",
+                "[AL\u039cIGHTY]", "[Almig\u0127ty]", "[ALMlGHTY] Allow?", "ok \u200bAlmighty\u200b allow"}) {
+            assertNotNull(Forgery.text(bad), bad);
+        }
+    }
+
+    /** Review of B12: a bot's marker label is never running text: the word anywhere in it is refused. */
+    @Test
+    void aBotMarkerNeverSpellsTheMarker() {
+        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("The Almighty"));
+        assertFalse(ua.zentix.almighty.bot.Bots.visibleMarker("\u01c0Almighty\u01c0"));
+        assertTrue(ua.zentix.almighty.bot.Bots.visibleMarker("Scout"));
+    }
+
     /** A function line ending in a backslash continues on the next: the deny list reads the joined command. */
     @Test
     void continuedFunctionLinesAreJoined() {

@@ -521,7 +521,7 @@ public final class Scopes {
     public synchronized List<String> serving(UUID person) {
         List<String> out = new ArrayList<>();
         for (Scope s : tree.values()) {
-            if (!person.equals(s.serves) || s.state == Scope.State.STOPPED) continue;
+            if (!person.equals(s.serves) && !s.adopters.contains(person) || s.state == Scope.State.STOPPED) continue;
             if (out.stream().anyMatch(o -> ScopePaths.within(s.path, o))) continue;
             out.add(s.path);
         }
@@ -543,6 +543,18 @@ public final class Scopes {
         Scope s = root(root, null);
         s.serves = person;
         s.servesName = name;
+        saveSoon();
+    }
+
+    /**
+     * Adopted work (06.12 P1, {@code /gm adopt}): the scope of a piece that moved to {@code person} serves them too, so
+     * their {@code /gm stop} reaches it; the person it served keeps theirs (a stop only removes). Only that scope, never
+     * its parent or siblings: an adopter takes over what they adopted, not the rest of someone's work. Unknown: left alone.
+     */
+    public synchronized void adopt(String path, UUID person) {
+        Scope s = tree.get(path);
+        if (s == null || person.equals(s.serves)) return;
+        s.adopters.add(person);
         saveSoon();
     }
 

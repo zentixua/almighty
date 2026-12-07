@@ -58,6 +58,7 @@ public final class GmServer {
     /** The world's streams (C3): durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
     private final Jobs jobs;
+    private final ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
     /** The threads {@code script} calls run on, off the server thread (P2, 06.12 review). */
     private final ua.zentix.almighty.script.ScriptWorkers scriptWorkers;
     private final Areas areas;
@@ -246,6 +247,14 @@ public final class GmServer {
                 GmConfig.AUDIT_DAYS.get());
         // The owner's pause of the agent, or a pause of the job's scope (scope pause), freezes its builds and undos.
         jobs.paused(j -> pause.paused(j.agent()) || scopes.paused(j.scope()));
+        // Live rights (06.12 P1): a build whose requester (or, unasked, whose agent) lost the right is held, a rule
+        // whose creator did too; the person and the admins are told once, and /gm adopt moves it.
+        held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
+        rules.held(held);
+        jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED)
+                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), mindOf(j.scope()), j.place())
+                ? null : (j.approvedBy() != null ? "the admin who approved it" : j.requester() == null ? "agent " + j.agent() : "its requester")
+                + " may no longer " + j.needs().description() + " there", held);
         rules.paused(pause::all);
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
@@ -1144,6 +1153,40 @@ public final class GmServer {
 
     public Areas areas() {
         return areas;
+    }
+
+    /** Work held for lost rights (06.12 P1): rules and builds whose principal no longer holds what they need. */
+    public ua.zentix.almighty.scope.Held held() {
+        return held;
+    }
+
+    /**
+     * {@code /gm adopt} (06.12 P1): the held work in {@code path} and below acts as {@code person} from now on, each
+     * piece only if their own rights cover it; each moved piece's own scope then serves them too. Server thread.
+     */
+    /** The mind whose scope tree {@code scope} is in (its drops bound work made there), or null. */
+    private static String mindOf(String scope) {
+        if (scope == null) return null;
+        String root = ua.zentix.almighty.scope.ScopePaths.root(scope);
+        return root.startsWith("mind:") ? root.substring(5) : null;
+    }
+
+    public JsonObject adopt(String path, java.util.UUID person, String name) {
+        JsonObject r = rules.adopt(path, null, person, name);
+        JsonObject j = jobs.adopt(path, person);
+        r.getAsJsonArray("adopted").addAll(j.getAsJsonArray("adopted"));
+        r.getAsJsonArray("refused").addAll(j.getAsJsonArray("refused"));
+        // Only the scopes of the pieces that moved serve the adopter too; whom they served keeps their stop.
+        r.getAsJsonArray("scopes").addAll(j.getAsJsonArray("scopes"));
+        for (var s : r.getAsJsonArray("scopes")) scopes.adopt(s.getAsString(), person);
+        JsonObject d = new JsonObject();
+        d.addProperty("scope", path);
+        d.addProperty("person", person.toString());
+        d.addProperty("name", name);
+        d.add("adopted", r.get("adopted"));
+        d.add("refused", r.get("refused"));
+        streams.append("system", ua.zentix.almighty.stream.Streams.Source.player(name), typed("work.adopted", d));
+        return r;
     }
 
     public Rules rules() {

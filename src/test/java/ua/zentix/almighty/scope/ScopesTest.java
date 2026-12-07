@@ -287,6 +287,25 @@ class ScopesTest {
         assertNull(war.getAsJsonObject("items").get("job"), "jobs end with the server");
     }
 
+    /**
+     * {@code /gm adopt} (06.12 P1): the adopted piece's own scope serves the adopter too; the person it served keeps
+     * their stop, and the rest of their tree stays theirs alone. It survives a restart.
+     */
+    @Test
+    void anAdopterGetsTheAdoptedScopeOnly(@TempDir Path dir) throws RpcException {
+        Path file = dir.resolve("almighty").resolve("scopes.json");
+        Scopes s = new Scopes(file, () -> 1000L);
+        UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
+        s.open(MIND, "mind:companion-Alex/war", alex, "Alex");
+        s.open(MIND, "mind:companion-Alex/build", alex, "Alex");
+        s.adopt("mind:companion-Alex/build", bob);
+        assertEquals(List.of("mind:companion-Alex/build"), s.serving(bob), "Bob's /gm stop reaches what he adopted, nothing else");
+        assertTrue(s.serving(alex).contains("mind:companion-Alex/war") && s.serving(alex).contains("mind:companion-Alex/build")
+                || s.serving(alex).contains("mind:companion-Alex"), "Alex keeps the hard off for all of it: " + s.serving(alex));
+        s.close();
+        assertEquals(List.of("mind:companion-Alex/build"), new Scopes(file, () -> 2000L).serving(bob), "kept across a restart");
+    }
+
     /** scope undo's select: kind is the change's method (any rule's fires are rule), since is epoch ms. */
     @Test
     void selectNarrowsUndoByKindAndTime() throws RpcException {

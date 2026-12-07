@@ -48,6 +48,18 @@ public final class BuildJob extends Job {
     //?}
 
     @Override
+    public ua.zentix.almighty.policy.Node needs() {
+        // A build acts for its requester to the end; a revert puts back what was recorded and is never held.
+        return kind().equals("build") ? ua.zentix.almighty.policy.Node.BUILD : null;
+    }
+
+    @Override
+    public ua.zentix.almighty.policy.rights.RightsTable.Place place() {
+        return new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, new int[]{bounds[0], bounds[1], bounds[2]},
+                new int[]{bounds[3], bounds[4], bounds[5]});
+    }
+
+    @Override
     public boolean effects() {
         return true;
     }

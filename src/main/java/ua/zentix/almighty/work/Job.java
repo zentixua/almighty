@@ -72,6 +72,52 @@ public abstract class Job {
         submitted();
     }
 
+    /**
+     * The right its requester must keep while it runs (06.12 P1): re-checked about once a second and at every policy
+     * or role change ({@link Jobs}); while they lack it the job is held in place. Null: nothing is re-checked (views,
+     * area preparation, undo of what was recorded).
+     */
+    public ua.zentix.almighty.policy.Node needs() {
+        return null;
+    }
+
+    /** Where it acts, for that re-check (a zone's grant or deny decides there); null: anywhere. */
+    public ua.zentix.almighty.policy.rights.RightsTable.Place place() {
+        return null;
+    }
+
+    /** The admin whose approval let its call run (an ask_admin answer): re-checked instead of the requester. */
+    java.util.UUID approvedBy;
+
+    /** Why it is held, or null. */
+    public String heldFor() {
+        return heldFor;
+    }
+
+    public java.util.UUID approvedBy() {
+        return approvedBy;
+    }
+
+    /** Why it is held (its requester lost what it needs), or null; when its rights were last asked (Jobs' tick, the policy's change count). */
+    String heldFor;
+    /**
+     * Whether it is re-checked: it held what it {@link #needs} when submitted. A build the gate admitted another way (a
+     * profile deciding by effect, a consent, a zone grant the node check does not see) is not: only a loss is held.
+     */
+    boolean watched;
+    long checkedTick = Long.MIN_VALUE, checkedChanges = -1;
+
+    /**
+     * Adopted ({@code /gm adopt}): it acts for {@code requester} on their own rights from now on (an admin's approval
+     * no longer stands in for them); asked again at the next tick.
+     */
+    void adopt(java.util.UUID requester, java.util.UUID approvedBy) {
+        this.requester = requester;
+        this.approvedBy = approvedBy;
+        this.watched = true;
+        this.checkedChanges = -1;
+    }
+
     /** Whether the job changes the world (builds, undos): only such jobs freeze while their agent is paused. */
     public boolean effects() {
         return false;
@@ -199,7 +245,8 @@ public abstract class Job {
         String why = change != null ? change.partial() : partial;
         // Not "undo": a build's description uses that key for its own job undo.
         if (why != null) out.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
-        out.addProperty("state", state.id());
+        out.addProperty("state", heldFor != null && !state.finished() ? "held" : state.id());
+        if (heldFor != null && !state.finished()) out.addProperty("held", heldFor);
         if (error != null) out.addProperty("error", error);
         details(out);
         return out;

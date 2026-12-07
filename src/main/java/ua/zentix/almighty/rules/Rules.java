@@ -84,6 +84,12 @@ public final class Rules {
     /** While true (the owner paused every agent), rules with a script or an agent creator do not run: the red button stops autopilots too. */
     java.util.function.BooleanSupplier paused = () -> false;
     Guard guard = Guard.OPEN;
+    /** Work held for lost rights (06.12 P1), shared with the jobs; the server sets its own (notices). */
+    ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
+
+    public void held(ua.zentix.almighty.scope.Held held) {
+        this.held = held;
+    }
     java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
     /** Whether an agent is paused (one agent, or all): its rules do not run meanwhile. */
     java.util.function.Predicate<String> agentPaused = agent -> false;
@@ -181,6 +187,34 @@ public final class Rules {
             names.add(r.label());
         }
         return names;
+    }
+
+    /**
+     * {@code /gm adopt} (06.12 P1): the held rules in {@code path} and below act as {@code person} from now on, each
+     * only if they hold what it needs. Server thread. {@code adopted}: labels; {@code refused}: label and why.
+     */
+    public JsonObject adopt(String path, String agentOf, UUID person, String name) {
+        JsonArray adopted = new JsonArray(), refused = new JsonArray(), scopes = new JsonArray();
+        for (Rule r : List.copyOf(rules.values())) {
+            Declarative.Creator c = r.spec.creator();
+            if (r.heldFor == null || c.scope() == null || !ua.zentix.almighty.scope.ScopePaths.within(c.scope(), path)) continue;
+            String why = r.adopt(new Declarative.Creator(c.agent() != null ? c.agent() : agentOf, person, name, c.scope()));
+            if (why == null) {
+                adopted.add(r.label());
+                if (!scopes.contains(new com.google.gson.JsonPrimitive(c.scope()))) scopes.add(c.scope());
+            } else {
+                JsonObject o = new JsonObject();
+                o.addProperty("rule", r.label());
+                o.addProperty("why", why);
+                refused.add(o);
+            }
+        }
+        if (!adopted.isEmpty()) save();
+        JsonObject out = new JsonObject();
+        out.add("adopted", adopted);
+        out.add("refused", refused);
+        out.add("scopes", scopes);
+        return out;
     }
 
     /** Live rules by name (or {@code #id}), with the scope each joined (a scope's list). Server thread. */
@@ -912,6 +946,7 @@ public final class Rules {
     }
 
     void drop(Rule rule) {
+        held.release("rule", rule.label());
         rule.unlisten();
         rule.driven.clear();
         rules.remove(rule.id);

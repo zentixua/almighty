@@ -63,6 +63,20 @@ paused, stopped or undone as a whole. Package `scope/`.
   (`Jobs.paused` takes the job: its agent paused by the owner or its scope paused), bot programs hold in place with
   keys released (`Bot.runPrograms`), buttons refuse clicks without using them up (`almighty.markup.paused`);
   deliveries to its minds are WP3's (`Scopes.paused`). The owner's `/almighty pause` stays per agent.
+- **Held work** (06.12 P1, `scope/Held`): work whose principal lost a right it needs waits in place, never acting
+  above them: a rule whose creator lacks it (`Rule.hold`, state `held`), a build whose requester (or, unasked, whose
+  agent) lacks `build` (`Job.needs`, asked about once a second and at every policy or role change by `Jobs.held`,
+  state `held`; only a build its requester held `build` for at submission is watched, so one the gate let through
+  another way, a profile deciding by effect or a consent, is not held for lacking the node). Each re-checks where it acts and goes on by itself once the right is back. The first piece held in a
+  scope for a person is told once (`Held.Notice` → `GmCommand.held`: a `work.held` event on `system`, the person in
+  chat, the owners and admins online with [Adopt]). `/gm adopt <scope>` (`GmServer.adopt`, typed or clicked by the
+  adopter, never a model's call) moves each held piece there and below to the adopter when their own rights cover
+  it (`Rules.adopt`, `Jobs.adopt`; a build an admin approved then runs on the adopter's own rights). Only each
+  moved piece's own scope then serves the adopter too (`Scopes.adopt`, `adopted_by`): their `/gm stop` reaches it,
+  the person it served keeps theirs, and the rest of that person's tree stays theirs alone. A rule held for a refusal
+  of what it ran is tried again after a policy or role change (or as its adopter) and released only once it runs,
+  so a change that did not help holds it without a second notice. A `work.adopted` event lists what moved and what
+  was refused. Known limit: a build admitted other than by the `build` node is not re-checked while it runs.
 - **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts (`kind`:
   the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it

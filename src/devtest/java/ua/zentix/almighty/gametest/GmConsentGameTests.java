@@ -232,6 +232,7 @@ public final class GmConsentGameTests {
     /** The lines the host is handed for {@code mind} so far. */
     private static List<JsonObject> lines(GmServer gm, String mind) {
         List<JsonObject> out = new java.util.ArrayList<>();
+        gm.minds().quiet(() -> 0);   // the quiet window would hold a line just sent
         JsonObject r = GmGameTests.now(as(gm, GM, "host.poll", params("{\"wait\":0}"))).getAsJsonObject();
         for (JsonElement e : r.getAsJsonArray("items")) {
             JsonObject o = e.getAsJsonObject();

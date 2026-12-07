@@ -93,6 +93,8 @@ public final class Minds {
     private final JsonFile file;
     volatile Told told = new Told() {};
     volatile Supplier<String> hostAgent = () -> "gm";
+    /** {@code [minds] quiet_s}: the quiet window that gathers a person's lines in quick succession into one turn (unset: none). */
+    volatile Supplier<Integer> quietS = () -> 0;
     volatile Supplier<Double> personBudget = () -> 0.0;
     volatile Powers powers = new Powers() {};
     final Host host;
@@ -148,6 +150,15 @@ public final class Minds {
     public void settings(Supplier<String> hostAgent, Supplier<Double> personBudget) {
         this.hostAgent = hostAgent;
         this.personBudget = personBudget;
+    }
+
+    /** The owner's quiet window ({@code [minds] quiet_s}, {@link Host}): 0 hands every line over at once. */
+    public void quiet(Supplier<Integer> seconds) {
+        this.quietS = seconds;
+    }
+
+    long quietMs() {
+        return quietS.get() * 1000L;
     }
 
     /** The owner's role for the game master ({@code knowledge/GmRoles}): a companion's brief carries it. */

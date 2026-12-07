@@ -51,7 +51,7 @@ goes into its instruction where it lacks a power. The plugin is loaded by path w
 `worker` subagent (Sonnet at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
-10:02:15 · delivery d7] text`). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
+10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
 read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`;
 a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result or a
 turn that failed at the provider acks nothing and the delivery goes in again after a backoff);

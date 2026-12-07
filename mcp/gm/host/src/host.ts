@@ -10,7 +10,7 @@ import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import type { Config } from './config.js';
-import { clock, compactMessage, deliveryMessage, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
+import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
@@ -161,9 +161,11 @@ export class Host implements MindEvents {
         return;
       }
     }
-    for (const item of r.items) {
+    for (const group of gathered(r.items)) {
+      const item = group[0];
       try {
-        await this.handle(item);
+        if (group.length > 1) await this.deliver(group as Delivery[]);
+        else await this.handle(item);
       } catch (e) {
         this.store.ev('item_error', { item: item.kind, mind: (item as { mind?: string }).mind, err: String(e).slice(0, 300) });
       }
@@ -209,7 +211,7 @@ export class Host implements MindEvents {
         break;
       case 'line':
       case 'note':
-        await this.deliver(item);
+        await this.deliver([item]);
         break;
       case 'stop':
         await this.stop(item);
@@ -294,19 +296,29 @@ export class Host implements MindEvents {
     return m;
   }
 
-  private async deliver(d: Delivery) {
-    const key = `${d.mind}/${d.delivery}`;
-    if (this.recent.has(key)) {
+  /** Deliveries for one mind as one message: one item, or one person's lines the mod gathered (`gathered`), each
+   * enveloped as it came, its text unchanged, so the turn reads the whole thought before it answers. */
+  private async deliver(group: Delivery[]) {
+    const fresh: Delivery[] = [];
+    for (const d of group) {
       // Already read and acked here; the ack did not reach the mod (it redelivered): say it again.
-      this.ack(d.mind, d.delivery);
-      return;
+      if (this.recent.has(`${d.mind}/${d.delivery}`)) this.ack(d.mind, [d.delivery]);
+      else fresh.push(d);
     }
-    const m = await this.mindFor(d.mind);
+    if (!fresh.length) return;
+    const m = await this.mindFor(fresh[0].mind);
     if (!m) return;
-    const held = (p: Pending) => p.kind === 'delivery' && p.id === d.delivery;
-    if (m.backlog.some(held) || [...m.outstanding.values()].some(held)) return;
-    this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    this.enqueue(m, { kind: 'delivery', id: d.delivery, msg: deliveryMessage(d, this.at) });
+    // A delivery the mind already holds (the mod sent it again) is not handed over twice; the rest of the group goes.
+    const holding = new Set<string>();
+    for (const p of [...m.backlog, ...m.outstanding.values()])
+      if (p.kind === 'delivery') for (const id of [p.id, ...(p.also ?? [])]) holding.add(id);
+    const ds = fresh.filter(d => !holding.has(d.delivery));
+    if (!ds.length) return;
+    for (const d of ds)
+      this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
+    const [first, ...rest] = ds;
+    const msg = rest.length ? humanMessage(ds.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
+    this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
   /** `/gm stop` reaching this mind (C5 `stop`; round 3 §5): the mod has fenced it and turned its work off. Interrupt
@@ -694,7 +706,7 @@ export class Host implements MindEvents {
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
-      if (p.kind === 'delivery') this.ack(m.name, p.id, p === only ? reply : undefined);
+      if (p.kind === 'delivery') this.ack(m.name, [p.id, ...(p.also ?? [])], p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else if (p.kind === 'notice') st.lost = [];
     }
@@ -811,9 +823,10 @@ export class Host implements MindEvents {
 
   // ---- calls to the mod ------------------------------------------------------------------------------------------
 
-  private ack(mind: string, delivery: string, reply?: string) {
-    this.remember(`${mind}/${delivery}`);
-    this.call('ack', () => this.api.ack(mind, delivery, reply));
+  private ack(mind: string, deliveries: string[], reply?: string) {
+    for (const d of deliveries) this.remember(`${mind}/${d}`);
+    const [delivery, ...also] = deliveries;
+    this.call('ack', () => this.api.ack(mind, delivery, reply, also.length ? also : undefined));
   }
 
   private remember(key: string) {
@@ -863,4 +876,20 @@ export class Host implements MindEvents {
       }
     })();
   }
+}
+
+/**
+ * A poll's items, one person's lines to one mind next to each other joined into a group (the mod's quiet window,
+ * `[minds] quiet_s`, hands lines sent in quick succession over in one poll): the host gives each group to the mind as
+ * one message, one turn. Anything else is a group of its own, in order.
+ */
+export function gathered(items: Item[]): Item[][] {
+  const out: Item[][] = [];
+  for (const item of items) {
+    const last = out[out.length - 1]?.[0];
+    if (item.kind === 'line' && last?.kind === 'line' && last.mind === item.mind && !!last.redelivered === !!item.redelivered
+        && last.source?.kind === item.source?.kind && last.source?.name === item.source?.name) out[out.length - 1].push(item);
+    else out.push([item]);
+  }
+  return out;
 }

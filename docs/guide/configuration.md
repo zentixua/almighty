@@ -32,6 +32,7 @@ mistake keeps the current settings, and the log names the key.
 | `feed.default_agent` | `"gm"` | The agent that receives messages addressed to the game master while it runs (made a call in the last minute). It is also the GM host's agent (`minds.host_agent`): lines it gets go to minds by rules. Otherwise they go to the owner's own app (an agent with ceiling `owner`) that runs. |
 | `feed.away_seconds` | `30` | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `minds.host_agent` | `gm` | The agent the GM host runs as: only it reads the minds' lines (`host.*`), and each mind acts as it, with that mind's own token. |
+| `minds.quiet_s` | `3` | A person's lines to a mind that follow each other within this many seconds reach it together, as one turn, each unchanged (`0`: each at once). |
 | `minds.person_budget_usd` | `0` | What one person's companion mind may spend with everything it opens, in USD (0: no limit). Past it their lines wait and they see that the budget is used. |
 | `minds.open_guest`, `minds.open_member`, `minds.open_builder` | `0`, `1`, `3` | Live minds a guest, member or builder may have open (opened by their own call or for them); admins and owners have no bound. |
 | `streams.max_events` | `50000` | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |

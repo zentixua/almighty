@@ -363,6 +363,7 @@ public final class GmStatusGameTests {
     private static List<String> handed(GmServer gm, String mind) {
         try {
             List<String> out = new java.util.ArrayList<>();
+            gm.minds().quiet(() -> 0);   // the quiet window would hold a line just sent
             for (JsonElement e : gm.minds().host().poll(null, 0).getAsJsonArray("items")) {
                 JsonObject o = e.getAsJsonObject();
                 if (o.get("kind").getAsString().equals("line") && o.get("mind").getAsString().equals(mind)) out.add(o.get("delivery").getAsString());
@@ -458,7 +459,7 @@ public final class GmStatusGameTests {
                     check(gm.status().line(bob.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(bob.getUUID()));
                     try {
                         // The host works again: an ack or a report ends a mind's limit; Bob's budget is raised.
-                        host.ack(annMind, annLines.getFirst());
+                        host.ack(annMind, List.of(annLines.getFirst()));
                         gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.0, null, null, null));
                         host.report(bobMind, new com.google.gson.JsonArray(), 0, false);
                     } catch (Exception e) {

@@ -82,6 +82,7 @@ public final class GmClaimGameTests {
     private static List<JsonObject> lines(GmServer gm, String mind) {
         List<JsonObject> out = new ArrayList<>();
         JsonObject r;
+        gm.minds().quiet(() -> 0);   // the quiet window would hold a line just sent
         try {
             r = call(gm, "host.poll", "{\"wait\":0}").getAsJsonObject();
         } catch (RpcException e) {

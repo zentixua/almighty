@@ -168,6 +168,7 @@ public final class GmServer {
         this.minds = new ua.zentix.almighty.mind.Minds(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
                 : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("minds.json"), streams, scopes, System::currentTimeMillis);
         minds.settings(GmConfig.MINDS_HOST_AGENT::get, GmConfig.MINDS_PERSON_BUDGET_USD::get);
+        minds.quiet(GmConfig.MINDS_QUIET_S::get);
         minds.load();
         // A stop a mind's host has not read keeps its fence through the person's next line (it lifts on host.stopped).
         scopes.keepFence(minds::stopPending);

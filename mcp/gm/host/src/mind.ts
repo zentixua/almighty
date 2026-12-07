@@ -19,6 +19,8 @@ export interface Pending {
   kind: 'delivery' | 'stop' | 'notice' | 'control';
   /** The delivery id, the stop id, the notice's own name, or the control command. */
   id: string;
+  /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
+  also?: string[];
   msg: Msg;
   /** Handed to Claude Code (yielded on the input stream). */
   sent?: boolean;

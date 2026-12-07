@@ -102,7 +102,17 @@ public final class MindMethods {
             hostOnly(gm, a);
             String mind = a.string("mind");
             String reply = a.string("reply", null);
-            Host.Unanswered silent = host.ack(mind, a.string("delivery"));
+            List<String> deliveries = new ArrayList<>();
+            deliveries.add(a.string("delivery"));
+            if (a.has("also")) {
+                JsonArray also = a.array("also");
+                if (also.size() > MAX_ALSO) throw RpcException.badRequest("also: at most " + MAX_ALSO + " deliveries");
+                for (JsonElement e : also) {
+                    if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) throw RpcException.badRequest("also: delivery ids");
+                    deliveries.add(p.getAsString());
+                }
+            }
+            Host.Unanswered silent = host.ack(mind, deliveries);
             if (silent != null) reply(gm, a.caller().withMind(mind), silent, reply);
             return ok();
         });
@@ -204,6 +214,9 @@ public final class MindMethods {
         o.addProperty("ok", true);
         return CompletableFuture.completedFuture(o);
     }
+
+    /** The most lines one {@code host.ack} ends beside its delivery (the lines the host handed over as one turn). */
+    static final int MAX_ALSO = 64;
 
     /** The longest reply {@code host.ack} passes on (characters; a longer one is cut with an ellipsis). */
     static final int MAX_REPLY = 2000;

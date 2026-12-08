@@ -245,4 +245,4 @@ Durable, versioned files: everything that must outlive this conversation, becaus
 | `writers` | array | write: who may change it (as readers; a writer must be a reader) |
 | `subject` | string | write: the person the file is about (they may read and purge it) |
 | `query` | string | search: words |
-| `offset` | integer | search under catalog/: skip this many entries (the next_offset of the page before) |
+| `offset` | integer | list or search under catalog/: skip this many entries (the next_offset of the page before) |

@@ -70,6 +70,47 @@ public final class Settings {
         return new com.electronwill.nightconfig.toml.TomlWriter().writeToString(now);
     }
 
+    /**
+     * What a write changed, one {@code "section.key: old -> new"} per setting whose value differs ({@code (unset)} for a
+     * side without it), in the file's order. A write answers with it, so a text cut or mistyped on the way shows which
+     * settings it moved, not only "applied" (game 08.12: a clipped text moved bots.max and was answered "applied").
+     */
+    public static List<String> changes(String before, String after) {
+        Map<String, Object> was = flat(before), now = flat(after);
+        List<String> out = new ArrayList<>();
+        java.util.Set<String> keys = new java.util.LinkedHashSet<>(now.keySet());
+        keys.addAll(was.keySet());
+        for (String k : keys) {
+            Object a = was.get(k), b = now.get(k);
+            if (!java.util.Objects.equals(a, b)) out.add(k + ": " + shown(a) + " -> " + shown(b));
+        }
+        return out;
+    }
+
+    private static Map<String, Object> flat(String text) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        if (text == null || text.isBlank()) return out;
+        for (Map.Entry<String, Object> section : new com.electronwill.nightconfig.toml.TomlParser().parse(text).valueMap().entrySet()) {
+            if (section.getValue() instanceof com.electronwill.nightconfig.core.Config inner) {
+                for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) out.put(section.getKey() + "." + e.getKey(), e.getValue());
+            } else {
+                out.put(section.getKey(), section.getValue());
+            }
+        }
+        return out;
+    }
+
+    private static String shown(Object v) {
+        return v == null ? "(unset)" : v instanceof String s ? new com.google.gson.JsonPrimitive(s).toString() : String.valueOf(v);
+    }
+
+    /** The machine's own keys ({@link Portable#MACHINE_KEYS}) a written text names: kept, so its answer says so. */
+    public static List<String> machineKeys(String text) {
+        List<String> out = new ArrayList<>();
+        for (String k : flat(text).keySet()) if (Portable.MACHINE_KEYS.contains(List.of(k.split("\\.", 2)))) out.add(k);
+        return out;
+    }
+
     private static Setting<?> find(List<Setting<?>> declared, String section, String key) {
         for (Setting<?> s : declared) if (s.section().equals(section) && s.key().equals(key)) return s;
         return null;

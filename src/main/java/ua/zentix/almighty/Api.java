@@ -38,6 +38,11 @@ import java.util.concurrent.CompletableFuture;
  * for job completion, then return its current description; continue with {@code job}.
  */
 public final class Api {
+    /**
+     * The longest {@code wait} of any call, in seconds: below the bridge's 60 s for an answer and an MCP client's own
+     * timeout, so a waiting call answers rather than times out (game 08.12: {@code events} allowed 60 and timed out).
+     * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
+     */
     static final int MAX_WAIT = 50;
     /** How many ticks a build waits for its chunks to load: 2 minutes at 20 ticks per second. */
     static final long CHUNK_WAIT_TICKS = 2400;
@@ -74,9 +79,14 @@ public final class Api {
      */
     public static boolean standingPoll(ua.zentix.almighty.stream.Streams streams, String method, JsonObject params) {
         if (!method.equals("events") || params == null) return false;
-        JsonElement wait = params.get("wait"), after = params.get("after");
-        return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0
-                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && streams.caughtUp(after.getAsLong());
+        // Read as the method reads them (a number given as text too), so a quoted poll stands as a plain one does.
+        Args a = new Args(params);
+        try {
+            long after = a.longValue("after", -1, 0, Long.MAX_VALUE);
+            return a.number("wait", 0, 0, Double.MAX_VALUE) > 0 && after >= 0 && streams.caughtUp(after);
+        } catch (RpcException e) {
+            return false;
+        }
     }
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */

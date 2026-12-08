@@ -34,8 +34,6 @@ import java.util.concurrent.CompletableFuture;
 final class ApiStreams {
     /** The streams {@code events} reads when none are named. */
     static final List<String> DEFAULT_STREAMS = List.of("player/*", "chat", "game/*");
-    /** The longest wait of one read, in seconds. */
-    static final int WAIT_SECONDS = 60;
 
     private ApiStreams() {}
 
@@ -52,7 +50,7 @@ final class ApiStreams {
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
-        int wait = a.integer("wait", 0, 0, WAIT_SECONDS);
+        int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);
         int limit = a.integer("limit", 100, 1, 1000);
         List<String> streams = a.has("streams") ? a.strings("streams") : DEFAULT_STREAMS;
         if (streams.isEmpty() || streams.size() > 64) throw RpcException.badRequest("streams: 1 to 64 names or patterns");

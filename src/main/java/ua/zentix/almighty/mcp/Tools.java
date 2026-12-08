@@ -263,7 +263,7 @@ public final class Tools {
             case "job" -> {
                 a.allow("id", "wait", "cancel", "detail");
                 boolean cancel = a.bool("cancel");
-                boolean wait = a.has("wait") && a.get("wait").getAsDouble() != 0;
+                boolean wait = a.has("wait") && !zero(a.get("wait"));
                 if (!a.has("id")) {
                     if (cancel || wait) throw new ToolError("job: cancel and wait need a job id");
                     yield call("jobs", "detail", a.get("detail"));
@@ -282,7 +282,7 @@ public final class Tools {
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
                 String action = a.string("action", "list");
                 Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
-                        "list", List.of("path"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
+                        "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
                         "purge", List.of("path"));
                 if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");
                 List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));
@@ -653,5 +653,15 @@ public final class Tools {
                 }
             }
         }
+    }
+
+    /** Whether a {@code wait} is zero, read as the method reads it (a number given as text too); not a number: refused. */
+    private static boolean zero(com.google.gson.JsonElement e) throws ToolError {
+        try {
+            if (e.isJsonPrimitive() && !e.getAsJsonPrimitive().isBoolean()) return new java.math.BigDecimal(e.getAsString().strip()).signum() == 0;
+        } catch (NumberFormatException x) {
+            // refused below
+        }
+        throw new ToolError("job: wait is seconds, a number");
     }
 }

@@ -62,7 +62,7 @@ companion per player and a mind per game.
 ### Without the host: keep an agent running
 
 Any agent app can be the game master on its own. It keeps running and reads players' lines with the `events` tool,
-which waits up to 60 seconds for new events. The prompt to start with, in any app:
+which waits up to 50 seconds for new events. The prompt to start with, in any app:
 
 ```text
 You are the game master of my Minecraft server (Almighty). Read file {action: "read", path: "notes/almighty/game_master.md"} first.

@@ -49,7 +49,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view runs outside it, so an append on the
   server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
-- `events {streams, after, wait ≤ 60, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
+- `events {streams, after, wait ≤ 50, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
   sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and

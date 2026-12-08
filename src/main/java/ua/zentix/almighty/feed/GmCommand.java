@@ -13,7 +13,7 @@ import ua.zentix.almighty.platform.Mc;
 /**
  * A player's private channel to the game master: any player can use {@code /gm <text>}. The text enters the feed
  * as a {@code gm} event (player, location, text), hidden from other players and operators; the sender sees a gray
- * line "To Almighty: ..." ({@link #echo}). The game master can reply privately with {@code say} and {@code to}.
+ * line "You → Almighty: ..." ({@link #echo}). The game master can reply privately with {@code say} and {@code to}.
  * {@code /gm @<agent> <text>} addresses another agent ({@link Inbox}).
  */
 public final class GmCommand {

@@ -70,7 +70,8 @@ disk_mb = 2048
 # With `web`: the hosts a box may reach ("minecraft.wiki", "*.modrinth.com"); empty = any public host. Private,
 # loopback, link-local and this machine's own addresses are never reachable.
 domains = []
-# Paths no box may read beside this user's home and the host's state: server folders outside home, other secrets.
+# A box reads only the program roots of / (usr, bin, sbin, lib*, etc, tmp, nix, gnu) and its own folders.
+# More paths no box may read inside those (other secrets).
 deny_read = []
-# Folders under a denied path a box may read (tools installed there; ~/.local/bin and the host's packages already are).
+# Folders a box may read outside what it is given (tools in /opt or /nix, a folder under this user's home); read-only.
 read_only = []

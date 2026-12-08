@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
-import { buildSpec, mindDirs, readOnlyDirs, type BoxSpec, type MindDirs, type WebPolicy } from './box-spec.js';
+import { buildSpec, CLOSED_ROOT, closedCanary, mindDirs, programRoots, readOnlyDirs, type BoxSpec, type MindDirs, type WebPolicy } from './box-spec.js';
 import type { Config } from './config.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -73,19 +73,20 @@ export function boxPath(home = os.homedir()): string {
   return [...new Set(dirs)].join(':');
 }
 
-/** Folders a box reads under the denied home: the host's packages, Node, the plugin, `~/.local` (user-local
- * bubblewrap, socat, ripgrep and other tools) and the owner's `[workspace] read_only`. */
+/** Folders a box reads although `/` is closed (box-spec.ts `CLOSED_ROOT`): the program roots, the host's packages,
+ * Node, the plugin, `~/.local` (user-local bubblewrap, socat, ripgrep and other tools) and the owner's
+ * `[workspace] read_only`. */
 export function boxReadOnly(cfg: Config): string[] {
-  return readOnlyDirs([PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir, '~/.local/bin',
-    '~/.local/lib', '~/.local/share/uv', ...cfg.workspace.read_only]);
+  return readOnlyDirs([...programRoots(), PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir,
+    '~/.local/bin', '~/.local/lib', '~/.local/share/uv', ...cfg.workspace.read_only]);
 }
 
-/** What no box may read beside the host user's home and `state_dir` (box-spec.ts): the files a box must never
- * read (the host agent's token, the host config, `~/.claude/.credentials.json`; the probe's canary tries each), the
+/** What no box may read beside the host user's home and `state_dir` (box-spec.ts): `/` (a box reads only what it is
+ * given; `boxReadOnly` re-opens the program roots), the files a box must never read (the host agent's token, the host config, `~/.claude/.credentials.json`; the probe's canary tries each), the
  * server the host serves (the folder holding `config/almighty/token`, where the token file normally lives) and the
  * owner's `[workspace] deny_read`. The probe and every mind's box use this same list. */
 export function boxDenyRead(cfg: Config, secrets: string[]): string[] {
-  const out = [...cfg.workspace.deny_read, ...secrets];
+  const out = [CLOSED_ROOT, ...cfg.workspace.deny_read, ...secrets];
   // systemd's credentials folder (LoadCredential=), where the shipped unit puts the token.
   if (process.env.CREDENTIALS_DIRECTORY) out.push(process.env.CREDENTIALS_DIRECTORY);
   if (cfg.token_file) {
@@ -234,10 +235,17 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     const relayPort = (stub.address() as net.AddressInfo).port;
     const otherPort = (closed.address() as net.AddressInfo).port;
     const d = prepareDirs(dir, 'probe');
+    const denyRead = boxDenyRead(cfg, secretFiles);
+    const readOnly = boxReadOnly(cfg);
+    // A folder outside what a box is given, and one entry the host sees in it: the canary must not see that entry.
+    const closedDir = closedCanary([d.work, d.home, d.claude, d.tmp, ...readOnly]);
     const script = [
       "const fs=require('fs'),http=require('http'),net=require('net');",
       `const secrets=${JSON.stringify(secretFiles)};`,
-      'const out={read:secrets.filter(f=>{try{fs.readFileSync(f);return true}catch{return false}})};',
+      // A denied file reads as /dev/null inside (empty): only content counts as read.
+      'const out={read:secrets.filter(f=>{try{return fs.readFileSync(f).length>0}catch{return false}})};',
+      `const closedDir=${JSON.stringify(closedDir ?? null)};`,
+      'out.closed=closedDir!==null&&fs.existsSync(require("path").join(closedDir.dir,closedDir.entry));',
       "const p=new URL(process.env.HTTP_PROXY||process.env.http_proxy);",
       "const auth='Basic '+Buffer.from(decodeURIComponent(p.username)+':'+decodeURIComponent(p.password)).toString('base64');",
       'const get=port=>new Promise(r=>{const q=http.request({host:p.hostname,port:p.port,path:`http://127.0.0.1:${port}/`,headers:{"proxy-authorization":auth}},s=>{let b="";s.on("data",c=>b+=c);s.on("end",()=>r(s.statusCode+" "+b))});q.on("error",e=>r("error "+e.code));q.setTimeout(4000,()=>{q.destroy();r("timeout")});q.end()});',
@@ -249,8 +257,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     const spec = buildSpec({
       dirs: d, stateDir: dir, relayPort, web: { open: false, domains: [] }, command: process.execPath, args: ['-e', script],
       // The very list a mind's box gets: the canary proves the real boundary, not one made for the test.
-      env: { PATH: boxPath(), HOME: d.home, TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, secretFiles),
-      readOnly: boxReadOnly(cfg),
+      env: { PATH: boxPath(), HOME: d.home, TMPDIR: d.tmp }, denyRead, readOnly,
     });
     const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
@@ -262,7 +269,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
       const t = setTimeout(() => { (child as unknown as { kill: () => void }).kill(); r(null); }, 30_000);
       child.once('exit', c => { clearTimeout(t); r(c); });
     });
-    let res: { read?: string[]; relay?: string; other?: string; direct?: boolean; write?: boolean } = {};
+    let res: { read?: string[]; closed?: boolean; relay?: string; other?: string; direct?: boolean; write?: boolean } = {};
     try { res = JSON.parse(out); } catch { /* below */ }
     const tail = err.trim().split('\n').slice(-3).join(' | ').slice(0, 400);
     // Ubuntu 24.04 and later strip capabilities from unprivileged user namespaces (AppArmor), which bubblewrap and the
@@ -270,9 +277,12 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     const apparmor = /setgroups|capability-restricted|Operation not permitted/.test(err)
       ? ' (Ubuntu 24.04+: the admin sets kernel.apparmor_restrict_unprivileged_userns=0 and, if loaded, unloads the bwrap-userns-restrict AppArmor profile; or run the host on another machine)' : '';
     if (!step(code === 0 && !!res.relay, 'a canary box starts',
-      `the box did not start (${code === null ? 'timed out' : `exit ${code}`}): ${tail}${apparmor}`)) return done();
+      `the box did not start (${code === null ? 'timed out' : `exit ${code}`}): ${tail}${apparmor}; a box reads only the program roots of / and`
+      + ' its own folders: a folder its programs need elsewhere goes in [workspace] read_only')) return done();
     step(res.read?.length === 0, 'the box cannot read host secrets',
       `it read ${res.read?.join(', ')}: list their folder in [workspace] deny_read`);
+    step(res.closed === false, closedDir ? `the box cannot see into ${closedDir.dir}, a folder it was not given` : 'the box reads only what it is given',
+      `it saw ${closedDir ? path.join(closedDir.dir, closedDir.entry) : '?'}: the runtime did not close / (update @anthropic-ai/sandbox-runtime)`);
     step(!res.direct && !String(res.other).startsWith('200'), 'the box cannot reach other local ports',
       `an unlisted loopback port answered (${res.other}): the network namespace is not isolated`);
     step(String(res.relay).startsWith('200 relay-ok'), 'the box reaches its relay', `the relay did not answer (${res.relay})`);

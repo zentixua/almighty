@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
-import { allowedBy, buildSpec, mindDirs, quote, runtimeTmp } from '../src/box-spec.js';
+import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, mindDirs, programRoots, PROGRAM_ROOTS, quote, runtimeTmp } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { modelAuth, Relay, type Usage } from '../src/relay.js';
@@ -63,6 +63,33 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   assert.equal(env.TMPDIR, d.tmp);
   assert.equal(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, '1', 'no telemetry or update traffic out of a box');
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
+});
+
+test('a box reads only what it is given: / is closed, the program roots re-opened (VISION, Limits); the probe looks into a closed folder', () => {
+  const cfg = defaults();
+  assert.ok(boxDenyRead(cfg, []).includes(CLOSED_ROOT), '/ is denied: the runtime expands it into the root\'s children at each start');
+  const open = boxReadOnly(cfg);
+  for (const p of programRoots()) assert.ok(open.includes(p), `${p} re-opened`);
+  for (const p of ['/srv', '/opt', '/mnt', '/var', '/run', '/home', '/root', '/media']) assert.ok(!PROGRAM_ROOTS.includes(p), `${p} stays closed`);
+  assert.deepEqual(programRoots(p => ['/usr', '/etc', '/lib64'].includes(p)), ['/usr', '/lib64', '/etc'], 'only the roots that exist');
+  // The spec: the mind's folders and the program roots under the closed /.
+  const d = mindDirs('/home/mc/state', 'alex');
+  const s = buildSpec({ dirs: d, stateDir: '/home/mc/state', relayPort: 1, web: { open: false, domains: [] }, command: 'claude', args: [],
+    env: {}, denyRead: boxDenyRead(cfg, []), readOnly: open, home: '/home/mc' });
+  assert.ok(s.deny_read.includes('/'));
+  for (const p of [d.work, d.home, d.claude, d.tmp, '/usr', '/etc', '/tmp']) assert.ok(s.allow_read.includes(p) || !fs.existsSync(p), p);
+  // The canary: a closed top-level folder holding something, under no re-opened folder; inside a box it is an empty
+  // tmpfs, so its entry must be gone.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-root-'));
+  try {
+    for (const p of ['usr/bin', 'etc/x', 'home/mc/state/minds/alex/work', 'srv/drop/upload']) fs.mkdirSync(path.join(root, p), { recursive: true });
+    fs.mkdirSync(path.join(root, 'mnt'));
+    const c = closedCanary([path.join(root, 'home/mc/state/minds/alex/work')], root);
+    assert.deepEqual(c, { dir: path.join(root, 'srv'), entry: 'drop' }, 'not a program root, not a parent of a re-opened folder, not an empty one');
+    assert.equal(closedCanary([path.join(root, 'home/mc/state/minds/alex/work'), path.join(root, 'srv')], root), undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('no box reads the host\'s secrets or the server it serves, wherever they live; the probe checks this same list', () => {

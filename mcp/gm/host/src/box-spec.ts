@@ -99,6 +99,45 @@ export function runtimeTmp(tmp: string, denyRead: string[], allowRead: string[])
   return denied ? '/tmp' : tmp;
 }
 
+/** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, the temp
+ * folder where the runtime keeps its proxy sockets (`runtimeTmp`), and the package stores of Nix and Guix, whose
+ * programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the runtime mounts itself. */
+export const PROGRAM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/libexec', '/etc', '/tmp', '/nix', '/gnu'];
+
+/**
+ * A box reads only what it is given (VISION, Limits; game 07.12b D: workers listed other servers' uploaded backups
+ * under `/srv`). The deny list holds `/` itself, and the program roots that exist are re-opened read-only: the sandbox
+ * runtime expands a `/` deny into the root's children at each box start, skipping `/proc`, `/dev`, `/sys` and every
+ * child an allowed path covers by where it lands (so `/bin -> usr/bin` stays, and a closed name never denies a program
+ * root through a link). Every other top-level folder (`/srv`, `/opt`, `/mnt`, `/var`, `/run`, `/home`, ...) is an empty
+ * folder inside; the mind's folders and `[workspace] read_only` are re-opened as before.
+ */
+export const CLOSED_ROOT = '/';
+
+/** The program roots present on this machine. */
+export function programRoots(exists: (p: string) => boolean = fs.existsSync): string[] {
+  return PROGRAM_ROOTS.filter(p => exists(p));
+}
+
+/** A closed folder the probe's canary looks into, and one entry the host sees there: inside a box a closed folder is an
+ * empty one (the runtime mounts a tmpfs over it), so the entry must be gone. A top-level folder outside the program
+ * roots and the kernel's, holding something, under none of the re-opened folders. */
+export function closedCanary(allow: string[], root = '/'): { dir: string; entry: string } | undefined {
+  let names: string[] = [];
+  try { names = fs.readdirSync(root).sort(); } catch { return undefined; }
+  for (const n of names) {
+    const dir = path.join(root, n);
+    if (PROGRAM_ROOTS.includes('/' + n) || ['proc', 'dev', 'sys'].includes(n)) continue;
+    if (allow.some(a => under(a, dir) || under(dir, a))) continue;
+    try {
+      if (!fs.statSync(dir).isDirectory()) continue;
+      const entry = fs.readdirSync(dir)[0];
+      if (entry !== undefined) return { dir, entry };
+    } catch { /* not readable here: no canary */ }
+  }
+  return undefined;
+}
+
 export interface SpecInput {
   dirs: MindDirs;
   stateDir: string;

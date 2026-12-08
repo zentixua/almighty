@@ -17,11 +17,18 @@ auto memory off. **Boxes (issue #618):** each mind's whole Claude Code runs in a
 namespace, same uid, no root) as a library in one runner process per mind, started through the SDK's
 `spawnClaudeCodeProcess` in its own process group (ending the mind ends the box). Writable: `minds/<m>/{work,home,
 claude,tmp}` (`work` is the cwd, `claude` its `CLAUDE_CONFIG_DIR`); unreadable (`boxDenyRead`, the same list the
-probe's canary checks): the host user's home, `state_dir`, the token file, the host config, systemd's credentials
+probe's canary checks): `/` itself (`CLOSED_ROOT`: a box reads only what it is given, VISION Limits; game 07.12b:
+workers listed other servers' uploads under `/srv`. The runtime expands a `/` deny into the root's children at each box
+start, skipping `/proc`, `/dev`, `/sys` and every child an allowed path covers by where it lands, so merged-usr links
+stay; a closed folder is an empty tmpfs inside. The canary looks for one entry of a closed folder and refuses boxes if
+it sees it), the host user's home, `state_dir`, the token file, the host config, systemd's credentials
 folder, `~/.claude/.credentials.json`, the server folder the token file belongs to (`…/config/almighty/token`; with
 the token from elsewhere `--check` asks for it in `deny_read`) and `[workspace] deny_read`; read-only beneath them:
-the host's `node_modules`, Node's folder, the plugin, `~/.local/bin`, `~/.local/lib`, `~/.local/share/uv` and
-`[workspace] read_only`. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
+the program roots (`PROGRAM_ROOTS`: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/tmp`, and the `/nix` and `/gnu`
+package stores, those that exist), the host's `node_modules`, Node's folder, the plugin, `~/.local/bin`,
+`~/.local/lib`, `~/.local/share/uv` and `[workspace] read_only` (a folder a mind needs elsewhere, e.g. `/opt/tools`,
+goes there). No resolver folder is re-opened: a box has its own network namespace and every name is resolved by the
+runtime's proxy outside it. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
 `/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
 methods, no upstream connection reuse, and a per-relay random key the box sends in place of every credential (no

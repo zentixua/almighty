@@ -1,7 +1,8 @@
 # GM toolkit (Python, Node) and, side by side, for every Stonecutter node (versions/<node>: game version and loader)
 # the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
 # load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
-# then a GitHub release v<mod_version> with every node's jar, the gate file and notes from
+# then a GitHub release v<mod_version> with every node's jar, the GM host (almighty-gm-host-<mod_version>.tar.gz,
+# packed by the toolkit job), the gate file and notes from
 # docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
 # checks 1-6) is a manual release step, not a job: it costs money.
 name: build
@@ -106,6 +107,16 @@ jobs:
       - name: GM host (mcp/gm/host)
         working-directory: mcp/gm/host
         run: npm ci && npm test
+
+      # The release asset almighty-gm-host-<mod_version>.tar.gz (docs/install/gm-host.md), packed and checked on every
+      # run; the release job attaches it. Named gm-host so the release's almighty-* jar download leaves it out.
+      - name: Pack the GM host
+        run: scripts/pack_gm_host.sh "$(sed -n 's/^mod_version=//p' gradle.properties)" build/gm-host
+      - uses: actions/upload-artifact@v6
+        with:
+          name: gm-host
+          path: build/gm-host/*.tar.gz
+          if-no-files-found: error
 
   # Starts beside the toolkit, not after it: the nodes need only the plan.
   build:
@@ -281,6 +292,10 @@ jobs:
         with:
           name: loadtest
           path: loadtest
+      - uses: actions/download-artifact@v7
+        with:
+          name: gm-host
+          path: build/gm-host
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -291,5 +306,5 @@ jobs:
           { sed '/^English · \[Русский\](/d' "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
           pre=""; case $v in *-*) pre=--prerelease ;; esac
-          gh release create "v$v" build/libs/*.jar loadtest/loadtest.json --target "$GITHUB_SHA" \
+          gh release create "v$v" build/libs/*.jar build/gm-host/*.tar.gz loadtest/loadtest.json --target "$GITHUB_SHA" \
             --title "Almighty $v" --notes-file notes.md $pre

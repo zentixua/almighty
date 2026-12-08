@@ -22,13 +22,19 @@ import java.util.List;
  * docs-style.md "One fact, one page"): each literal under /almighty in the server's own command tree has a heading
  * {@code ### /almighty <literal>}, each heading's literal words are a path in that tree, /gm and each of its control
  * words ({@link GmCommand#WORDS}) have a heading, and no {@code ### /gm <word>} heading names a word /gm does not take.
- * The settings, nodes and policy keys are checked in the unit test ReferenceCoverageTest; what each command does is
- * the review's.
+ * A command's deeper literals ({@code /almighty owner add}, {@code role set}) are described under its top-level
+ * heading, the page's structure, so only those with a heading of their own are required ({@link #OWN_HEADINGS}, each
+ * also checked to be in the tree); a new deeper literal needs no heading, only words under its command's. The
+ * settings, nodes and policy keys are checked in the unit test ReferenceCoverageTest; what each command does is the
+ * review's.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmReferenceGameTests {
     private GmReferenceGameTests() {}
+
+    /** Deeper command paths with a heading of their own (a different right or a different job from their parent's). */
+    private static final List<List<String>> OWN_HEADINGS = List.of(List.of("almighty", "undo", "since"), List.of("almighty", "policy", "undo"));
 
     private static Path root() {
         // The GameTest server runs in run/<node>/gametest; the docs are in the repository above it.
@@ -66,6 +72,12 @@ public final class GmReferenceGameTests {
                 if (!(child instanceof LiteralCommandNode<CommandSourceStack> literal)) continue;
                 boolean found = headings.stream().anyMatch(w -> w.size() >= 2 && w.get(0).equals("almighty") && w.get(1).equals(literal.getLiteral()));
                 if (!found) errors.add(page + ": no heading for /almighty " + literal.getLiteral());
+            }
+            for (List<String> path : OWN_HEADINGS) {
+                CommandNode<CommandSourceStack> node = root;
+                for (String w : path) node = node == null ? null : node.getChild(w);
+                if (!(node instanceof LiteralCommandNode<?>)) errors.add("/" + String.join(" ", path) + " is no longer a command: drop it from OWN_HEADINGS");
+                if (!headings.contains(path)) errors.add(page + ": no heading for /" + String.join(" ", path));
             }
             if (!headings.contains(List.of("gm"))) errors.add(page + ": no heading for /gm");
             for (String word : GmCommand.WORDS) {

@@ -44,8 +44,16 @@ public final class GmMessages {
         return text(key, language).replace(NAME, ua.zentix.almighty.GmConfig.name());
     }
 
+    /**
+     * Whether a reader's language (a Minecraft locale such as {@code ru_ru}; null: none) gets the Russian text. The one
+     * rule for the lang file and for the docs twin ({@code Docs.url}), so a link's page and its anchor agree.
+     */
+    public static boolean russian(String language) {
+        return language != null && language.toLowerCase(Locale.ROOT).startsWith("ru_");
+    }
+
     private static String text(String key, String language) {
-        JsonObject table = language.toLowerCase(Locale.ROOT).startsWith("ru_") ? RUSSIAN : ENGLISH;
+        JsonObject table = russian(language) ? RUSSIAN : ENGLISH;
         return table.has(key) ? table.get(key).getAsString() : ENGLISH.get(key).getAsString();
     }
 

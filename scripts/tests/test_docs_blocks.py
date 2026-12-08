@@ -44,6 +44,10 @@ class Render(unittest.TestCase):
                          "**Minecraft 26.3 · NeoForge 26.3.0.118+ or Fabric Loader 0.20.1+ with Fabric API 0.167.0+"
                          " · Java 25**", db.requirements_store("en", self.root))
 
+    def test_version_parts_of_mixed_kinds_compare(self):
+        self.assertEqual(["1.21.1", "26.3", "26.4", "26.4-pre1"],
+                         sorted(["26.4-pre1", "26.4", "1.21.1", "26.3"], key=db.version_key))
+
     def test_host_node(self):
         self.assertEqual("22.12", db.host_node("en", self.root))
 

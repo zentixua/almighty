@@ -10,5 +10,6 @@
     "MD060": false,
     "MD041": false
   },
+  // CODE_OF_CONDUCT.md is left out on purpose: it is the Contributor Covenant text as published.
   "globs": ["README*.md", "CONTRIBUTING.md", "SECURITY.md", "SUPPORT.md", "docs/**/*.md"]
 }

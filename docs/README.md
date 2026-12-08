@@ -18,6 +18,9 @@ server owners and for people who connect agents. Start with [Getting started](gu
 | Look up a command | [Commands](reference/commands.md) |
 | Look up a setting or a file | [Configuration](guide/configuration.md) |
 | See every tool the agent gets | [Tools](reference/tools.md) |
+| Let players talk to the game master by voice | [Voice](features/voice.md) |
+| Tell players how to use voice | [Voice for players](players/voice.md) |
+| Know how much load the game master puts on the server | [Performance](admin/performance.md) |
 | Fix a problem | [Troubleshooting](help/troubleshooting.md) |
 | Find a quick answer | [FAQ](help/faq.md) |
 | Teach agents about my mod or datapack | [For mod and datapack authors](develop/mod-authors.md) |

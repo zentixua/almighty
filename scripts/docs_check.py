@@ -40,7 +40,10 @@ RU = "docs/ru"
 EN_ONLY = (re.compile(r"^docs/develop/"), re.compile(r"^docs/reference/tools\.md$"), re.compile(r"^docs/developers\.md$"))
 # The changelog of the next release (Keep a Changelog's "Unreleased"), and the sources whose changes need a line in it.
 UNRELEASED = ("docs/releases/unreleased.md", "docs/ru/releases/unreleased.md")
-CHANGELOG_SOURCES = ("src/main/", "mcp/gm/host/src/", "plugin/")
+# versions/<node>/gradle.properties holds the minimum loader versions, a requirement owners see; mcp/almighty.py is
+# the CLI and stdio relay.
+CHANGELOG_SOURCES = ("src/main/", "mcp/gm/host/src/", "plugin/", "mcp/almighty.py")
+CHANGELOG_FILES = re.compile(r"^versions/[^/]+/gradle\.properties$")
 IMAGE_BYTES = 300 * 1024
 IMAGE_WIDTH = 1600
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
@@ -246,13 +249,14 @@ def check_changelog(changed, body: str) -> list:
     "Changelog: none"."""
     if re.search(r"^Changelog: none\s*$", body or "", re.M):
         return []
-    sources = sorted(f for f in changed if f.startswith(CHANGELOG_SOURCES))
+    sources = sorted(f for f in changed if f.startswith(CHANGELOG_SOURCES) or CHANGELOG_FILES.match(f))
     if not sources:
         return []
     missing = [u for u in UNRELEASED if u not in set(changed)]
     if not missing:
         return []
-    return [f"{sources[0]} (and {len(sources) - 1} more) changed, but not {' and '.join(missing)}: add the change's"
+    more = f" (and {len(sources) - 1} more)" if len(sources) > 1 else ""
+    return [f"{sources[0]}{more} changed, but not {' and '.join(missing)}: add the change's"
             f" line, or say \"Changelog: none\" in the PR body if nobody sees it"]
 
 

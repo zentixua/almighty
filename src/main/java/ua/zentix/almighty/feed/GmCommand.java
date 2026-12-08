@@ -27,6 +27,11 @@ public final class GmCommand {
      */
     static final java.util.List<String> CONTROLS = java.util.List.of("stop", "undo", "restore", "mute", "unmute", "who", "leave");
     /**
+     * Every word /gm answers as a control rather than a message (the controls and "adopt <scope>"): each has its
+     * heading in docs/reference/commands.md, checked by {@code GmReferenceGameTests}.
+     */
+    public static final java.util.List<String> WORDS = java.util.stream.Stream.concat(CONTROLS.stream(), java.util.stream.Stream.of("adopt")).toList();
+    /**
      * The rights-table rows through one mind that reach this player now (06.12 P1, VISION principle 7: a widening the
      * owner made for an event is visible to the players it affects): what they may ask that mind for beyond their own
      * rights, what it refuses them, and until when.

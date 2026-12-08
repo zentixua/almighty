@@ -273,7 +273,7 @@ public final class SignInCommand {
                 .withStyle(ChatFormatting.GRAY));
         // G29 (VISION Limits): the app's own tools are its owner's choice, and the docs say so where an agent is connected.
         String lang = ua.zentix.almighty.feed.GmMessages.language(source.getPlayer());
-        String guide = ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.url", lang);
+        String guide = ua.zentix.almighty.Docs.url(ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.page", lang), lang);
         Component link = Component.literal("[" + ua.zentix.almighty.feed.GmMessages.raw("almighty.connect.own_tools.link", lang) + "]")
                 .withStyle(Style.EMPTY.withColor(ChatFormatting.AQUA).withUnderlined(true)
                         .withClickEvent(Mc.openUrl(guide)).withHoverEvent(Mc.showText(Component.literal(guide))));

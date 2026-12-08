@@ -67,16 +67,19 @@ Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quic
 
 ## Requirements
 
+<!-- generated:requirements -->
 | Minecraft | Loader | Java | Jar |
 |---|---|---|---|
 | 1.21.1 | NeoForge 21.1.264 or newer | 21 | `almighty-<version>+1.21.1-neoforge.jar` |
 | 26.1.2 | NeoForge 26.1.2.130 or newer | 25 | `almighty-<version>+26.1.2-neoforge.jar` |
-| 26.1.2 | Fabric Loader 0.20.1 or newer, Fabric API 0.155.3 or newer | 25 | `almighty-<version>+26.1.2-fabric.jar` |
+| 26.1.2 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 or newer | 25 | `almighty-<version>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
-| 26.3 | Fabric Loader 0.20.1 or newer, Fabric API 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
+| 26.3 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
+<!-- /generated -->
 
 Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md). The game
-master's minds need the [GM host](docs/install/gm-host.md) (Node.js 22.12 or newer, Claude API credits or a Claude
+master's minds need the [GM host](docs/install/gm-host.md)
+(Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude
 subscription); any other agent is an [MCP app](docs/connect/README.md) on a computer you control.
 
 ## Documentation

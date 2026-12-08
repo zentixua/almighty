@@ -67,16 +67,19 @@ Almighty даёт вашему серверу Minecraft ИИ-ведущего, �
 
 ## Требования
 
+<!-- generated:requirements -->
 | Minecraft | Загрузчик | Java | Jar |
 |---|---|---|---|
 | 1.21.1 | NeoForge 21.1.264 или новее | 21 | `almighty-<версия>+1.21.1-neoforge.jar` |
 | 26.1.2 | NeoForge 26.1.2.130 или новее | 25 | `almighty-<версия>+26.1.2-neoforge.jar` |
-| 26.1.2 | Fabric Loader 0.20.1 или новее, Fabric API 0.155.3 или новее | 25 | `almighty-<версия>+26.1.2-fabric.jar` |
+| 26.1.2 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 или новее | 25 | `almighty-<версия>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 или новее | 25 | `almighty-<версия>+26.3-neoforge.jar` |
-| 26.3 | Fabric Loader 0.20.1 или новее, Fabric API 0.167.0 или новее | 25 | `almighty-<версия>+26.3-fabric.jar` |
+| 26.3 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 или новее | 25 | `almighty-<версия>+26.3-fabric.jar` |
+<!-- /generated -->
 
 Игроки заходят с обычным клиентом; тот же jar в клиенте добавляет [голос](docs/ru/players/voice.md). Разумам ведущего
-нужен [хост ведущего](docs/ru/install/gm-host.md) (Node.js 22.12 или новее, кредиты Claude API или подписка
+нужен [хост ведущего](docs/ru/install/gm-host.md)
+(Node.js <!-- generated:host-node -->22.12<!-- /generated --> или новее, кредиты Claude API или подписка
 Claude); любой другой агент — [MCP-приложение](docs/ru/connect/README.md) на компьютере, которым вы управляете.
 
 ## Документация

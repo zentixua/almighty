@@ -133,9 +133,17 @@ def absolute(text: str) -> str:
     return LINK.sub(sub, text)
 
 
+# The markers of a generated block (scripts/docs_blocks.py): the stores get only what is between them.
+GENERATED_MARK = re.compile(r"^<!-- (?:generated:[a-z-]+|/generated) -->\n|<!-- (?:generated:[a-z-]+|/generated) -->", re.M)
+
+
+def source(name: str) -> str:
+    return GENERATED_MARK.sub("", (STORE / name).read_text(encoding="utf-8"))
+
+
 def pages() -> dict:
-    en = absolute((STORE / "description.md").read_text(encoding="utf-8"))
-    ru = absolute((STORE / "description.ru.md").read_text(encoding="utf-8"))
+    en = absolute(source("description.md"))
+    ru = absolute(source("description.ru.md"))
     page = modrinth_page(en, ru)
     return {"modrinth.md": page, "curseforge.md": curseforge(page)}
 

@@ -32,6 +32,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The sign-in page and in-game messages about an app's own tools link
   [Safety and security](../admin/safety.md#your-apps-own-tools).
 - The GM host's README in the release archive links the docs of that release.
+- Links from the mod (the sign-in page; in-game messages, in the player's language) open the docs of the jar's own
+  release; a jar built from `main` links `main`.
 - The game master's private answers are easier to read: its name in colour, a gray "→ you", the text white and
   upright like any chat line; your own lines to it stay gray, so a new answer stands out.
 
@@ -56,4 +58,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The `script` tool's description and the scripts note gave an `area` example with 3-number corners, which the tool
   refuses; the example now uses `[x, z]` corners.
 - The docs said `minds.person_budget_usd` applies at once; it applies to companions opened after the change.
+- The policy reference listed a `version` key that `policy.toml` does not have. The Russian permission-node table
+  named four default roles in English.
 - The tools page lost `<name>` placeholders and split tables at `|`; it now shows the tool text as the agent reads it.

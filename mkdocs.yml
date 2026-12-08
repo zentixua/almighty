@@ -7,8 +7,8 @@ repo_url: https://github.com/zentixua/almighty
 repo_name: zentixua/almighty
 edit_uri: edit/main/docs/guide/en/
 copyright: Almighty by ZentixUA · GPL-3.0-only
-docs_dir: en
-site_dir: ../../site
+docs_dir: docs/guide/en
+site_dir: site
 
 theme:
   name: material
@@ -50,6 +50,10 @@ markdown_extensions:
   - tables
   - toc:
       permalink: true
+      # Keeps Cyrillic in heading anchors, as GitHub does: links like #права-и-политика resolve.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.highlight

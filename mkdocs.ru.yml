@@ -7,8 +7,8 @@ repo_url: https://github.com/zentixua/almighty
 repo_name: zentixua/almighty
 edit_uri: edit/main/docs/guide/ru/
 copyright: Almighty от ZentixUA · GPL-3.0-only
-docs_dir: ru
-site_dir: ../../site/ru
+docs_dir: docs/guide/ru
+site_dir: site/ru
 
 theme:
   name: material
@@ -50,6 +50,10 @@ markdown_extensions:
   - tables
   - toc:
       permalink: true
+      # Keeps Cyrillic in heading anchors, as GitHub does: links like #права-и-политика resolve.
+      slugify: !!python/object/apply:pymdownx.slugs.slugify
+        kwds:
+          case: lower
   - pymdownx.details
   - pymdownx.superfences
   - pymdownx.highlight
@@ -87,7 +91,7 @@ nav:
       - Команды: commands.md
       - Настройки: configuration.md
       - Файлы: files.md
-      - Инструменты (англ.): tools.md
+      - Инструменты (англ.): https://zentixua.github.io/almighty/tools/
   - Обновление и удаление:
       - Обновление: update.md
       - Удаление и чистая переустановка: uninstall.md

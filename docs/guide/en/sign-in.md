@@ -1,37 +1,10 @@
-# Getting started
+# Owner and first sign-in
 
+Once the mod runs, connect an agent app and approve its sign-in on the server. On a new server that first approval
+also makes you the server's owner. Agents are optional for players: the [GM host](gm-host.md) answers them on its
+own, but you need to be the owner to set the server up in words.
 
-From a jar to an AI game master on your server, in four steps. You need a Minecraft server you can restart, an AI
-agent app on a computer you control and, for the game master to answer players on its own, Node.js and Claude
-credentials for the GM host.
-
-## 1. Install the mod
-
-Download the jar for your server from the [releases](https://github.com/zentixua/almighty/releases):
-
-| Minecraft | Loader | Java | Jar |
-|---|---|---|---|
-| 1.21.1 | NeoForge 21.1.264 or newer | 21 | `almighty-<version>+1.21.1-neoforge.jar` |
-| 26.1.2 | NeoForge 26.1.2.130 or newer | 25 | `almighty-<version>+26.1.2-neoforge.jar` |
-| 26.1.2 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 or newer | 25 | `almighty-<version>+26.1.2-fabric.jar` |
-| 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
-| 26.3 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
-
-Put it into the server's `mods/` folder and start the server. Players install nothing. When the server is ready, the
-console says:
-
-```
-Almighty ready - tell your AI agent: "connect to my Minecraft server at http://127.0.0.1:25650/mcp" (all ways: /almighty connect)
-```
-
-The first start writes `config/almighty-common.toml` ([settings](configuration.md)) and
-`config/almighty/policy.toml` ([permissions](permissions.md)). A fresh install is a friends' server: every verified
-player may talk to the game master, and on its own it acts as an ordinary member would.
-
-The bridge starts only on a dedicated server. To try Almighty in a single-player or LAN world, set
-`bridge.integrated = true` in `config/almighty-common.toml` of that game instance and reopen the world.
-
-## 2. Tell your agent to connect
+## Connect your agent
 
 Say it in your agent app, in your own words:
 
@@ -46,7 +19,7 @@ the one line or the link to use instead; `/almighty connect` in the server conso
 The address above works when the agent runs on the same machine as the server. For a server on a VPS or a hosting
 panel, see [Hosting](hosting.md).
 
-## 3. Approve the sign-in with its code
+## Approve the sign-in with its code
 
 The first time the agent calls the server, your app opens a sign-in page in the browser. It shows a four-digit code,
 the app's name and the command to type. Join the server as a level-4 operator and type it in chat:
@@ -94,26 +67,6 @@ Operators are admins to Almighty, not owners: owners are listed by UUID in `poli
 taken by anyone on an offline-mode server. To add another owner later, type `/almighty owner add <player>` in the
 console or in game as an owner.
 
-## 4. Start the game master
-
-The GM host runs the game master's minds: one Claude Code session for each player who talks to it, and one for each
-game. Run it on the server machine or one that reaches the bridge, as the user that may read the server's
-`config/almighty/token` (the `gm` agent's token, written at first start). It needs [Node.js](https://nodejs.org) 20
-or newer and Claude credentials: an API key, or your Claude subscription ([who pays](many-players.md#who-pays-api-credits-or-a-subscription)).
-
-```sh
-git clone https://github.com/zentixua/almighty && cd almighty/mcp/gm/host
-npm ci && npm run build
-cp host.example.toml host.toml                     # set token_file to the server's config/almighty/token
-export ANTHROPIC_API_KEY=…                          # or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token`, or `claude login`
-node dist/src/main.js --config host.toml --check   # checks the bridge and credentials; no model call
-node dist/src/main.js --config host.toml
-```
-
-`/almighty minds` in the console then says the host is connected. A player's first `/gm` line opens their companion
-mind. To keep the host running, set a budget (`budget_usd_per_hour`) and size the machine, see
-[Many players at once](many-players.md).
-
 ## What next
 
 - Ask the agent to look around: "show me a map of spawn", "who is online", "what mods does this server have".
@@ -124,23 +77,3 @@ mind. To keep the host running, set a budget (`budget_usd_per_hour`) and size th
 - Install the [Almighty plugin](https://github.com/zentixua/almighty/blob/main/plugin/almighty/README.md) for the game master skills in your app (optional).
 - Set who may do what before you open the server to people you do not know: [Permissions](permissions.md),
   [Safety](security.md).
-
-## Updating
-
-Stop the server, replace the jar in `mods/` with the new one for the same Minecraft version and loader, and start
-it. Your settings, policy, agents and world data stay. Read the release notes on the
-[releases page](https://github.com/zentixua/almighty/releases) first.
-
-## Optional mods
-
-Almighty depends on no other mod. Its support for these loads only when they are installed:
-
-| Mod | What it adds | Builds |
-|---|---|---|
-| [LuckPerms](https://luckperms.net/) | Grants the `almighty.*` permission nodes to players and groups ([permissions](permissions.md#luckperms)) | Every version and loader (on Fabric through fabric-permissions-api, which LuckPerms provides) |
-| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Below the owner, the game master never builds in a claim the requesting player may not build in | Every version and loader |
-| [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks-forge) | The same, for FTB Chunks claims | 1.21.1 and 26.1.2 |
-| [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Bots fly its aircraft with the controls a player uses | 1.21.1 and 26.1.2 |
-| Sable (the physics library behind Create Aeronautics) | The agent reads ships: position, rotation, velocity, bounds; building on a ship's plot is refused | 1.21.1 |
-
-Something did not work: [Troubleshooting](troubleshooting.md).

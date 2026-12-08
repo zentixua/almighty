@@ -169,7 +169,6 @@ class CeilingsTest {
             Map.entry("view/LookView.MAX_VOLUME", TICK + " (blocks one side view reads)"),
             Map.entry("view/MapView.MAX_PIXELS", TICK + " (a map's pixels)"),
             Map.entry("view/MapView.MAX_SIDE", TICK + " (a map's side in blocks)"),
-            Map.entry("voice/VoiceQuota.MAX_UTTERANCE", "a guard: seconds one voice token reserves (the minutes are the owner's)"),
             Map.entry("world/Claims.MAX_CHUNKS", TICK + " (chunks one claims check visits)"),
             Map.entry("world/Holds.MAX_BOXES_PER_CHANGE", HEAP + " (boxes one change holds)"),
             Map.entry("world/Holds.MAX_UNDECLARED_SIDE", TICK + " (an undeclared hold's side)"),

@@ -22,8 +22,11 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   `hello`/`ui_version` for compatibility; registered optional both ways by `neoforge/NeoForgeUi`, `fabric/FabricUi`);
   the server only answers, and only players whose connection has the channel (`UiChannel.reaches`, never bots).
   `voice/Voice`: `voice.token` → node `almighty.voice` (member; `Node.playerOnly`, never an agent right), quotas
-  (`VoiceQuota`: each token reserves up to 60 s, settled by the client's `voice.used` for that utterance `n`, at least
-  15 s, which bounds an under-reporting client to about 4× its quota; `[voice]` in
+  (`VoiceQuota`: each token reserves up to `[voice] utterance_seconds` (default 60: ElevenLabs documents no maximum
+  for a realtime session; the client's hard cap is the same number, `max_seconds`, and a session the provider ends by
+  its own limit, `session_time_limit_exceeded`, ends like the cap and sends what was heard), settled by the client's
+  `voice.used` for that utterance `n`, at least 15 s, which bounds an under-reporting client to about
+  (cap + 5) / 15 times its quota, 4× at the default; `[voice]` in
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (model: `[voice] model`, `auto` = `ScribeModels.NEWEST_KNOWN`, scribe_v3_live, since `/v1/models` lists no
   speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,

@@ -7,7 +7,8 @@ package ua.zentix.almighty.client.voice;
  * each tick ({@link #key}), so only a real press counts, never the keyboard's auto-repeat: a press starts; released
  * after {@link #HOLD_MS} it was push-to-talk and sends; a shorter tap keeps recording until the next press sends.
  * A recording shorter than {@link #MIN_RECORDING_MS} is dropped silently (a double tap). A recording stops by itself at its cap
- * (60 s, or what the server reserved). Every utterance has its own number: late events of an earlier one are ignored.
+ * (what the server reserved, its owner's {@code [voice] utterance_seconds} at most; 60 s if it names none), and so does
+ * one the provider ends by its own session limit. Every utterance has its own number: late events of an earlier one are ignored.
  */
 public final class VoiceSession {
     public enum State { IDLE, RECORDING, FINISHING, SENT, CANCELLED, ERROR }
@@ -162,9 +163,9 @@ public final class VoiceSession {
         return true;
     }
 
-    /** The server reserved fewer seconds than the default cap. */
+    /** The seconds the server reserved for this utterance: the recording stops there. */
     public void cap(int utterance, int seconds) {
-        if (utterance == id && seconds > 0) capSeconds = Math.min(DEFAULT_CAP_SECONDS, seconds);
+        if (utterance == id && seconds > 0) capSeconds = seconds;
     }
 
     /** Live words of the segment not yet committed (they may still change). */
@@ -203,6 +204,14 @@ public final class VoiceSession {
         // nothing was heard, not a failure worth a red line.
         if (state == State.FINISHING && text().isEmpty() && (key.equals("provider") || key.equals("nothing_heard"))) {
             quiet("error:nothing_heard");
+            return;
+        }
+        // The provider's own session limit (session_time_limit_exceeded), which no document gives a number for: like
+        // the cap, the utterance ends and what was heard goes, the live words too (the provider cut the segment, so
+        // no final words will come for them; after our own stop they still might, hence the branch below). Its report
+        // says the provider cut it, and settles the reservation.
+        if (key.equals("too_long") && !text().isEmpty()) {
+            finish(now, "sent:too_long");
             return;
         }
         // Anything failing after the stop (the provider, the network) once words were committed: send what was committed.
@@ -279,13 +288,17 @@ public final class VoiceSession {
     }
 
     private void finish(long now) {
+        finish(now, "sent");
+    }
+
+    private void finish(long now, String outcome) {
         String text = text();
         if (text.isEmpty()) {
             fail("nothing_heard", now);
             return;
         }
         text = clip(text);
-        effects.abort(id, "sent", text.length());
+        effects.abort(id, outcome, text.length());
         sent = text;
         effects.send(text);
         state = State.SENT;

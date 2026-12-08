@@ -8,8 +8,8 @@ import java.util.function.LongSupplier;
 
 /**
  * Speech minutes: each player over a sliding hour and the whole server over a sliding day. Every token reserves up to
- * {@link #MAX_UTTERANCE} seconds when it is asked for (the provider closes that session after them plus a little
- * grace). Once the token was issued, the client's {@code voice.used} report for that utterance (its number {@code n})
+ * the owner's {@code [voice] utterance_seconds} ({@code cap}) when it is asked for (the provider closes that session
+ * after them plus a little grace). Once the token was issued, the client's {@code voice.used} report for that utterance (its number {@code n})
  * settles the reservation to what it streamed, but never below {@link #MIN_CHARGE} seconds; a report before the
  * token was issued, for another utterance, or a second one, changes nothing. A token never reported stays charged in
  * full, and so does an issued one still open when the same player asks for the next.
@@ -17,15 +17,14 @@ import java.util.function.LongSupplier;
  * <p>The server cannot hear what a client streams: a modified client that under-reports pays {@link #MIN_CHARGE}
  * per token while the provider may run each session up to its reservation. The minimum charge bounds that: at most
  * {@code quota / MIN_CHARGE} tokens an hour (240 at the default 60 minutes), so such a client can use at most about
- * {@code (MAX_UTTERANCE + 5) / MIN_CHARGE} (about 4) times its quota, and the server's daily cap bounds the owner's
+ * {@code (cap + 5) / MIN_CHARGE} times its quota (about 4 at the default 60 s; the owner who raises the cap raises this
+ * bound with it), and the server's daily cap bounds the owner's
  * bill the same way. An honest short message costs {@link #MIN_CHARGE}. Thread-safe.
  *
  * <p>Not {@code policy/rights/Usage}: that one charges a known amount before the work runs, per player and hour; speech is
  * reserved before it is known, settled later by a report, and also capped server-wide per day.
  */
 public final class VoiceQuota {
-    /** Longest utterance a token is reserved for (the client's hard cap). */
-    public static final int MAX_UTTERANCE = 60;
     /** Seconds a token is charged at least, whatever the client reports (see the class comment). */
     public static final int MIN_CHARGE = 15;
     /** A token is issued only when at least this much is left. */
@@ -66,8 +65,11 @@ public final class VoiceQuota {
         this.clock = clock;
     }
 
-    /** Reserve utterance {@code n} for {@code player}, within {@code perHour} seconds an hour and the server's {@code perDay}. */
-    public synchronized Reservation reserve(UUID player, long n, int perHour, int perDay) {
+    /**
+     * Reserve utterance {@code n} for {@code player}, at most {@code cap} seconds, within {@code perHour} seconds an hour
+     * and the server's {@code perDay}.
+     */
+    public synchronized Reservation reserve(UUID player, long n, int perHour, int perDay, int cap) {
         long now = clock.getAsLong();
         prune(now);
         // An earlier token issued but never reported: it stays charged in full.
@@ -76,7 +78,7 @@ public final class VoiceQuota {
         int serverLeft = perDay - used(null, now);
         if (serverLeft < MIN_START) return new Reservation(0, "quota_server");
         if (playerLeft < MIN_START) return new Reservation(0, "quota_player");
-        int seconds = Math.min(MAX_UTTERANCE, Math.min(playerLeft, serverLeft));
+        int seconds = Math.min(cap, Math.min(playerLeft, serverLeft));
         uses.add(new Use(now, player, n, seconds));
         return new Reservation(seconds, null);
     }

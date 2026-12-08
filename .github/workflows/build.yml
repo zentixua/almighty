@@ -216,6 +216,9 @@ jobs:
         run: |
           python3 tools/live/server.py start
           MC_PORT=25665 BOTS_PORT=25700 node tools/live/bots.js > "$RUNNER_TEMP/bots.out" 2>&1 &
+          # The first run spawns bots at once: wait until bots.js listens (it loads mineflayer first), at most 60 s.
+          for _ in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:25700/ && break; sleep 1; done
+          curl -s -o /dev/null http://127.0.0.1:25700/ || { echo "::error::bots.js did not listen"; cat "$RUNNER_TEMP/bots.out"; exit 1; }
           for n in 10 50 100; do
             python3 tools/live/drive.py gate --run "$RUNNER_TEMP/runs/stub-$n" --players $n \
               || [ $n = 100 ]   # 100 is informative (see the gate): a run that breaks there must not block the release

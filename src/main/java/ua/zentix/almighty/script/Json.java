@@ -59,11 +59,29 @@ public final class Json {
 
     private Json() {}
 
+    /** Deeper than this, a value given to a call is refused (a cycle, most likely), never turned into text. */
+    static final int EXACT_DEPTH = 64;
+
+    /** A value the GM reads (a script's result, an event): bounded, so an accidentally large object stays readable. */
     public static JsonElement from(Object value) {
         return from(value, MAX_DEPTH);
     }
 
+    /**
+     * A value the GM gives to a call (a script's {@code gm.call} arguments, a bot program): converted whole, never
+     * clipped; the call's own limits refuse what is too big, with their reason (game 08.12: a settings text, two
+     * source files and a 1 001-op build were cut by the bounds meant for answers, and each call acted on the cut).
+     * Throws {@link IllegalArgumentException} past {@value #EXACT_DEPTH} levels.
+     */
+    public static JsonElement exact(Object value) {
+        return from(value, EXACT_DEPTH, false);
+    }
+
     static JsonElement from(Object v, int depth) {
+        return from(v, depth, true);
+    }
+
+    private static JsonElement from(Object v, int depth, boolean bounded) {
         if (v == null) return JsonNull.INSTANCE;
         if (v instanceof JsonElement e) return e;
         if (v instanceof Boolean b) return new JsonPrimitive(b);
@@ -71,39 +89,42 @@ public final class Json {
             double d = n.doubleValue();
             return Double.isNaN(d) || Double.isInfinite(d) ? new JsonPrimitive(n.toString()) : new JsonPrimitive(n);
         }
-        if (v instanceof CharSequence || v instanceof Character || v instanceof UUID) return text(v.toString());
-        if (v instanceof Optional<?> o) return from(o.orElse(null), depth);
-        if (v instanceof Component c) return text(c.getString());
-        if (v instanceof ResourceLocation r) return text(r.toString());
-        if (v instanceof ResourceKey<?> k) return text(Mc.id(k).toString());
-        if (v instanceof Holder<?> h) return h.unwrapKey().<JsonElement>map(k -> text(Mc.id(k).toString())).orElseGet(() -> from(h.value(), depth));
-        if (v instanceof Level l) return text(Mc.id(l.dimension()).toString());
+        if (v instanceof CharSequence || v instanceof Character || v instanceof UUID) return text(v.toString(), bounded);
+        if (v instanceof Optional<?> o) return from(o.orElse(null), depth, bounded);
+        if (v instanceof Component c) return text(c.getString(), bounded);
+        if (v instanceof ResourceLocation r) return text(r.toString(), bounded);
+        if (v instanceof ResourceKey<?> k) return text(Mc.id(k).toString(), bounded);
+        if (v instanceof Holder<?> h) return h.unwrapKey().<JsonElement>map(k -> text(Mc.id(k).toString(), bounded)).orElseGet(() -> from(h.value(), depth, bounded));
+        if (v instanceof Level l) return text(Mc.id(l.dimension()).toString(), bounded);
         if (v instanceof Entity e) return entity(e);
         if (v instanceof Vec3i p) return numbers(p.getX(), p.getY(), p.getZ());
         if (v instanceof Vec3 p) return numbers(round(p.x), round(p.y), round(p.z));
         if (v instanceof ChunkPos p) return numbers(Mc.chunkX(p), Mc.chunkZ(p));
-        if (v instanceof BlockState s) return text(BlockStateParser.serialize(s));
-        if (v instanceof Block b) return text(BuiltInRegistries.BLOCK.getKey(b).toString());
-        if (v instanceof Item i) return text(BuiltInRegistries.ITEM.getKey(i).toString());
-        if (v instanceof EntityType<?> t) return text(EntityType.getKey(t).toString());
+        if (v instanceof BlockState s) return text(BlockStateParser.serialize(s), bounded);
+        if (v instanceof Block b) return text(BuiltInRegistries.BLOCK.getKey(b).toString(), bounded);
+        if (v instanceof Item i) return text(BuiltInRegistries.ITEM.getKey(i).toString(), bounded);
+        if (v instanceof EntityType<?> t) return text(EntityType.getKey(t).toString(), bounded);
         if (v instanceof ItemStack s) return stack(s);
-        if (v instanceof Tag t) return text(t.toString());
+        if (v instanceof Tag t) return text(t.toString(), bounded);
         if (v instanceof DamageSource d) return damage(d);
-        if (v instanceof MinecraftServer) return text("server");
-        if (v instanceof Enum<?> e) return text(e instanceof StringRepresentable s ? s.getSerializedName() : e.name());
-        if (v instanceof Class<?> c) return text(c.getName());
-        if (v instanceof Throwable t) return text(t.toString());
-        if (depth <= 0) return text(String.valueOf(v));
+        if (v instanceof MinecraftServer) return text("server", bounded);
+        if (v instanceof Enum<?> e) return text(e instanceof StringRepresentable s ? s.getSerializedName() : e.name(), bounded);
+        if (v instanceof Class<?> c) return text(c.getName(), bounded);
+        if (v instanceof Throwable t) return text(t.toString(), bounded);
+        if (depth <= 0) {
+            if (!bounded) throw new IllegalArgumentException("nested deeper than " + EXACT_DEPTH + " levels");
+            return text(String.valueOf(v), bounded);
+        }
         if (Platform.present() && Platform.get().events().isEvent(v)) return fields(v, Math.min(depth, EVENT_DEPTH));
         if (v instanceof Map<?, ?> m) {
             JsonObject out = new JsonObject();
             int n = 0;
             for (Map.Entry<?, ?> e : m.entrySet()) {
-                if (n++ == MAX_ITEMS) {
+                if (bounded && n++ == MAX_ITEMS) {
                     out.addProperty("…", (m.size() - MAX_ITEMS) + " more");
                     break;
                 }
-                out.add(String.valueOf(e.getKey()), from(e.getValue(), depth - 1));
+                out.add(String.valueOf(e.getKey()), from(e.getValue(), depth - 1, bounded));
             }
             return out;
         }
@@ -111,19 +132,20 @@ public final class Json {
             JsonArray out = new JsonArray();
             int n = 0;
             for (Object o : it) {
-                if (n++ == MAX_ITEMS) {
+                if (bounded && n++ == MAX_ITEMS) {
                     out.add("… and more");
                     break;
                 }
-                out.add(from(o, depth - 1));
+                out.add(from(o, depth - 1, bounded));
             }
             return out;
         }
         if (v.getClass().isArray()) {
             JsonArray out = new JsonArray();
             int length = Array.getLength(v);
-            for (int i = 0; i < Math.min(length, MAX_ITEMS); i++) out.add(from(Array.get(v, i), depth - 1));
-            if (length > MAX_ITEMS) out.add("… " + (length - MAX_ITEMS) + " more");
+            int shown = bounded ? Math.min(length, MAX_ITEMS) : length;
+            for (int i = 0; i < shown; i++) out.add(from(Array.get(v, i), depth - 1, bounded));
+            if (shown < length) out.add("… " + (length - MAX_ITEMS) + " more");
             return out;
         }
         if (v instanceof Record r) {
@@ -132,14 +154,14 @@ public final class Json {
                 try {
                     Method m = c.getAccessor();
                     m.trySetAccessible();
-                    out.add(c.getName(), from(m.invoke(r), depth - 1));
+                    out.add(c.getName(), from(m.invoke(r), depth - 1, bounded));
                 } catch (ReflectiveOperationException | RuntimeException e) {
                     out.addProperty(c.getName(), "unreadable: " + e);
                 }
             }
             return out;
         }
-        return text(String.valueOf(v));
+        return text(String.valueOf(v), bounded);
     }
 
     /**
@@ -231,6 +253,10 @@ public final class Json {
         if (d.getEntity() != null) out.add("by", entity(d.getEntity()));
         if (d.getDirectEntity() != null && d.getDirectEntity() != d.getEntity()) out.add("direct", entity(d.getDirectEntity()));
         return out;
+    }
+
+    private static JsonPrimitive text(String s, boolean bounded) {
+        return bounded ? text(s) : new JsonPrimitive(s);
     }
 
     private static JsonPrimitive text(String s) {

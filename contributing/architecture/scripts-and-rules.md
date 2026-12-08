@@ -5,7 +5,10 @@ Groovy scripts and event rules.
 - `script/`: Groovy scripts (`Scripts`: compilation with a deadline, execution; `ScriptGuard`, the accident guard on the
   parse), a `script` call's runtime (`ScriptJob`, `ScriptWorkers`, its `gm` variable `ScriptCalls`), rules' `gm` variable
   (`ScriptApi`, also a `gm.sync` block's second argument), values ↔ JSON (`Json`: position `[x, y, z]`, block string as
-  in `/setblock`, NBT as SNBT, event via its `getX()`).
+  in `/setblock`, NBT as SNBT, event via its `getX()`). `Json.from` bounds what the GM reads (a script's value, events:
+  4000 characters, 1000 items, 8 levels); `Json.exact` converts what a call is given (`gm.call` arguments, a `gm.sync`
+  block's value, a bot program) whole, and refuses only past 64 levels (a cycle). Game 08.12: arguments went through
+  the bounded path, and a settings text, two files and a 1 001-op build were cut while the calls answered success.
 
 ## Script calls: their own thread, the world through methods (P2, 06.12 review)
 

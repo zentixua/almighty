@@ -171,7 +171,13 @@ public final class Bot {
 
     /** The same; {@code replace} removes running and queued programs (like {@code replace} in {@code bot.act}). */
     public long act(Object steps, boolean replace) throws RpcException {
-        if (!(Json.from(steps) instanceof com.google.gson.JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
+        com.google.gson.JsonElement given;
+        try {
+            given = Json.exact(steps);
+        } catch (IllegalArgumentException e) {
+            throw RpcException.badRequest("act: steps " + e.getMessage());
+        }
+        if (!(given instanceof com.google.gson.JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
         List<Steps.Step> parsed = Steps.parse(array);
         driven();
         return start(parsed, replace).id;

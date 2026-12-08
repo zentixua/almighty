@@ -438,7 +438,7 @@ public final class Rules {
     }
 
     public static RpcException scriptsOff() {
-        return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in config/almighty-common.toml");
+        return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
     }
 
     /** Add a rule (server thread), as the owner. The same name replaces the previous rule. */

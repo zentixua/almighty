@@ -65,7 +65,7 @@ public final class ConnectionCheck {
         }
         if (policy.preset() == Policy.Preset.PUBLIC && f.scriptsEnabled()) {
             problems.add("Preset public with scripts on (scripts.enabled): an owner-level agent can run code in the server. Fix: set"
-                    + " scripts.enabled = false in config/almighty-common.toml unless you need scripts.");
+                    + " scripts.enabled = false in " + ConfigFiles.SETTINGS_WHERE + " unless you need scripts.");
         }
         if (!f.publicUrl().isBlank() && f.publicUrl().startsWith("http://") && !ua.zentix.almighty.mcp.signin.SignIn.loopback(host(f.publicUrl()))) {
             problems.add("bridge.public_url is plain http: tokens cross the internet readable. Fix: an https address (a reverse proxy or"

@@ -373,6 +373,11 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /** G63: the mod's settings file, {@code config/almighty-common.toml}, by the name {@code file} knows it. */
     public static final String SETTINGS = "settings.toml";
+    /**
+     * Where a refusal says a setting lives: the name the agent's file tree shows, then the file on disk for the owner
+     * (game 07.12b: a refusal naming only config/almighty-common.toml cost an agent a file search).
+     */
+    public static final String SETTINGS_WHERE = SETTINGS + " (config/" + ua.zentix.almighty.documents.Portable.COMMON + ")";
 
     /**
      * {@code file} on {@code settings.toml} (G63, principle 6): the mod's settings in words, with history and undo through

@@ -16,14 +16,18 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
 7 s, hard 1.5 s later). Moving the old scripts off-thread as they were would have traded freezes for world corruption
 (a game object touched from two threads; Paper's `AsyncCatcher` exists to catch that), so a script's access is split:
 
-- `gm` (`ScriptCalls`) is the bridge's methods: `gm.call(method, params)` goes through `Dispatch.invoke` as the
+- `gm` (`ScriptCalls`) is the agent's tools: `gm.call(name, args)` with a tool's name is routed by `Tools.route` (as the
+  MCP endpoint and chat buttons route it, with its argument checks; a `ToolError` is a 400 `CallError` with the tool's
+  text; game 07.12b: 106 failed calls of scripts written with the tools' names). Tool names win where a tool and a
+  method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`ships`,
+  `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
   `status`, `code`, `details`), and the method touches the world on the server thread through `GmServer.onMain`, whose
   queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no
   `state` (that map is the rules'; shared with another thread it would race). A method `gm` lacks (`gm.ships()`, a
-  rule's) answers with the form a script may use, `gm.call('<method>')`; one it has, called with arguments that fit
+  rule's) answers with the form a script may use, `gm.call('<tool>')`; one it has, called with arguments that fit
   none of its forms, lists them (`ScriptCalls.methodMissing`).
 - Game objects only inside `gm.sync { server -> … }` (`{ server, g -> … }`: `g` is a rule's `gm`): the closure runs on the
   server thread through `onMain` with a deadline of `sync_ms` (default 50, at most `Api.MAX_SYNC_MS` 1000; an approved

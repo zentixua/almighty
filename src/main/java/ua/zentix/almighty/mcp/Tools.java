@@ -143,6 +143,11 @@ public final class Tools {
         return FULL.keySet();
     }
 
+    /** A name no tool has, with the tools' names (game 07.12b A: {@code rule.list} points at {@code rule}). */
+    public static String noTool(String name) {
+        return "No tool " + name + "; tools: " + String.join(", ", new java.util.TreeSet<>(FULL.keySet()));
+    }
+
     /** A compact definition: the first sentence of the description only. */
     private static JsonObject compact(JsonObject tool) {
         JsonObject t = tool.deepCopy();
@@ -326,7 +331,7 @@ public final class Tools {
                     default -> throw new ToolError("act: kind is command, build or say, not " + kind);
                 };
             }
-            default -> throw new ToolError("No tool " + name);
+            default -> throw new ToolError(noTool(name));
         };
     }
 

@@ -21,7 +21,6 @@ import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.level.GameType;
 import org.slf4j.Logger;
-import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
@@ -182,7 +181,7 @@ public final class Bots {
     private void check(Spec spec, ua.zentix.almighty.bridge.Caller caller) throws RpcException {
         MinecraftServer server = gm.server();
         if (byName.containsKey(key(spec.name()))) throw RpcException.conflict("Bot " + spec.name() + " is already online");
-        if (byName.size() >= GmConfig.BOTS_MAX.get()) throw RpcException.conflict("Already " + byName.size() + " bots: that is the bots.max limit in config/" + Almighty.ID + "-common.toml");
+        if (byName.size() >= GmConfig.BOTS_MAX.get()) throw RpcException.conflict("Already " + byName.size() + " bots: that is the bots.max limit in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
         if (server.getPlayerList().getPlayerByName(spec.name()) != null) throw RpcException.conflict("Player " + spec.name() + " is online: a bot cannot take their name");
         String disguise = disguise(spec);
         // The console and in-process callers act as the owner, who holds every row.

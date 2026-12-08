@@ -297,6 +297,11 @@ public final class Dispatch {
 
     private record Remembered(String call, CompletableFuture<JsonElement> result, long expires) {}
 
+    /** Whether a method of this name exists (a script's {@code gm.call} tells a name that is neither tool nor method). */
+    public boolean has(String name) {
+        return methods.containsKey(name);
+    }
+
     public Dispatch(Map<String, Method> methods) {
         this(methods, List.of(), (m, p) -> false);
     }

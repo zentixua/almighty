@@ -49,4 +49,4 @@ Almighty ready - tell your AI agent: "connect to my Minecraft server at http://1
 приложении-агенте. Если в консоли нет строки «Almighty ready», смотрите
 [Если что-то не работает](../help/troubleshooting.md#установка-и-подключение).
 
-Дальше: [подключите агента](../guide/getting-started.md#2-попросите-агента-подключиться).
+Дальше: [подключите агента](../start/quick-start.md#3-попросите-агента-подключиться).

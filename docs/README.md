@@ -9,25 +9,22 @@ next release; for the docs of a release, open its tag on GitHub (for example
 
 ## Choose your path
 
-- **I run a server:** [Getting started](guide/getting-started.md), then [Installation](install/README.md) and
+- **I run a server:** [Quick start](start/quick-start.md), then [Installation](install/README.md) and
   [Server administration](admin/README.md).
-- **I play on a server that has Almighty:** [Commands for every player](reference/commands.md#for-every-player),
-  [Voice for players](players/voice.md).
+- **I play on a server that has Almighty:** [For players](players/README.md).
 - **I connect an agent app:** [Connect your agent](connect/README.md).
-- **I make a mod, a datapack or code for Almighty:** [For mod and datapack authors](develop/mod-authors.md),
-  [For developers](developers.md) (English only).
+- **I make a mod, a datapack or code for Almighty:** [For developers](develop/README.md) (English only).
 
 ## Contents
 
 ### Getting started
 
-- [Getting started](guide/getting-started.md): from a jar to an AI game master, in four steps.
-- [Game master mode](guide/game-master.md): minds, where a player's line goes, roles, memory.
-- [Many players at once](guide/many-players.md): games, who pays, the budget, models.
+[Getting started](start/README.md): the quick start, the first session as the owner, how it works.
 
 ### Installation
 
-[Installation](install/README.md): requirements, a dedicated server, single-player, the GM host, updating.
+[Installation](install/README.md): requirements, a dedicated server, single-player, the GM host, modpacks, updating,
+uninstalling.
 
 ### Connect an agent
 
@@ -35,24 +32,27 @@ next release; for the docs of a release, open its tag on GitHub (for example
 
 ### For players
 
-- [Commands for every player](reference/commands.md#for-every-player).
-- [Voice for players](players/voice.md): talking to the game master instead of typing.
+[For players](players/README.md): talking to the game master, what it may do for you, stopping and undoing, games,
+voice.
 
 ### Features
 
-- [Voice](features/voice.md): voice to the game master for the server's players.
+[Features](features/README.md): game master mode, chat, games, setting the server up by asking, building and undo,
+views, bots, scripts and rules, memory, packs, voice, other mods.
 
 ### Server administration
 
-[Server administration](admin/README.md): permissions, limits, safety, audit and undo, hosting, performance.
+[Server administration](admin/README.md): permissions, limits, privacy, safety, audit and undo, backups, hosting,
+performance, costs.
 
 ### Reference
 
-[Reference](reference/README.md): commands, settings, `policy.toml`, permission nodes, files, errors, tools.
+[Reference](reference/README.md): commands, settings, `policy.toml`, permission nodes, files, errors, the glossary,
+tools.
 
 ### Help
 
-[Help](help/README.md): troubleshooting and the FAQ.
+[Help](help/README.md): troubleshooting, the FAQ and where to get help.
 
 ### Release notes
 
@@ -60,5 +60,5 @@ next release; for the docs of a release, open its tag on GitHub (for example
 
 ### For developers
 
-- [For mod and datapack authors](develop/mod-authors.md): teaching agents about your content.
-- [For developers](developers.md): the bridge and the command line.
+[For developers](develop/README.md) (English only): teaching agents about your mod, the bridge API, its methods, the
+command line, scripts and rules.

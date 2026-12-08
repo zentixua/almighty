@@ -1,0 +1,237 @@
+# Scripts and rules
+
+How to write Almighty's Groovy scripts and event rules by hand: what a script can reach, what is refused, the budgets
+that keep the server running, and the rule format. Agents write the same things through the `script` and `rule`
+tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods](methods.md#acting)) or with the
+[command line](cli.md).
+
+## Who may
+
+| What | Node | Default |
+|---|---|---|
+| A script with code (`script {code}`), a rule with a script | `almighty.engine` | owner |
+| A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
+| A rule without a script (`when` and `then`) | `almighty.rules` | builder |
+
+`scripts.enabled = false` in `config/almighty-common.toml` turns off every script and every rule with a script
+([Configuration](../reference/configuration.md#configalmighty-commontoml)).
+
+## Scripts
+
+A `script` call runs Groovy on a thread of its own, never the server's, so the world keeps ticking however long it
+runs. It is a job: it waits for a free script thread (`scripts.threads`, default 2) and joins the caller's scope.
+
+```json
+{"method": "script", "params": {"code": "(1..5).each { i -> gm.command(\"summon minecraft:firework_rocket ${i * 2} 80 0\"); gm.sleep(500) }"}}
+```
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `code` | | Groovy source, up to 64 KB; the last expression is the result |
+| `name` | | Instead of `code`: an approved script ([Approved scripts](#approved-scripts)) |
+| `args` | `{}` | Values the script reads as `args` |
+| `wait` | 30 | Seconds to wait for the result (at most 50); past it the call answers with the running job |
+| `timeout_s` | none | Stop the script after this many seconds (up to 86400) |
+| `sync_ms` | 50 | How long each `gm.sync` block may hold the server thread (at most 1000) |
+
+The answer is `{ok, value, output, ms, calls, change}`, or `{ok: false, error, line, …}` when the script failed. A
+script that does not compile answers `ok: false` with the compiler's message. Past `wait`, follow the job with
+`job {id, wait}` (its `calls` and `output` so far) and stop it with `cancel {id}`; a scope stop ends it too.
+
+### A script's API
+
+| Name | What it does |
+|---|---|
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 60, 0], end: [64, 80, 64]])`. Returns the result as plain data |
+| `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
+| `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
+| `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
+| `gm.sleep(ms)` | Waits on the script's own thread; a stop ends the wait |
+| `gm.sync { server -> … }` | Runs a block on the server thread with the game's objects; the owner's code only ([Game objects](#game-objects)) |
+| `args` | The call's `args` |
+| `println` | Writes to the answer's `output` |
+| `requester` | In an approved script only: the UUID of the player whose request ran it, or null |
+
+Values in and out are maps, lists, strings, numbers and booleans. A refused call (rights, a wrong argument) throws an
+error with `status`, `code` and the message, which the script may catch.
+
+Every call goes through the same checks as the agent's own: the gate, the deny list, pause and the audit log. Calls
+touch the world on the server thread within the tick budget (`work.ms_per_tick`), so a long script never raises a tick
+above it.
+
+### Game objects
+
+Players, levels and a mod's state are touched only inside `gm.sync`:
+
+```groovy
+gm.sync { server, g -> g.player('Alex')?.health }
+```
+
+The block runs on the server thread for at most `sync_ms`, and its value comes back as plain data: a game object never
+leaves the server thread. `g` is the rule API below (`player`, `level`, `bot`, `ship`, `commandAs`, `fields`). Only the
+owner's code may use it: a call from the owner, the console, or an approved script. Below the owner a script that
+calls `gm.sync` is refused before it runs (403 `owner_only`), and a game class named anywhere else is refused at
+compile time.
+
+Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `CompoundTag`, `Component`,
+`ResourceLocation`, `ServerLevel`, `ServerPlayer`, `Entity`, `EntityType`, `LivingEntity`, `ItemStack`, `Items`,
+`Block`, `Blocks`, `BlockState`, `AABB`, `Vec3`.
+
+### Undo
+
+Everything a script's calls did is one journal change: `undo {job}` or `undo {change}` reverts it. What a `gm.sync`
+block changes directly is not recorded, so the change says its undo is partial.
+
+### Approved scripts
+
+The owner puts a script in `config/almighty/scripts/<name>.groovy` (name: lowercase letters, digits, `-` and `_`) and
+approves it with `/almighty script approve <name>` ([Commands](../reference/commands.md#almighty-script)). Then
+`script {name, args}` runs it for anyone with `almighty.scripts.run`, as the owner's code: its calls carry the owner's
+rights and it may use `gm.sync`. Below the owner its `gm.sync` blocks hold the tick for at most
+`[defaults] script_ms_below_owner` (50 ms; [`policy.toml`](../reference/policy.md#defaults)). Any edit to the file
+needs a new approval.
+
+## What is refused
+
+Scripts and rule scripts are checked on their parse, before they run. These calls crash or freeze servers and are
+refused wherever they appear (a comment or a string that names them is not):
+
+| What | Why | Instead |
+|---|---|---|
+| Chunk tickets (`TicketType`, `addTicket`, `addRegionTicket`, `forceChunk`, `setChunkForced`) | They crash the server | `area prepare` |
+| Synchronous chunk loads (`getChunk`, `getChunkAt`) | The server freezes | `getChunkNow`, and `area prepare` for a distant place |
+| Threads and deferred tasks (`new Thread`, `Timer`, `Executors`, `CompletableFuture`, `execute`, `submit`, `schedule` on a receiver) | The game would call them later with no time limit | A rule |
+| Event bus listeners (`EVENT_BUS`, `addListener`, `register` on a receiver) | As above | A rule |
+| Sleeping on the server thread (`sleep`, `wait()`) | The game freezes | `gm.sleep` in a script, `every` in a rule |
+| File reads and writes (`File`, `Files`, `Paths`, `NbtIo`, region files, streams, readers, `getWorldPath`) | They hold the server thread past any deadline | `view`, `blocks`, the `file` tool |
+| JVM exit and processes (`System.exit`, `Runtime` `exec`/`exit`/`halt`, `ProcessBuilder`) | They stop or escape the server | None |
+
+The check is an accident guard, not a sandbox: Groovy is dynamic, which is why code in the server's Java process is
+the owner's right (`almighty.engine`).
+
+## Rules
+
+A rule makes the server react without an agent: to a stream, a game or mod event, a time or a tick count. It acts in
+the tick, with its creator's rights as they are when it fires.
+
+```json
+{"method": "rule.add", "params": {"name": "greet-rin", "on": "game/join", "when": {"source.name": "Rin"},
+ "then": [{"say": [{"to": "to/Rin", "text": "Welcome back, Rin!"}]}], "limit": 1}}
+```
+
+### `on`
+
+| Form | Fires on |
+|---|---|
+| `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `server/restart` | The server's start, with `down_since` |
+| An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
+| `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
+| `clock:every 180s` (`s`, `m`, `h`, `d`) | Repeatedly |
+| `clock:cron 0 20 * * SAT Europe/Warsaw` | A 5-field cron schedule; the zone defaults to the server's |
+| `tick:<n>` | Every n ticks |
+
+A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
+to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
+`at` and `skip` otherwise.
+
+### `when`
+
+Conditions on the event's fields, all of which must hold (up to 16): `{"path": value}` or
+`{"path": {"ne" | "lt" | "gt" | "in" | "contains" | "exists": x}}`. Paths are dotted (`source.name`, `pos.1`). On a
+person's line the fields also include `from` and `text`. Read a few events of the stream with `events` first to see
+their fields.
+
+### `then`
+
+1 to 8 actions, run in order:
+
+| Action | What it does |
+|---|---|
+| `"cancel"` | The loader event does not happen (event rules only; below the owner, only where the creator may build) |
+| `{"command": "…"}` | Runs a command as the creator |
+| `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
+| `{"say": [deliveries]}` | Deliveries as in the `say` method |
+| `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event |
+| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file as the creator (never the owner's tables, the manual or people's grants) |
+
+`{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
+commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as
+a last `{"script"}` action.
+
+### Other keys
+
+| Key | Default | Meaning |
+|---|---|---|
+| `name` | none | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
+| `every` | 0 | At most once per this many ticks |
+| `limit` | 0 (none) | Remove the rule after this many fires |
+| `priority` | 0 | Higher runs first; among claiming rules the highest wins |
+| `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
+| `budget_ms` | 5 | Average time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |
+| `persist` | `true` | Keep the rule across restarts |
+| `ttl_hours` | none for the owner | Lifetime; below the owner at most 7 days, and that by default |
+
+The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
+`policy.toml`. Every rule joins the creator's current scope, so `scope stop` removes it.
+
+### A rule's script
+
+A rule's script runs on the server thread, inside its per-fire budget. Its variables:
+
+| Name | What it is |
+|---|---|
+| `event` | The event: a loader event object, or a stream event's fields as a map |
+| `rule` | The rule's id |
+| `state` | A map shared by all rules until the server stops (lasting state belongs in files) |
+| `server` | The `MinecraftServer` |
+| `gm.command('…')`, `gm.commandAs(entity, '…')` | Commands at the Overworld spawn, or as an entity |
+| `gm.emit(data)` | An `emit` event on `game/emit` |
+| `gm.fields(object)` | An object's properties as the streams show them |
+| `gm.player(name)`, `gm.level('minecraft:the_nether')` | An online player, a dimension; null if absent |
+| `gm.bot(name)`, `gm.bots()` | Bots; `bot.act(steps[, replace])` runs a step program, `bot.send(packet)` sends a packet |
+| `gm.ship(name)`, `gm.ships()` | Ships, with a ship mod installed |
+
+Its return value is ignored.
+
+```json
+{"method": "rule.add", "params": {"name": "count-ticks", "on": "tick:20", "script": "state.n = (state.n ?: 0) + 1"}}
+```
+
+### When a rule turns itself off
+
+A rule turns off (a `rule.off` event on `system`, with the reason) when:
+
+- its average time per tick over the last 20 ticks is above `budget_ms`;
+- one run takes over 20 × `budget_ms` (at least 50 ms);
+- it fails 10 times in a row;
+- it writes over 200 events in a second;
+- its event fires off the server thread.
+
+Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
+again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when
+the right comes back. The owner's rule files without a script only say `rule.slow` past their budget and stay on.
+
+### Rule files
+
+Rules can also be files: `data/<namespace>/almighty/rules/<name>.json` in a mod or datapack, and
+`config/almighty/rules/<name>.json` on the server. A file is one rule object (the same keys as `rule.add`) or
+`{"rules": [...]}`; a rule without a name takes the file's. A later file of the same name replaces an earlier one,
+the server's folder last. They are the owner's rules: no lifetime, never saved with the world, read again when the
+files change. The mod ships one, the default route of people's lines to their companion mind:
+
+```json
+{"name": "default-route", "on": "player/{p}", "claim": true, "priority": -1000,
+ "then": [{"deliver": "mind/companion-{p}"}]}
+```
+
+`config/almighty/rules/default-route.json` with `{"rules": []}` turns it off.
+
+## See also
+
+- [Methods](methods.md)
+- [Tools: script](../reference/tools.md#script) and [rule](../reference/tools.md#rule)
+- [For mod and datapack authors](mod-authors.md)
+- [Permission nodes](../reference/permission-nodes.md)
+- [Rules made for players](../admin/limits.md#rules-made-for-players)

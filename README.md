@@ -18,7 +18,7 @@ Minecraft 1.21.1 (NeoForge), 26.1.2 and 26.3 (NeoForge and Fabric). Server-side.
 <p align="center">
 <a href="https://github.com/zentixua/almighty/releases">Download</a> ·
 <a href="docs/README.md">Documentation</a> ·
-<a href="docs/guide/getting-started.md">Quick start</a> ·
+<a href="docs/start/quick-start.md">Quick start</a> · <a href="docs/players/README.md">For players</a> ·
 <a href="docs/connect/README.md">Connect your agent</a> ·
 <a href="docs/releases/">Release notes</a> ·
 <a href="README.ru.md">Русский</a>
@@ -45,16 +45,16 @@ where, and every block it changes is recorded and can be put back.
 
 ## Features
 
-- **[Game master mode](docs/guide/game-master.md):** players talk with `/gm` or its name; it answers in chat.
-- **[A mind for each player](docs/guide/many-players.md):** with the GM host, each player and game is answered apart.
+- **[Game master mode](docs/features/game-master.md):** players talk with `/gm` or its name; it answers in chat.
+- **[A mind for each player](docs/features/games.md):** with the GM host, each player and game is answered apart.
 - **[Permissions](docs/admin/permissions.md):** one rights table, presets, roles, zones, quotas, claims, LuckPerms.
-- **[Building with undo](docs/admin/audit-and-undo.md):** millions of blocks, all journaled.
-- **[Maps and views](docs/reference/tools.md#view):** maps, side views and a bot's eyes of any place.
-- **[Bot players](docs/reference/tools.md#bot):** marked `[bot]`; they walk, mine, build, ride and fly.
-- **[Scripts and rules](docs/reference/tools.md#rule):** Groovy on any game or mod event, off when over budget.
+- **[Building with undo](docs/features/building.md):** millions of blocks, all journaled.
+- **[Maps and views](docs/features/views.md):** maps, side views and a bot's eyes of any place.
+- **[Bot players](docs/features/bots.md):** marked `[bot]`; they walk, mine, build, ride and fly.
+- **[Scripts and rules](docs/features/scripts-and-rules.md):** Groovy on any game or mod event, off when over budget.
 - **[Any modpack](docs/develop/mod-authors.md):** it reads the server's mods, blocks, items, recipes and notes.
 - **[Voice](docs/features/voice.md):** players with the client part talk instead of typing.
-- **[Other mods](docs/guide/getting-started.md#optional-mods):** LuckPerms, claim mods, Immersive Aircraft, Sable.
+- **[Other mods](docs/features/compatibility.md):** LuckPerms, claim mods, Immersive Aircraft, Sable.
 
 ## Quick start
 
@@ -63,7 +63,7 @@ where, and every block it changes is recorded and can be put back.
 3. The app opens a sign-in page with a code; type `/almighty approve <code>` in the game as a verified level-4
    operator. On a new server this makes you its owner and the app your own.
 
-Then ask it "show me a map of spawn". Walkthrough: [Getting started](docs/guide/getting-started.md).
+Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quick-start.md).
 
 ## Requirements
 
@@ -83,8 +83,8 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
 
 | I want to… | Read |
 |---|---|
-| Know what players can do on a server that has Almighty | [Commands for every player](docs/reference/commands.md#for-every-player) |
-| Install it and connect my first agent | [Getting started](docs/guide/getting-started.md) |
+| Play on a server that has Almighty | [For players](docs/players/README.md) |
+| Install it and connect my first agent | [Quick start](docs/start/quick-start.md) |
 | Connect a particular app | [Connect your agent](docs/connect/README.md) |
 | Decide who may make the agent do what | [Permissions and policy](docs/admin/permissions.md) |
 | Know what can go wrong and what protects the server | [Safety and security](docs/admin/safety.md) |
@@ -98,13 +98,13 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
   model on your own computer); its usage and terms are yours.
 - **What the agent reads goes to its model provider.** The agent can read the world, player names, UUIDs, positions
   and inventories, public chat, commands players type, and `/gm` messages; private messages between players never
-  reach it. The server tells each joining player that an AI game master reads the public chat and acts on messages
-  addressed to it.
+  reach it. The server tells each player on their first join that an AI game master reads the public chat and what
+  it answers ([Privacy](docs/admin/privacy.md)).
 - **Bots are marked** `[bot]` unless you lift the `almighty.bots.disguise` right (yours alone by default); then
   joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
-- **Almighty itself contacts nothing on the internet**, except an app's public sign-in description during sign-in
-  and a skin lookup through Mojang when the agent asks for a bot with a player's skin; with voice on, players' clients
-  stream speech to ElevenLabs on your key. No telemetry ([details](docs/admin/safety.md#what-the-ai-is)).
+- **Almighty itself contacts nothing on the internet** but an app's public sign-in description, a Mojang skin lookup
+  for a bot with a player's skin and, with voice on, ElevenLabs (a one-time token on your key; players' clients
+  stream speech there). No telemetry ([privacy](docs/admin/privacy.md)).
 
 ## Help
 

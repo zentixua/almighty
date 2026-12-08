@@ -1,0 +1,77 @@
+# Bots
+
+English · [Русский](../ru/features/bots.md)
+
+The game master can bring its own player bots onto the server: a guide, a fighter, a crowd, a pilot. A bot is a server
+player without a client, so the game and other mods treat it as an ordinary player.
+
+## What it can do
+
+A bot joins like a player and acts only through what a player's client has: keys, mouse, hotbar, inventory and menus,
+signs, chat and commands with its own permissions. With that it walks and sprints to a place, jumps, mines and fights,
+places and uses blocks and items, opens chests and other menus, writes signs, drops items, and respawns after death (by
+default). Mods see a player, so their events, advancements and permissions work for it as for anyone. A mod's own keys
+and buttons that send the mod's packets work too.
+
+The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
+vehicle, the open menu, and the chat, whispers and titles it received.
+
+### Vehicles
+
+A bot gets in with "use" and out with "sneak", and drives with the keys a player uses: horses, donkeys, mules, camels,
+pigs and striders, boats and rafts. A mod's vehicle that reads its rider's keys works once a datapack adds it to the
+entity type tag `almighty:driven_by_rider`. With [Immersive Aircraft](compatibility.md) installed, bots also fly its
+aircraft with a pilot's controls.
+
+### What players see
+
+- A bot is in the player list like anyone, and its name in the tab list and chat starts with a grey `[bot]` (the
+  `bots.marker` setting).
+- A bot that looks like a player (no marker, or the name or skin of a player the server knows) needs the
+  `almighty.bots.disguise` right, which only the owner holds by default. While you let anyone below you have it, joining
+  players are told.
+- A bot always has its own UUID. A player who joins with a bot's name takes that name over.
+- What a bot mines, builds or takes out of a chest is a player's work: no undo puts it back. Below the owner, a bot
+  hitting another player, lighting explosives, setting fire or pouring a fluid waits for the owner's yes first.
+
+## Who may use it
+
+| Node | Default role | Allows |
+|---|---|---|
+| [`almighty.bots`](../reference/permission-nodes.md) | member | Bots in survival or adventure |
+| [`almighty.bots.admin`](../reference/permission-nodes.md) | admin | Bots in creative or spectator, a mod's packets, skins, a bot without the marker |
+| [`almighty.bots.disguise`](../reference/permission-nodes.md) | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows |
+
+To let others disguise bots, lower the row in your own `config/almighty/rights/` file, for example `{"defaults":
+{"bots.disguise": "admin"}}` ([Permission nodes](../reference/permission-nodes.md)).
+
+## How to use it
+
+- "Spawn a bot called Guide at spawn and have it walk new players to the village."
+- "Have a bot fly the plane around the island."
+- "Remove the bots."
+
+[`/gm stop`](../reference/commands.md#gm-stop) stops the bots the game master runs for you. [`/almighty
+pause`](../reference/commands.md#almighty-pause) stops every agent's bots, or one agent's, until `/almighty resume`;
+[`/almighty stop`](../reference/commands.md#almighty-stop) removes them.
+
+## Settings
+
+In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#configalmighty-commontoml)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `bots.max` | `8` | Most bots on the server at once (0 to 100) |
+| `bots.marker` | `"[bot]"` | The marker before a bot's name in the tab list and chat; empty means `[bot]` |
+
+## Limits
+
+- `bots.max` bots at once (8). A bot costs the server as much as a player.
+- `bot_minutes` in `[quotas]` of `policy.toml` (240): minutes per hour the bots an agent spawned below the owner may be
+  online; then a running bot is removed and new ones are refused ([Quotas](../admin/limits.md#quotas)).
+- A bot's name is 3 to 16 Latin letters, digits or `_`, and cannot be the name of a player who is online.
+- A bot sent to a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
+  the chunks around it are ready.
+
+See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
+nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

@@ -7,9 +7,8 @@ work](permissions.md).
 
 ## Approve another app
 
-The first app you approve on a new server gets your rights ([Getting
-started](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). Later approvals give an app less unless
-you say otherwise:
+The first app you approve on a new server gets your rights ([Quick
+start](../start/quick-start.md#4-approve-the-sign-in)). Later approvals give an app less unless you say otherwise:
 
 | You type | The app gets |
 |---|---|
@@ -44,8 +43,11 @@ restrict someone, use [LuckPerms](luckperms.md).
 
 ## Changing the policy by asking
 
+What else the game master sets up by conversation (profiles, house norms, style):
+[Setting the server up by asking](../features/server-setup.md).
+
 The game master can read and edit `policy.toml` and, for owners only, scripts in `config/almighty/scripts/` (notes for
-every agent are files under `notes/`, [Game master mode](../guide/game-master.md#memory)):
+every agent are files under `notes/`, [Memory, notes and files](../features/memory.md)):
 
 - **Your request** (you are an owner and ask in game with `/gm`) applies at once.
 - **The agent's own proposal** applies at once only if it restricts. Anything that grants more (a more open preset, a

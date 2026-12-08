@@ -1,0 +1,129 @@
+# Methods
+
+Every method the bridge serves on `/rpc`, with its parameters, what it returns, the MCP tool that reaches it and the
+permission node it needs. How to call them: [Bridge API](bridge-api.md). Agents see the same methods through 15 tools,
+described in full in [Tools](../reference/tools.md); where a method has a tool, that page explains each parameter.
+
+Notation: `?` marks an optional parameter; `a | b` means one of them. Positions are `[x, y, z]`, map corners `[x, z]`.
+The tools name box corners `start` and `end`; the methods name them `from` and `to`. Every method that reads or
+changes a place accepts `dimension` (`minecraft:overworld` by default). Every call may carry `for` and `summary`
+([Bridge API](bridge-api.md#rpc)).
+
+The **Node** column names the permission node `almighty.<node>` the call needs ([Permission
+nodes](../reference/permission-nodes.md)); the rights table decides the rest (zones, quotas, effect kinds).
+
+## Waiting for long work
+
+Methods that start a job (`build`, `undo`, `map`, `look`, `see`, `script`, `bot.act`, `area.prepare`) take `wait`:
+seconds to wait for the result (default 30, at most 50; `area.prepare` default 0). If the job has not finished, the
+answer is the job's description; follow it with `job {id, wait}`. A view's picture comes back once, as `png_base64`.
+
+## The world
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `status` | `detail?` (true, or a list of sections) | Players online, tick rate and lag, your jobs, who you are and whose rights you carry; more with `detail` | `status` | `observe.world` |
+| `players` | none | Every player online | /rpc only | `observe.players` |
+| `player` | `name` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
+| `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
+| `blocks` | `from`, `to`, `properties?` (true) | A box as text in the layer format `build` takes | `view {kind: "blocks"}` | `observe.world` |
+| `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
+| `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
+| `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
+| `ships` | `name?`, `center` + `radius?` | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
+
+## Acting
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
+| `function` | `lines`, `args?` (macro values), `pos?`, `override?` | As `command`, per line | `command {lines}` | `command` |
+| `build` | `ops`, `override?`, `wait?` | The build job | `build {ops}` | `build` |
+| `undo` | `job` \| `change` (a change id, or `"latest"` with `for`), `wait?` | The revert (its job, or what was reverted) | `build {undo}`, `build {undo_change}` | `build` |
+| `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
+| `script` | `code` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
+| `pack` | `action`: `add` (`name`, `files` \| `zip_base64`, `players?`, `required?`, `prompt?`), `remove` (`name`), `list` | The packs | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |
+
+`override` is for the owner's own work only: write in a box another request holds. Scripts:
+[Scripts and rules](scripts.md).
+
+## Jobs and areas
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `jobs` | `detail?` | Running jobs and the latest finished ones | `job` | `observe.world` |
+| `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept) | `job {id}` | `observe.world` |
+| `cancel` | `id` | The stopped job; what is done stays | `job {id, cancel: true}` | `build` |
+| `area.prepare` | `from`, `to` (`[x, z]`), `ttl_seconds?` (300, up to 3600), `wait?` (0) | The area and its state | `area {action: "prepare"}` | `area` |
+| `area.release` | `id` | `released` | `area {action: "release"}` | `area` |
+| `areas` | none | Prepared areas | `area {action: "list"}` | `observe.world` |
+
+## Bots
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `bots` | none | Every bot | `bot {action: "list"}` | `observe.world` |
+| `bot` | `name`, `after?` | One bot's state and the mail after that number | `bot {action: "state"}` | `observe.world` |
+| `bot.spawn` | `name`, `pos?`, `yaw?`, `pitch?`, `gamemode?`, `skin?`, `marker?`, `auto_respawn?` | The bot | `bot {action: "spawn"}` | `bots` (`bots.admin` for creative, spectator, a skin or no marker) |
+| `bot.remove` | `name` | `removed` | `bot {action: "remove"}` | `bots` |
+| `bot.act` | `name`, `actions`, `replace?`, `wait?` | The program's result, or its job | `bot {action: "act"}` | `bots` (`bots.admin` with a `payload` step) |
+
+How bots move and see: [Tools: bot](../reference/tools.md#bot).
+
+## Events and rules
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?`, `wait?` (0, up to 60), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read | `events` | `knowledge` |
+| `rule.add` | `on`, `when?`, `then?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule | `rule {action: "add"}` | `rules` (`engine` with a script) |
+| `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
+| `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
+| `event.types` | `query`, `limit?` (50, up to 500) | Loader event names for `on` | `rule {action: "types"}` | `knowledge` |
+
+Rules in full: [Scripts and rules](scripts.md#rules).
+
+## Files and rights
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `file` | `action`: `read`, `write`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?` | The file, listing or result | `file` | `knowledge`; `files.write` to write, undo or purge; `policy` for the owner's tables |
+| `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
+| `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
+
+## Scopes and minds
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `scopes` | `name?` | Your scopes and what runs in them | `scope {action: "list"}` | `knowledge` |
+| `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` |
+| `scope.use` | `name` | The scope your calls now act in | `scope {action: "use"}` | `knowledge` |
+| `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` |
+| `scope.undo` | `name`, `select?` | What was reverted | `scope {action: "undo"}` | `build` |
+| `minds` | none | Minds you opened (every mind with `undo.any`) | `mind {action: "list"}` | `knowledge` |
+| `mind.open` | `name`, `brief`, `model?`, `effort?`, `drop?`, `budget_usd?`, `ttl_hours?`, `delivery?`, `batch_s?` | The mind | `mind {action: "open"}` | `minds` |
+| `mind.set` | `name`, and any of `mind.open`'s | The mind | `mind {action: "set"}` | `minds` |
+| `mind.close` | `name` | `closed` and what stopped with it | `mind {action: "close"}` | `minds` |
+
+Minds need the [GM host](../install/gm-host.md). The `host.*` methods (`host.poll`, `host.minds`, `host.session`,
+`host.ack`, `host.report`, `host.stopped`, `host.limit`) serve only the GM host's own agent
+([the host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
+
+## The owner's view
+
+| Method | Parameters | Returns | Tool | Node |
+|---|---|---|---|---|
+| `changes` | `limit?` (20, up to 200), `mine?` | Journal changes, newest first; `mine`: those made for this call's player, or the agent's own | /rpc only | `observe.world` |
+| `audit` | `limit?` (50, up to 1000), `agent?`, `method?` | Audit log entries | /rpc only | `audit` |
+| `pending` | `id`, `wait?` (0) | A call waiting for a person's answer: its state, and its result once decided | /rpc only | `observe.world` |
+
+A call that a person must approve first answers with a pending `id`; `pending {id, wait}` follows it.
+
+A script reaches the /rpc-only methods too: `gm.call('changes')` ([Scripts and rules](scripts.md#a-scripts-api)).
+
+## See also
+
+- [Bridge API](bridge-api.md)
+- [Tools](../reference/tools.md)
+- [Command line](cli.md)
+- [Permission nodes](../reference/permission-nodes.md)
+- [Errors and refusals](../reference/errors.md)

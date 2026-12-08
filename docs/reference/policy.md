@@ -32,7 +32,7 @@ One table per agent. [Agents: ceiling and floor](../admin/permissions.md#agents-
 | `[agents.<name>.grant]` | none | Rights given through this agent only, per role, such as `member = ["self.creative"]`. |
 | `[agents.<name>.deny_in]` | none | Rights refused through it in a zone, such as `spawn = ["blocks"]`. |
 | `[agents.<name>.minds.<mind>]` | none | Rights through one mind only: `until`, and `grant`, `deny`, `deny_in` as above. |
-| `names`, `typo_names` | the default agent: "almighty", "алмайти" | What players call it in public chat; `typo_names` are also heard with one typo. |
+| `names`, `typo_names` | the default agent: "almighty", "алмайти"; typo names: "almighty" | What players call it in public chat; `typo_names` are also heard with one typo. |
 | `display_name` | `"Almighty"` | What its lines start with: 2 to 24 letters, digits, spaces, `_`, `'` or `-`. |
 
 ## `[zones.<name>]`
@@ -63,7 +63,7 @@ Per hour, below the owner ([Quotas](../admin/limits.md#quotas)).
 
 | Key | Default | Description |
 |---|---|---|
-| `privacy_notice` | `true` | Tell each joining player, not bots, that an AI game master reads the public chat and acts on messages addressed to it. Turning it off counts as a grant when the game master proposes it. |
+| `privacy_notice` | `true` | Tell each player once, on their first join (not bots), that an AI game master reads the public chat and acts on messages addressed to it. Turning it off counts as a grant when the game master proposes it. |
 | `confirm_first` | `[]` | Effect kinds or methods the requesting player must confirm even when allowed ([Confirmations](../admin/permissions.md#confirmations)). |
 | `ask_admin` | `[]` | Effect kinds or methods that may go to an admin when the player lacks the right. Empty: such requests are refused. |
 
@@ -99,9 +99,9 @@ world only through the game master's methods within the tick budget, a `gm.sync`
 past 1 s, a script that does not stop within 8.5 s of being told is given up (its thread keeps a slot until it ends),
 the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or `clone` call
 reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its time budget,
-10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny
-list (`forceload add`, far coordinates) holds for every agent; `stop` only goes through the countdown and stays yours
-unless you lift it.
+10 errors in a row or 200 script emits in 20 ticks (a second at full speed), a player has at most 3 questions waiting
+(1000 in all), and the deny list (`forceload add`, far coordinates) holds for every agent; `stop` only goes through the
+countdown and stays yours unless you lift it.
 
 ## Other files beside it
 

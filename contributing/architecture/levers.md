@@ -64,7 +64,7 @@ The levers that act on the server as a whole.
   Hosting (`PackHost`, `contributing/design/resource-pack-hosting.md`): on a dedicated server the game port also answers
   `GET|HEAD /pack/<sha1>.zip` (a sniffer first in each accepted connection, added to the listening channels' pipelines
   after start, no mixin; other HTTP paths are handed on unchanged for another mod's host; a request head of 8 KB within
-  10 s, 30 s without write progress closes a download, 4 downloads per address and 64 in all, else 503); a push names
+  10 s, 30 s without write progress closes a download, 32 downloads per address and 1024 in all, else 503); a push names
   the host and port from the player's own handshake, or `[packs] public_url` (proxies, Minecraft-only tunnels, a CDN);
   `[packs] host = false` leaves the game port alone. Without either the push is skipped (`unreachable`). Tests:
   `PackHostTest`, GameTest `GmPacksGameTests`. Bedrock (Geyser) packs are the owner's `.mcpack`, not covered.

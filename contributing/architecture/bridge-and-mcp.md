@@ -54,7 +54,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
 `area.release {id}`, `areas`, `events {streams?, after?, wait? ≤60, limit? ≤1000}`,
 `script {code | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
-`rule.add {event, script? | when?+then?, name?, every?, limit?, priority?, canceled?, budget_ms?, persist?, ttl_hours?}`, `rule.remove {id | name}`,
+`rule.add {on, script? | when?+then?, name?, every?, limit?, priority?, budget_ms?, persist?, ttl_hours?, claim?, missed?, file?}`, `rule.remove {id | name}`,
 `rules {query?, detail?}`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
@@ -65,7 +65,8 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
-`mind.close {name}`, `minds`, and the host protocol for the host agent only ([minds](minds.md)): `host.poll {after?, wait? ≤55}`,
+`mind.close {name}`, `minds`, `scope.open`, `scope.use`, `scope.pause`, `scope.resume`, `scope.stop`, `scope.undo`
+([scopes](scopes.md)), and the host protocol for the host agent only ([minds](minds.md)): `host.poll {after?, wait? ≤55}`,
 `host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery, reply?}`, `host.report {mind, tasks?, spend_usd?}`,
 `host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed), mind?, detail?}`,
 `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
@@ -81,7 +82,8 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
-JSON text); `changes`, `undo {change}`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI). A
+JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` is also the
+`build` tool's `undo_change`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
 effects only, as S6 (a read passes a given `for` through). Before adding something, consider a script or rule;

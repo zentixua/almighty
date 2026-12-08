@@ -9,8 +9,8 @@ it was approved on 08.12.2026 (docs-as-code, readable on GitHub now, buildable i
   store sources and the brand kit in `publish/`.
 - English pages are at `docs/<path>.md`, their Russian twins at `docs/ru/<path>.md`: same file names, same folders.
   The root keeps `README.md` and `README.ru.md`.
-- English only: developer pages (`docs/develop/`), the generated agent tool list (`docs/reference/tools.md`) and,
-  until it is split, `docs/developers.md`. They have no Russian page; Russian pages link them with "(на английском)".
+- English only: developer pages (`docs/develop/`) and the generated agent tool list (`docs/reference/tools.md`).
+  They have no Russian page; Russian pages link them with "(на английском)".
 - Every folder's index is its `README.md`, with a table "Page | What it is for" in reading order. `docs/README.md`
   lists the sections.
 - Section order (docs home and the future site's sidebar): Getting started (`start/`) · Installation (`install/`) ·
@@ -85,6 +85,7 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
 | profile | профиль |
 | companion (mind) | компаньон |
 | bot | бот |
+| note (a text in `notes/`) | памятка (release notes: заметки к выпуску) |
 | script, rule | скрипт, правило |
 | journal, audit log | журнал, журнал аудита |
 

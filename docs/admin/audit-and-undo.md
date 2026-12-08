@@ -34,7 +34,7 @@ See what the game master did and for whom, undo it, and stop it at once.
   undo removes) it drops as usual, so nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
-  "Undoing change 2. Blocks changed since then stay as they are."; a second click says the change is already undone.
+  "Undoing it. Blocks changed since then stay as they are."; a second click says the change is already undone.
 - **Audit log.** Every call with an effect and every refusal is a line in `logs/almighty/audit-<date>.jsonl` (kept
   30 days, `audit.days`); `/almighty log [agent | player] [count]` shows the latest, of one
   agent or made for one player, at the server's local time (`timezone` in `policy.toml`).

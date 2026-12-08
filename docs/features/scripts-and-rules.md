@@ -1,0 +1,122 @@
+# Scripts and rules
+
+English · [Русский](../ru/features/scripts-and-rules.md)
+
+Rules make the server itself react to what happens, in the tick, while the game master is busy or gone. Scripts are
+Groovy programs the game master writes for work one call cannot express. Both stay within budgets and turn themselves
+off when they misbehave.
+
+## What it can do
+
+### Rules
+
+A rule waits for something and then acts, with no model involved:
+
+- **When:** a line a player sends to the game master, a chat message, a game or mod event (a death, a login, a block
+  broken), a file changing, a time (once, every few minutes, or a cron schedule in a time zone), or every few ticks.
+  Times the server was down are caught up after a restart as the rule says.
+- **If:** conditions on the event's fields, such as the player's name or a position.
+- **Then:** up to 8 actions in order: cancel the event (it does not happen), run a command, run a script, say something
+  to players, wake one of the game master's minds with the event, or write a file.
+
+A rule acts with the rights of whoever it was made for, checked again at every event. A rule made below the owner lives
+at most 7 days, and pauses while its creator lacks a right it needs. A rule is kept across restarts unless it says
+otherwise, and the blocks its commands change are one undoable change.
+
+When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
+(made by \<player>)." [`/almighty whoami`](../reference/commands.md#almighty-whoami) lists the rules that can stop
+things where you are.
+
+The owner can also ship rules as files: `config/almighty/rules/*.json`, or `data/<namespace>/almighty/rules/*.json` in a
+datapack. The default route, which carries each player's lines to their own companion mind, is such a file; a file of
+the same name replaces it.
+
+### Scripts
+
+A script runs on its own thread, never the server's, so the world keeps ticking however long it runs. It reaches the
+world only through the game master's own tools, each call checked against the same rights, run within the tick budget
+and recorded for undo; everything one script did is one change. Only the owner's code may touch the game's objects
+directly (a `gm.sync` block), on the server thread for at most 50 ms by default and never past 1 second, and what such a
+block changes is not recorded.
+
+A script runs until it ends, is cancelled, its time limit passes or its game is stopped. One that does not stop within
+8.5 seconds of being told is given up and keeps its thread until it returns.
+
+Owner-approved scripts are files in `config/almighty/scripts/<name>.groovy`. Once you approve one with [`/almighty
+script approve <name>`](../reference/commands.md#almighty-script), anyone with `almighty.scripts.run` may have the game
+master run it by name, until the file changes. It runs as your code, with your rights.
+
+### Automatic switch-off
+
+A rule turns itself off, stays in the list as off, and the game master hears why, when it:
+
+- takes longer on average than its time budget per tick over 20 ticks (5 ms by default, at most 2.5 ms for a rule made
+  below the owner);
+- has a script run stopped for taking over 20 times its budget (at least 50 ms), except on its very first run;
+- fails 10 times in a row;
+- emits more than 200 events from its script in 20 ticks.
+
+The bots it was driving stop at once, so no key stays held. The owner's own rule files without a script stay on past the
+time budget and only report that they are slow.
+
+## Who may use it
+
+| Node | Default role | Allows |
+|---|---|---|
+| [`almighty.rules`](../reference/permission-nodes.md) | builder | Rules without scripts |
+| [`almighty.scripts.run`](../reference/permission-nodes.md) | builder | Run scripts the owner approved |
+| [`almighty.engine`](../reference/permission-nodes.md) | owner | Scripts and rules with scripts: code in the server's Java process |
+| [`almighty.rules.everywhere`](../reference/permission-nodes.md) | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
+| [`almighty.file.scripts`](../reference/permission-nodes.md) | owner | Read and write the script files through the game master |
+| [`almighty.undo.any`](../reference/permission-nodes.md) | admin | Remove or replace rules made for others |
+
+A rule that passes an event's places or players on needs `almighty.observe.players` as well ([Rules made for
+players](../admin/limits.md#rules-made-for-players)).
+
+## How to use it
+
+- "When someone joins for the first time, give them a map and say hello."
+- "Every Saturday at 20:00 Warsaw time, announce the build contest."
+- "Stop anyone from breaking blocks at spawn."
+- "Count how many diamonds each player has and tell me."
+
+To stop them:
+
+- [`/almighty pause`](../reference/commands.md#almighty-pause) with an agent's name stops every rule that agent made;
+  without a name it stops every rule with a script and every rule made below the owner. A paused agent's scripts wait
+  before their next call. `/almighty resume` lifts it.
+- [`/almighty stop`](../reference/commands.md#almighty-stop) removes the rules and ends the scripts.
+- [`/gm stop`](../reference/commands.md#gm-stop) ends the rules and scripts the game master runs for you.
+- `scripts.enabled = false` refuses new scripts and new rules with a script; rules with a script saved with the world
+  then do not load at the next start, and stay in the file.
+
+## Settings
+
+In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#configalmighty-commontoml)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `scripts.enabled` | `true` | Groovy scripts and rules with a script |
+| `scripts.threads` | `2` | How many scripts run at once (1 to 16); more wait for a free thread |
+
+In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/policy.md#defaults)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when made below the owner |
+| `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
+| `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
+| `max_rules` | `100` | Rules on the server at once |
+| `lag_pauses_rules` | `true` | While the server lags, rules made below the owner pause and the bots they drive stop |
+
+## Limits
+
+- Rules on the server: `max_rules` (100).
+- Scripts running at once: `scripts.threads` (2); below the owner, `live_scripts` per player in the world's profile (1
+  in every shipped profile).
+- A script's or rule script's text: at most 64 KB.
+- A `gm.sync` block: 50 ms by default, at most 1 second.
+- A rule's actions: 1 to 8.
+
+See also: [Zones, quotas and limits](../admin/limits.md#rules-made-for-players) · [Audit, undo and the stop
+button](../admin/audit-and-undo.md) · [Performance](../admin/performance.md) · [Tools](../reference/tools.md#rule)

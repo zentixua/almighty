@@ -58,11 +58,38 @@ another agent. Tickets end with a server restart.
 
 **What to do:** ask the player to repeat their request.
 
+### 403 `for`
+
+**Meaning:** a mind's call names in `for` someone whose words this turn does not carry. The message lists the people it
+may act for.
+
+**What to do:** act for one of them; anyone else asks the game master themself, or an owner grants the right.
+
+### 403 `owner_only`
+
+**Meaning:** a script below the owner uses `gm.sync`, which touches game objects directly.
+
+**What to do:** reach the world through `gm.call` and `gm.command`, or have an owner approve the script
+(`/almighty script approve <name>`) and run it by name.
+
 ### 404 `not_found`
 
 **Meaning:** what the call names does not exist, or the caller may not read it (the two answer alike).
 
 **What to do:** check the name.
+
+### 405 `method_not_allowed`
+
+**Meaning:** a request to `/rpc` that is not `POST`.
+
+**What to do:** send `POST /rpc` with a JSON body ([Bridge API](../develop/bridge-api.md)).
+
+### 409 `conflict`
+
+**Meaning:** the call cannot run in the state things are in: the player it acts for is offline, or its idempotency
+`key` was already used for a different call.
+
+**What to do:** wait for the player to come back, or use a new `key` for a new call.
 
 ### 409 `stopped`
 
@@ -114,15 +141,20 @@ message names the number and when it frees.
 
 ## Messages players see
 
-### "The game master is away right now; your message is kept."
+### "Almighty is away right now; it will read your message when it is back."
 
 The agent has not read the message within `feed.away_seconds`: neither the GM host nor your own app is running. The
 message waits for it.
 
-### "The game master is paused by the server owner; your message is kept."
+### "Almighty is paused by the server owner; it will read your message when it is back."
 
 The agent is paused: `/almighty resume [agent]`.
 
-### "The game master here takes requests only from players trusted with what it can do."
+### "Almighty takes requests here only from trusted players. An admin can give you access."
 
 The player is below the agent's floor ([Who an agent hears](../admin/permissions.md#who-an-agent-hears)).
+
+### "You have sent Almighty a lot of messages this hour; you can write again in N min."
+
+The player used up `feed.gm_messages` (120 an hour by default; owners have no limit). The message does not reach the
+agent.

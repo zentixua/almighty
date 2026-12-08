@@ -24,12 +24,11 @@ operator level, or at the level of their role if that is higher (owner 4, admin 
 never above the agent's ceiling. Unasked, the agent runs commands at the level of its floor.
 
 Owners are listed by UUID, never by name. On a server with no owner yet, the first verified level-4 operator who
-approves a sign-in in game becomes the owner ([Getting
-started](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). Add more with `/almighty owner add <player>`
-in the console or in game as an owner (the player must have joined once). `/almighty role <player> <role> [duration]`
-raises a verified player to a role for a while, for example `/almighty role Alex builder 3h`; admins may give only roles
-below their own, nobody can give owner this way, and it never lowers what the preset or operator level gives (to
-restrict someone, use LuckPerms).
+approves a sign-in in game becomes the owner ([Quick start](../start/quick-start.md#4-approve-the-sign-in)). Add more
+with `/almighty owner add <player>` in the console or in game as an owner (the player must have joined once).
+`/almighty role <player> <role> [duration]` raises a verified player to a role for a while, for example
+`/almighty role Alex builder 3h`; admins may give only roles below their own, nobody can give owner this way, and it
+never lowers what the preset or operator level gives (to restrict someone, use LuckPerms).
 
 The game master gives roles by asking too ("make Bob a builder until 23:00"; `until` is in the policy's `timezone`). An
 owner's or admin's request applies at once, for roles below the requester's own. On its own initiative the agent may
@@ -74,8 +73,8 @@ and its command level. So acting on what it reads never gives anyone more than t
 - On `friends` verified players (members and up) reach it; unverified players do not.
 - On `public` everyone reaches it.
 
-Below that, `/gm` is answered by the server: "The game master here takes requests only from players trusted with
-what it can do." Their chat lines, typed commands and whispers to its bots stay out of what that agent reads. A GM
+Below that, `/gm` is answered by the server: "Almighty takes requests here only from trusted players. An admin can
+give you access." Their chat lines, typed commands and whispers to its bots stay out of what that agent reads. A GM
 bot's own chat is always heard.
 
 ## Agents: ceiling and floor
@@ -113,7 +112,7 @@ floor = "builder"
   heard with one typo (use only names no real word is one letter away from), and `display_name = "Chaos"` (2 to 24
   letters, digits, spaces, `_`, `'` or `-`) starts its lines. Without them the default agent is called "almighty" or
   "алмайти" and signs "Almighty". Which mind takes a line is decided by rules, not by the name ([Game master
-  mode](../guide/game-master.md#minds-and-where-a-line-goes)). All game masters share the same files.
+  mode](../features/game-master.md#where-a-line-goes)). All game masters share the same files.
 
 ### Your own app
 

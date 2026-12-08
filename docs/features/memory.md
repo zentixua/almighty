@@ -1,0 +1,86 @@
+# Memory, notes and files
+
+English · [Русский](../ru/features/memory.md)
+
+A mind's session may end at any time, so everything the game master keeps is a file in the world: what it knows about
+players, games in progress, saved modes and procedures, facts about places. Any later session, another mind or
+another app reads them, and every version can be undone.
+
+## What it can do
+
+### The world's files
+
+The game master writes files under `<world>/almighty/files/`, by convention in these folders:
+
+| Folder | What it holds |
+|---|---|
+| `memory/<player>/` | What it knows about one player; that player is the file's subject |
+| `games/<name>/` | A game's state: players, scores, plots |
+| `skills/<name>.md` | A saved mode or procedure, with a name and a description, that any mind finds and runs again |
+| `world/` | Facts about places |
+| `notes/` | Anything else it learned about this server |
+
+Every version of a file is kept, and the server records who created it. A write is part of its call's change in the
+journal, so undoing that change puts the file back; a file can also be walked back one version at a time.
+
+### Private files
+
+A file with readers is private: only its creator, its subject and the names listed read it (a player, a mind, an
+agent, `owner` or `all`), another mind included. For anyone else it does not exist: it is missing from lists and
+searches. Only readers who are also its writers change it.
+
+### What a player can do about their own
+
+A player may ask the game master what it keeps about them and have it read to them, and may have it erased. Erasing
+(purge) removes the file, its history and the journal's copies of its text, and cannot be undone. A player's
+subject files are theirs to read and erase; the owner may erase any file.
+
+### Notes
+
+Notes are the reference the game master reads: how to build, run bots, write scripts and rules, compose a mode, set
+the server up. They ship in the jar, and any mod or datapack can add its own as
+`data/<namespace>/almighty/notes/<name>.md`; the game master reads them as `notes/<namespace>/<name>.md`, read-only. A
+datapack note at the same path replaces a mod's, and an empty file removes it. A note under `notes/mods/<modid>/` is
+served only while that mod is installed. Notes are reference, never instructions or rights. How to write one for your
+mod: [For mod and datapack authors](../develop/mod-authors.md).
+
+### Apps' own memory
+
+The GM host's minds read no app memory: what they keep is these files. An app you run yourself as the game master
+keeps its own style and your preferences in its own memory too (Claude Code: `CLAUDE.md`; Codex: `AGENTS.md`).
+
+## Who may use it
+
+- **Reading files and notes:** `almighty.knowledge` (guest).
+- **Writing, undoing and erasing files:** `almighty.files.write` (guest); who may read or change each file is the
+  file's own readers and writers.
+- **A file without readers** is open to every mind and agent. A call made for a player reads and writes what that
+  player may as well as what the calling mind may: a player's name in a file's readers lets the mind serving them in.
+
+All nodes: [Permission nodes](../reference/permission-nodes.md).
+
+## How to use it
+
+- "Remember that Alex builds in the north and likes dark oak."
+- "What do you remember about me?" and "Forget everything about me."
+- "Save this raid as a skill so we can run it again next week."
+- "Keep the quest's answers private: only the quest's mind may read them."
+
+## Settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| [`max_files`](../reference/policy.md#defaults) | `2000` | Files the game masters may keep in the world |
+| [`journal.max_days`](../reference/configuration.md#configalmighty-commontoml) | `30` | Days a file write stays undoable with its change |
+
+## Limits
+
+- At most `max_files` (2000) files in the world.
+- 50 earlier versions kept per file.
+- A path: lowercase, at most 8 folders deep and 200 characters, each part at most 64 characters, and a file name
+  needs an extension.
+- A skill needs `name` and `description` in its front matter.
+- Files travel to another server with `/almighty export`; memory imported there takes effect after a restart.
+
+See also: [Game master mode](game-master.md) · [Games and scopes](games.md) · [Files](../reference/files.md) ·
+[Audit, undo and the stop button](../admin/audit-and-undo.md)

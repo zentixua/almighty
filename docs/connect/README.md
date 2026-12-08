@@ -8,11 +8,11 @@ gives the one line to run yourself. No key or token is needed: an app that reach
 told so, with the commands that connect Claude Code and Codex. Sign-in is the same everywhere: the app opens a page
 with a four-digit code, and you type `/almighty approve <code>` in the server console or, as an owner, in game. On a
 new server the first level-4 operator who approves in game becomes its owner, and that first app becomes the owner's
-own ([Getting started](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)).
+own ([Quick start](../start/quick-start.md#4-approve-the-sign-in)).
 
 An app connected here gets the same 15 tools as the game master's minds, but it is not a mind: it acts with its own
 token's rights, and players' lines reach your own app only while the GM host is not running. The minds themselves run in
-the GM host ([Many players at once](../guide/many-players.md)).
+the GM host ([Game master mode](../features/game-master.md)).
 
 `/almighty connect` in the console (or in the game, as an operator) prints the address, these lines and clickable
 links for the apps that have install links.

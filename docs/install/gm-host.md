@@ -3,9 +3,8 @@
 English · [Русский](../ru/install/gm-host.md)
 
 The GM host runs the game master's minds: one Claude Code session for each player who talks to it, and one for each
-game, so players are answered in parallel. This page installs it next to a server that already runs Almighty
-([install the mod](server.md) first). What minds are and how lines reach them: [Many players at
-once](../guide/many-players.md).
+game, so players are answered in parallel. This page installs it next to a server that already runs Almighty ([install
+the mod](server.md) first). What minds are and how lines reach them: [Game master mode](../features/game-master.md).
 
 ## Before you begin
 
@@ -63,7 +62,7 @@ Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway toke
 `claude setup-token`), then that user's `claude login`. Boxed minds need one the host can add for them:
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` in the host's environment (no box ever holds
 it). `--check` and the host's first log line say which one applies, never the secret. Which to choose: [Who
-pays](../guide/many-players.md#who-pays-api-credits-or-a-subscription).
+pays](../admin/costs.md#choose-how-to-pay-for-the-model).
 
 ## Configure and check
 
@@ -99,4 +98,4 @@ first for the out-of-memory killer, cores apart from the server.
 `/almighty minds` in the server console says `host connected`. A player's first `/gm` line opens their companion mind,
 which answers in chat. If the host says no box can be built, `/almighty minds` names the reason and the fix too.
 
-Next: [size the machine](../admin/performance.md#host-size) and [set a budget](../guide/many-players.md#budget).
+Next: [size the machine](../admin/performance.md#host-size) and [set a budget](../admin/costs.md#set-a-budget).

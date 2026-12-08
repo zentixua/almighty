@@ -47,4 +47,4 @@ node dist/src/main.js [--config host.toml] [--check]
 `CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude login`
 пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
 
-Смотрите также: [Установка хоста ведущего](../install/gm-host.md) · [Много игроков сразу](../guide/many-players.md)
+Смотрите также: [Установка хоста ведущего](../install/gm-host.md) · [Режим ведущего](../features/game-master.md)

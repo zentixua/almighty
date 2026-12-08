@@ -73,6 +73,12 @@ Task → branch → code → build and tests → PR → CI → one review round 
   in a comment, tool description or README; what cannot be tested says so beside it.
 - **One review round** by a model that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
   body. Only serious errors block (wrong behavior, crashes, a blown tick budget); the author fixes the rest.
+- **Docs and changelog in the same PR.** A change that alters what an owner, a player or an agent sees (a command, a
+  setting, a default, a message, a right, a requirement, a limit) updates the page that explains it and its reference
+  row, in English and Russian, and adds one line to `docs/releases/unreleased.md` and its Russian twin; a PR with no
+  visible change says `Changelog: none` in its body. The reviewer reads the docs diff against the code diff: a visible
+  change with no docs change, or a page that now states something false, blocks. How to write a page:
+  [contributing/docs-style.md](contributing/docs-style.md).
 - **Manual checks only where CI cannot reach** (the nested Groovy jar: the `trial-server` skill). Cover an escaped bug
   with a test or a rule, not another manual step.
 

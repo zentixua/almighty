@@ -7,7 +7,9 @@ name: docs
 on:
   push:
     branches: [main]
+  # "edited": a changed PR body ("Changelog: none", "Docs-twin: none") re-runs the check without a new commit.
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -42,10 +44,12 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7 # v25.1.0
         with:
           # The same files as the config's globs (the action's default would add every root Markdown file).
+          # CODE_OF_CONDUCT.md is left out on purpose: it is the Contributor Covenant text as published.
           globs: |
             README*.md
             CONTRIBUTING.md
             SECURITY.md
+            SUPPORT.md
             docs/**/*.md
 
       - name: Docs checker tests

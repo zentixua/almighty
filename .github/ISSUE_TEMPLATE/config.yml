@@ -1,6 +1,8 @@
-blank_issues_enabled: true
+# Every issue starts from a form (bug, feature, docs problem, question, private contact); questions use the question
+# form while the repository has no Discussions.
+blank_issues_enabled: false
 contact_links:
-  - name: Guide
+  - name: Documentation
     url: https://github.com/zentixua/almighty/blob/main/docs/README.md
     about: Installation, connecting agents, permissions, commands, settings and troubleshooting.
   - name: Security policy

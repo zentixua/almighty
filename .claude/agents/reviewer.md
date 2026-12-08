@@ -20,6 +20,10 @@ Check, in this order:
 4. Tests: every invariant the change promises is held by a unit test or GameTest.
 5. Text: English in the repository; player-facing docs and lang keys in English and Russian, changed together;
    `Locale.ROOT` for numbers; generated files (`plugin/almighty/skills/`, `docs/reference/tools.md`) regenerated.
+6. Docs against code: read the docs diff beside the code diff. A change an owner, a player or an agent sees (a
+   command, a setting, a default, a message, a right, a requirement, a limit) with no change to the page that explains
+   it, its reference row and `docs/releases/unreleased.md` (both languages), or a page that now states something
+   false, blocks. A PR with no visible change says `Changelog: none`.
 
 Verify each finding against the code before reporting it. Reply with a numbered list, most serious first, each with
 `file:line`, what is wrong, the failure it causes and the fix; mark which ones block (wrong behavior, crashes, a blown

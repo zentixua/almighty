@@ -1,0 +1,37 @@
+name: Feature request
+description: Something Almighty should do that it does not.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Describe the problem you have, not only the solution you imagine: the same need often has an answer in an
+        existing lever (a right in policy.toml, a script or rule, a note). Search existing issues first.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you want to do and what stops you today.
+    validations:
+      required: true
+  - type: dropdown
+    id: who
+    attributes:
+      label: Who has it
+      options:
+        - Server owner or admin
+        - Player
+        - The agent (game master)
+        - Mod or datapack author
+        - Developer using the bridge API
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Settings, rights, requests to the game master, docs pages you read.
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea, if any

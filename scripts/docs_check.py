@@ -17,8 +17,11 @@ EN_ONLY pages have no twin. Checks:
   outside docs/);
 - language: no Cyrillic in English pages outside code and quotes (the language line aside), some in Russian ones;
 - images under docs/ are at most 300 KB and 1600 px wide;
+- the changelog pair docs/releases/unreleased.md and docs/ru/releases/unreleased.md exists;
 - with --pr: a pull request that changes one twin changes the other, unless its body (environment PR_BODY) has
-  the line "Docs-twin: none" (a typo fixed in one language).
+  the line "Docs-twin: none" (a typo fixed in one language); and a pull request that changes the mod, the GM host or
+  the plugin (CHANGELOG_SOURCES) adds its line to both unreleased.md files, unless its body has the line
+  "Changelog: none" (no change an owner, a player or an agent sees).
 What it cannot check (said here, as the review round reads it): whether the text is true and the translation
 faithful.
 """
@@ -35,6 +38,12 @@ RU = "docs/ru"
 # English only: developer pages, the generated tool list (the agent's own text) and, until it is split, the
 # developer overview.
 EN_ONLY = (re.compile(r"^docs/develop/"), re.compile(r"^docs/reference/tools\.md$"), re.compile(r"^docs/developers\.md$"))
+# The changelog of the next release (Keep a Changelog's "Unreleased"), and the sources whose changes need a line in it.
+UNRELEASED = ("docs/releases/unreleased.md", "docs/ru/releases/unreleased.md")
+# versions/<node>/gradle.properties holds the minimum loader versions, a requirement owners see; mcp/almighty.py is
+# the CLI and stdio relay.
+CHANGELOG_SOURCES = ("src/main/", "mcp/gm/host/src/", "plugin/", "mcp/almighty.py")
+CHANGELOG_FILES = re.compile(r"^versions/[^/]+/gradle\.properties$")
 IMAGE_BYTES = 300 * 1024
 IMAGE_WIDTH = 1600
 CYRILLIC = re.compile(r"[А-Яа-яЁё]")
@@ -228,8 +237,27 @@ def check_tree() -> list:
     for path in sorted(pages):
         if path.startswith(RU + "/") and en_only(DOCS + path[len(RU):]):
             errors.append(f"{path}: {DOCS + path[len(RU):]} is English only; it has no Russian page")
+    for path in UNRELEASED:
+        if path not in pages:
+            errors.append(f"{path} is missing: the next release's changelog (start an empty one after a release)")
     images = [f for f in tracked("docs/*") if re.search(r"\.(png|jpe?g|gif|webp|svg)$", f, re.I)]
     return errors + check_images(images)
+
+
+def check_changelog(changed, body: str) -> list:
+    """A pull request changing the mod, the host or the plugin adds its line to both unreleased.md files, or says
+    "Changelog: none"."""
+    if re.search(r"^Changelog: none\s*$", body or "", re.M):
+        return []
+    sources = sorted(f for f in changed if f.startswith(CHANGELOG_SOURCES) or CHANGELOG_FILES.match(f))
+    if not sources:
+        return []
+    missing = [u for u in UNRELEASED if u not in set(changed)]
+    if not missing:
+        return []
+    more = f" (and {len(sources) - 1} more)" if len(sources) > 1 else ""
+    return [f"{sources[0]}{more} changed, but not {' and '.join(missing)}: add the change's"
+            f" line, or say \"Changelog: none\" in the PR body if nobody sees it"]
 
 
 def check_pr(changed, body: str) -> list:
@@ -253,7 +281,9 @@ def main(argv) -> int:
         base = argv[argv.index("--pr") + 1]
         diff = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True,
                               text=True, check=True)
-        errors += check_pr(diff.stdout.split(), os.environ.get("PR_BODY", ""))
+        changed = diff.stdout.split()
+        errors += check_pr(changed, os.environ.get("PR_BODY", ""))
+        errors += check_changelog(changed, os.environ.get("PR_BODY", ""))
     for e in errors:
         print(f"docs: {e}", file=sys.stderr)
     if not errors:

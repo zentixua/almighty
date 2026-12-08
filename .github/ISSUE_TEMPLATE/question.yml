@@ -1,0 +1,26 @@
+name: Question
+description: Ask how to do something with Almighty.
+labels: [question]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        The [docs](https://github.com/zentixua/almighty/blob/main/docs/README.md), [Troubleshooting](https://github.com/zentixua/almighty/blob/main/docs/help/troubleshooting.md) and the
+        [FAQ](https://github.com/zentixua/almighty/blob/main/docs/help/faq.md) answer most questions; a bug goes into a bug report instead.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: textarea
+    id: read
+    attributes:
+      label: What you read or tried
+      description: Docs pages, settings, requests to the game master.
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Almighty jar and Minecraft, if it matters.
+      placeholder: almighty-<version>+<mc>-<loader>.jar

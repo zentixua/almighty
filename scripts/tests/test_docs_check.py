@@ -132,6 +132,31 @@ class PullRequest(unittest.TestCase):
         self.assertEqual(dc.check_pr(["docs/reference/tools.md", "src/Main.java"], ""), [])
 
 
+class Changelog(unittest.TestCase):
+    def test_source_change_needs_both_lines(self):
+        errors = dc.check_changelog(["src/main/java/A.java"], "")
+        self.assertTrue(any("docs/releases/unreleased.md and docs/ru/releases/unreleased.md" in e for e in errors),
+                        errors)
+        errors = dc.check_changelog(["mcp/gm/host/src/a.ts", "docs/releases/unreleased.md"], "")
+        self.assertTrue(any("docs/ru/releases/unreleased.md" in e for e in errors), errors)
+        self.assertEqual(dc.check_changelog(["plugin/x.md", *dc.UNRELEASED], ""), [])
+        # The CLI and a node's minimum loader versions are visible too.
+        self.assertTrue(dc.check_changelog(["mcp/almighty.py"], ""))
+        self.assertTrue(dc.check_changelog(["versions/26.3-fabric/gradle.properties"], ""))
+        self.assertEqual(dc.check_changelog(["gradle.properties", "mcp/tests/test_x.py"], ""), [])
+
+    def test_message_counts_others(self):
+        self.assertNotIn("more)", dc.check_changelog(["src/main/A.java"], "")[0])
+        self.assertIn("(and 1 more)", dc.check_changelog(["src/main/A.java", "src/main/B.java"], "")[0])
+
+    def test_changelog_none_and_other_files(self):
+        self.assertEqual(dc.check_changelog(["src/main/java/A.java"], "Refactor.\n\nChangelog: none\n"), [])
+        # The template's comment mentions the line without being it.
+        comment = '<!-- write a line "Changelog: none" here instead -->'
+        self.assertTrue(dc.check_changelog(["src/main/java/A.java"], comment))
+        self.assertEqual(dc.check_changelog(["src/test/java/T.java", "scripts/x.py", "docs/help/faq.md"], ""), [])
+
+
 class Images(unittest.TestCase):
     def test_limits(self):
         import struct

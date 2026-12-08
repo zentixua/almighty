@@ -1,16 +1,18 @@
 name: Bug report
-description: Something does not work as the guide says, or the server crashes.
+description: Something does not work as the docs say, or the server crashes.
+labels: [bug]
 body:
   - type: markdown
     attributes:
       value: >-
-        Read the [troubleshooting page](https://github.com/zentixua/almighty/blob/main/docs/help/troubleshooting.md)
-        and search existing issues first. Never post token files or the contents of config/almighty/agents or
-        config/almighty/oauth. For security issues, follow [SECURITY.md](https://github.com/zentixua/almighty/blob/main/SECURITY.md).
+        Check [Troubleshooting](https://github.com/zentixua/almighty/blob/main/docs/help/troubleshooting.md) and search existing issues first; how to get the
+        logs and what to remove from them is in [SUPPORT.md](https://github.com/zentixua/almighty/blob/main/SUPPORT.md). Never post token files or the contents of
+        config/almighty/agents or config/almighty/oauth. For security issues, follow [SECURITY.md](https://github.com/zentixua/almighty/blob/main/SECURITY.md).
   - type: input
     id: almighty
     attributes:
       label: Almighty jar
+      description: The file name of the jar on the server (it carries the version, Minecraft version and loader).
       placeholder: almighty-<version>+<mc>-<loader>.jar
     validations:
       required: true
@@ -24,9 +26,15 @@ body:
   - type: input
     id: agent
     attributes:
-      label: Agent app and version
-      description: The app connected to the server, if the problem involves one.
-      placeholder: Claude Code 2.1, Codex CLI 0.172, none
+      label: Agent app and version, or the GM host
+      description: The app connected to the server, or the GM host's release, if the problem involves one.
+      placeholder: Claude Code 2.1, Codex CLI 0.172, GM host 1.0.0-alpha.1, none
+  - type: input
+    id: docs
+    attributes:
+      label: Docs page you followed
+      description: The page and section, if you followed one.
+      placeholder: https://github.com/zentixua/almighty/blob/main/docs/connect/claude-code.md
   - type: textarea
     id: reproduce
     attributes:

@@ -40,6 +40,11 @@ No. A player's request runs with that player's rights, never above the agent's c
 for the player's confirmation, and what is above their rights is refused or goes to an admin only for the kinds you
 list ([Permissions](../guide/permissions.md)).
 
+**Is it safe on a public server?**
+A fresh install starts as a friends' server; set `preset = "public"` and read
+[Safety and security](../guide/security.md) first. A connected agent with owner rights is as powerful as shell access
+to the server machine, so approve only apps you run yourself.
+
 **What if it breaks something?** Every block its builds and block commands write is journaled: the player who asked gets
 an `[Undo]` button, and you can undo any change with `/almighty undo <change>`. `/almighty pause` at once stops every
 agent's builds, bots, rules with scripts and rules made below the owner

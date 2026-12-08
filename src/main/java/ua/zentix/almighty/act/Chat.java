@@ -20,9 +20,15 @@ import java.util.UUID;
  *
  * <p>Chat has two shapes (Artem, 29.11), the speaker's own speech, apart from the server's marked lines
  * ({@link ua.zentix.almighty.policy.Prompts}): to many "Almighty: text" (the name in a calm accent colour, not bold,
- * the text plain white), and to one player "Almighty → you: text" in gray italic, as a vanilla whisper reads, so a
- * private line never looks public. Neither shape is one a player's chat ({@code <Name> text}) or {@code /msg}
- * produces. A character's line ({@code as}) has the same shapes under its own name, in another colour.
+ * the text plain white), and to one player "Almighty → you: text", the same name and white text with a gray "→ you"
+ * that marks it private. Neither shape is one a player's chat ({@code <Name> text}) or {@code /msg} produces. A
+ * character's line ({@code as}) has the same shapes under its own name, in another colour.
+ *
+ * <p>Not vanilla's whisper style (all gray italic), Artem 08.12: a conversation with the game master is mostly private
+ * lines, and whole paragraphs in gray italic read badly (low contrast on the chat background, the slanted pixel font)
+ * and hide a new answer among the player's own lines. The answer is white like any chat text; the player's own echo
+ * ({@link ua.zentix.almighty.feed.GmCommand#echo}) stays gray, so answers stand out. Only vanilla colours, no fonts:
+ * any resource pack and every node read it the same.
  */
 public final class Chat {
     private Chat() {}
@@ -45,18 +51,21 @@ public final class Chat {
         return Component.empty().append(Component.literal(name).withStyle(color)).append(": ").append(text);
     }
 
-    /** A private line: "Almighty → you: text" in gray italic (the agent's own colours inside stay), in the reader's language. */
+    /** A private line: "Almighty → you: text", the name in its accent colour, "→ you" gray, the text as the agent styled it, in the reader's language. */
     public static Component whisper(Component text, String lang) {
-        return Component.empty().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
-                .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang)).append(text);
+        return whisper(text, lang, ua.zentix.almighty.GmConfig.name(), NAME_COLOR);
     }
 
     /** A character's private line: "Name → you: text", as {@link #whisper} reads. */
     public static Component whisper(Component text, String lang, String as) {
-        if (as == null) return whisper(text, lang);
-        return Component.empty().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC)
-                .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.as_to_you", lang,
-                        Component.literal(as).withStyle(CHARACTER_COLOR))).append(text);
+        return as == null ? whisper(text, lang) : whisper(text, lang, as, CHARACTER_COLOR);
+    }
+
+    private static Component whisper(Component text, String lang, String name, ChatFormatting color) {
+        return Component.empty()
+                .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang, Component.literal(name).withStyle(color))
+                        .copy().withStyle(ChatFormatting.GRAY))
+                .append(text);
     }
 
     /**

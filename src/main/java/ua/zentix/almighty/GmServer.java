@@ -302,10 +302,14 @@ public final class GmServer {
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
-                    // Per worker, under the agent's ceiling; a standing feed poll (it parks) is not a call to count.
+                    // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
+                    // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
+                    // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
+                    // under the ceiling, never in its own window, so a looping worker can be cancelled (game 08.12).
                     if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
-                        callRate.charge(caller.name(), caller.worker(), limits.callsPerMinute(), limits.agentCallsPerMinute());
+                        long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
+                        callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
                     }
                 },
                 (caller, method, params) -> {

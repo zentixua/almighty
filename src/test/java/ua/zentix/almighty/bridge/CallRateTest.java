@@ -90,4 +90,20 @@ class CallRateTest {
         rate.charge("gm", "new", 5, 0);
         assertEquals(1, rate.workers("gm"), "only the worker with a call in the last minute is kept");
     }
+
+    /** Game 08.12: calls without a worker name count per scope, so one looping subagent leaves its siblings their calls. */
+    @Test
+    void withoutAWorkerNameEachScopeHasItsWindow() throws Exception {
+        AtomicLong now = new AtomicLong();
+        CallRate rate = new CallRate(now::get);
+        for (int i = 0; i < 3; i++) rate.charge("gm", null, "mind:gm/worker-a", 3, 0);
+        RpcException over = assertThrows(RpcException.class, () -> rate.charge("gm", null, "mind:gm/worker-a", 3, 0));
+        assertTrue(over.getMessage().contains("scope mind:gm/worker-a"), "the refusal names the window: " + over.getMessage());
+        assertDoesNotThrow(() -> rate.charge("gm", null, "mind:gm/worker-b", 3, 0), "a sibling scope goes on");
+        assertDoesNotThrow(() -> rate.charge("gm", null, null, 3, 0), "the mind's own calls go on");
+        assertDoesNotThrow(() -> rate.charge("gm", "mind:gm/worker-a", null, 3, 0), "a worker name never shares a scope's window");
+        for (int i = 0; i < 3; i++) rate.charge("x", null, "s" + i, 3, 4);
+        rate.charge("x", null, "s9", 3, 4);
+        assertThrows(RpcException.class, () -> rate.charge("x", null, "s10", 3, 4), "the agent's ceiling holds across scopes");
+    }
 }

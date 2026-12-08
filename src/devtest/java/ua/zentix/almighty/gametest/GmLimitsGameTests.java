@@ -160,6 +160,34 @@ public final class GmLimitsGameTests {
     }
 
     /**
+     * Game 08.12: the looping calls were a worker's script. A script started in a subagent's scope makes its calls in
+     * that scope's window, so they go on while the caller's default window is spent.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_script_scope", timeoutTicks = 400)
+    public static void aScriptsCallsCountInItsScope(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Caller rate = new Caller(Agents.of(Map.of("ratescript", "q".repeat(32))).get("ratescript"), "test");
+        gm.policies().set(Policy.parse("preset = \"private\"\n[agents.ratescript]\nceiling = \"owner\"\n[quotas]\ncalls_per_minute = 4"));
+        java.util.concurrent.CompletableFuture<JsonElement> run;
+        try {
+            for (int i = 0; i < 4; i++) gm.dispatch().invoke(rate, "jobs", new JsonObject()).join();
+            JsonObject code = new JsonObject();
+            code.addProperty("code", "gm.call('job', [:]); gm.call('job', [:]); 'ok'");
+            run = gm.dispatch().invoke(rate.withScope("agent:ratescript/worker-s"), "script", code);
+        } catch (RuntimeException | RpcException e) {
+            gm.policies().set(before);
+            throw e;
+        }
+        h.succeedWhen(() -> {
+            check(run.isDone(), "the script has not answered yet");
+            gm.policies().set(before);
+            JsonObject r = run.join().getAsJsonObject();
+            check(r.get("ok").getAsBoolean(), "the script's calls counted in its scope, not the spent default window: " + r);
+        });
+    }
+
+    /**
      * Per-agent limits (plan 4.11, S6, F2, F12): calls a minute, bot minutes for bots spawned below owner, and a
      * script run below owner capped at 50 ms whatever it asks.
      */
@@ -185,6 +213,16 @@ public final class GmLimitsGameTests {
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
             // VISION V21: the limit is per worker; another worker on the same token goes on.
             gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
+            // Game 08.12: without a worker name the window is the scope's, so a mind's subagent acting in a scope of its
+            // own goes on while a sibling loops; and cleaning up is never counted, so the looping caller can still cancel.
+            gm.dispatch().invoke(rate.withScope("agent:ratetest/worker-a"), "jobs", new JsonObject()).join();
+            try {
+                gm.dispatch().invoke(rate, "cancel", params("{\"id\":%d}", 999_999)).join();
+            } catch (RpcException e) {
+                check(e.status() != 429, "a cancel over the call rate was refused for the rate: " + e.getMessage());
+            } catch (java.util.concurrent.CompletionException e) {
+                check(!(e.getCause() instanceof RpcException r) || r.status() != 429, "a cancel over the call rate: " + e.getCause());
+            }
             // Only a feed poll that would park is free: one without a cursor returns at once and is counted, and so is
             // a job wait (a loop on a finished job), so neither escapes the limit.
             for (String[] call : new String[][]{{"events", "{\"wait\": 5}"}, {"job", "{\"id\": 1, \"wait\": 5}"}}) {

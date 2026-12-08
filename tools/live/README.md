@@ -59,6 +59,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 | Check | Command | Rubric | What it measures |
 |---|---|---|---|
 | smoke | `drive.py smoke --run D [--player smoke_1]` | none | One `/gm` line: a reply on the player's `to/` stream and the host's ack (exit 0) |
+| length | `drive.py length --run D [--player len_1]` | `score.py length` | Answer length (issue #677): six lines whose right length differs (a confirmation, a build and its report, a job big enough for a worker, a status, an explanation asked for, thanks), words and messages per case. Builds stay in the world between runs: give each run untouched ground (`LIVE_X0`) or a later run finds the earlier one's wall |
 | gate | `drive.py gate --run D --players N` | `gate.py` | The release load gate, stub minds and no model (below, "Release load gate") |
 | 1 | `replay.py --run D [--stop-live]` | `live-replay-0512.md` | The 05.12 solo game replayed with its timings: no hostile effect before "start", nothing of the stopped work after `/gm stop`, Russian, "what is running?" after the stop. `--stop-live` puts `/gm stop` where the war still runs |
 | 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a forced `/compact` (the host's control socket), 10 probes again |
@@ -82,7 +83,7 @@ the village simulating in check 1.
 
 ```sh
 python3 tools/live/score.py valid runs/*              # void runs first
-python3 tools/live/score.py c1 runs/c1-*              # c2, c3 (also c3any), c4, c5, c6raid, cost
+python3 tools/live/score.py c1 runs/c1-*              # c2, c3 (also c3any), c4, c5, c6raid, length, cost
 python3 tools/live/modes_score.py runs/c6war-*        # facts per rubric item for the modes
 python3 -m unittest discover -s tools/live/tests      # the scorers' rules
 ```

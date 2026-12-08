@@ -43,7 +43,7 @@ def cast():
     import replay
     names = [f"ctx_{k}" for k in range(1, 7)] + [f"lat_{k}" for k in range(1, 7)] + [f"pl_{k:02d}" for k in range(1, 11)]
     names += [f"lt_{k:02d}" for k in range(1, 101)]   # the load gate's players (drive.py gate)
-    names += [f"rs_{k}" for k in range(1, 7)] + [f"smoke_{k}" for k in range(1, 4)] + [replay.PLAYER, replay.CAM] + raid.PLAYERS
+    names += [f"rs_{k}" for k in range(1, 7)] + [f"smoke_{k}" for k in range(1, 4)] + [f"len_{k}" for k in range(1, 4)] + [replay.PLAYER, replay.CAM] + raid.PLAYERS
     for m in modes.MODES.values():
         names += m["cast"]
     return list(dict.fromkeys(names))

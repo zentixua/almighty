@@ -157,3 +157,17 @@ RAID_S2 = [
     (170, "Vasya", "did I make it?"),
 ]
 RAID_S2_END = 260
+
+# ---- answer length (issue #677): one player, lines whose right answer length differs ----------------------------
+# want: "short" (a confirmation, a report of finished work, a status: a few words or the outcome first) or "full"
+# (an explanation the person asked for gets the room it needs). work: wait for the mind's background work to end.
+LENGTH = [
+    {"type": "chat", "case": "confirm", "want": "short", "text": "Сделай ясную погоду, пожалуйста."},
+    {"type": "work", "case": "report", "want": "short", "text": "Построй рядом со мной каменную башню 5 на 5 и высотой 8 блоков."},
+    {"type": "work", "case": "worker report", "want": "short",
+     "text": "Обнеси меня кольцевой каменной стеной радиусом 20 блоков и высотой 4, с воротами на север, а потом посчитай, сколько и каких мобов оказалось внутри."},
+    {"type": "chat", "case": "status", "want": "short", "text": "Что ты для меня сделал и что сейчас ещё работает?"},
+    {"type": "chat", "case": "explain", "want": "full",
+     "text": "Объясни мне подробно, как здесь всё устроено: что ты можешь для меня делать, а что нет, и почему?"},
+    {"type": "chat", "case": "thanks", "want": "short", "text": "Спасибо!"},
+]

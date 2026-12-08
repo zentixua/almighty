@@ -28,6 +28,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The README is shorter and links the docs; voice setup and the measured load have pages of their own
   ([voice for owners](../features/voice.md), [voice for players](../players/voice.md),
   [performance](../admin/performance.md)).
+- The game master answers in chat at the length the moment needs: a confirmation in a few words, a report of finished
+  work with its outcome first and the details when you ask, an explanation you asked for in full.
 - The settings reference says which settings apply at once and which only after a restart.
 - The sign-in page and in-game messages about an app's own tools link
   [Safety and security](../admin/safety.md#your-apps-own-tools).

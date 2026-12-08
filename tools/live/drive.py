@@ -6,6 +6,7 @@
   python3 drive.py load    --run DIR --players pl_01,...,pl_10 [--minutes 20]                  # check 4
   python3 drive.py restart --run DIR --player rs_1                                              # check 5
   python3 drive.py gate    --run DIR --players 10 [--lines 5] [--stub-ms 2000] [--kill-host-after 40]   # release gate
+  python3 drive.py length  --run DIR [--player len_1]                                          # answer length (#677)
 
 Every run directory keeps: run.json, steps.jsonl (what each player did and when), events.jsonl (the mod's streams as
 the measurer read them), host/ (host.jsonl, host-state.json, host.out), samples.jsonl (MSPT and TPS every 5 s),
@@ -113,6 +114,39 @@ def cmd_smoke(a):
     json.dump(out, open(os.path.join(run.dir, "smoke.json"), "w"), ensure_ascii=False, indent=1)
     print(json.dumps(out, ensure_ascii=False, indent=1))
     sys.exit(0 if out["reply"] and out["acked"] and not errors else 1)
+
+
+# ---- answer length (#677): lines whose right answer length differs ---------------------------------------------
+
+def cmd_length(a):
+    """scripts.LENGTH in order, each after the last one's answers went quiet; a `work` line also waits for the mind's
+    background work to end, so its report is in its window. The words per case: score.py length."""
+    p = a.player
+    run = Run(a, [p])
+    run.begin()
+    mind = f"companion-{p.lower()}"
+    for st in S.LENGTH:
+        t_line = run.exchange(p, st, timeout=180, quiet=8, phase="length")
+        if st["type"] == "work":
+            # only this line's task sets: an earlier line's empty set would end the wait before its worker starts
+            def sets():
+                return [e for e in run.log.kinds("tasks", mind=mind) if e["t"] > t_line]
+            t = time.time()
+            while time.time() - t < 600:
+                mine = sets()
+                started = any(e["tasks"] for e in mine)
+                if started and not mine[-1]["tasks"]:
+                    break   # its background work started and has ended
+                if not started and time.time() - t > 60:
+                    break   # the mind did the work in its own turn: nothing to wait for
+                time.sleep(3)
+            time.sleep(20)   # the report goes out after the task's notification reaches the mind
+        time.sleep(5)
+    run.end()
+    import score
+    out = score.length([run.dir])
+    json.dump(out, open(os.path.join(run.dir, "length.json"), "w"), ensure_ascii=False, indent=1)
+    print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
 # ---- check 2 + 3 ---------------------------------------------------------------------------------------------------
@@ -310,6 +344,8 @@ def main():
     r.add_argument("--kill-after", type=float, default=1.5)
     r.add_argument("--down", type=float, default=10)
     r.add_argument("--after", type=float, default=120)
+    n = sub.add_parser("length", help="answer length per case (#677): scripts.LENGTH")
+    n.add_argument("--player", default="len_1")
     g = sub.add_parser("gate", help="the release load gate: stub minds (no model), N bot players")
     g.add_argument("--players", type=int, required=True, help="bot players lt_01 ... (at most 100: server.cast)")
     g.add_argument("--lines", type=int, default=5, help="/gm lines per player")
@@ -323,12 +359,13 @@ def main():
     g.add_argument("--drain", type=float, default=120.0, help="seconds the end waits for every line's answer")
     g.add_argument("--seed", type=int, default=1)
     g.add_argument("--tag", help="the run's name in the gate file (default: the run directory's name)")
-    for x in (k, s, l, r, g):
+    for x in (k, s, l, r, g, n):
         x.add_argument("--run", required=True)
         x.add_argument("--model", default="opus", help="the host's default_model: opus, sonnet, haiku or a full id")
         x.add_argument("--effort")
     a = ap.parse_args()
-    {"smoke": cmd_smoke, "session": cmd_session, "load": cmd_load, "restart": cmd_restart, "gate": cmd_gate}[a.cmd](a)
+    {"smoke": cmd_smoke, "session": cmd_session, "load": cmd_load, "restart": cmd_restart, "gate": cmd_gate,
+     "length": cmd_length}[a.cmd](a)
 
 
 if __name__ == "__main__":

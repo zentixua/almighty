@@ -655,13 +655,13 @@ public final class Tools {
         }
     }
 
-    /** Whether a {@code wait} is zero, read as the method reads it (a number given as text too); anything else is not. */
-    private static boolean zero(com.google.gson.JsonElement e) {
-        if (!e.isJsonPrimitive()) return false;
+    /** Whether a {@code wait} is zero, read as the method reads it (a number given as text too); not a number: refused. */
+    private static boolean zero(com.google.gson.JsonElement e) throws ToolError {
         try {
-            return new java.math.BigDecimal(e.getAsString().strip()).signum() == 0;
+            if (e.isJsonPrimitive() && !e.getAsJsonPrimitive().isBoolean()) return new java.math.BigDecimal(e.getAsString().strip()).signum() == 0;
         } catch (NumberFormatException x) {
-            return false;
+            // refused below
         }
+        throw new ToolError("job: wait is seconds, a number");
     }
 }

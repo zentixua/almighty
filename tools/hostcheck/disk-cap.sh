@@ -17,7 +17,7 @@
 # It changes nothing outside one temp folder it creates (mktemp) and removes at exit; no sudo; it does not touch the
 # game server, the GM host or any mind. Prints PASS/FAIL lines (INFO for measurements) and exits 1 on any FAIL.
 #
-# Usage: tools/hostcheck/disk-cap.sh [--state-dir DIR] [--cap-mb N] [--seconds N]
+# Usage: tools/hostcheck/disk-cap.sh [--state-dir DIR] [--cap-mb N] [--seconds N (1-10, default 3)]
 set -u
 
 STATE_DIR=/var/lib/almighty-gm-host
@@ -32,6 +32,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
+# The writers fill the temp folder at ~50 MiB/s (it may be RAM): at most 10 s.
+case "$SECONDS_TO_WRITE" in ''|*[!0-9]*) echo "--seconds takes a whole number" >&2; exit 2 ;; esac
+[ "$SECONDS_TO_WRITE" -gt 10 ] && SECONDS_TO_WRITE=10
+[ "$SECONDS_TO_WRITE" -lt 1 ] && SECONDS_TO_WRITE=1
 
 FAILED=0
 pass() { echo "PASS $*"; }
@@ -50,7 +54,8 @@ cleanup() {
   [ -n "$WRITER" ] && kill -KILL -- "-$WRITER" 2>/dev/null
   rm -rf -- "$SCRATCH"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 
 # A mind's folder as the host lays it out (box-spec.ts mindDirs) with Claude Code's task folder inside its tmp.
 ROOT=$SCRATCH/minds/hostcheck

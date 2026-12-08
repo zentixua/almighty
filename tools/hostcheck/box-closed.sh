@@ -11,9 +11,12 @@
 #   - the mind's process still runs: the host's Claude Code binary answers `--version` inside the box.
 # The box is torn down at the end (its process group is killed and the temp folder removed).
 #
-# Run it as the user the GM host runs as (for the systemd unit's DynamicUser that needs root, so run it as the user
-# who can read the host folder: the box is the same; only that user's own home differs). What this user cannot read
-# outside is reported as nothing to compare, never as PASS.
+# The box is built as the host builds it: its config (--config, default ~/host.toml, else /etc/almighty/host.toml)
+# and its environment. When the systemd unit almighty-gm-host runs the host, its Environment= (HOME, the state_dir)
+# is read with `systemctl show`, no root needed; --state-dir and --home set them by hand. Run it as the host's user
+# where that is possible; under the unit's DynamicUser (which needs root to become), as any user who can read the host
+# folder: the box's lists are the host's, while what is compared is what this user sees outside. What this user cannot
+# read outside is reported as nothing to compare, never as PASS.
 #
 # Which code: --host-dir (default ~/almighty/mcp/gm/host, else /srv/almighty/mcp/gm/host), the installed host. The
 # closed box ships in #662; to check it before installing, --from-git REF clones zentixua/almighty at REF into the
@@ -22,7 +25,8 @@
 # It changes nothing outside one temp folder it creates (mktemp) and removes at exit; no sudo; it does not restart or
 # touch the game server or the GM host. Prints PASS/FAIL lines (INFO for context) and exits 1 on any FAIL.
 #
-# Usage: tools/hostcheck/box-closed.sh [--host-dir DIR | --from-git REF] [--config FILE] [--crafty DIR]... [--node BIN]
+# Usage: tools/hostcheck/box-closed.sh [--host-dir DIR | --from-git REF] [--config FILE] [--state-dir DIR] [--home DIR]
+#                                       [--crafty DIR]... [--node BIN]
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -31,14 +35,18 @@ FROM_GIT=""
 CONFIG=""
 NODE=node
 CRAFTY=()
+STATE_DIR=""
+HOST_HOME=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --host-dir) HOST_DIR=$2; shift 2 ;;
     --from-git) FROM_GIT=$2; shift 2 ;;
     --config) CONFIG=$2; shift 2 ;;
     --crafty) CRAFTY+=("$2"); shift 2 ;;
+    --state-dir) STATE_DIR=$2; shift 2 ;;
+    --home) HOST_HOME=$2; shift 2 ;;
     --node) NODE=$2; shift 2 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -50,7 +58,19 @@ if [ ${#CRAFTY[@]} -eq 0 ]; then
 fi
 
 SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/almighty-hostcheck-box.XXXXXX") || { echo "FAIL cannot create a temp folder"; exit 1; }
-trap 'rm -rf -- "$SCRATCH"' EXIT INT TERM
+trap 'rm -rf -- "$SCRATCH"' EXIT
+trap 'exit 130' INT TERM HUP
+
+# The unit's environment, when the host runs under systemd.
+if command -v systemctl >/dev/null && UNIT_ENV=$(systemctl show -p Environment --value almighty-gm-host 2>/dev/null) && [ -n "$UNIT_ENV" ]; then
+  echo "INFO the unit almighty-gm-host: $UNIT_ENV"
+  for kv in $UNIT_ENV; do
+    case "$kv" in
+      HOME=*) [ -z "$HOST_HOME" ] && HOST_HOME=${kv#HOME=} ;;
+      ALMIGHTY_HOST_STATE_DIR=*) [ -z "$STATE_DIR" ] && STATE_DIR=${kv#ALMIGHTY_HOST_STATE_DIR=} ;;
+    esac
+  done
+fi
 
 if [ -n "$FROM_GIT" ]; then
   echo "INFO building the host of zentixua/almighty $FROM_GIT in $SCRATCH/src"
@@ -59,6 +79,8 @@ if [ -n "$FROM_GIT" ]; then
     echo "FAIL cannot fetch $FROM_GIT"; exit 1
   fi
   HOST_DIR=$SCRATCH/src/mcp/gm/host
+  # npm's cache and logs stay in the temp folder too.
+  export npm_config_cache=$SCRATCH/npm npm_config_logs_dir=$SCRATCH/npm-logs npm_config_update_notifier=false
   (cd "$HOST_DIR" && npm ci --silent --no-audit --no-fund >/dev/null && npm run -s build) || { echo "FAIL the host did not build"; exit 1; }
 elif [ -z "$HOST_DIR" ]; then
   for d in "$HOME/almighty/mcp/gm/host" /srv/almighty/mcp/gm/host; do [ -d "$d/dist" ] && { HOST_DIR=$d; break; }; done
@@ -71,4 +93,7 @@ fi
 mkdir -p "$SCRATCH/run"
 TARGETS=(/srv)
 for h in /home/*/; do [ -d "$h" ] && TARGETS+=("${h%/}"); done
-"$NODE" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" "${CRAFTY[@]}"
+ENVS=()
+[ -n "$HOST_HOME" ] && ENVS+=("HOME=$HOST_HOME")
+[ -n "$STATE_DIR" ] && ENVS+=("ALMIGHTY_HOST_STATE_DIR=$STATE_DIR")
+env ${ENVS[@]+"${ENVS[@]}"} "$NODE" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" ${CRAFTY[@]+"${CRAFTY[@]}"}

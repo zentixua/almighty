@@ -160,6 +160,34 @@ public final class GmLimitsGameTests {
     }
 
     /**
+     * Game 08.12: the looping calls were a worker's script. A script started in a subagent's scope makes its calls in
+     * that scope's window, so they go on while the caller's default window is spent.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_script_scope", timeoutTicks = 400)
+    public static void aScriptsCallsCountInItsScope(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Caller rate = new Caller(Agents.of(Map.of("ratescript", "q".repeat(32))).get("ratescript"), "test");
+        gm.policies().set(Policy.parse("preset = \"private\"\n[agents.ratescript]\nceiling = \"owner\"\n[quotas]\ncalls_per_minute = 4"));
+        java.util.concurrent.CompletableFuture<JsonElement> run;
+        try {
+            for (int i = 0; i < 4; i++) gm.dispatch().invoke(rate, "jobs", new JsonObject()).join();
+            JsonObject code = new JsonObject();
+            code.addProperty("code", "gm.call('job', [:]); gm.call('job', [:]); 'ok'");
+            run = gm.dispatch().invoke(rate.withScope("agent:ratescript/worker-s"), "script", code);
+        } catch (RuntimeException | RpcException e) {
+            gm.policies().set(before);
+            throw e;
+        }
+        h.succeedWhen(() -> {
+            check(run.isDone(), "the script has not answered yet");
+            gm.policies().set(before);
+            JsonObject r = run.join().getAsJsonObject();
+            check(r.get("ok").getAsBoolean(), "the script's calls counted in its scope, not the spent default window: " + r);
+        });
+    }
+
+    /**
      * Per-agent limits (plan 4.11, S6, F2, F12): calls a minute, bot minutes for bots spawned below owner, and a
      * script run below owner capped at 50 ms whatever it asks.
      */

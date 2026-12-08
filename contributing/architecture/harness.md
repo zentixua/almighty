@@ -95,7 +95,7 @@ a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
 button clicks as `/almighty act <id>`, a name spawned twice keeps one client), the real host (`mcp/gm/host`, started
 as `node dist/src/main.js` in its own process group: a SIGKILL of the group ends it with its
-minds, as the systemd unit's control group would) and the drivers (`drive.py` smoke and checks 2-5, `replay.py` check 1,
+minds, as the systemd unit's control group would) and the drivers (`drive.py` smoke, checks 2-5 and `length`, the answer length per case of issue #677, `replay.py` check 1,
 `raid.py` and `modes.py` check 6). Each run starts by closing every live mind and purging GM-written files (another
 run's lines would be redelivered and its notes would reach new sessions). Scores read only what the run recorded
 (`records.py`): the GM's replies are the mod's `to/<p>` events from a mind (the tap of `events` as `driver`, who holds

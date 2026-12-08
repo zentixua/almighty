@@ -48,4 +48,20 @@ class JsonTest {
         IllegalArgumentException x = assertThrows(IllegalArgumentException.class, () -> Json.exact(loop));
         assertTrue(x.getMessage().contains("deeper than"), x.getMessage());
     }
+
+    /** An endless or huge value is refused once past its size, quickly, never walked to the end (server thread). */
+    @Test
+    void aValuePastItsSizeIsRefused() {
+        Iterable<Integer> endless = () -> new java.util.Iterator<>() {
+            int i;
+            public boolean hasNext() { return true; }
+            public Integer next() { return i++; }
+        };
+        long start = System.nanoTime();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> Json.exact(endless, Json.ON_MAIN_SIZE));
+        assertTrue(e.getMessage().contains("larger than"), e.getMessage());
+        assertTrue(System.nanoTime() - start < 2_000_000_000L, "refused without walking on");
+        assertThrows(IllegalArgumentException.class, () -> Json.exact("x".repeat((int) Json.ON_MAIN_SIZE + 1), Json.ON_MAIN_SIZE));
+        assertEquals(Json.MAX_TEXT * 5, Json.exact("x".repeat(Json.MAX_TEXT * 5), Json.ON_MAIN_SIZE).getAsString().length(), "within its size: whole");
+    }
 }

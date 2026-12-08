@@ -173,7 +173,8 @@ public final class Bot {
     public long act(Object steps, boolean replace) throws RpcException {
         com.google.gson.JsonElement given;
         try {
-            given = Json.exact(steps);
+            // A rule's or gm.sync's program is converted on the server thread: within a size, refused past it.
+            given = Json.exact(steps, Json.ON_MAIN_SIZE);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("act: steps " + e.getMessage());
         }

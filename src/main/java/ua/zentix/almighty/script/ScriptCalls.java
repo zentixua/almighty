@@ -234,8 +234,12 @@ public final class ScriptCalls {
                 try {
                     Object v = Scripts.within(syncMs, () -> block.getMaximumNumberOfParameters() >= 2
                             ? block.call(gm.server(), api) : block.call(gm.server()));
-                    // Back to the script whole, as a call's result comes back.
-                    return Json.toJava(Json.exact(v));
+                    // Back to the script whole, as a call's result comes back; on the server thread, so within a size.
+                    try {
+                        return Json.toJava(Json.exact(v, Json.ON_MAIN_SIZE));
+                    } catch (IllegalArgumentException e) {
+                        throw RpcException.badRequest("gm.sync: its value is " + e.getMessage());
+                    }
                 } finally {
                     job.synced(System.nanoTime() - start);
                 }

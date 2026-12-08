@@ -40,7 +40,7 @@ DOCS = "docs"
 RU = "docs/ru"
 # English only: developer pages, the generated tool list (the agent's own text) and, until it is split, the
 # developer overview.
-EN_ONLY = (re.compile(r"^docs/develop/"), re.compile(r"^docs/reference/tools\.md$"), re.compile(r"^docs/developers\.md$"))
+EN_ONLY = (re.compile(r"^docs/develop/"), re.compile(r"^docs/reference/tools\.md$"))
 # The changelog of the next release (Keep a Changelog's "Unreleased"), and the sources whose changes need a line in it.
 UNRELEASED = ("docs/releases/unreleased.md", "docs/ru/releases/unreleased.md")
 # versions/<node>/gradle.properties holds the minimum loader versions, a requirement owners see; mcp/almighty.py is

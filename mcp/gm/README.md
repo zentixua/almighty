@@ -1,7 +1,7 @@
 # Game master on Claude Code
 
 Optional: nothing here is needed to connect an agent. Any app connects to the mod's own MCP endpoint
-(`http://127.0.0.1:25650/mcp`) and signs in with a code ([guide](../../docs/guide/getting-started.md)); the game
+(`http://127.0.0.1:25650/mcp`) and signs in with a code ([quick start](https://github.com/zentixua/almighty/blob/main/docs/start/quick-start.md)); the game
 master skills come from the [Almighty plugin](../../plugin/almighty/README.md).
 
 | Part | Folder | What it is |

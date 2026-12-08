@@ -47,4 +47,4 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 `CLAUDE_CODE_OAUTH_TOKEN`, a cloud provider's variables such as `CLAUDE_CODE_USE_BEDROCK=1`, or the user's
 `claude login` ([Credentials](../install/gm-host.md#credentials)).
 
-See also: [Install the GM host](../install/gm-host.md) · [Many players at once](../guide/many-players.md)
+See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

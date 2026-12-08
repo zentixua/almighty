@@ -44,7 +44,7 @@ Yes, under the GPL-3.0 license. It needs no other mod and is server-side only.
 Yes. Each app you approve is its own agent with its own rights, audit trail and token. Players' lines go to the
 agent in `feed.default_agent` (`gm`, the GM host) while it runs, otherwise to your own app (approved with `owner`).
 With the host, many minds work at once: a companion for each player and one for each game
-([Many players at once](../guide/many-players.md)).
+([Game master mode](../features/game-master.md)).
 
 ## Can players tell the game master to do anything?
 

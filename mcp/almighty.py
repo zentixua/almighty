@@ -18,7 +18,7 @@ Streamable HTTP connects there directly (docs/connect). This script is for the c
 
 Address: ALMIGHTY_URL (default http://127.0.0.1:25650); token: ALMIGHTY_TOKEN or the file in
 ALMIGHTY_TOKEN_FILE (the mod writes config/almighty/token in the server directory on first start).
-Methods and parameters: contributing/architecture/bridge-and-mcp.md ("Methods").
+Methods and parameters: docs/develop/methods.md.
 """
 import argparse
 import base64

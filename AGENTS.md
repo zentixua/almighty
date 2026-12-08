@@ -145,5 +145,5 @@ release gates: [versions-and-loaders](contributing/architecture/versions-and-loa
 - **`.claude/skills/`**: procedures: `release`, `store-pages`, `trial-server`, `gametest`; `.claude/agents/reviewer.md`:
   the review round.
 - Public docs: `docs/` (English) and `docs/ru/` (Russian, same paths; developer pages under `docs/develop/` are English
-  only); the developer overview: [docs/developers.md](docs/developers.md). Contributor and internal material:
+  only); the developer overview: [docs/develop/](docs/develop/README.md). Contributor and internal material:
   `contributing/`; store sources and the brand kit: `publish/`.

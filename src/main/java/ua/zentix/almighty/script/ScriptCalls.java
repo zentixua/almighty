@@ -82,7 +82,7 @@ public final class ScriptCalls {
 
     /**
      * Call a tool as the script's caller, with the arguments your tools take: {@code gm.call('area', [action: 'prepare',
-     * start: [0, 60, 0], end: [64, 80, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
+     * start: [0, 0], end: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
      * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; game 07.12b A: 106 failed
      * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
      * own name and parameters ({@code gm.call('ships')}, {@code players}, {@code changes}). The result as plain data; a

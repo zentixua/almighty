@@ -23,4 +23,4 @@ The bridge starts only on a dedicated server unless you ask for it:
 - Everything else works as on a server: sign-in with a code, rights, undo. Approve the sign-in in chat with
   `/almighty approve <code>`, which needs commands allowed in that world.
 
-Next: [connect your agent](../guide/getting-started.md#2-tell-your-agent-to-connect).
+Next: [connect your agent](../start/quick-start.md#3-tell-your-agent-to-connect).

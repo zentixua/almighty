@@ -16,7 +16,7 @@
 | [/almighty owner](#almighty-owner), [/almighty agent](#almighty-agent), [/almighty revoke](#almighty-revoke), [/almighty script](#almighty-script), [/almighty policy undo](#almighty-policy-undo), [/almighty grants](#almighty-grants), [/almighty grant](#almighty-grant), [/almighty export](#almighty-export), [/almighty import](#almighty-import) | Консоль, проверенные владельцы, которые к тому же операторы уровня 4 |
 
 Игроки могут обращаться к ведущему и в общем чате по его имени (`names` в его разделе `[agents.<имя>]` файла
-`policy.toml`); смотрите [Режим ведущего](../guide/game-master.md).
+`policy.toml`); смотрите [Режим ведущего](../features/game-master.md).
 
 ## Для всех игроков
 
@@ -404,7 +404,7 @@ MCP-адрес сервера, строка, чтобы добавить его 
 **Как набирать:** `/almighty export`
 
 Записать `almighty-export-<время>.zip` в папку сервера: политику, роли, выданные права, правила, скрипты (без их
-одобрений), профили, таблицы действий, правила дома, заметки, память и настройки — для другого сервера. Никогда не
+одобрений), профили, таблицы действий, правила дома, памятки, память и настройки — для другого сервера. Никогда не
 токены, ключи, состояние входа, журнал или истории и не собственные настройки машины.
 
 ### /almighty import

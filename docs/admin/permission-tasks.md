@@ -7,9 +7,8 @@ work](permissions.md).
 
 ## Approve another app
 
-The first app you approve on a new server gets your rights ([Getting
-started](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). Later approvals give an app less unless
-you say otherwise:
+The first app you approve on a new server gets your rights ([Quick
+start](../start/quick-start.md#4-approve-the-sign-in)). Later approvals give an app less unless you say otherwise:
 
 | You type | The app gets |
 |---|---|
@@ -44,8 +43,11 @@ restrict someone, use [LuckPerms](luckperms.md).
 
 ## Changing the policy by asking
 
+What else the game master sets up by conversation (profiles, house norms, style):
+[Setting the server up by asking](../features/server-setup.md).
+
 The game master can read and edit `policy.toml` and, for owners only, scripts in `config/almighty/scripts/` (notes for
-every agent are files under `notes/`, [Game master mode](../guide/game-master.md#memory)):
+every agent are files under `notes/`, [Memory, notes and files](../features/memory.md)):
 
 - **Your request** (you are an owner and ask in game with `/gm`) applies at once.
 - **The agent's own proposal** applies at once only if it restricts. Anything that grants more (a more open preset, a
@@ -54,10 +56,11 @@ every agent are files under `notes/`, [Game master mode](../guide/game-master.md
 - **A player's request** to change the policy is refused.
 
 Every write is checked first; the previous file goes to `config/almighty/policy.history/` (50 kept), and
-`/almighty policy undo` puts it back. Owner commands and hand edits keep no history, and an undo discards them too.
-Raising an agent to an owner ceiling is done only in the file or with `/almighty approve <code> <name> owner` (or the
-first plain approval on a new server), which only the console and owners from `policy.toml` who are also level-4
-operators can type (on a server without an owner, the verified level-4 operator who types it becomes the owner).
+`/almighty policy undo` puts it back. Owner commands keep history too. A hand edit keeps none, and
+`/almighty policy undo` refuses to run over one rather than lose it. Raising an agent to an owner ceiling is done only
+in the file or with `/almighty approve <code> <name> owner` (or the first plain approval on a new server), which only
+the console and owners from `policy.toml` who are also level-4 operators can type (on a server without an owner, the
+verified level-4 operator who types it becomes the owner).
 
 See also: [How permissions work](permissions.md) · [Commands](../reference/commands.md) ·
 [`policy.toml`](../reference/policy.md)

@@ -204,15 +204,16 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#cre
 ## Running as a service
 
 `almighty-gm-host.service` is an example systemd unit; installing it: [Install the GM
-host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#run-it-as-a-service). On SIGTERM the host ends every process at once; the mod
-redelivers what was not acked and the next start tells each mind which tasks ended. Boxes create user, mount, PID
-and network namespaces, so the unit leaves namespaces and the mount system calls allowed (no `RestrictNamespaces`,
-`PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its `MemoryMax` and `TasksMax` cap
-every box.
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#run-it-as-a-service). On SIGTERM the
+host ends every process at once; the mod redelivers what was not acked and the next start tells each mind which tasks
+ended. Boxes create user, mount, PID and network namespaces, so the unit leaves namespaces and the mount system calls
+allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its
+`MemoryMax` and `TasksMax` cap every box.
 
 ## State
 
-`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>/`: [Files](https://github.com/zentixua/almighty/blob/main/docs/reference/files.md#the-gm-host). Keep it on a local disk.
+`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>/`:
+[Files](https://github.com/zentixua/almighty/blob/main/docs/reference/files.md#the-gm-host). Keep it on a local disk.
 
 ## Tests
 

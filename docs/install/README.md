@@ -50,4 +50,6 @@ While Almighty is in alpha, only the latest release gets fixes. Which releases a
 | [Install on a dedicated server](server.md) | NeoForge or Fabric, hosting panels, the first start |
 | [Single-player and LAN](single-player.md) | Trying Almighty in a world on your own computer |
 | [Install the GM host](gm-host.md) | The game master's minds: one Claude Code session for each player who talks to it |
+| [Ship Almighty in a modpack](modpacks.md) | Server side only, the optional client part, the GM host apart |
 | [Update Almighty](updating.md) | The mod, the GM host, the plugin and players' clients |
+| [Uninstall Almighty](uninstalling.md) | Undo first, stop the host, remove the jar, what stays behind |

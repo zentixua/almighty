@@ -49,4 +49,4 @@ Type `/almighty connect` in the server console: it prints the bridge's MCP addre
 If the console has no "Almighty ready" line, see
 [Troubleshooting](../help/troubleshooting.md#installing-and-connecting).
 
-Next: [connect your agent](../guide/getting-started.md#2-tell-your-agent-to-connect).
+Next: [connect your agent](../start/quick-start.md#3-tell-your-agent-to-connect).

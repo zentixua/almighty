@@ -15,14 +15,17 @@ server owner.
   type, and `/gm` messages. Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) never reach
   the agent, though an agent with scripts (owner rights) can read anything the server holds. A local model keeps
   everything on your machine.
-- The server tells each joining player: "An AI game master (\<its name>) runs on this server: it reads the public
-  chat, and acts on messages addressed to it (/gm, or its name in chat). Server owners can see what it did."
-  (`[safety] privacy_notice` in `policy.toml`). Bots are marked `[bot]` in the tab list and chat unless you lift
-  disguise (the right `almighty.bots.disguise`, yours alone by default, see [Permissions](permissions.md)); while it
-  is lifted, joining players are told, as with any lifted right that concerns them.
+- The server tells each player on their first join: "Almighty, an AI game master, plays on this server. It reads public
+  chat and answers what is meant for it: /gm \<text>, its name in chat, your next lines for a few minutes after it talks
+  to you, and all your chat while you are the only one online. The server's owners can see what it does."
+  (`[safety] privacy_notice` in `policy.toml`; the name is the agent's). Bots are marked `[bot]` in the tab list and
+  chat unless you lift disguise (the right `almighty.bots.disguise`, yours alone by default, see
+  [Permissions](permissions.md)); while it is lifted, joining players are told, as with any lifted right that concerns
+  them.
 - Almighty itself connects to the internet only to fetch an app's public sign-in description during sign-in (for
   example Claude Code's or Codex's, over HTTPS) and, when the agent asks for a bot with an account's skin, through the
-  server's own Mojang profile lookup. It sends no telemetry.
+  server's own Mojang profile lookup. With voice on, the server also asks ElevenLabs for a one-time token on your
+  key for each voice message ([Privacy](privacy.md)). It sends no telemetry.
 
 ## What an agent can do
 
@@ -78,8 +81,9 @@ the model's provider and is not); nothing outside the game is undone.
   `server.restart`); `stop` inside a function, under `execute`, in a script or a rule is refused.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
-- **Crash-prone calls are refused for every agent**, whatever its rights: `reload`, `save-off`, `save-all flush`,
-  `forceload add`, `tick rate` above 100, `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or
+- **Crash-prone calls are refused for every agent**, whatever its rights: `save-off`, `save-all flush`, `forceload add`,
+  `reload` and `datapack enable|disable` inside a function or behind `execute` (on their own line the server runs them
+  off the tick), `tick rate` above 100, `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or
   teleporting at Sable ship plot coordinates, and scripts that take chunk tickets, load chunks synchronously, start
   threads, timers or processes, register listeners, read or write files, sleep or exit the JVM. You can still run such
   commands in the console.

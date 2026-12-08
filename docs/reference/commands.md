@@ -15,7 +15,7 @@ Every `/gm` and `/almighty` command. `<…>` is required, `[…]` optional; "con
 | [/almighty owner](#almighty-owner), [/almighty agent](#almighty-agent), [/almighty revoke](#almighty-revoke), [/almighty script](#almighty-script), [/almighty policy undo](#almighty-policy-undo), [/almighty grants](#almighty-grants), [/almighty grant](#almighty-grant), [/almighty export](#almighty-export), [/almighty import](#almighty-import) | The console, verified owners who are level-4 operators |
 
 Players can also address the game master in public chat by its name (`names` in its `[agents.<name>]` table of
-`policy.toml`); see [Game master mode](../guide/game-master.md).
+`policy.toml`); see [Game master mode](../features/game-master.md).
 
 ## For every player
 

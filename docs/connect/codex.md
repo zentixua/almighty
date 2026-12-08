@@ -18,7 +18,7 @@ codex mcp login almighty
 
 **Sign in:** `codex mcp login almighty` opens the browser page with a code; type
 `/almighty approve <code>` on the server, as the page says ([who may approve, and what the app
-gets](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). `codex mcp list` then shows `Auth: OAuth`. It
+gets](../start/quick-start.md#4-approve-the-sign-in)). `codex mcp list` then shows `Auth: OAuth`. It
 connects as agent `codex` (or the name you gave).
 
 **Plugin (optional):**

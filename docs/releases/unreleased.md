@@ -15,6 +15,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Install pages for a dedicated server, single-player and updating ([Install](../install/README.md)); a reference for
   every command, setting, `policy.toml` key, permission node, GM host setting, file and error code
   ([Reference](../reference/README.md)); troubleshooting by symptom and an FAQ ([Help](../help/README.md)).
+- New pages: a quick start, a first session and how it works ([Getting started](../start/README.md)); a page for
+  players ([For players](../players/README.md)); one page per feature ([Features](../features/README.md)); privacy,
+  costs, and backups and moving a server ([Server administration](../admin/README.md)); modpacks and uninstalling;
+  getting help; a glossary; and, for developers, the bridge API, its methods, the command line and hand-written
+  scripts and rules ([For developers](../develop/README.md)).
 
 ## Changed
 
@@ -28,6 +33,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The settings reference says which settings apply at once and which only after a restart.
 - The sign-in page and in-game messages about an app's own tools link
   [Safety and security](../admin/safety.md#your-apps-own-tools).
+- The GM host's README in the release archive links the docs of that release.
+- The game master's private answers are easier to read: its name in colour, a gray "→ you", the text white and
+  upright like any chat line; your own lines to it stay gray, so a new answer stands out.
 
 ## Fixed
 
@@ -38,4 +46,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   table now has `observe.self`, `packs.write`, `file.settings` and `voice`.
 - The FAQ said a player's request that could affect others waits for that player's confirmation; it waits only for the
   kinds the owner lists in `confirm_first`.
+- Messages players see were quoted wrongly in the docs (the game master away or paused, not taking requests from a
+  player, too many messages, an `[Undo]` click); the docs now quote the game's own text. The join notice is quoted as
+  the game says it and is shown once, on a player's first join; the docs said every join.
+- The docs left out that with voice on the server itself asks ElevenLabs for a one-time token on the owner's key.
+- The docs said `reload` is refused for every agent; it is refused only inside a function or behind `execute`, and
+  runs off the tick on its own line. A rule whose creator loses `almighty.rules` is held until they get it back, not
+  stopped for good. The default typo-tolerant name is only "almighty".
+- The errors reference now has 403 `for`, 403 `owner_only`, 405 `method_not_allowed` and 409 `conflict`.
+- The Russian game text for `/gm leave` without a game used a wrong word for minds.
+- The `script` tool's description and the scripts note gave an `area` example with 3-number corners, which the tool
+  refuses; the example now uses `[x, z]` corners.
+- The docs said `minds.person_budget_usd` applies at once; it applies to companions opened after the change.
 - The tools page lost `<name>` placeholders and split tables at `|`; it now shows the tool text as the agent reads it.

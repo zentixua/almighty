@@ -6,14 +6,14 @@ paths:
   - "src/main/java/ua/zentix/almighty/world/Rays.java"
   - "src/devtest/java/ua/zentix/almighty/gametest/GmBotGameTests.java"
   - "src/devtest/java/ua/zentix/almighty/gametest/GmSableGameTests.java"
-  - "docs/agent-bots.md"
+  - "contributing/agent-bots.md"
 ---
 
 # Bots, vision and compat
 
 Before planning or changing bot or vision behavior (compat drivers and tests included), read
-[docs/agent-bots.md](../../docs/agent-bots.md) in full, then
-[bots-compat-voice.md](../../docs/architecture/bots-compat-voice.md).
+[contributing/agent-bots.md](../../contributing/agent-bots.md) in full, then
+[bots-compat-voice.md](../../contributing/architecture/bots-compat-voice.md).
 
 - Bots act only through what a client has (keys, mouse, hotbar, menus, chat) and know nothing about other mods; the
   mod id is not in bot data.

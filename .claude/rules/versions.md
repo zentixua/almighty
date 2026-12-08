@@ -18,8 +18,8 @@ paths:
 # Versions and loaders
 
 One source in `src/` builds every node (`versions/<version>-<loader>/`). Before changing build files, platform code,
-mixins or per-version code, read [docs/architecture/versions-and-loaders.md](../../docs/architecture/versions-and-loaders.md)
-and, for the seam, [core.md](../../docs/architecture/core.md) ("Common core and loaders").
+mixins or per-version code, read [contributing/architecture/versions-and-loaders.md](../../contributing/architecture/versions-and-loaders.md)
+and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common core and loaders").
 
 - Version differences go in `platform/Mc`, in plain renames in `stonecutter.gradle` (only names that never appear in the
   1.21.1 source) or in a few Stonecutter conditions (`//? if >=26.1 {` … `//?} else {` … `//?}`, `//? if neoforge`).

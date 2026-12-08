@@ -10,7 +10,7 @@ paths:
 # Scopes
 
 Everything a call makes joins the scope it acts in, and a stop removes it in one tick. Read
-[scopes.md](../../docs/architecture/scopes.md) before adding an artifact kind or touching stop, pause or the fence.
+[scopes.md](../../contributing/architecture/scopes.md) before adding an artifact kind or touching stop, pause or the fence.
 
 - A new artifact kind carries the scope it joined as a stamp (`Scopes.here()` when it is made: the call's change, or
   a rule's), shows it in its list, and registers a holder in `ScopeHolders` (list by stamp, remove a subtree's in one

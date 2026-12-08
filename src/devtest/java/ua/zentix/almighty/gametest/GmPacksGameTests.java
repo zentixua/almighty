@@ -29,7 +29,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * Resource packs (E6.6): the state "active for whom" is a document, pushed to the players it names, popped by an undo of
  * the call that made it, pushed again when a player joins (vanilla re-sends nothing), and a pack is a row of the rights
  * table ({@code packs} admin, {@code packs.required} owner by default). What a real client does with the push (download,
- * SHA-1 check) is the design's client test (docs/design/resource-pack-hosting.md); here the server's own sends are read.
+ * SHA-1 check) is the design's client test (contributing/design/resource-pack-hosting.md); here the server's own sends are read.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)

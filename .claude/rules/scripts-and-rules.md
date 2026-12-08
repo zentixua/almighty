@@ -9,7 +9,7 @@ paths:
 
 # Scripts and rules
 
-Details: [scripts-and-rules.md](../../docs/architecture/scripts-and-rules.md).
+Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rules.md).
 
 ## Pitfalls
 

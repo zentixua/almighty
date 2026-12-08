@@ -53,7 +53,7 @@ jobs:
             # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
             # build input is never skipped.
-            outside='^(docs/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/publish\.yml$|[^/]+\.md$)'
+            outside='^(docs/|contributing/|publish/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/(publish|docs)\.yml$|\.markdownlint-cli2\.jsonc$|lychee\.toml$|[^/]+\.md$)'
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
             if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed"; then mod=false; fi
             { echo "Mod build: $mod. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
@@ -76,8 +76,12 @@ jobs:
       - name: Tools page matches the tool definitions
         run: python3 scripts/gen_tools_md.py --check
 
-      - name: Store pages (docs/store) are consistent
-        run: python3 scripts/store.py --check
+      # store.py checks the files the pages link at the release tag v<mod_version> when it exists (the checkout has
+      # no tags): a shallow fetch of the tags gives their trees.
+      - name: Store pages (publish/store) are consistent
+        run: |
+          git fetch --depth=1 --no-tags origin '+refs/tags/*:refs/tags/*'
+          python3 scripts/store.py --check
 
       - name: MCP adapter syntax
         run: python3 -m py_compile mcp/almighty.py
@@ -282,8 +286,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^mod_version=//p' gradle.properties)
-          # The notes, then the load gate's table (this build's figures); loadtest.json is the next release's baseline.
-          { cat "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
+          # The notes without their language line (a link relative to the repository), then the load gate's table (this
+          # build's figures); loadtest.json is the next release's baseline.
+          { sed '/^English · \[Русский\](/d' "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
           pre=""; case $v in *-*) pre=--prerelease ;; esac
           gh release create "v$v" build/libs/*.jar loadtest/loadtest.json --target "$GITHUB_SHA" \

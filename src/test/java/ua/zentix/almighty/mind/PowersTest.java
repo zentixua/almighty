@@ -23,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * #618, the host protocol (C5; docs/architecture/minds.md): every {@code open} item and {@code host.minds} entry carries
+ * #618, the host protocol (C5; contributing/architecture/minds.md): every {@code open} item and {@code host.minds} entry carries
  * the mind's {@code powers}; a change while it lives (a drop, the table) reaches the host as a {@code set} item; a
  * person's line carries {@code lacks}, the mind's lent powers the speaker does not hold; {@code host.limit workspace}
  * holds no one's line and stays until the host clears it or the mind closes. The powers themselves are the gate's

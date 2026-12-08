@@ -37,7 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Resource packs served on the game port itself (E6.6, the design in {@code docs/design/resource-pack-hosting.md}), so an
+ * Resource packs served on the game port itself (E6.6, the design in {@code contributing/design/resource-pack-hosting.md}), so an
  * owner whose host exposes only that port needs nothing else. The first bytes of every new connection are read: a
  * request line starting {@code GET } or {@code HEAD } is HTTP (a Minecraft frame starts with a VarInt length and packet
  * id 0, the legacy ping with {@code 0xFE}, so neither ever looks like one); anything else goes to vanilla untouched.

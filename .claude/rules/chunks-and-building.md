@@ -11,7 +11,7 @@ paths:
 # Chunks, building, jobs and views
 
 Jobs run within the tick budget at tick end; world access only on the server thread. Details:
-[core.md](../../docs/architecture/core.md) and, for undo, [journal.md](../../docs/architecture/journal.md).
+[core.md](../../contributing/architecture/core.md) and, for undo, [journal.md](../../contributing/architecture/journal.md).
 
 ## Pitfalls
 

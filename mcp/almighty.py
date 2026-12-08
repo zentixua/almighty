@@ -8,7 +8,7 @@
 """Command line for the server's Almighty mod, and a stdio relay for MCP clients that cannot speak HTTP.
 
 Optional: the mod serves MCP itself at <address>/mcp (default http://127.0.0.1:25650/mcp); any harness that speaks
-Streamable HTTP connects there directly (docs/guide). This script is for the command line and for stdio-only clients:
+Streamable HTTP connects there directly (docs/connect). This script is for the command line and for stdio-only clients:
 
   uv run mcp/almighty.py call status   - one call: method and JSON parameters, JSON response
   uv run mcp/almighty.py call map '{"center": [0, 0], "size": 256}' --png map.png
@@ -18,7 +18,7 @@ Streamable HTTP connects there directly (docs/guide). This script is for the com
 
 Address: ALMIGHTY_URL (default http://127.0.0.1:25650); token: ALMIGHTY_TOKEN or the file in
 ALMIGHTY_TOKEN_FILE (the mod writes config/almighty/token in the server directory on first start).
-Methods and parameters: docs/architecture/bridge-and-mcp.md ("Methods").
+Methods and parameters: contributing/architecture/bridge-and-mcp.md ("Methods").
 """
 import argparse
 import base64

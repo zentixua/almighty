@@ -4,14 +4,14 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Read the [troubleshooting page](https://github.com/zentixua/almighty/blob/main/docs/guide/troubleshooting.md)
+        Read the [troubleshooting page](https://github.com/zentixua/almighty/blob/main/docs/help/troubleshooting.md)
         and search existing issues first. Never post token files or the contents of config/almighty/agents or
         config/almighty/oauth. For security issues, follow [SECURITY.md](https://github.com/zentixua/almighty/blob/main/SECURITY.md).
   - type: input
     id: almighty
     attributes:
       label: Almighty jar
-      placeholder: almighty-0.4.0+1.21.1-neoforge.jar
+      placeholder: almighty-<version>+<mc>-<loader>.jar
     validations:
       required: true
   - type: input

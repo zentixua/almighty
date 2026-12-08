@@ -1,4 +1,4 @@
-"""Presentation sheet: python3 scripts/brand/final_sheet.py -> docs/brand/final.png.
+"""Presentation sheet: python3 scripts/brand/final_sheet.py -> publish/brand/final.png.
 
 Shows the package as a user meets it: a store project page, a mod list, a GitHub repository, a YouTube channel.
 The page chrome is a neutral mock in a system font (not any real site's branding); only the artwork is ours."""
@@ -6,7 +6,7 @@ import os
 from PIL import Image, ImageDraw, ImageFont
 from cards import card, FILLERS, filler_icon, ALMIGHTY_TAGS
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'docs', 'brand')
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'publish', 'brand')
 F = '/usr/share/fonts/truetype/dejavu/'
 f = lambda s, b=False: ImageFont.truetype(F + ('DejaVuSans-Bold.ttf' if b else 'DejaVuSans.ttf'), s)
 BG, PANEL, TXT, SUB, LINE = (13, 14, 19), (26, 28, 34), (236, 239, 244), (160, 166, 178), (48, 52, 60)

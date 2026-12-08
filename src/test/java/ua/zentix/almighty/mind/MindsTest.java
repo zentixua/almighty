@@ -424,7 +424,7 @@ class MindsTest {
     }
 
     /**
-     * 07.12b C (docs/architecture/minds.md, the server's own changes): a note's text says what changed, from the
+     * 07.12b C (contributing/architecture/minds.md, the server's own changes): a note's text says what changed, from the
      * event's own fields, for the real shapes of the 07.12 evening game: a rule turned off, a failed job, a bot gone.
      */
     @Test

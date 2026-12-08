@@ -13,7 +13,7 @@ Undo reverts exactly what the GM's own operations recorded: its builds (`BuildJo
 entities its commands summoned and the slots its item commands changed (`audit/CommandRecord`, driven by the effect
 tables), global settings (the lane), its own files, rules and memory. Each is written at the operation itself, never by
 a hook on the game, and a revert is conflict-aware (a position goes back only while it holds what the change left;
-nothing is ever duplicated or lost). Read [journal.md](../../docs/architecture/journal.md) before changing recording,
+nothing is ever duplicated or lost). Read [journal.md](../../contributing/architecture/journal.md) before changing recording,
 reverting, holds or the global lane.
 
 - No global game hook for the journal: record at the operation, or the change says it is partial.

@@ -13,9 +13,9 @@ paths:
 
 Every transport calls `Dispatch.invoke`, the one choke point for the gate, deny list, pause and audit; the `Caller`
 comes from the request, never from parameters. Parse parameters on the bridge thread; touch the world only on the
-server thread (`GmServer.onMain` or a job). Details: [bridge-and-mcp.md](../../docs/architecture/bridge-and-mcp.md)
-(with the method list) and [core.md](../../docs/architecture/core.md). Before adding a tool, consider a script or rule;
-`docs/guide/tools.md` is generated from `tools.json` (`scripts/gen_tools_md.py`).
+server thread (`GmServer.onMain` or a job). Details: [bridge-and-mcp.md](../../contributing/architecture/bridge-and-mcp.md)
+(with the method list) and [core.md](../../contributing/architecture/core.md). Before adding a tool, consider a script or rule;
+`docs/reference/tools.md` is generated from `tools.json` (`scripts/gen_tools_md.py`).
 
 ## Pitfalls
 

@@ -1,6 +1,6 @@
 # Game master mode
 
-English · [Русский](game-master.ru.md)
+English · [Русский](../ru/guide/game-master.md)
 
 Connected, the agent answers you. To have the game master answer players as they write, run the **GM host** beside
 the server ([step 4 of Getting started](getting-started.md#4-start-the-game-master)): it runs the game master as
@@ -10,10 +10,10 @@ instead ([below](#without-the-host-keep-an-agent-running)).
 
 ## How players reach the game master
 
-- **`/gm <text>`** is a private message to the game master. The player sees it echoed as "You → Almighty: <text>" (in their game language); other
-  players and operators do not see it, and the game master can answer that player alone. **`/gm`** alone opens a box
-  for a long message (up to 2000 characters, line breaks kept): a game dialog on 26.x, the optional client's window on
-  1.21.1.
+- **`/gm <text>`** is a private message to the game master. The player sees it echoed as "You → Almighty: \<text>" (in
+  their game language); other players and operators do not see it, and the game master can answer that player alone. **`/gm`**
+  alone opens a box for a long message (up to 2000 characters, line breaks kept): a game dialog on 26.x, the optional
+  client's window on 1.21.1.
 - **Its name in public chat** addresses it too, even with stretched letters or, for names in `typo_names`, one typo:
   "almighty" and "алмайти" by default, or the `names` and `display_name` of an `[agents.<name>]` table in
   `policy.toml`.
@@ -30,13 +30,13 @@ An agent hears only players trusted with what it can do unasked: on a private se
 server verified players, on a public server everyone ([Who an agent hears](permissions.md#who-an-agent-hears)).
 
 The server, not the agent, decides what is addressed. Each player may address the game master 120 times an hour
-(`feed.gm_messages`; the server's owners have no limit); more get "Too many messages to the game master; try again later." from the server. If the agent
-has not read a `/gm` message or a line with its name within 30 seconds (`feed.away_seconds`), or made no call for a
-minute, the server tells the player the game master is away; the message is kept. If that agent stays away for over a
-minute and players are now routed to another app (for example your own app while the host is stopped), that app gets
-the kept messages, for up to 10 minutes, unless the player may not reach the new app. While you pause it
-(`/almighty pause`), the server answers "The game master is paused by the server owner; your message is kept." These
-lines follow the player's game language: Russian for `ru_ru`, English otherwise.
+(`feed.gm_messages`; the server's owners have no limit); more get "Too many messages to the game master; try again
+later." from the server. If the agent has not read a `/gm` message or a line with its name within 30 seconds
+(`feed.away_seconds`), or made no call for a minute, the server tells the player the game master is away; the message is
+kept. If that agent stays away for over a minute and players are now routed to another app (for example your own app
+while the host is stopped), that app gets the kept messages, for up to 10 minutes, unless the player may not reach the
+new app. While you pause it (`/almighty pause`), the server answers "The game master is paused by the server owner; your
+message is kept." These lines follow the player's game language: Russian for `ru_ru`, English otherwise.
 
 Each addressed message carries a ticket. When the game master acts on it (every tool takes `for`: a mind names the
 person, another agent passes the ticket), the call runs with that player's rights ([Permissions](permissions.md)),
@@ -80,7 +80,7 @@ companion mind carries the role in its brief: a companion opened after the chang
 Any agent app can be the game master on its own: it keeps running and reads the players' lines with the `events`
 tool, which waits up to 60 seconds for new events. The prompt to start with, in any app:
 
-```
+```text
 You are the game master of my Minecraft server (Almighty). Read file {action: "read", path: "notes/almighty/game_master.md"} first.
 Then loop: wait for players' lines with events {streams: ["player/*"], after, wait: 25}; answer each player with
 say {deliveries: [{to: "to/<name>", text}]}; keep next as the next after. Keep going until I stop you.
@@ -99,8 +99,8 @@ talking at once, run the GM host: [Many players at once](many-players.md).
 
 A mind's session may end at any time, so everything the game master keeps is a file in the world
 (`file {action: "write", path, text}`, under `<world>/almighty/files/`): memory about players in `memory/<player>/`,
-games in `games/<name>/`, saved games and procedures in `skills/<name>.md`, facts about places in `world/`. Any later session or another app reads them; every
-version is kept and can be undone, and the server records who wrote each file. A file with `readers` is private: only
-those names read it, another mind included. A player may read and erase what is kept about them. The host's minds
-read no app memory; an app you run yourself keeps its own style and your preferences in its memory (Claude Code:
-`CLAUDE.md`; Codex: `AGENTS.md`).
+games in `games/<name>/`, saved games and procedures in `skills/<name>.md`, facts about places in `world/`. Any later
+session or another app reads them; every version is kept and can be undone, and the server records who wrote each file.
+A file with `readers` is private: only those names read it, another mind included. A player may read and erase what is
+kept about them. The host's minds read no app memory; an app you run yourself keeps its own style and your preferences
+in its memory (Claude Code: `CLAUDE.md`; Codex: `AGENTS.md`).

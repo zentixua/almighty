@@ -6,7 +6,7 @@ paths:
 
 # Minds
 
-Details: [minds.md](../../docs/architecture/minds.md).
+Details: [minds.md](../../contributing/architecture/minds.md).
 
 - Lock order: `Minds.lock`, then `Scopes` (synchronized). `Host` works under `Minds.lock`; never call into `Minds`
   while holding the `Scopes` monitor (a holder's `stop` runs outside it). `Minds.Told` hooks may run under

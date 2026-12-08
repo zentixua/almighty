@@ -1,0 +1,14 @@
+// Markdown lint (markdownlint-cli2) for the public pages and the root files; .github/workflows/docs.yml runs it.
+// Lines up to 120 characters, one H1, no skipped heading levels, fenced code
+// names its language, images have alt text, inline HTML only in the root READMEs (their banner and screenshot row).
+{
+  "config": {
+    "default": true,
+    "MD013": { "line_length": 120, "code_blocks": false, "tables": false, "headings": false },
+    "MD024": { "siblings_only": true },
+    "MD033": true,
+    "MD060": false,
+    "MD041": false
+  },
+  "globs": ["README*.md", "CONTRIBUTING.md", "SECURITY.md", "docs/**/*.md"]
+}

@@ -1,31 +1,94 @@
 #!/usr/bin/env python3
-"""Store pages (docs/store): assemble the Modrinth and CurseForge pages and check the listing.
+"""Store pages (publish/store): assemble the Modrinth and CurseForge pages and check the listing.
 
-    python3 scripts/store.py           write docs/store/modrinth.md and docs/store/curseforge.md
+    python3 scripts/store.py           write publish/store/modrinth.md and publish/store/curseforge.md
     python3 scripts/store.py --check   fail if they are stale or the listing is inconsistent (CI)
 
 Sources: description.md (English, with the images) and description.ru.md (the full Russian text, without images).
 A page is the English text, a rule, then the Russian text, as on Incoming's pages. The CurseForge page differs only
 in its header banner and in links to other mods' CurseForge pages. Checks: both pages are current and the Modrinth
 page is within its 65,536 characters; modrinth.json: summary length (and the same summary in listing.md), known
-categories, links to this repository, an existing wiki file, the icon, CurseForge avatar (400x400) and gallery files
-exist within Modrinth's size limits, one featured image, captions present; the two banners exist at their brand
-sizes; page images are absolute raw.githubusercontent URLs to files here; links are absolute https; no HTML; the
-Russian text has the same headings and no images.
+categories, links to this repository, wiki_url at the docs home, the icon, CurseForge avatar (400x400) and gallery
+files exist within Modrinth's size limits, one featured image, captions present; the two banners exist at their brand
+sizes; images and links to this repository are relative links to files here, and the pages get them as URLs at the
+release tag v<mod_version>, or at main while that tag exists without a linked file (choose_ref; every linked file is
+checked at the tag); other links absolute https; no HTML; the Russian text has the same headings and no images.
+Needs the release tag fetched (git fetch --tags) when it exists.
 """
 import json
+import os
 import re
 import struct
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-STORE = ROOT / "docs/store"
-RAW = "https://raw.githubusercontent.com/zentixua/almighty/main/"
-BLOB = "https://github.com/zentixua/almighty/blob/main/"
+STORE = ROOT / "publish/store"
 
-MODRINTH_BANNER = RAW + "docs/brand/store/modrinth-banner-1920x480.png"
-CURSEFORGE_BANNER = RAW + "docs/brand/store/curseforge-header-1600x400.png"
+
+def mod_version() -> str:
+    text = (ROOT / "gradle.properties").read_text(encoding="utf-8")
+    return re.search(r"^mod_version=(\S+)", text, re.M).group(1)
+
+
+REPO = "zentixua/almighty"
+TAG = "v" + mod_version()
+WIKI = "docs/README.md"
+MODRINTH_BANNER_PATH = "publish/brand/store/modrinth-banner-1920x480.png"
+CURSEFORGE_BANNER_PATH = "publish/brand/store/curseforge-header-1600x400.png"
+
+
+def git(*args) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, timeout=60)
+
+
+def at_ref(ref: str, path: str) -> bool:
+    return git("cat-file", "-e", f"{ref}:{path}").returncode == 0
+
+
+def linked_paths() -> list:
+    """Every repository file the pages and fields link: the sources' relative links and images, wiki_url, banners."""
+    paths = {WIKI, MODRINTH_BANNER_PATH, CURSEFORGE_BANNER_PATH}
+    for name in ("description.md", "description.ru.md"):
+        for _, _, target in LINK.findall((STORE / name).read_text(encoding="utf-8")):
+            if repo_path(target):
+                paths.add(repo_path(target))
+    return sorted(paths)
+
+
+def choose_ref():
+    """The ref the pages link (returns ref, error): the release tag v<mod_version>, so a published page keeps showing
+    the files of its release while main moves them. A tag not made yet is made from this tree at release, so it gets
+    the tag. A tag that exists but lacks a linked file (the version was released before the file moved here, and
+    mod_version is bumped only at release) gets main instead: a link to main can go stale later, a link to a missing
+    file is dead now."""
+    if git("rev-parse", "-q", "--verify", f"refs/tags/{TAG}^{{commit}}").returncode != 0:
+        remote = git("ls-remote", "--tags", "origin", f"refs/tags/{TAG}")
+        if remote.returncode == 0 and remote.stdout.strip():
+            return TAG, f"tag {TAG} exists on origin but not here: git fetch origin tag {TAG}"
+        return TAG, None
+    if all(at_ref(TAG, path) for path in linked_paths()):
+        return TAG, None
+    return "main", None
+
+
+LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)")
+
+
+def repo_path(target: str):
+    """A relative link in a source (relative to publish/store) as a repository path, or None if it is absolute."""
+    if re.match(r"^[a-z]+:", target) or target.startswith("#"):
+        return None
+    path = os.path.normpath(os.path.join("publish/store", target.split("#")[0]))
+    return path.replace(os.sep, "/")
+
+
+REF, REF_ERROR = choose_ref()
+RAW = f"https://raw.githubusercontent.com/{REPO}/{REF}/"
+BLOB = f"https://github.com/{REPO}/blob/{REF}/"
+MODRINTH_BANNER = RAW + MODRINTH_BANNER_PATH
+CURSEFORGE_BANNER = RAW + CURSEFORGE_BANNER_PATH
 # Other mods' pages: Modrinth URL → CurseForge URL.
 MOD_PAGES = {
     "https://modrinth.com/mod/immersive-aircraft": "https://www.curseforge.com/minecraft/mc-mods/immersive-aircraft",
@@ -58,9 +121,21 @@ def curseforge(text: str) -> str:
     return text
 
 
+def absolute(text: str) -> str:
+    """Relative links become blob URLs at REF, relative images raw URLs at it."""
+    def sub(m):
+        bang, label, target = m.groups()
+        path = repo_path(target)
+        if path is None:
+            return m.group(0)
+        frag = "#" + target.split("#", 1)[1] if "#" in target else ""
+        return f"{bang}[{label}]({(RAW if bang else BLOB) + path}{frag})"
+    return LINK.sub(sub, text)
+
+
 def pages() -> dict:
-    en = (STORE / "description.md").read_text(encoding="utf-8")
-    ru = (STORE / "description.ru.md").read_text(encoding="utf-8")
+    en = absolute((STORE / "description.md").read_text(encoding="utf-8"))
+    ru = absolute((STORE / "description.ru.md").read_text(encoding="utf-8"))
     page = modrinth_page(en, ru)
     return {"modrinth.md": page, "curseforge.md": curseforge(page)}
 
@@ -90,9 +165,16 @@ def check() -> list:
     for key in ("source_url", "issues_url", "wiki_url"):
         if meta.get(key) and not meta[key].startswith("https://github.com/zentixua/almighty"):
             errors.append(f"modrinth.json: {key} is not this repository")
-    wiki = meta.get("wiki_url") or ""
-    if wiki.startswith(BLOB) and not (ROOT / wiki[len(BLOB):]).exists():
-        errors.append(f"modrinth.json: wiki_url {meta['wiki_url']} has no file")
+    if meta.get("wiki_url") != BLOB + WIKI:
+        errors.append(f"modrinth.json: wiki_url is not {BLOB + WIKI}: run python3 scripts/store.py")
+    if not (ROOT / WIKI).is_file():
+        errors.append(f"modrinth.json: wiki_url: {WIKI} does not exist")
+    if REF_ERROR:
+        errors.append(REF_ERROR)
+    elif REF == TAG and git("rev-parse", "-q", "--verify", f"refs/tags/{TAG}").returncode == 0:
+        for path in linked_paths():
+            if not at_ref(TAG, path):
+                errors.append(f"{path} is linked at {TAG} but not in that tag")
 
     files = [(meta["icon"], ICON_LIMIT)] + [(g["file"], GALLERY_LIMIT) for g in meta.get("gallery", [])]
     if meta.get("curseforge_avatar"):
@@ -117,17 +199,15 @@ def check() -> list:
 
     for name in ("description.md", "description.ru.md"):
         text = (STORE / name).read_text(encoding="utf-8")
-        for url in re.findall(r"!\[[^\]]*\]\(([^)\s]+)\)", text):
-            if name == "description.ru.md":
+        for bang, _, url in LINK.findall(text):
+            path = repo_path(url)
+            if bang and name == "description.ru.md":
                 errors.append(f"{name}: image {url}: images belong to the English part only")
-            elif not url.startswith(RAW):
-                errors.append(f"{name}: image {url} is not an absolute {RAW} URL")
-            elif not (ROOT / url[len(RAW):]).is_file():
-                errors.append(f"{name}: image {url} has no file in the repository")
-        for url in re.findall(r"\]\(([^)\s]+)\)", text):
-            if not url.startswith("https://"):
-                errors.append(f"{name}: link {url} is not absolute https")
-            elif url.startswith(BLOB) and not (ROOT / url[len(BLOB):].split("#")[0]).exists():
+            elif bang and path is None:
+                errors.append(f"{name}: image {url} is not a relative link to a file in the repository")
+            elif path is None and not url.startswith("https://"):
+                errors.append(f"{name}: link {url} is neither relative nor absolute https")
+            elif path is not None and not (ROOT / path).exists():
                 errors.append(f"{name}: link {url} has no file in the repository")
         if re.search(r"<[A-Za-z/]", re.sub(r"`[^`]*`", "", text)):
             errors.append(f"{name}: HTML (the CurseForge editor documents none; use Markdown)")
@@ -152,6 +232,9 @@ def check() -> list:
 
 
 def main() -> int:
+    if REF_ERROR:
+        print(f"store: {REF_ERROR}", file=sys.stderr)
+        return 1
     if "--check" in sys.argv[1:]:
         errors = check()
         for e in errors:
@@ -159,7 +242,11 @@ def main() -> int:
         return 1 if errors else 0
     for name, text in pages().items():
         (STORE / name).write_text(text, encoding="utf-8")
-        print(f"wrote docs/store/{name}")
+        print(f"wrote publish/store/{name}")
+    meta = json.loads((STORE / "modrinth.json").read_text(encoding="utf-8"))
+    meta["wiki_url"] = BLOB + WIKI
+    (STORE / "modrinth.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("wrote the wiki_url of publish/store/modrinth.json")
     return 0
 
 

@@ -6,7 +6,7 @@ description: Run Almighty's GameTests on one node or all, read failures from the
 # GameTest
 
 Conventions for writing tests are in `.claude/rules/tests.md`; what each suite covers is in
-`docs/architecture/testing.md`.
+`contributing/architecture/testing.md`.
 
 ## Run
 

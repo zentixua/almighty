@@ -33,12 +33,12 @@ The provider's own terms decide how long it keeps what it receives.
 
 ## What Almighty itself sends
 
-The mod sends no telemetry and checks for no updates. The server connects out only in three cases:
+The mod sends no telemetry and checks for no updates. The server connects out in these cases:
 
 | When | To | What |
 |---|---|---|
 | An app signs in whose client id is a web address (for example Claude Code or Codex) | That address, over HTTPS | A request for the app's public sign-in description; only port 443, only public addresses, no redirects |
-| The agent asks for a bot with an account's skin | Mojang, through the server's own profile lookup | The account name |
+| A player is looked up by name and is not in the server's cache (a bot with an account's skin, a role or owner change, `/almighty approve … owner <player>`, `/almighty log <name>`) | Mojang, through the server's own profile lookup | The name |
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
 With voice, the player's client streams the speech to ElevenLabs with that token; the audio never passes through the
@@ -71,7 +71,8 @@ The keys are in `config/almighty-common.toml` ([Configuration](../reference/conf
 [Files](../reference/files.md).
 
 The GM host keeps, in its `state_dir`: its log `host.jsonl`, which it does not trim, and each mind's folder with Claude
-Code's transcripts, removed when the mind closes.
+Code's transcripts, removed when the mind closes. Without a box (`isolation = "none"`, or where no box can be built),
+Claude Code keeps transcripts in the host user's own `~/.claude/`; the host does not remove them.
 
 ## Deleting data
 

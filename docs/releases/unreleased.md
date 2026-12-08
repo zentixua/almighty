@@ -51,4 +51,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   stopped for good. The default typo-tolerant name is only "almighty".
 - The errors reference now has 403 `for`, 403 `owner_only`, 405 `method_not_allowed` and 409 `conflict`.
 - The Russian game text for `/gm leave` without a game used a wrong word for minds.
+- The `script` tool's description and the scripts note gave an `area` example with 3-number corners, which the tool
+  refuses; the example now uses `[x, z]` corners.
+- The docs said `minds.person_budget_usd` applies at once; it applies to companions opened after the change.
 - The tools page lost `<name>` placeholders and split tables at `|`; it now shows the tool text as the agent reads it.

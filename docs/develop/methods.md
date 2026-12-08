@@ -30,7 +30,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
-| `ships` | `name?`, `center` + `radius?` | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
+| `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting
 
@@ -105,8 +105,8 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 | `mind.close` | `name` | `closed` and what stopped with it | `mind {action: "close"}` | `minds` |
 
 Minds need the [GM host](../install/gm-host.md). The `host.*` methods (`host.poll`, `host.minds`, `host.session`,
-`host.ack`, `host.report`, `host.stopped`, `host.limit`) serve only the GM host's own agent
-([the host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
+`host.ack`, `host.report`, `host.stopped`, `host.limit`) serve only the GM host's own agent ([the host
+protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
 
 ## The owner's view
 

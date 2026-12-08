@@ -27,8 +27,9 @@ flowchart LR
   the same [tools](../reference/tools.md) (English only): look, build, run commands, speak, bots, rules, files and more.
 - **The GM host** is a separate program beside the server that runs the game master's **minds**. A mind is one Claude
   Code session with its own brief, model and budget. Each player who talks to the game master gets a companion mind of
-  their own, and a mind can open another for a game, a judge or a quest character. On Linux each mind runs in a box
-  that holds only its own workspace; the bridge is its only door into the world.
+  their own, and a mind can open another for a game, a judge or a quest character. On Linux, where a box can be built
+  (the default `isolation = "box"`), each mind runs in a box that holds only its own workspace; the bridge is its only
+  door into the world.
 - **The model provider** runs the AI model behind the host or your app, under your own account. What the agent reads
   from the server goes there ([Safety and security](../admin/safety.md#what-the-ai-is)).
 

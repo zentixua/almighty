@@ -85,6 +85,7 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
 | profile | профиль |
 | companion (mind) | компаньон |
 | bot | бот |
+| ticket (of a player's message) | талон (a chunk ticket stays тикет) |
 | note (a text in `notes/`) | памятка (release notes: заметки к выпуску) |
 | script, rule | скрипт, правило |
 | journal, audit log | журнал, журнал аудита |

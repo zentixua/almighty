@@ -80,7 +80,8 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 - A path: lowercase, at most 8 folders deep and 200 characters, each part at most 64 characters, and a file name
   needs an extension.
 - A skill needs `name` and `description` in its front matter.
-- Files travel to another server with `/almighty export`; memory imported there takes effect after a restart.
+- Files travel to another server with `/almighty export`; files imported there are live at once,
+  imported rules load after a restart.
 
 See also: [Game master mode](game-master.md) · [Games and scopes](games.md) · [Files](../reference/files.md) ·
 [Audit, undo and the stop button](../admin/audit-and-undo.md)

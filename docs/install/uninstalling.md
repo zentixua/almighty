@@ -50,8 +50,8 @@ Almighty again. Every file: [Files](../reference/files.md).
 
 - The model credential the GM host used: delete the key in the [Claude Console](https://platform.claude.com) or end the
   subscription token, and remove `/etc/almighty/host.env`, `host.toml` and the host's folder and `state_dir`.
-- The voice key: `/almighty voice key clear` before you remove the mod (or delete `config/almighty/voice.key`), then
-  delete the key in your ElevenLabs account.
+- The voice key: `/almighty voice key clear` in the server console before you remove the mod (or delete
+  `config/almighty/voice.key`), then delete the key in your ElevenLabs account.
 
 ## Does the world load without the mod
 

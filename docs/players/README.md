@@ -13,7 +13,8 @@ stop or undo what it did, and what it reads. Everything here works with an unmod
   `[Undo last]`, `[Done to me]` and `[Mute]`. On 26.x it is a game dialog. On 1.21.1 the box needs the Almighty jar on
   your client; without it you get the same buttons as a chat line, with `[Ask]` to write.
 - **Its name in public chat** addresses it too: "almighty" or "алмайти", or the name the server gave it.
-- **After it talks to you**, your next chat lines reach it for 3 minutes without the name.
+- **After you address it or it talks to you**, your next chat lines reach it without the name for 3 minutes, unless
+  the server owner set another time.
 - **Alone on the server**, all your chat reaches it.
 - **By voice**, with the Almighty jar on your client, if the server owner turned voice on: [Voice](voice.md).
 

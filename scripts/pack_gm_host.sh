@@ -46,6 +46,9 @@ done
 if grep -E "/(node_modules|test|evals|src/[^/]+\.ts)(/|$)" <<<"$list" | grep -v '^.*/dist/src/' >&2; then
   echo "pack_gm_host: the files above do not belong in $archive" >&2; exit 1
 fi
-tar -xOzf "$archive" "$name/mcp/gm/host/README.md" | grep -q "blob/main/docs/" &&
-  { echo "pack_gm_host: the README in $archive still links main's docs" >&2; exit 1; }
+# Read whole first: under pipefail, tar | grep -q could end in SIGPIPE and skip the check.
+readme=$(tar -xOzf "$archive" "$name/mcp/gm/host/README.md")
+if grep -q "blob/main/docs/" <<<"$readme"; then
+  echo "pack_gm_host: the README in $archive still links main's docs" >&2; exit 1
+fi
 echo "$archive"

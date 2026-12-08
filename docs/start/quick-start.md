@@ -65,8 +65,9 @@ own, with your rights as the most it may do. The server's reply says so: "\<you>
 > [!NOTE]
 > On a server with `online-mode=false`, the server cannot verify anyone, so the command is refused in game. Type the
 > same command in the server console instead, then make yourself the owner with
-> `/almighty owner add <your player name>` in the console. Details:
-> [Verified players](../admin/permissions.md#verified-players).
+> `/almighty owner add <your player name>` in the console. An owner who is not verified still acts as a guest (the
+> command says so): set `identity = "offline"` in `config/almighty/policy.toml` (or `"proxy"` behind Velocity's modern
+> forwarding), then type `/almighty reload`. Details: [Verified players](../admin/permissions.md#verified-players).
 
 ## 5. Ask the first questions
 

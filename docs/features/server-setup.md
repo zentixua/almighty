@@ -71,7 +71,8 @@ The game master can read and edit `policy.toml`:
 - **A player's request** to change the policy is refused.
 
 Every write is checked first. The previous file goes to `config/almighty/policy.history/` (50 kept), and
-`/almighty policy undo` puts it back. Hand edits and owner commands keep no history, and an undo discards them too.
+`/almighty policy undo` puts it back. Owner commands keep history too. A hand edit keeps none, and
+`/almighty policy undo` refuses to run over one rather than lose it.
 
 ## Who may use it
 

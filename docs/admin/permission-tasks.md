@@ -56,10 +56,11 @@ every agent are files under `notes/`, [Memory, notes and files](../features/memo
 - **A player's request** to change the policy is refused.
 
 Every write is checked first; the previous file goes to `config/almighty/policy.history/` (50 kept), and
-`/almighty policy undo` puts it back. Owner commands and hand edits keep no history, and an undo discards them too.
-Raising an agent to an owner ceiling is done only in the file or with `/almighty approve <code> <name> owner` (or the
-first plain approval on a new server), which only the console and owners from `policy.toml` who are also level-4
-operators can type (on a server without an owner, the verified level-4 operator who types it becomes the owner).
+`/almighty policy undo` puts it back. Owner commands keep history too. A hand edit keeps none, and
+`/almighty policy undo` refuses to run over one rather than lose it. Raising an agent to an owner ceiling is done only
+in the file or with `/almighty approve <code> <name> owner` (or the first plain approval on a new server), which only
+the console and owners from `policy.toml` who are also level-4 operators can type (on a server without an owner, the
+verified level-4 operator who types it becomes the owner).
 
 See also: [How permissions work](permissions.md) · [Commands](../reference/commands.md) ·
 [`policy.toml`](../reference/policy.md)

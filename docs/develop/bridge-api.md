@@ -15,10 +15,11 @@ On a dedicated server the mod starts an HTTP server on `bridge.host:bridge.port`
 | `/rpc` | Plain JSON calls, for scripts and your own programs |
 | `/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`, `/oauth/*` | Sign-in for agent apps |
 
-Both endpoints accept only `POST` (anything else answers 405) and bodies up to 16 MB (larger: 413 `too_large`). With
-`bridge.tls_cert` and `bridge.tls_key` set, the bridge speaks only HTTPS; without them it starts only on loopback
-unless `bridge.allow_plain_http_off_loopback` is `true` ([Hosting](../admin/hosting.md)). A request with an `Origin`
-header is refused (403 `forbidden_origin`) unless the origin is in `bridge.allowed_origins`.
+Both endpoints accept only `POST` (anything else answers 405) and bodies up to 16 MB (larger: 413; `too_large` on
+`/rpc`, a JSON-RPC error -32600 on `/mcp`). With `bridge.tls_cert` and `bridge.tls_key` set, the bridge speaks only
+HTTPS; without them it starts only on loopback unless `bridge.allow_plain_http_off_loopback` is `true`
+([Hosting](../admin/hosting.md)). A request with an `Origin` header is refused (403 `forbidden_origin`) unless the
+origin is in `bridge.allowed_origins`.
 
 Every call, from either endpoint, passes the same checks in one place: the deny list, pause, the permission gate, the
 change journal and the audit log. The caller is the token's agent; nothing in the parameters can change who calls.
@@ -122,8 +123,8 @@ could pass for the server's own is dropped.
 
 ### The GM host
 
-The [GM host](../install/gm-host.md) speaks its own `host.*` methods on `/rpc`; they serve only the host agent
-([the host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
+The [GM host](../install/gm-host.md) speaks its own `host.*` methods on `/rpc`; they serve only the host agent ([the
+host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
 
 ## Workers
 

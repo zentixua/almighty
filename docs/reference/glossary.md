@@ -10,7 +10,7 @@ word for each.
 | agent | An app connected to the bridge with its own identity and token, approved by sign-in or made with `/almighty agent add`; the GM host is the agent `gm`. |
 | audit log | `logs/almighty/audit-<date>.jsonl`: one line per call with an effect and per refusal, kept `audit.days`; `/almighty log` shows it. |
 | bot | A player the game master spawns and drives on the server, marked `[bot]` in the tab list and chat. |
-| box | The sandbox the GM host runs each mind in on Linux: only its own workspace, the network its rights allow, capped memory and disk. |
+| box | The sandbox the GM host runs each mind in on Linux, where one can be built (the default `isolation = "box"`): only its own workspace, the network its rights allow, capped memory and disk. |
 | bridge | The HTTP server inside the mod (port 25650, loopback by default) through which agents see and act; it serves MCP at `/mcp`. |
 | ceiling | The most an agent may ever do, whoever asks (`ceiling` in `[agents.<name>]`). |
 | change | What one call with effects did, numbered; undo reverts a change. |

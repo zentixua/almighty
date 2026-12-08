@@ -80,7 +80,7 @@ game master proposes the change, so it waits for you.
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days. |
 | `max_rules` | `100` | Rules on the server at once. |
 | `max_areas_per_agent` | `16` | Areas one agent may keep loaded at once. |
-| `conversation_seconds` | `180` | After the game master spoke to a player, how long that player's chat is meant for it without its name. |
+| `conversation_seconds` | `180` | After a player addressed the game master or it spoke to them, how long that player's chat is meant for it without its name. |
 | `admin_asks_per_hour` | `20` | Requests above a player's rights put to the admins per hour, all players together. |
 | `admin_ask_minutes` | `10` | One such request per player in this many minutes; also the window for `direct_asks_per_admin`. |
 | `direct_asks_per_admin` | `3` | Direct chat questions to one admin in `admin_ask_minutes`; the rest wait in `/almighty inbox`. |

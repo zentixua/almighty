@@ -52,7 +52,8 @@ A rule turns itself off, stays in the list as off, and the game master hears why
 
 - takes longer on average than its time budget per tick over 20 ticks (5 ms by default, at most 2.5 ms for a rule made
   below the owner);
-- has a script run stopped for taking over 20 times its budget (at least 50 ms), except on its very first run;
+- has a script run stopped for taking over 20 times its budget (at least 50 ms, at most 10 s), except on its very first
+  run;
 - fails 10 times in a row;
 - emits more than 200 events from its script in 20 ticks.
 

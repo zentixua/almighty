@@ -94,7 +94,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000). Plan a large structure as several builds, so one
   part can be undone alone.
-- One `fill` or `clone` command reaches at most 131,072 positions.
+- One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's
+  limit (`commandModificationBlockLimit`, 32,768 by default).
 - Chunks for a build: ready within 2 minutes, or the build fails.
 - One change records at most half of `journal.max_mb` or 2 million positions; past that it stops recording and is marked
   not fully undoable.

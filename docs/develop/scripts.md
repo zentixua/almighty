@@ -42,7 +42,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 
 | Name | What it does |
 |---|---|
-| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 60, 0], end: [64, 80, 64]])`. Returns the result as plain data |
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data |
 | `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
@@ -204,7 +204,7 @@ Its return value is ignored.
 A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
 - its average time per tick over the last 20 ticks is above `budget_ms`;
-- one run takes over 20 × `budget_ms` (at least 50 ms);
+- one run takes over 20 × `budget_ms` (at least 50 ms, at most 10 s);
 - it fails 10 times in a row;
 - it writes over 200 events in a second;
 - its event fires off the server thread.

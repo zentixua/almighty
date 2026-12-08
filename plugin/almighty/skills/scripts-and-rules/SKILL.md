@@ -15,7 +15,7 @@ a stream, a game event, a time or ticks, without you.
 ## A script's variables
 `gm`: `gm.call('<tool>', [arguments])` calls one of your tools with the arguments you would give it, as you (checked
 against your rights, run within the server's tick budget, journaled): `gm.call('area', [action: 'prepare', start:
-[0, 60, 0], end: [64, 80, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
+[0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
 server method by its own name (`gm.call('ships')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,

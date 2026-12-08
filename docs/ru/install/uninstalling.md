@@ -51,8 +51,8 @@
 
 - Доступ к модели, которым пользовался хост ведущего: удалите ключ в [Claude Console](https://platform.claude.com) или
   отзовите токен подписки и удалите `/etc/almighty/host.env`, `host.toml`, папку хоста и его `state_dir`.
-- Ключ голоса: `/almighty voice key clear`, пока мод ещё стоит (или удалите `config/almighty/voice.key`), затем удалите
-  ключ в своём аккаунте ElevenLabs.
+- Ключ голоса: `/almighty voice key clear` в консоли сервера, пока мод ещё стоит (или удалите
+  `config/almighty/voice.key`), затем удалите ключ в своём аккаунте ElevenLabs.
 
 ## Загрузится ли мир без мода
 

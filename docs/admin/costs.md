@@ -38,7 +38,8 @@ the minds use. A subscription has its own usage limits and terms. Where each goe
    spend falls below the cap. A restart does not reset it.
 2. Cap each player: `minds.person_budget_usd` in `config/almighty-common.toml` (`0`, the default, is none) is what one
    person's companion mind may spend in total, with everything it opens, not per hour. Past it their lines wait.
-3. Restart the host after changing `host.toml`; the server's setting applies at once.
+3. Restart the host after changing `host.toml`; `minds.person_budget_usd` applies to companions opened after the
+   change (an open companion keeps the cap it opened with).
 
 The host counts the US dollars Claude Code reports for each model call. Your own agent app has no budget in Almighty:
 set limits with its maker.
@@ -60,7 +61,7 @@ Every key: [GM host settings](../reference/gm-host.md).
 
 ElevenLabs bills your key by audio time ([Voice](../features/voice.md#set-it-up)). `voice.server_minutes_per_day`
 (600) caps the whole server's speech in any 24 hours and `voice.player_minutes_per_hour` (60) each player's
-([Configuration](../reference/configuration.md)). `/almighty voice key clear` turns voice off.
+([Configuration](../reference/configuration.md)). `/almighty voice key clear` in the server console turns voice off.
 
 ## Check that it works
 

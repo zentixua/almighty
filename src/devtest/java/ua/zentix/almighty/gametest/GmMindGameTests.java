@@ -129,6 +129,11 @@ public final class GmMindGameTests {
                 .thenExecute(() -> {
                     try {
                         check(unaskedNotes(gm, name, from, "rule.off") == 1, "exactly one rule.off note");
+                        // 07.12b C: the text says which rule or job, and what happened to it.
+                        String texts = gm.streams().stream("mind/" + name, from).stream()
+                                .filter(e -> e.has("event")).map(e -> e.get("text").getAsString()).toList().toString();
+                        check(texts.contains("rule mt-unasked-throw in ") && texts.contains(" off: "), "the rule note names the rule: " + texts);
+                        check(texts.contains(" failed: IllegalStateException"), "the job note says it failed and why: " + texts);
                         check(unaskedNotes(gm, name, from, "job") == 1, "the cancelled job made no note: " + gm.streams().stream("mind/" + name, from));
                         check(gm.streams().stream("mind/" + name, from).stream().noneMatch(e -> e.toString().contains("mt-unasked-once")),
                                 "a rule ended by its limit makes no note");

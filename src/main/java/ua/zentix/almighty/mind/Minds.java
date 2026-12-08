@@ -168,16 +168,56 @@ public final class Minds {
         if (mind == null) return;
         JsonObject event = e.deepCopy();
         event.remove("unasked");
-        String type = event.has("type") ? event.get("type").getAsString() : "event";
-        String reason = event.has("reason") && event.get("reason").isJsonPrimitive() ? ": " + event.get("reason").getAsString() : "";
         JsonObject note = new JsonObject();
         note.addProperty("type", "note");
         note.addProperty("origin", "note");
-        note.addProperty("text", "The server changed your work on its own (" + type + " in " + scope + reason + ")");
+        note.addProperty("text", "The server changed your work on its own (" + said(event, scope) + ")");
         note.add("event", event);
         long seq = streams.append("mind/" + mind, Streams.Source.SERVER, note);
         // Nobody wrote it: no actor rides on it, so the mind's owner stands (as for a timer or the server's own rule).
         noted(mind, seq, List.of());
+    }
+
+    /**
+     * What an unasked event says, from its own fields with no per-type table (07.12b C: "rule.off in …" left the mind
+     * guessing which rule): the type's head and the subject ({@code name}, else the field named after the head:
+     * {@code job}, {@code rule}, {@code bot}; a head with no field of its own and a {@code kind} and {@code id}, as
+     * {@code work.held}: that kind and id), the scope, what happened ({@code state}, else {@code event}, else the
+     * type's tail), then {@code reason} or {@code error} and its {@code line}. "rule chaos-autopilot in …/worker off:
+     * 203.8 ms over 20 ticks", "job 38 in …/surprise-nuke failed: NullPointerException … (line 5)".
+     */
+    static String said(JsonObject event, String scope) {
+        String type = text(event, "type");
+        if (type == null) type = "event";
+        int dot = type.indexOf('.');
+        String head = dot < 0 ? type : type.substring(0, dot);
+        String subject;
+        if (!event.has(head) && text(event, "kind") != null && text(event, "id") != null) {
+            // Work of some kind (work.held: kind and id, its name the person's): the work, not the person.
+            head = text(event, "kind");
+            subject = text(event, "id");
+        } else {
+            subject = text(event, "name");
+            if (subject == null) subject = text(event, head);
+        }
+        String what = text(event, "state");
+        if (what == null) what = text(event, "event");
+        if (what == null && dot >= 0) what = type.substring(dot + 1);
+        String why = text(event, "reason");
+        if (why == null) why = text(event, "error");
+        String line = text(event, "line");
+        StringBuilder out = new StringBuilder(head);
+        if (subject != null) out.append(' ').append(subject);
+        out.append(" in ").append(scope);
+        if (what != null) out.append(' ').append(what);
+        if (why != null) out.append(": ").append(why);
+        if (line != null) out.append(" (line ").append(line).append(')');
+        return out.toString();
+    }
+
+    /** A field as text when it is a string or number, else null. */
+    private static String text(JsonObject o, String key) {
+        return o.get(key) instanceof com.google.gson.JsonPrimitive p && !p.isBoolean() ? p.getAsString() : null;
     }
 
     /** Read the saved registry (after {@link #settings}). */

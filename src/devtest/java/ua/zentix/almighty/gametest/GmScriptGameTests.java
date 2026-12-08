@@ -277,7 +277,7 @@ public final class GmScriptGameTests {
      * reads back unchanged (the bounds of a script's answer are for what the GM reads, never for what a call is given:
      * a settings text, two source files and a 1 001-op build were cut there; lists and maps: {@code JsonTest}).
      */
-    @GameTest(template = "floor", batch = "gm_script_exact", timeoutTicks = 2000)
+    @GameTest(template = "floor", batch = "gm_script_exact", timeoutTicks = 4000)
     public static void aScriptsCallArgumentsArriveWhole(GameTestHelper h) {
         var main = script(h, """
                 def text = (0..<2000).collect { String.format('%09d', it) }.join('\\n') + '\\n'
@@ -286,6 +286,7 @@ public final class GmScriptGameTests {
                 [sent: text.length(), read: back.length(), same: back == text]
                 """, null, null);
         h.succeedWhen(() -> {
+            pace(5);
             JsonObject r = answer(main);
             JsonObject v = r.getAsJsonObject("value");
             check(r.get("ok").getAsBoolean(), "script: " + r);

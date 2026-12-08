@@ -78,6 +78,8 @@ class StatusTest {
         assertTrue(Status.tellHeld(s, held, T + 1000), "told");
         assertFalse(Status.tellHeld(s, held, T + 2000), "once");
         var later = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 7_200_000, 7_200_000);
+        var moment = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 3_630_000, 3_630_000);
+        assertFalse(Status.tellHeld(s, moment, T + 2500), "an end a moment later (a quick retry's 429) is the same hold");
         assertTrue(Status.tellHeld(s, later, T + 3000), "a later end is a new hold");
         Status.Shown t = thinking();
         var brief = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 30_000, 30_000);

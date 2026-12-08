@@ -47,6 +47,8 @@ public final class Status {
      * there?" three times). Shorter holds pass on the actionbar alone.
      */
     static final long TELL_HELD_MS = 2 * 60_000;
+    /** A hold's end that moves by at most this is the same hold, not told again. */
+    static final long RETELL_MS = 60_000;
 
     /** The line a player reads. */
     public enum Line {
@@ -142,7 +144,8 @@ public final class Status {
         }
         if (s.heldSince == 0) s.heldSince = now;
         if (w.until() > 0) {
-            if (w.leftMs() < TELL_HELD_MS || s.toldUntil == w.until()) return false;
+            // A new hold only when its end moves by more than a minute (a quick retry's 429 names an end a moment later).
+            if (w.leftMs() < TELL_HELD_MS || (s.toldUntil > 0 && Math.abs(w.until() - s.toldUntil) <= RETELL_MS)) return false;
             s.toldUntil = w.until();
             return true;
         }

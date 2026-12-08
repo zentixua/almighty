@@ -306,6 +306,21 @@ class MindsTest {
         assertEquals(Host.LIMIT_UNTIL_MAX_MS, m.host().waiting(alex).leftMs(), "capped");
     }
 
+    /** Review 08.12: a mind's own limit without an end, under the same global limit with one (the budget), says that end. */
+    @Test
+    void aMindsLimitWithoutAnEndTakesTheGlobalOnesEnd() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        line(m, "judge", "are you there?");
+        poll(m, null);
+        long until = now.get() + 3_600_000L;
+        m.host().limit("budget", null, null, until);
+        m.host().limit("budget", "judge", null, 0);
+        Host.Waiting w = m.host().waiting(alex);
+        assertEquals("budget", w.limit());
+        assertEquals(until, w.until(), "the global budget's end holds the mind's own budget hold");
+    }
+
     /** C2/C5: a stop below a mind's root is a stop item for it; the fence holds until host.stopped, not for the stopper itself. */
     @Test
     void aStopReachesTheMindsBelowItAndHoldsUntilConfirmed() throws Exception {

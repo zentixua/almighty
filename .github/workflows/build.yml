@@ -307,9 +307,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^mod_version=//p' gradle.properties)
-          # The notes without their language line (a link relative to the repository), then the load gate's table (this
-          # build's figures); loadtest.json is the next release's baseline.
-          { sed '/^English · \[Русский\](/d' "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
+          # The notes without their language line, their links to the docs made absolute at the tag (relative ones break
+          # on the release page), then the load gate's table (this build's figures); loadtest.json is the next baseline.
+          base="https://github.com/zentixua/almighty/blob/v$v"
+          { sed -e '/^English · \[Русский\](/d' -e "s#](\.\./#]($base/docs/#g" -e "s#blob/main/#blob/v$v/#g" "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
           pre=""; case $v in *-*) pre=--prerelease ;; esac
           gh release create "v$v" build/libs/*.jar build/gm-host/*.tar.gz loadtest/loadtest.json --target "$GITHUB_SHA" \

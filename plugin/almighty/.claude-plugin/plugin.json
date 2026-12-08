@@ -1,6 +1,6 @@
 {
   "name": "almighty",
-  "version": "1.0.0-alpha.1",
+  "version": "1.0.0-alpha.2",
   "description": "Game master skills for Minecraft servers running the Almighty mod: how to run the server as its GM, build, drive bots, write scripts and rules, and learn unknown mods.",
   "author": { "name": "zentixua", "url": "https://github.com/zentixua" },
   "homepage": "https://github.com/zentixua/almighty",

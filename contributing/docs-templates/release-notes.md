@@ -27,6 +27,6 @@ Released <YYYY-MM-DD> · <alpha|beta|stable> · [Download](https://github.com/ze
 
 ## Files
 
-<!-- generated:requirements --> <the requirements table> <!-- /generated -->
+<The requirements table as plain text for this version (a released file never changes; no generated markers).>
 
 <Empty headings are removed at release.>

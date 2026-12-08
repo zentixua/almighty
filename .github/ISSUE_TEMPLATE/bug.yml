@@ -28,7 +28,7 @@ body:
     attributes:
       label: Agent app and version, or the GM host
       description: The app connected to the server, or the GM host's release, if the problem involves one.
-      placeholder: Claude Code 2.1, Codex CLI 0.172, GM host 1.0.0-alpha.1, none
+      placeholder: Claude Code 2.1, Codex CLI 0.172, GM host 1.0.0-alpha.2, none
   - type: input
     id: docs
     attributes:

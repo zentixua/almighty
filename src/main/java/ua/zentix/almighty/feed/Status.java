@@ -87,8 +87,10 @@ public final class Status {
         long skew;
         /** Sent again at the next tick (it changed). */
         boolean dirty = true;
-        /** The end of the last hold told in chat ({@link #tellHeld}), 0: none. */
+        /** The end of the last hold told in chat ({@link #tellHeld}), 0: none, -1: a hold with no end named. */
         long toldUntil;
+        /** When a host's limit began holding this line as seen here, 0: not held. */
+        long heldSince;
 
         Shown(Line line, long until) {
             this.line = line;
@@ -129,17 +131,29 @@ public final class Status {
     }
 
     /**
-     * Whether this hold goes to chat now: the line is held, the host named when the hold ends, at least
-     * {@value #TELL_HELD_MS} ms are left, and this hold's end was not told yet (a later end is a new hold). Pure.
+     * Whether this hold goes to chat now: a host's limit holds the line, and either the host named when it ends, at
+     * least {@value #TELL_HELD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
+     * named and the hold has lasted {@value #TELL_HELD_MS} ms (told once). Pure but for {@code s}.
      */
-    static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w) {
-        if (w == null || !s.line.queued() || w.until() <= 0 || w.leftMs() < TELL_HELD_MS || s.toldUntil == w.until()) return false;
-        s.toldUntil = w.until();
+    static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
+        if (w == null || w.limit() == null || !s.line.queued()) {
+            s.heldSince = 0;
+            return false;
+        }
+        if (s.heldSince == 0) s.heldSince = now;
+        if (w.until() > 0) {
+            if (w.leftMs() < TELL_HELD_MS || s.toldUntil == w.until()) return false;
+            s.toldUntil = w.until();
+            return true;
+        }
+        if (s.toldUntil != 0 || now - s.heldSince < TELL_HELD_MS) return false;
+        s.toldUntil = -1;
         return true;
     }
 
-    /** The chat words for a held line: which limit, for about how long, and that the line is kept. */
+    /** The chat words for a held line: which limit, for about how long (leftMs 0: unknown), and that the line is kept. */
     public static Component held(Line line, long leftMs, String lang) {
+        if (leftMs <= 0) return GmMessages.get("almighty.status.held_open", lang, name());
         String key = line == Line.QUEUED_MODEL ? "almighty.status.held_model"
                 : line == Line.QUEUED_BUDGET ? "almighty.status.held_budget" : "almighty.status.held";
         long minutes = Math.max(1, (leftMs + 59_999) / 60_000);
@@ -280,7 +294,7 @@ public final class Status {
             ua.zentix.almighty.mind.Host.Waiting w = waiting.apply(e.getKey());
             Outcome o = step(s, w, at);
             if (o == Outcome.KEEP) {
-                if (tellHeld(s, w)) p.sendSystemMessage(held(s.line, w.leftMs(), GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
+                if (tellHeld(s, w, at)) p.sendSystemMessage(held(s.line, s.toldUntil < 0 ? 0 : w.leftMs(), GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
                 if (s.dirty || now - s.sent >= REPEAT_MS) send(p, s, now);
                 continue;
             }

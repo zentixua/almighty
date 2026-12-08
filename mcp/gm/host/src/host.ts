@@ -2,7 +2,6 @@
 // routing, scopes, files, the fence and every inbox; the host only keeps processes: it starts, parks and resumes
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -23,6 +22,8 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const RECENT = 5000;
 /** A report the mod did not take is sent again after this long (its busy word must arrive). */
 const REPORT_RETRY_MS = 2_000;
+/** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
+const RETRY = 'retry';
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
 /** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
@@ -743,14 +744,21 @@ export class Host implements MindEvents {
   }
 
   failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
-    // Nothing is acked or confirmed: what the turn read goes in again (with a new uuid: Claude Code has seen the old
-    // one) after a pause; the mod would redeliver it at a restart anyway.
+    // Nothing is acked or confirmed. Claude Code keeps a refused turn's messages in its session, so handing them over
+    // again added a copy at every retry (game 08.12: two lines were in the session 16 times after eight minutes).
+    // What the turn read stays outstanding, held by the session, and the next turn that runs takes it by position;
+    // that turn is started by one short host note, the bare retry, never by the lines again. An earlier retry note
+    // is done: the new one replaces it.
     for (const p of consumed) {
-      p.msg = { ...p.msg, uuid: randomUUID() };
-      p.sent = false;
-      p.echoed = false;
+      if (p.kind === 'notice' && p.id === RETRY) continue;
+      p.sent = true;
+      p.echoed = true;
+      m.outstanding.set(p.msg.uuid, p);
     }
-    m.backlog.unshift(...consumed);
+    if ([...m.outstanding.values()].some(p => p.kind !== 'control') && !m.backlog.some(p => p.kind === 'notice' && p.id === RETRY)) {
+      m.backlog.unshift({ kind: 'notice', id: RETRY, msg: noteMessage(hostText('Your last turn failed at the model provider, '
+        + 'so nobody was answered. Answer what above is still unanswered now.', this.now(), this.at), RETRY) });
+    }
     this.spent(m, spendUsd, consumed, r);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
   }

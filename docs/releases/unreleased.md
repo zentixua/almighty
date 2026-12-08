@@ -50,8 +50,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 =======
 - When the game master's model provider refused it for hours (a usage limit), players who wrote to it read only
   "thinking…" and then nothing. The GM host now learns when the limit lifts, waits until then, and each player whose
-  message waits is told once in chat about how long, and that the message is kept; the same goes for the owner's
-  hourly budget.
+  message waits is told once in chat about how long, and that the message is kept; the same goes for the owner's hourly
+  budget. A wait with no known end is told once it has lasted two minutes. Retrying a refused turn no longer hands the
+  GM the waiting messages again: each retry added another copy of them, so the GM would have read the same question many
+  times.
 
 >>>>>>> ac029ecb (A model limit's end reaches the waiting player (game 08.12))
 - The docs said the GM host needs Node.js 20; it needs 22.12 or newer.

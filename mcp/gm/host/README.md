@@ -54,8 +54,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
   person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
   it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
-  and a zeroed result (a failed start) ack nothing: the delivery goes in again after a pause, or comes back from the
-  mod after a restart.
+  acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again and the
+  next turn that runs takes the delivery by position (handing it over again added a copy per retry, game 08.12). A
+  zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back, or comes
+  back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
   resume), hands over the stop line after everything delivered before it

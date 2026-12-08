@@ -200,6 +200,7 @@
   "almighty.status.waiting": "%s has not taken up your request yet: it is waiting in line.",
   "almighty.status.held_model": "%s can't answer for about %s: its AI provider's usage limit is reached. Your message is kept and will be answered then.",
   "almighty.status.held_budget": "%s can't answer for about %s: the owner's budget for it is used up for now. Your message is kept and will be answered then.",
+  "almighty.status.held_open": "%s can't answer right now. Your message is kept and will be answered as soon as it can.",
   "almighty.status.held": "%s can't answer for about %s. Your message is kept and will be answered then.",
   "almighty.status.minutes": "%s min",
   "almighty.status.hours": "%s h",

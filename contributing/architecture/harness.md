@@ -62,8 +62,9 @@ goes into its instruction where it lacks a power. The plugin is loaded by path w
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
 new process or a compaction, and on a redelivery). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
 read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`;
-a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result or a
-turn that failed at the provider acks nothing and the delivery goes in again after a backoff);
+a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result acks
+nothing and the delivery goes in again; a turn that failed at the provider acks nothing, keeps what it read
+outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn);
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
 each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
 every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +

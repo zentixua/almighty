@@ -447,19 +447,23 @@ test('after an empty result that consumed the line, a stop is still confirmed an
   await stopAll();
 });
 
-test('a turn that fails at the provider acks nothing; its line goes in again after a pause', async () => {
+test('a turn that fails at the provider acks nothing; after a pause a bare retry starts the turn, the line is not sent again', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q = claude.last('alex');
-  q.apiError();
-  await waitFor(() => q.seen.length === 2, 'handed over again', 4000);
+  // Game 08.12: Claude Code keeps a refused turn's message in the session; each retry that re-sent it added a copy.
+  for (let i = 1; i <= 3; i++) {
+    q.apiError();
+    await waitFor(() => q.seen.length === 1 + i, `retry ${i}`, 8000);
+  }
   assert.deepEqual(bridge.of('host.ack'), []);
-  assert.equal(q.seen[1].text, q.seen[0].text);
-  assert.notEqual(q.seen[1].uuid, q.seen[0].uuid, 'a new uuid');
+  assert.equal(q.seen.filter(s => s.text === q.seen[0].text).length, 1, 'the person\'s line reached the session once');
+  assert.ok(q.seen.slice(1).every(s => s.text.includes('failed at the model provider')), 'each retry is the host\'s bare note');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the answered turn');
+  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1'], 'the answered turn acks the line it held');
   await stopAll();
 });
 

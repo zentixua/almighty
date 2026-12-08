@@ -2,7 +2,6 @@ package ua.zentix.almighty;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.Locale;
 import java.util.Properties;
 import java.util.regex.Pattern;
 
@@ -29,8 +28,7 @@ public final class Docs {
      * of the heading): pass the page from the reader's lang file, as {@code almighty.connect.own_tools.page} does.
      */
     public static String url(String page, String language) {
-        boolean russian = language != null && language.toLowerCase(Locale.ROOT).startsWith("ru_");
-        return REPO + REF + (russian ? "/docs/ru/" : "/docs/") + page;
+        return REPO + REF + (ua.zentix.almighty.feed.GmMessages.russian(language) ? "/docs/ru/" : "/docs/") + page;
     }
 
     /** The ref in a docs.properties stream; {@code main} without one. */

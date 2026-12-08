@@ -47,7 +47,8 @@ def properties(path: Path) -> dict:
 
 
 def version_key(v: str):
-    return tuple(int(p) if p.isdigit() else p for p in re.split(r"[.+-]", v))
+    """Sortable parts of a version: numbers before text at the same place (26.4-pre1 beside 26.4 compares)."""
+    return tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"[.+-]", v))
 
 
 def nodes(root: Path = ROOT) -> list:

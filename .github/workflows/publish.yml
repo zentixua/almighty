@@ -66,8 +66,9 @@ jobs:
           mkdir -p dist
           gh release download "v$v" --pattern "almighty-$v+*.jar" --dir dist
           if [ -f "docs/releases/$v.md" ]; then
-            # Without the language line: its link is relative to the repository.
-            sed '/^English · \[Русский\](/d' "docs/releases/$v.md" > dist/changelog.md
+            # Without the language line; links to the docs made absolute at the tag (relative ones break on the stores).
+            sed -e '/^English · \[Русский\](/d' -e "s#](\.\./#](https://github.com/zentixua/almighty/blob/v$v/docs/#g" \
+              -e "s#blob/main/#blob/v$v/#g" "docs/releases/$v.md" > dist/changelog.md
             notes="docs/releases/$v.md ($GITHUB_REF_NAME)"
           else
             gh release view "v$v" --json body -q .body > dist/changelog.md

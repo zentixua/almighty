@@ -4,8 +4,9 @@
 # What it checks, on the machine the GM host runs on: it starts one box for a throwaway mind with the host's own code
 # (its dist/ and packages: box.ts boxDenyRead/boxReadOnly, box-spec.ts buildSpec, box-run.js and the sandbox runtime)
 # and its own config, then from inside:
-#   - /srv, every folder under /home, the Crafty folders (--crafty, default /var/opt/minecraft/crafty and
-#     /srv/crafty when present) and the host's real state_dir (the other minds) show none of the entries this user sees
+#   - /srv, every folder under /home, the Crafty folders (--crafty; by default /var/opt/minecraft/crafty and
+#     /srv/crafty when present, and the server folder the host's token_file lies in with any `crafty` folder above
+#     it, e.g. ~/airstrike-server/crafty) and the host's real state_dir (the other minds) show none of the entries this user sees
 #     outside, beside the folders the box is given (its own, the host's packages, [workspace] read_only), and up to
 #     three readable files in each read as nothing;
 #   - the mind's process still runs: the host's Claude Code binary answers `--version` inside the box.
@@ -13,7 +14,8 @@
 #
 # The box is built as the host builds it: its config (--config, default ~/host.toml, else /etc/almighty/host.toml)
 # and its environment. When the systemd unit almighty-gm-host runs the host, its Environment= (HOME, the state_dir)
-# is read with `systemctl show`, no root needed; --state-dir and --home set them by hand. Run it as the host's user
+# (and PATH, where a user-local bubblewrap lives) is read with `systemctl show`, the user unit
+# (`systemctl --user`) first, then the system one, no root needed; --state-dir and --home set them by hand. Run it as the host's user
 # where that is possible; under the unit's DynamicUser (which needs root to become), as any user who can read the host
 # folder: the box's lists are the host's, while what is compared is what this user sees outside. What this user cannot
 # read outside is reported as nothing to compare, never as PASS.
@@ -61,16 +63,22 @@ SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/almighty-hostcheck-box.XXXXXX") || { echo "
 trap 'rm -rf -- "$SCRATCH"' EXIT
 trap 'exit 130' INT TERM HUP
 
-# The unit's environment, when the host runs under systemd.
-if command -v systemctl >/dev/null && UNIT_ENV=$(systemctl show -p Environment --value almighty-gm-host 2>/dev/null) && [ -n "$UNIT_ENV" ]; then
-  echo "INFO the unit almighty-gm-host: $UNIT_ENV"
+# The unit's environment, when the host runs under systemd: a user unit (systemctl --user) first, then a system one.
+UNIT_PATH=""
+for scope in --user --system; do
+  command -v systemctl >/dev/null || break
+  UNIT_ENV=$(systemctl "$scope" show -p Environment --value almighty-gm-host 2>/dev/null) || continue
+  [ -n "$UNIT_ENV" ] || continue
+  echo "INFO the ${scope#--} unit almighty-gm-host: $UNIT_ENV"
   for kv in $UNIT_ENV; do
     case "$kv" in
       HOME=*) [ -z "$HOST_HOME" ] && HOST_HOME=${kv#HOME=} ;;
+      PATH=*) UNIT_PATH=${kv#PATH=} ;;
       ALMIGHTY_HOST_STATE_DIR=*) [ -z "$STATE_DIR" ] && STATE_DIR=${kv#ALMIGHTY_HOST_STATE_DIR=} ;;
     esac
   done
-fi
+  break
+done
 
 if [ -n "$FROM_GIT" ]; then
   echo "INFO building the host of zentixua/almighty $FROM_GIT in $SCRATCH/src"
@@ -96,4 +104,6 @@ for h in /home/*/; do [ -d "$h" ] && TARGETS+=("${h%/}"); done
 ENVS=()
 [ -n "$HOST_HOME" ] && ENVS+=("HOME=$HOST_HOME")
 [ -n "$STATE_DIR" ] && ENVS+=("ALMIGHTY_HOST_STATE_DIR=$STATE_DIR")
+# The host finds bubblewrap, socat and ripgrep on its own PATH (a user unit often puts ~/.local/bin first).
+[ -n "$UNIT_PATH" ] && ENVS+=("PATH=$UNIT_PATH")
 env ${ENVS[@]+"${ENVS[@]}"} "$NODE" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" ${CRAFTY[@]+"${CRAFTY[@]}"}

@@ -51,6 +51,15 @@ async function main() {
     info('no host config found: the host defaults and the environment');
   }
   const realState = real(cfg.state_dir);
+  // The server the host serves: the folder its token_file lies in (<server>/config/almighty/token) and any Crafty
+  // folder above it (Crafty keeps servers in crafty/servers/<id>), e.g. under the host user's own home.
+  if (cfg.token_file) {
+    const parts = path.resolve(cfg.token_file).split(path.sep);
+    const n = parts.length;
+    if (n >= 4 && parts[n - 2] === 'almighty' && parts[n - 3] === 'config') targets.push(parts.slice(0, n - 3).join(path.sep) || path.sep);
+    const c = parts.findIndex(p => /^crafty$/i.test(p));
+    if (c > 0) targets.push(parts.slice(0, c + 1).join(path.sep));
+  }
   info(`the host's home ${os.homedir()}, state_dir ${realState}`);
   if (!(() => { try { fs.lstatSync(realState); return true; } catch { return false; } })()) fail(`state_dir ${realState} does not exist: not the host's (pass --state-dir)`);
   if (process.env.CREDENTIALS_DIRECTORY === undefined && !cfg.token_file) {

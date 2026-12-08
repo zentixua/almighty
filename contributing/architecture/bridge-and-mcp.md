@@ -36,7 +36,9 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
   busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
   (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
-  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate.
+  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate. Without it, the call rate is
+  keyed by `Caller.scope` (a mind's host stamps each subagent's calls with a scope of its own; game 08.12: one looping
+  worker's script starved its siblings and its own `job cancel`), and `PAUSE_ALLOWS` cleanup is never counted.
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
   constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`

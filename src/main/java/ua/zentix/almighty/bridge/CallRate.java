@@ -23,7 +23,9 @@ import java.util.function.LongSupplier;
  * not fit: MCP's {@code Mcp-Session-Id} is issued by servers that keep sessions, and this endpoint is sessionless by
  * design (the modern protocol era has none); a TCP connection is not a worker (clients pool and reopen them); a
  * limiter library (Bucket4j, Guava's {@code RateLimiter}) would add a dependency for the sliding window kept here.
- * Calls without a name share one window, the agent's default worker, as before this split.
+ * A call without a name counts in the window of the scope it acts in ({@code Caller.scope}, which a mind's host stamps on
+ * each subagent's calls): game 08.12, a mind's workers sent no header, so one worker's looping script took the whole
+ * window and its siblings and its own {@code job cancel} got 429. Calls with neither share the agent's default window.
  */
 public final class CallRate {
     static final long WINDOW_MS = 60_000;
@@ -49,8 +51,18 @@ public final class CallRate {
      * {@code perWorker} calls in the last minute or the agent {@code perAgent} (0: no limit for either).
      */
     public void charge(String agent, String worker, long perWorker, long perAgent) throws RpcException {
+        charge(agent, worker, null, perWorker, perAgent);
+    }
+
+    /**
+     * As {@link #charge(String, String, long, long)}, a call without a worker name counting in the window of
+     * {@code scope}, the scope it acts in (null: the agent's default window). A named worker's window is its name's,
+     * whatever scope it acts in.
+     */
+    public void charge(String agent, String worker, String scope, long perWorker, long perAgent) throws RpcException {
         if (perWorker <= 0 && perAgent <= 0) return;
-        String key = worker == null ? "" : worker;
+        // Worker names and scope paths never collide: a scope's window key starts with a character a header cannot send.
+        String key = worker != null ? worker : scope != null ? "\n" + scope : "";
         AgentCalls a = agents.computeIfAbsent(agent, k -> new AgentCalls());
         long wait;
         String over;
@@ -62,8 +74,9 @@ public final class CallRate {
             trim(a.all, now, perAgent);
             if (mine != null && perWorker > 0 && mine.size() >= perWorker) {
                 wait = waitSeconds(mine, now);
-                over = "Over " + perWorker + " calls a minute for " + (worker == null ? "agent " + agent
-                        : "worker " + worker + " of agent " + agent) + " ([quotas] calls_per_minute, per " + Bridge.WORKER_HEADER + ")";
+                over = "Over " + perWorker + " calls a minute for " + (worker != null ? "worker " + worker + " of agent " + agent
+                        : scope != null ? "scope " + scope + " of agent " + agent : "agent " + agent)
+                        + " ([quotas] calls_per_minute: per worker, per scope without one)";
             } else if (perAgent > 0 && a.all.size() >= perAgent) {
                 wait = waitSeconds(a.all, now);
                 over = "Over " + perAgent + " calls a minute for agent " + agent + " across all its workers ([quotas] agent_calls_per_minute)";

@@ -185,6 +185,16 @@ public final class GmLimitsGameTests {
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
             // VISION V21: the limit is per worker; another worker on the same token goes on.
             gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
+            // Game 08.12: without a worker name the window is the scope's, so a mind's subagent acting in a scope of its
+            // own goes on while a sibling loops; and cleaning up is never counted, so the looping caller can still cancel.
+            gm.dispatch().invoke(rate.withScope("agent:ratetest/worker-a"), "jobs", new JsonObject()).join();
+            try {
+                gm.dispatch().invoke(rate, "cancel", params("{\"id\":%d}", 999_999)).join();
+            } catch (RpcException e) {
+                check(e.status() != 429, "a cancel over the call rate was refused for the rate: " + e.getMessage());
+            } catch (java.util.concurrent.CompletionException e) {
+                check(!(e.getCause() instanceof RpcException r) || r.status() != 429, "a cancel over the call rate: " + e.getCause());
+            }
             // Only a feed poll that would park is free: one without a cursor returns at once and is counted, and so is
             // a job wait (a loop on a finished job), so neither escapes the limit.
             for (String[] call : new String[][]{{"events", "{\"wait\": 5}"}, {"job", "{\"id\": 1, \"wait\": 5}"}}) {

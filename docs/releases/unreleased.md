@@ -43,6 +43,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   acted on the cut: a settings change was lost, files were saved truncated, a large build was refused. What a script
   gives a call now arrives whole.
 
+- A GM's helpers no longer share one call limit: a call without a worker name counts in the scope it acts in, so one
+  helper's looping script no longer refuses its siblings' and the GM's calls, and cleaning up (`cancel`, releasing an
+  area, removing a rule or a bot) is never refused for the limit, so the loop can be stopped. The refusal names the
+  scope instead of advising a header the GM host does not send.
 - The docs said the GM host needs Node.js 20; it needs 22.12 or newer.
 - The README and the FAQ said Almighty adds no packets; it has one optional channel, `almighty:ui`, for the voice
   client part.

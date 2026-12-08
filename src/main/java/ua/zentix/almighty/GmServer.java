@@ -302,10 +302,11 @@ public final class GmServer {
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
         this.dispatch = new Dispatch(Api.methods(this), List.of(
                 (caller, method, params) -> {
-                    // Per worker, under the agent's ceiling; a standing feed poll (it parks) is not a call to count.
-                    if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
+                    // Per worker (else per scope), under the agent's ceiling. Not counted: a standing feed poll (it
+                    // parks), and cleaning up (as a pause allows it): a looping worker can always be cancelled (game 08.12).
+                    if (caller.agent() != null && !PAUSE_ALLOWS.contains(method) && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
-                        callRate.charge(caller.name(), caller.worker(), limits.callsPerMinute(), limits.agentCallsPerMinute());
+                        callRate.charge(caller.name(), caller.worker(), caller.scope(), limits.callsPerMinute(), limits.agentCallsPerMinute());
                     }
                 },
                 (caller, method, params) -> {

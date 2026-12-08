@@ -40,7 +40,7 @@ Almighty decides only what the app may do **in the game**. The app's own tools, 
 and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide them. Actions
 in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app where those tools
 can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn them off. The [GM
-host](../../mcp/gm/host/README.md) does the first by default: each mind gets Claude Code's full toolset inside a box of
+host](../install/gm-host.md#boxes) does the first by default: each mind gets Claude Code's full toolset inside a box of
 its own (only its workspace and the system's program folders, no host secrets, no other folder of the machine: not the
 server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network you allow, capped
 memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights

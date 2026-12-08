@@ -141,7 +141,8 @@ The `docs` workflow ([`.github/workflows/docs.yml`](../.github/workflows/docs.ym
 - Markdown lint ([`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc));
 - [`scripts/docs_check.py`](../scripts/docs_check.py): English and Russian twins exist, have the language line, the
   same structure (headings per level, table rows, code blocks, images) and link the same pages; no Cyrillic in English
-  pages, Russian text in Russian ones; image size; with `--pr`, both twins changed together and the changelog line
+  pages, Russian text in Russian ones; every page listed in its folder's `README.md` (or the nearest one above it),
+  no relative link from `docs/` to outside it; image size; with `--pr`, both twins changed together and the changelog line
   present;
 - external links once a week, reported as an issue.
 

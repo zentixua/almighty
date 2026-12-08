@@ -17,6 +17,9 @@ EN_ONLY pages have no twin. Checks:
   outside docs/);
 - language: no Cyrillic in English pages outside code and quotes (the language line aside), some in Russian ones;
 - images under docs/ are at most 300 KB and 1600 px wide;
+- navigation: every page is listed by its folder index (the nearest README.md above it: its own folder's, else a
+  parent's, up to docs/README.md and docs/ru/README.md), and no relative link leaves docs/ (the published site has
+  only docs/; a file outside it is linked by its absolute GitHub URL);
 - the changelog pair docs/releases/unreleased.md and docs/ru/releases/unreleased.md exists;
 - with --pr: a pull request that changes one twin changes the other, unless its body (environment PR_BODY) has
   the line "Docs-twin: none" (a typo fixed in one language); and a pull request that changes the mod, the GM host or
@@ -220,6 +223,48 @@ def check_images(files) -> list:
     return errors
 
 
+HOMES = (DOCS + "/README.md", RU + "/README.md")
+
+
+def index_of(path: str, pages: set):
+    """The folder index that lists a page: the nearest README.md above it (an index is listed by the next one up)."""
+    if path in HOMES:
+        return None
+    d = os.path.dirname(path)
+    if path.endswith("/README.md"):
+        d = os.path.dirname(d)
+    while d not in ("", "."):
+        if f"{d}/README.md" in pages:
+            return f"{d}/README.md"
+        if d in (DOCS, RU):
+            return None
+        d = os.path.dirname(d)
+    return None
+
+
+def check_navigation(texts: dict) -> list:
+    """Every page in its folder index; no relative link from docs/ to outside it."""
+    pages = set(texts)
+    errors = []
+    listed = {}
+    for path, text in texts.items():
+        prose, _ = split_code(text)
+        targets = [t for _, t in links(prose) if is_relative(t)]
+        listed[path] = {resolve(path, t) for t in targets}
+        for t in targets:
+            if not resolve(path, t).startswith(DOCS + "/"):
+                errors.append(f"{path}: links {t} relatively, outside docs/: use its absolute GitHub URL")
+    for path in sorted(pages):
+        if path in HOMES:
+            continue
+        index = index_of(path, pages)
+        if index is None:
+            errors.append(f"{path}: no folder index (README.md) lists it")
+        elif path not in listed[index]:
+            errors.append(f"{path}: not listed in its folder index {index}")
+    return errors
+
+
 def tracked(pattern: str) -> list:
     out = subprocess.run(["git", "ls-files", "--", pattern], cwd=ROOT, capture_output=True, text=True, check=True)
     return [f for f in out.stdout.split("\n") if f and (ROOT / f).is_file()]
@@ -227,7 +272,7 @@ def tracked(pattern: str) -> list:
 
 def check_tree() -> list:
     pages = set(tracked("docs/*.md"))
-    errors = []
+    errors = check_navigation({p: (ROOT / p).read_text(encoding="utf-8") for p in pages})
     for path in sorted(pages):
         text = (ROOT / path).read_text(encoding="utf-8")
         errors += check_page(path, text, pages)

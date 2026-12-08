@@ -42,7 +42,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A script's calls (`gm.call`) and bot programs got texts over 4000 characters and lists over 1000 items cut short and
   acted on the cut: a settings change was lost, files were saved truncated, a large build was refused. What a script
   gives a call now arrives whole.
-
 - A GM's helpers no longer share one call limit: a call without a worker name counts in the scope it acts in, so one
   helper's looping script no longer refuses its siblings' and the GM's calls, and cleaning up (`cancel`, releasing an
   area, removing a rule or a bot) counts only toward the agent's overall ceiling, so the loop can be stopped. The

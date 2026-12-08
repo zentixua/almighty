@@ -1,0 +1,29 @@
+name: Docs problem
+description: A docs page is wrong, unclear, out of date or missing.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page
+      description: The address of the page (and section), or the page you expected to find.
+      placeholder: https://github.com/zentixua/almighty/blob/main/docs/connect/codex.md
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - English
+        - Russian
+        - Both
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+      description: What the page says, what is true (the version you run), or what you looked for and did not find.
+    validations:
+      required: true

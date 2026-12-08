@@ -1,0 +1,19 @@
+name: Private contact request
+description: Ask for a private channel to report a vulnerability or a code of conduct issue. Give no details here.
+title: Private contact request
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        This issue is public: write no technical details, names or evidence. The maintainer replies here with a private
+        channel. Use **Report a vulnerability** on the [Security page](https://github.com/zentixua/almighty/security)
+        instead when it is available.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What it is about
+      options:
+        - Security vulnerability (SECURITY.md)
+        - Code of conduct (CODE_OF_CONDUCT.md)
+    validations:
+      required: true

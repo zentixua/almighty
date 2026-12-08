@@ -27,7 +27,7 @@ put an existing tool in front of it:
 
 Then set `bridge.public_url = "https://mc.example.org"` in `config/almighty-common.toml` and restart, so sign-in and
 links use the public address. Everyone on the internet can reach that address; only the sign-in (your typed code)
-and agent tokens stand between them and operator rights, so read [Security](../guide/security.md).
+and agent tokens stand between them and operator rights, so read [Security](safety.md).
 
 Behind a proxy or tunnel the server sees every client as the proxy: `/almighty agents` and sign-in notices show its
 address (usually `127.0.0.1`), and the wrong-token lockout counts all outside clients together (a valid token always

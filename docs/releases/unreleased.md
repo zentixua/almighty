@@ -7,8 +7,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Added
 
-- Where to get help ([SUPPORT.md](../../SUPPORT.md)), a code of conduct, and issue forms for questions, feature
-  requests, docs problems and private contact requests (a vulnerability or a conduct issue).
+- Where to get help ([SUPPORT.md](https://github.com/zentixua/almighty/blob/main/SUPPORT.md)), a code of conduct, and
+  issue forms for questions, feature requests, docs problems and private contact requests (a vulnerability or a conduct
+  issue).
 
 ## Changed
 

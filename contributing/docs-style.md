@@ -105,7 +105,7 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
 - Within `docs/`, relative links (`../admin/hosting.md#ports`), so they resolve on any branch or tag. A Russian page
   links Russian twins.
 - Links from `docs/` to files outside it (code, READMEs beside code) are absolute GitHub URLs: the published site has
-  only `docs/`. (Older pages still link some relatively; the check comes with the folder indexes.)
+  only `docs/`.
 - Anything that ships with a release links the docs at its tag (`blob/v<version>/docs/...`): release notes, store
   pages (`store.py` writes the URLs) and, later, links in the jar. `main` documents the next release.
 - Page paths may change freely until 1.0.0; after it, a moved page leaves a one-line "Moved to …" page for one release.

@@ -1,0 +1,62 @@
+# Files
+
+English · [Русский](../ru/reference/files.md)
+
+Every file the mod and the GM host write, whether it holds a secret, and whether to back it up. Paths are relative to
+the server folder; `<world>` is the world folder (`world/` by default).
+
+## The server's `config/`
+
+| Path | What | Secret | Back up |
+|---|---|---|---|
+| `config/almighty-common.toml` | The mod's settings ([Configuration](configuration.md)) | No | Yes |
+| `config/almighty/policy.toml` | Who may do what ([`policy.toml`](policy.md)) | No | Yes |
+| `config/almighty/policy.history/` | The previous versions of `policy.toml` (50 kept) | No | Optional |
+| `config/almighty/token` | The token of the agent `gm` (the GM host) | Yes | Yes |
+| `config/almighty/agents/<name>.token` | One token per other agent: 32 random bytes in hex, readable only by the file's owner on Linux and macOS, never printed or logged | Yes | Yes |
+| `config/almighty/oauth/` | Signed-in apps and their hashed refresh tokens | Yes | Yes |
+| `config/almighty/voice.key` | The ElevenLabs key for voice | Yes | Yes |
+| `config/almighty/roles.json` | Roles given with `/almighty role` | No | Yes |
+| `config/almighty/kind-grants.json` | Rights given to roles by answering an ask (`/almighty grants`) | No | Yes |
+| `config/almighty/pause.json` | Which agents are paused; a pause outlasts a restart | No | No |
+| `config/almighty/rules/` | Your own rules as JSON files; `default-route.json` here replaces the default route of players' lines to their companion minds (`{"rules": []}` turns it off) | No | Yes |
+| `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes | No | Yes |
+| `config/almighty/rights/`, `effects/`, `profiles/` | Your own default roles, effect tables and world profiles | No | Yes |
+| `config/almighty/roles/<agent>.md` | Your copy of one game master's role | No | Yes |
+
+## The world's `almighty/`
+
+| Path | What | Secret | Back up |
+|---|---|---|---|
+| `<world>/almighty/world.toml` | The world's profile | No | With the world |
+| `<world>/almighty/norms.md` | The house norms | No | With the world |
+| `<world>/almighty/rules.json` | Rules saved with the world | No | With the world |
+| `<world>/almighty/files/` | The game masters' files (the `file` tool): memory about players, games, skills, notes, facts about places; every version kept | No | With the world |
+| `<world>/almighty/minds.json`, `scopes.json` | The live minds and the scope tree (what each mind and agent runs) | No | With the world |
+| `<world>/almighty/mutes.json` | Players who hid the game master's messages (`/gm mute`) | No | With the world |
+| `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb` | No | With the world |
+| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
+| `<world>/almighty/packs.json`, `packs/` | The game master's resource packs and who has them | No | With the world |
+| `<world>/almighty/datapacks/` | The game master's datapacks, written out to `<world>/datapacks/almighty-<name>/` | No | With the world |
+
+## Logs and exports
+
+| Path | What | Secret | Back up |
+|---|---|---|---|
+| `logs/almighty/audit-<date>.jsonl` | One line per call with an effect and per refusal, kept `audit.days` | No | Optional |
+| `almighty-export-<time>.zip` | What `/almighty export` writes: the policy, roles, rules, notes, memory and settings for another server, never a token or a key | No | It is the backup |
+
+## The GM host
+
+In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the systemd unit
+`/var/lib/almighty-gm-host`):
+
+| Path | What | Secret | Back up |
+|---|---|---|---|
+| `host-state.json` | The last cursor, each mind's session id and live tasks, cost totals, the hour's spend | No | Optional |
+| `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
+| `minds/<name>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
+| `host.toml`, `/etc/almighty/host.env` | The host's settings and its model credential | `host.env`: yes | Yes |
+
+Back up `config/almighty/` with the server; anyone who reads a token file controls the server. The change journal is
+for undo, not a backup of the world.

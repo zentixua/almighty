@@ -31,7 +31,7 @@ overrides the address). The first call opens the server's sign-in page; the owne
 
 Almighty decides only what the agent does in the game. Your app's own tools (shell, files, web) are your app's and your
 machine's to decide, and what they do is not in the server's journal
-([your app's own tools](../../docs/guide/security.md#your-apps-own-tools)).
+([your app's own tools](../../docs/admin/safety.md#your-apps-own-tools)).
 
 The directory holds both formats: `plugin.json` (Agent Plugins 1.0, read by Codex, Cursor and VS Code) and
 `.claude-plugin/plugin.json` (Claude Code). The marketplaces are at the repository root:

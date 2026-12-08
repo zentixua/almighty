@@ -13,9 +13,10 @@ Agent-Task: game-1207b-build. Tracking PR: #655. Updated 2026-12-08.
 | D | #662 | A box reads only what it is given: `/` denied, program roots re-opened read-only; probe step "the box cannot see into …" |
 | 6 | #664 | `[voice] utterance_seconds` (default 60, the provider limit as verified; #663 tracks the provider's own maximum) |
 | V, D checks | #666 | `tools/hostcheck/disk-cap.sh`, `tools/hostcheck/box-closed.sh` (+ `box-closed.mjs`) |
-| checks follow-up | #667 | box-closed: the user unit's PATH; the served server and its Crafty checked by default |
+| checks follow-up | #667 (merged) | box-closed: the user unit's PATH; the served server and its Crafty checked by default |
 
-Final main: `2c642084021f7dae46b96659872eac728dfbf105`.
+Final main: `41e9e2f22cc920bf0886ee81524c7891d237b6c8` (after #667, which changes only `tools/hostcheck/`; the mod and
+host in the archive are those of `2c642084021f7dae46b96659872eac728dfbf105`).
 
 `docs/proposals/game-1207b/` was never on main (only on `claude/game-1207b-proposal`), so nothing to remove there; the
 lasting facts are in `docs/architecture/` (minds.md, scripts-and-rules.md, harness.md, bots-compat-voice.md,

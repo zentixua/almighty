@@ -26,6 +26,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The settings reference says which settings apply at once and which only after a restart.
 - The sign-in page and in-game messages about an app's own tools link
   [Safety and security](../admin/safety.md#your-apps-own-tools).
+- The game master's private answers are easier to read: its name in colour, a gray "→ you", the text white and
+  upright like any chat line; your own lines to it stay gray, so a new answer stands out.
 
 ## Fixed
 

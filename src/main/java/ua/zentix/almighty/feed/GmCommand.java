@@ -13,7 +13,7 @@ import ua.zentix.almighty.platform.Mc;
 /**
  * A player's private channel to the game master: any player can use {@code /gm <text>}. The text enters the feed
  * as a {@code gm} event (player, location, text), hidden from other players and operators; the sender sees a gray
- * line "To Almighty: ..." ({@link #echo}). The game master can reply privately with {@code say} and {@code to}.
+ * line "You → Almighty: ..." ({@link #echo}). The game master can reply privately with {@code say} and {@code to}.
  * {@code /gm @<agent> <text>} addresses another agent ({@link Inbox}).
  */
 public final class GmCommand {
@@ -397,8 +397,8 @@ public final class GmCommand {
         return 1;
     }
 
-    /** The sender's own copy of their /gm line, in their language: "To Almighty: …" / "Ведущему: …" (every node). */
+    /** The sender's own copy of their /gm line, in their language: "You → Almighty: …" / "Вы → Almighty: …", gray so the answers ({@link ua.zentix.almighty.act.Chat#whisper}) stand out. */
     public static Component echo(String text, String lang) {
-        return GmMessages.get("almighty.gm.echo", lang, text).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+        return GmMessages.get("almighty.gm.echo", lang, text).copy().withStyle(ChatFormatting.GRAY);
     }
 }

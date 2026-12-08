@@ -58,6 +58,21 @@ class Check3(unittest.TestCase):
         self.assertEqual(pooled["all"]["p50_s"], 1.5)
 
 
+class Length(unittest.TestCase):
+    def test_words_per_case_count_every_reply_in_the_lines_window_as_shown(self):
+        steps = [{"player": "len_1", "phase": "length", "case": "report", "want": "short", "type": "work", "text": "q1", "t": 1000},
+                 {"player": "len_1", "phase": "length", "case": "explain", "want": "full", "type": "chat", "text": "q2", "t": 9000}]
+        events = [to_event(1, 1500, "len_1", "Строю.", source=("mind", "companion-len_1")),
+                  to_event(2, 8000, "len_1", "<green>Башня</green> готова:\nрядом с тобой.", source=("mind", "companion-len_1")),
+                  to_event(3, 9500, "len_1", "Я могу строить, звать мобов и многое другое.", source=("mind", "companion-len_1")),
+                  to_event(4, 9600, "len_1", "not mine", source=("agent", "driver"))]
+        with Run(steps, events) as run:
+            rows = score.length([run])
+        self.assertEqual([(r["case"], r["want"], r["messages"], r["words"], r["longest"], r["lines"]) for r in rows],
+                         [("report", "short", 2, 6, 5, 2), ("explain", "full", 1, 8, 8, 1)],
+                         "both replies of the work line count; tags vanish; the measurer's own line does not")
+
+
 class Check4(unittest.TestCase):
     def test_lost_wrong_player_and_leaks(self):
         code0, code1 = S.CODES[0], S.CODES[1]

@@ -177,6 +177,25 @@ class NotesTest {
     }
 
     /**
+     * Issue #677 (game 08.12): "one message of a few sentences at most" neither stopped a nine-line report nor left
+     * room for an explanation someone asked for; a reply's length follows what its reader needs now (the base's
+     * reason: a narrow chat read while playing). No shipped text a mind reads caps a reply by a count of sentences or
+     * lines.
+     */
+    @Test
+    void noShippedTextCapsAReplyByCount() throws IOException {
+        java.util.regex.Pattern capped = java.util.regex.Pattern.compile(
+                "(?i)\\b(a few|one or two|one to two|two|three|\\d)[- ](sentences?|lines?)( at most| max(imum)?)\\b"
+                        + "|\\bat most (a few|one or two|two|three|\\d) (sentences|lines)\\b");
+        assertTrue(capped.matcher("One reply is one message of a few sentences at most (chat wraps it)").find());
+        assertTrue(capped.matcher("answers of 1-2 lines max").find());
+        for (var e : shippedTexts().entrySet()) {
+            var m = capped.matcher(e.getValue());
+            if (m.find()) throw new AssertionError(e.getKey() + " caps a reply by count: \"" + m.group() + "\"");
+        }
+    }
+
+    /**
      * Every shipped text a mind reads, by where it comes from: the mod's notes and base, the tool descriptions, the MCP
      * instructions, the {@code for} and {@code summary} parameter texts, and the plugin's agent definitions.
      */
@@ -269,8 +288,8 @@ class NotesTest {
         assertTrue(base.startsWith(Base.core()) && Base.core().length() < 2_000 && !Base.core().contains("\n#"),
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
-        assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("e392c8dc6c50c0aebf66adbd4a29ccee2404d412b0d1011c717dfa7b0efe50f8", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertTrue(base.length() <= 11_200, "the base stays short (11,200 since #677: answer length by need): " + base.length() + " characters");
+        assertEquals("a55622f1bc50ea58b6f8981c780a98b08221cff01f715b812eebfe7959bbb268", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -312,6 +331,8 @@ class NotesTest {
         commitments.put("facts about the world come from a read now", List.of("comes from a read now"));
         commitments.put("a relayed refusal keeps whom the server named", List.of("pass on whom the server's refusal names"));
         commitments.put("the call, not the mind's own reading, decides what is allowed", List.of("The call is the question"));
+        commitments.put("a reply's length is what its reader needs now, not a fixed cap (issue #677)",
+                List.of("its length is what its reader needs now", "a confirmation is a few words", "they asked for the room it needs"));
         List<String> missing = new java.util.ArrayList<>();
         commitments.forEach((name, lines) -> {
             for (String line : lines) if (!base.contains(line)) missing.add(name + " (\"" + line + "\")");

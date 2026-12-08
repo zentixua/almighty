@@ -6,6 +6,7 @@ records.py).
   python3 score.py c5 RUN...     # check 5 (restart)       python3 score.py cost RUN... # $ per run and mind
   python3 score.py c6raid RUN... # check 6, raid with a saved skill: facts for the judge
   python3 score.py valid RUN...  # void runs (a scripted player kicked: duplicate login)
+  python3 score.py length RUN... # answer length per case (#677, drive.py length)
 
 Rules:
 - A reply to a line is a `to/<p>` line from a mind (records.says): what the mod showed that person. Its time is the
@@ -450,10 +451,31 @@ def cost(runs):
     return rows
 
 
+def length(runs):
+    """Answer length (#677): per scripted line (steps of phase `length`), the GM's replies in its window: how many
+    messages, words of each (as the client shows them, records.plain) and lines (a message's own line breaks; chat
+    wraps the rest). `want` is the script's: short or full; the verdict is read against it by hand."""
+    rows = []
+    for run in runs:
+        host, steps, says, _, _ = load(run)
+        end = run_end(host, steps, says)
+        for p in sorted({s["player"] for s in steps if s.get("phase") == "length"}):
+            for st, until in windows(steps, p, end):
+                if st.get("phase") != "length":
+                    continue
+                mine = [s for s in says_to(says, p) if st["t"] < s["t"] <= until]
+                words = [len(plain(s["text"]).split()) for s in mine]
+                rows.append({"run": os.path.basename(run), "player": p, "case": st.get("case"), "want": st.get("want"),
+                             "messages": len(mine), "words": sum(words), "longest": max(words, default=0),
+                             "lines": max((s["text"].count("\n") + 1 for s in mine), default=0),
+                             "texts": [plain(s["text"]) for s in mine]})
+    return rows
+
+
 def main(argv):
     what, runs = argv[0], argv[1:]
     out = {"c1": c1, "c2": c2, "c3": c3, "c3any": lambda r: c3(r, types=None), "c4": c4, "c5": c5, "c6raid": c6raid,
-           "valid": valid, "cost": cost}[what](runs)
+           "valid": valid, "cost": cost, "length": length}[what](runs)
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 

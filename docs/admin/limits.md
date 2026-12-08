@@ -51,9 +51,10 @@ its workers apart, so one token can serve many conversations at once (a client n
 `X-Almighty-Worker`, or `?worker=<name>` on the MCP address; a call without a name counts in the scope it acts in, so
 each helper of a GM mind has its own count, and calls with neither share one); `agent_calls_per_minute` (unset: 20 times
 `calls_per_minute`, 24000; 0 for no limit) caps all its workers together; a standing `events` poll (`events` with `wait`
-and the newest `after`, so it waits) is not counted, nor is cleaning up (`cancel`, releasing an area, removing a rule or
-a bot), so a looping helper can always be stopped. `bot_minutes` (240): how many minutes per hour the bots it spawned
-below the owner may be online; then a running bot is removed and new ones are refused.
+and the newest `after`, so it waits) is not counted, and cleaning up (`cancel`, releasing an area, removing a rule or a
+bot) counts only toward `agent_calls_per_minute`, never its own count, so a looping helper can always be stopped.
+`bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot is
+removed and new ones are refused.
 
 ### Limits on profile worlds
 

@@ -76,7 +76,7 @@ public final class CallRate {
                 wait = waitSeconds(mine, now);
                 over = "Over " + perWorker + " calls a minute for " + (worker != null ? "worker " + worker + " of agent " + agent
                         : scope != null ? "scope " + scope + " of agent " + agent : "agent " + agent)
-                        + " ([quotas] calls_per_minute: per worker, per scope without one)";
+                        + " ([quotas] calls_per_minute: per " + Bridge.WORKER_HEADER + " worker, else per scope)";
             } else if (perAgent > 0 && a.all.size() >= perAgent) {
                 wait = waitSeconds(a.all, now);
                 over = "Over " + perAgent + " calls a minute for agent " + agent + " across all its workers ([quotas] agent_calls_per_minute)";

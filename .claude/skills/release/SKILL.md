@@ -15,7 +15,8 @@ store page), then `1.0.0` (Release type, together with the trailer). The build w
 GitHub pre-release; the publish workflow takes the store type from it (`-alpha` alpha, other `-` beta, none release).
 
 1. Bump `mod_version` in `gradle.properties` and the version in both `plugin/almighty` manifests
-   (`plugin.json`, `.claude-plugin/plugin.json`); CI checks they match.
+   (`plugin.json`, `.claude-plugin/plugin.json`); CI checks they match. Then run `python3 scripts/store.py`: the store
+   pages and `wiki_url` move their links to the new tag.
 2. Write `docs/releases/<version>.md` (English; the GitHub release notes) and `docs/ru/releases/<version>.md` (Russian).
 3. Beta and release only (an alpha skips it): run the live measurement on the release's 1.21.1 jar (`tools/live/README.md`: the smoke first, then checks 1-6 as
    the release needs; it costs money, so say what it cost) and put its numbers into `docs/releases/<version>.md`.

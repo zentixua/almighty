@@ -76,8 +76,12 @@ jobs:
       - name: Tools page matches the tool definitions
         run: python3 scripts/gen_tools_md.py --check
 
+      # store.py checks the files the pages link at the release tag v<mod_version> when it exists (the checkout has
+      # no tags): a shallow fetch of the tags gives their trees.
       - name: Store pages (publish/store) are consistent
-        run: python3 scripts/store.py --check
+        run: |
+          git fetch --depth=1 --no-tags origin '+refs/tags/*:refs/tags/*'
+          python3 scripts/store.py --check
 
       - name: MCP adapter syntax
         run: python3 -m py_compile mcp/almighty.py

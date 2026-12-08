@@ -280,7 +280,7 @@ public final class GmScriptGameTests {
     @GameTest(template = "floor", batch = "gm_script_exact", timeoutTicks = 2000)
     public static void aScriptsCallArgumentsArriveWhole(GameTestHelper h) {
         var main = script(h, """
-                def text = (0..<2000).collect { String.format('%09d', it) }.join('\n') + '\n'
+                def text = (0..<2000).collect { String.format('%09d', it) }.join('\\n') + '\\n'
                 gm.call('file', [action: 'write', path: 'games/gt-exact/long.txt', text: text, base: 'new'])
                 def back = gm.call('file', [action: 'read', path: 'games/gt-exact/long.txt']).text
                 [sent: text.length(), read: back.length(), same: back == text]

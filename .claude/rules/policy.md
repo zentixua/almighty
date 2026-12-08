@@ -11,9 +11,9 @@ paths:
 Who may do what is one rights table (`policy/rights/`), compiled from method defaults, the policy, the world's profile,
 grants and agents' rows; commands are read from vanilla's parse into effects and decided by layers. Read the page for
 the part you change before changing it:
-[policy-gate.md](../../docs/architecture/policy-gate.md) (gate, confirmations, zones, roles, quotas, claims, the
-owner's answer, the rights table), [policy-effects.md](../../docs/architecture/policy-effects.md) (content limits,
-effects, deny list), [documents.md](../../docs/architecture/documents.md) (file areas, policy edits, the document store,
+[policy-gate.md](../../contributing/architecture/policy-gate.md) (gate, confirmations, zones, roles, quotas, claims, the
+owner's answer, the rights table), [policy-effects.md](../../contributing/architecture/policy-effects.md) (content limits,
+effects, deny list), [documents.md](../../contributing/architecture/documents.md) (file areas, policy edits, the document store,
 export and import).
 
 - Widen the general mechanism (a row, a kind, an effect-table entry) instead of a special case in code.
@@ -24,12 +24,12 @@ export and import).
 - The gate never reads server lists off the server thread: bot names, ops and online players are snapshots.
 - A policy edit an agent makes on its own that grants anything is friction (`PolicyEdits.grants`); words never grant rights.
 - The `RightsTableDiffTest` zero-diff gate guards the table against the decisions before it.
-- The file tree (`documents/FileTree`, `FileAccess`; [documents.md](../../docs/architecture/documents.md#the-file-tree)):
+- The file tree (`documents/FileTree`, `FileAccess`; [documents.md](../../contributing/architecture/documents.md#the-file-tree)):
   who reads a file comes from `GmServer.who` (the request), never from parameters; an unreadable file answers exactly
   like a missing one (404, no name in `list` or `search`). Owner tables stay `ConfigFiles` paths with their own rows: a
   new owner table is a `FileTree.table` prefix, not a world file. Every world write goes through `store.declare` so the
   call's change lists it; a new action that changes files must keep that.
-- Consent grants (`policy/Grants`, `rights/grants/<person>/`; [policy-gate.md](../../docs/architecture/policy-gate.md#consent-grants)):
+- Consent grants (`policy/Grants`, `rights/grants/<person>/`; [policy-gate.md](../../contributing/architecture/policy-gate.md#consent-grants)):
   only the person's own act (`FileAccess.Who.own`, a click ticket) or the owner writes, undoes or removes one; a
   new path that changes a grant's file must check `FileAccess.mayWriteGrant` and announce the change (or mark
   `Grants.stale`), or a revoked grant would still allow. Consent only re-reads an effect as its entry's `self` kind;

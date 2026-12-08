@@ -1,6 +1,6 @@
 # Getting started
 
-English · [Русский](getting-started.ru.md)
+English · [Русский](../ru/guide/getting-started.md)
 
 From a jar to an AI game master on your server, in four steps. You need a Minecraft server you can restart, an AI
 agent app on a computer you control and, for the game master to answer players on its own, Node.js and Claude
@@ -21,7 +21,7 @@ Download the jar for your server from the [releases](https://github.com/zentixua
 Put it into the server's `mods/` folder and start the server. Players install nothing. When the server is ready, the
 console says:
 
-```
+```text
 Almighty ready - tell your AI agent: "connect to my Minecraft server at http://127.0.0.1:25650/mcp" (all ways: /almighty connect)
 ```
 
@@ -36,35 +36,35 @@ The bridge starts only on a dedicated server. To try Almighty in a single-player
 
 Say it in your agent app, in your own words:
 
-```
+```text
 Connect to my Minecraft server (Almighty) at http://127.0.0.1:25650/mcp
 ```
 
 The agent adds the server to its own settings (most apps ask you to allow that once). Some apps need a new session
-before the new server's tools appear. If your app cannot change its own settings, [its page](connect/README.md) has
+before the new server's tools appear. If your app cannot change its own settings, [its page](../connect/README.md) has
 the one line or the link to use instead; `/almighty connect` in the server console shows them too.
 
 The address above works when the agent runs on the same machine as the server. For a server on a VPS or a hosting
-panel, see [Hosting](hosting.md).
+panel, see [Hosting](../admin/hosting.md).
 
 ## 3. Approve the sign-in with its code
 
 The first time the agent calls the server, your app opens a sign-in page in the browser. It shows a four-digit code,
 the app's name and the command to type. Join the server as a level-4 operator and type it in chat:
 
-```
+```text
 /almighty approve 4821
 ```
 
 The page returns to your app, and the agent is connected. Nobody copies a token or edits a file, and only someone who
 sees the page and can type on the server can approve it.
 
-On a new server, one whose `policy.toml` lists no owner and no app of the owner's yet, this one command sets
-everything up: you become the server's owner (your UUID is written to `owners`), and the app becomes your own, with
-your rights as the most it may do (`[agents.<name>] ceiling = "owner"` in `policy.toml`). Players' `/gm` messages and
-chat lines addressed to the game master then go to it while it runs, unless the agent named in `feed.default_agent`
-(`gm` by default, the agent the GM host runs as) is running too. The server's reply says so. If the app was not yours, end it with
-`/almighty agent remove <name>`.
+On a new server, one whose `policy.toml` lists no owner and no app of the owner's yet, this one command sets everything
+up: you become the server's owner (your UUID is written to `owners`), and the app becomes your own, with your rights as
+the most it may do (`[agents.<name>] ceiling = "owner"` in `policy.toml`). Players' `/gm` messages and chat lines
+addressed to the game master then go to it while it runs, unless the agent named in `feed.default_agent` (`gm` by
+default, the agent the GM host runs as) is running too. The server's reply says so. If the app was not yours, end it
+with `/almighty agent remove <name>`.
 
 To become the owner in game you must be verified ([verified players](permissions.md#verified-players)). On an
 offline-mode server with the default `identity` nobody is, so type the same command in the server console instead.
@@ -99,8 +99,9 @@ console or in game as an owner.
 
 The GM host runs the game master's minds: one Claude Code session for each player who talks to it, and one for each
 game. Run it on the server machine or one that reaches the bridge, as the user that may read the server's
-`config/almighty/token` (the `gm` agent's token, written at first start). It needs [Node.js](https://nodejs.org) 20
-or newer and Claude credentials: an API key, or your Claude subscription ([who pays](many-players.md#who-pays-api-credits-or-a-subscription)).
+`config/almighty/token` (the `gm` agent's token, written at first start). It needs [Node.js](https://nodejs.org) 22.12
+or newer and Claude credentials: an API key, or your Claude subscription ([who
+pays](many-players.md#who-pays-api-credits-or-a-subscription)).
 
 ```sh
 git clone https://github.com/zentixua/almighty && cd almighty/mcp/gm/host
@@ -144,4 +145,4 @@ Almighty depends on no other mod. Its support for these loads only when they are
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Bots fly its aircraft with the controls a player uses | 1.21.1 and 26.1.2 |
 | Sable (the physics library behind Create Aeronautics) | The agent reads ships: position, rotation, velocity, bounds; building on a ship's plot is refused | 1.21.1 |
 
-Something did not work: [Troubleshooting](troubleshooting.md).
+Something did not work: [Troubleshooting](../help/troubleshooting.md).

@@ -1,0 +1,92 @@
+# The public docs stay correct: on every pull request and push to main, relative links
+# and their #anchors resolve (lychee, offline), the Markdown lints (markdownlint-cli2, .markdownlint-cli2.jsonc) and
+# English and Russian twins agree (scripts/docs_check.py, with its unit tests). Once a week, and by hand before a
+# release, lychee checks external links online and opens or updates an issue instead of blocking a pull request.
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    name: Docs
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Links and anchors in the repository
+        uses: lycheeverse/lychee-action@v2
+        with:
+          lycheeVersion: v0.24.2
+          args: --config lychee.toml --offline --no-progress './**/*.md'
+          fail: true
+          jobSummary: true
+
+      - name: Markdown lint
+        uses: DavidAnson/markdownlint-cli2-action@v25
+        with:
+          # The same files as the config's globs (the action's default would add every root Markdown file).
+          globs: |
+            README*.md
+            CONTRIBUTING.md
+            SECURITY.md
+            docs/**/*.md
+
+      - name: Docs checker tests
+        run: python3 -m unittest discover -s scripts/tests
+
+      - name: English and Russian twins, language lines, images
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then python3 scripts/docs_check.py --pr "$BASE"; else python3 scripts/docs_check.py; fi
+
+  external-links:
+    name: External links
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: External links
+        id: lychee
+        uses: lycheeverse/lychee-action@v2
+        with:
+          lycheeVersion: v0.24.2
+          args: --config lychee.toml --no-progress --max-concurrency 8 './**/*.md'
+          output: lychee/out.md
+          fail: false
+
+      - name: Open or update the issue
+        if: steps.lychee.outputs.exit_code != 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Dead external links in the docs"
+          n=$(gh issue list --state open --search "in:title \"$title\"" --json number -q '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body-file lychee/out.md
+          else
+            gh issue create --title "$title" --body-file lychee/out.md
+          fi

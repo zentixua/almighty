@@ -16,7 +16,7 @@ GitHub pre-release; the publish workflow takes the store type from it (`-alpha` 
 
 1. Bump `mod_version` in `gradle.properties` and the version in both `plugin/almighty` manifests
    (`plugin.json`, `.claude-plugin/plugin.json`); CI checks they match.
-2. Write `docs/releases/<version>.md` (English; the GitHub release notes) and `<version>.ru.md` (Russian).
+2. Write `docs/releases/<version>.md` (English; the GitHub release notes) and `docs/ru/releases/<version>.md` (Russian).
 3. Beta and release only (an alpha skips it): run the live measurement on the release's 1.21.1 jar (`tools/live/README.md`: the smoke first, then checks 1-6 as
    the release needs; it costs money, so say what it cost) and put its numbers into `docs/releases/<version>.md`.
 4. Merge into `main`, then run the `build` workflow on `main` with `release=true`

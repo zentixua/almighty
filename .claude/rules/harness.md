@@ -6,7 +6,7 @@ paths:
 
 # GM host and live measurement
 
-Read the folder's README first; the overview is [harness.md](../../docs/architecture/harness.md).
+Read the folder's README first; the overview is [harness.md](../../contributing/architecture/harness.md).
 
 - GM host tests (no model, no server): `npm ci && npm test` in `mcp/gm/host/` (TypeScript; `npm run build` to `dist/`).
 - Live measurement scores and the load gate's verdict: `python3 -m unittest discover -s tools/live/tests` (no server,

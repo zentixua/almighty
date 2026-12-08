@@ -1,9 +1,8 @@
 ---
 paths:
   - "README*.md"
-  - "docs/guide/**"
-  - "docs/store/**"
-  - "docs/releases/**"
+  - "docs/**"
+  - "publish/store/**"
   - "src/main/resources/assets/almighty/lang/**"
   - "src/main/resources/data/almighty/almighty/notes/**"
   - "src/main/resources/data/almighty/almighty/gm/**"
@@ -15,17 +14,18 @@ paths:
 
 # Players' and agents' text
 
-- Player-facing text exists in English and Russian: the public docs (README, `docs/guide`, release notes, store pages)
-  as `<name>.md` and `<name>.ru.md`, the interface as `en_us`/`ru_ru` lang keys: change both. No mixing inside one file.
-- Notes, the base, roles, the plugin and `docs/store/listing.md` are agent or internal text: English only.
+- Player-facing text exists in English and Russian: the public docs (README, `docs/`, release notes, store pages)
+  as `docs/<path>.md` and `docs/ru/<path>.md` (`README.md` and `README.ru.md` at the root; `docs/develop/` and the
+  generated `docs/reference/tools.md` are English only), the interface as `en_us`/`ru_ru` lang keys: change both. No mixing inside one file.
+- Notes, the base, roles, the plugin and `publish/store/listing.md` are agent or internal text: English only.
 - Every player-facing string is a lang key; numbers in game text use `Locale.ROOT`.
-- Store pages are assembled from `docs/store/description.md` and `description.ru.md` by `scripts/store.py` (CI `--check`).
+- Store pages are assembled from `publish/store/description.md` and `description.ru.md` by `scripts/store.py` (CI `--check`).
 - `plugin/almighty/skills/` is generated from the notes in `src/main/resources/data/almighty/almighty/notes/` and
   `gm/base.md` by `scripts/export_skills.py` (CI `--check`): edit the notes, then run it.
 - `gm/base.md` is byte-stable (every mind's system prompt, read by the host at `notes/almighty/base.md`); `NotesTest.basePinned`
   pins its hash: the base is accepted by the paper measurement and the live one (`tools/live`), never by a replay. No shipped text withholds an action by its kind
-  (`NotesTest.noShippedTextWithholdsByKind`). Details: [knowledge.md](../../docs/architecture/knowledge.md).
-- `docs/guide/tools.md` is generated from `tools.json` by `scripts/gen_tools_md.py`.
+  (`NotesTest.noShippedTextWithholdsByKind`). Details: [knowledge.md](../../contributing/architecture/knowledge.md).
+- `docs/reference/tools.md` is generated from `tools.json` by `scripts/gen_tools_md.py`.
 
 ## The GM's text: base, roles, notes, tool descriptions (Artem, 06.12.2026)
 
@@ -49,3 +49,5 @@ confirmations, refusals "just in case") and follow text literally, so a word in 
   "fail" can be the right behaviour: "Приступайте!" was a real go) and whether the model does it without our text;
   behaviour the model has on its own is not patched with narrow lines, only with a general principle that the checks
   show helps.
+- The public docs are checked by `docs.yml`: links and anchors (lychee), Markdown lint and `python3 scripts/docs_check.py`
+  (every English page in `docs/` has its twin in `docs/ru/` with the same structure and a language line).

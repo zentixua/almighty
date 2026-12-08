@@ -1,6 +1,6 @@
 # Configuration
 
-English · [Русский](configuration.ru.md)
+English · [Русский](../ru/guide/configuration.md)
 
 ## `config/almighty-common.toml`
 
@@ -12,7 +12,7 @@ mistake keeps the current settings, and the log names the key.
 | Key | Default | Meaning |
 |---|---|---|
 | `bridge.enabled` | `true` | Start the bridge (the HTTP server the agents connect to) on a dedicated server. |
-| `bridge.host` | `"127.0.0.1"` | Address the bridge listens on. Keep it on loopback, or on a network only the server machine reaches, such as a Docker container address whose port is not published ([Hosting](hosting.md)). |
+| `bridge.host` | `"127.0.0.1"` | Address the bridge listens on. Keep it on loopback, or on a network only the server machine reaches, such as a Docker container address whose port is not published ([Hosting](../admin/hosting.md)). |
 | `bridge.port` | `25650` | Bridge port. |
 | `bridge.allowed_origins` | `[]` | Browser origins allowed to call the bridge, for example `"https://example.org"`. Requests from other web pages are refused; agents send no origin. |
 | `bridge.public_url` | `""` | The public HTTPS address when a reverse proxy or tunnel puts the bridge on the internet, for example `"https://mc.example.org"`. Sign-in pages and `/almighty connect` use it. |
@@ -81,13 +81,14 @@ game master proposes the change, so it waits for you.
 
 ## Stability caps
 
-These protect the server from crashing or stalling and are not settings: a script runs on its own thread and reaches
-the world only through the game master's methods within the tick budget, a `gm.sync` block on the server thread never
-runs past 1 s, a script that does not stop within 8.5 s of being told is given up (its thread keeps a slot until it
-ends), the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or
-`clone` call reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its
-time budget, 10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny list (`forceload add`, far
-coordinates) holds for every agent; `stop` only goes through the countdown and stays yours unless you lift it.
+These protect the server from crashing or stalling and are not settings: a script runs on its own thread and reaches the
+world only through the game master's methods within the tick budget, a `gm.sync` block on the server thread never runs
+past 1 s, a script that does not stop within 8.5 s of being told is given up (its thread keeps a slot until it ends),
+the game master keeps at most `work.max_chunks` chunks loaded and releases at most 64 a tick, one `fill` or `clone` call
+reaches at most 131 072 positions, a function runs at most its line cap, a rule turns itself off past its time budget,
+10 errors in a row or 200 script emits in a second, a player has at most 3 questions waiting (1000 in all), and the deny
+list (`forceload add`, far coordinates) holds for every agent; `stop` only goes through the countdown and stays yours
+unless you lift it.
 
 ## Files Almighty keeps
 

@@ -1,4 +1,6 @@
-<p align="center"><img src="docs/brand/banner/readme-banner-1280x320.png" alt="Almighty: a pixel-art cloud with a halo, holding a floating island on strings"></p>
+<!-- markdownlint-disable MD033 -- the banner, links and screenshot row are HTML -->
+<p align="center"><img src="publish/brand/banner/readme-banner-1280x320.png"
+  alt="Almighty: a pixel-art cloud with a halo, holding a floating island on strings"></p>
 
 <h1 align="center">Almighty</h1>
 
@@ -6,23 +8,24 @@
 
 <p align="center">
 <a href="https://github.com/zentixua/almighty/releases">Download</a> ·
-<a href="docs/guide/README.md">Guide</a> ·
-<a href="docs/guide/connect/README.md">Connect your agent</a> ·
+<a href="docs/README.md">Guide</a> ·
+<a href="docs/connect/README.md">Connect your agent</a> ·
 <a href="https://github.com/zentixua/almighty/issues">Issues</a> ·
 <a href="README.ru.md">Русский</a>
 </p>
 
-Almighty is a server-side mod that gives your Minecraft server an AI game master. The game master sees the world,
-talks to players, builds with undo, runs events and plays with its own bot players. It runs as minds: Claude Code
-sessions that the GM host, a small program beside the server, starts as players talk to it. Any agent you already
-use, such as Claude Code, Codex or the ChatGPT desktop app, can connect and act too. You decide how much of that power it uses, for whom and where;
-every block it changes is recorded and can be put back.
+Almighty is a server-side mod that gives your Minecraft server an AI game master. The game master sees the world, talks
+to players, builds with undo, runs events and plays with its own bot players. It runs as minds: Claude Code sessions
+that the GM host, a small program beside the server, starts as players talk to it. Any agent you already use, such as
+Claude Code, Codex or the ChatGPT desktop app, can connect and act too. You decide how much of that power it uses, for
+whom and where; every block it changes is recorded and can be put back.
 
 <table>
 <tr>
-<td width="33%"><img src="docs/media/eye.png" alt="A first-person picture from a bot standing above an airfield with an airliner"></td>
-<td width="33%"><img src="docs/media/map.png" alt="A top-down map of the same airfield with a chunk grid"></td>
-<td width="33%"><img src="docs/media/look.png" alt="A side view of the airliner and the hangar behind it"></td>
+<td width="33%"><img src="docs/images/views-eye.png"
+  alt="A first-person picture from a bot standing above an airfield with an airliner"></td>
+<td width="33%"><img src="docs/images/views-map.png" alt="A top-down map of the same airfield with a chunk grid"></td>
+<td width="33%"><img src="docs/images/views-look.png" alt="A side view of the airliner and the hangar behind it"></td>
 </tr>
 <tr>
 <td>What a bot sees</td>
@@ -88,15 +91,15 @@ Players can talk to the game master instead of typing `/gm`. It needs the same A
 as well; everyone else keeps joining with an unmodified client, and a client with the jar still joins servers
 without it. Every node's jar has the client part.
 
-**Owner.** Voice uses ElevenLabs' newest realtime speech-to-text model (`[voice] model = "auto"`, today Scribe v3 Live; set
-an id there to pin one) with your API key, which stays on the server:
-type `/almighty voice key elevenlabs <key>` in the server console (or put `elevenlabs <key>` in
-`config/almighty/voice.key`, readable only by the server's user), and `/almighty voice key clear` to remove it. For
-each message the server gives the player's client a single-use token (15 minutes, one session) and the client
-streams the speech to ElevenLabs with it. ElevenLabs bills the key's account by audio time, about $0.22 per hour
-of speech. Limits in `config/almighty-common.toml`, `[voice]`: `player_minutes_per_hour` (60) and
-`server_minutes_per_day` (600); each message is at most `utterance_seconds` (60) and counts at least 15 seconds. `/almighty voice` shows whether voice is on and
-the minutes used. Who may speak: the permission `almighty.voice` (default: member, as `/gm` on a friends server).
+**Owner.** Voice uses ElevenLabs' newest realtime speech-to-text model (`[voice] model = "auto"`, today Scribe v3 Live;
+set an id there to pin one) with your API key, which stays on the server: type `/almighty voice key elevenlabs <key>` in
+the server console (or put `elevenlabs <key>` in `config/almighty/voice.key`, readable only by the server's user), and
+`/almighty voice key clear` to remove it. For each message the server gives the player's client a single-use token (15
+minutes, one session) and the client streams the speech to ElevenLabs with it. ElevenLabs bills the key's account by
+audio time, about $0.22 per hour of speech. Limits in `config/almighty-common.toml`, `[voice]`:
+`player_minutes_per_hour` (60) and `server_minutes_per_day` (600); each message is at most `utterance_seconds` (60) and
+counts at least 15 seconds. `/almighty voice` shows whether voice is on and the minutes used. Who may speak: the
+permission `almighty.voice` (default: member, as `/gm` on a friends server).
 
 **Players.** Put the jar for your Minecraft version and loader into your client's `mods/` folder, then hold V
 ("Talk to Almighty" in Controls, where you can change it; the game reminds you once). Hold the key and speak, then
@@ -118,13 +121,14 @@ on a client adds [voice](#voice-optional-client).
 | 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 or newer, Fabric API 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
 
-No other mods are needed on NeoForge; on Fabric, only Fabric API (table above). When installed, Almighty works with LuckPerms, Open Parties and Claims, FTB Chunks,
-Immersive Aircraft and Sable ([compatibility](docs/guide/getting-started.md#optional-mods)).
+No other mods are needed on NeoForge; on Fabric, only Fabric API (table above). When installed, Almighty works with
+LuckPerms, Open Parties and Claims, FTB Chunks, Immersive Aircraft and Sable
+([compatibility](docs/guide/getting-started.md#optional-mods)).
 
 The game master's minds need the [GM host](docs/guide/many-players.md) on the server machine or one that reaches it
-(Node.js 20 or newer, Claude API credits or a Claude subscription). Any other agent is an MCP app on a computer you
+(Node.js 22.12 or newer, Claude API credits or a Claude subscription). Any other agent is an MCP app on a computer you
 control: Claude Code, Codex (also inside the ChatGPT desktop app), Cursor, VS Code, opencode, Gemini CLI,
-Antigravity, a local model app, or your own script. [One page per app](docs/guide/connect/README.md).
+Antigravity, a local model app, or your own script. [One page per app](docs/connect/README.md).
 
 **How many players.** A measured figure, not a promise: with the [GM host](docs/guide/many-players.md) (its
 prototype: one Claude Code session per person, Opus 5.5 at low effort), 10 players talking for 20 minutes lost no
@@ -150,20 +154,22 @@ runs of 170 lines each). The same checks run against the shipped host with [tool
 | I want to… | Read |
 |---|---|
 | Install it and connect my first agent | [Getting started](docs/guide/getting-started.md) |
-| Connect a particular app | [Connect your agent](docs/guide/connect/README.md) |
+| Connect a particular app | [Connect your agent](docs/connect/README.md) |
 | Have the game master answer players as they write | [Game master mode](docs/guide/game-master.md) |
 | Answer many players at once (the GM host) | [Many players at once](docs/guide/many-players.md) |
 | Decide who may make the agent do what | [Permissions and policy](docs/guide/permissions.md) |
 | Know what can go wrong and what protects the server | [Safety and security](docs/guide/security.md) |
-| Run the server on a VPS, a panel or behind HTTPS | [Hosting and remote access](docs/guide/hosting.md) |
-| Look up a command or a setting | [Commands](docs/guide/commands.md) · [Configuration](docs/guide/configuration.md) |
-| See every tool the agent gets | [Tools](docs/guide/tools.md) |
-| Fix a problem | [Troubleshooting](docs/guide/troubleshooting.md) · [FAQ](docs/guide/faq.md) |
-| Teach agents about my mod or datapack | [For mod and datapack authors](docs/guide/for-mod-authors.md) |
+| Run the server on a VPS, a panel or behind HTTPS | [Hosting and remote access](docs/admin/hosting.md) |
+| Look up a command or a setting | [Commands](docs/reference/commands.md) · [Configuration](docs/guide/configuration.md) |
+| See every tool the agent gets | [Tools](docs/reference/tools.md) |
+| Fix a problem | [Troubleshooting](docs/help/troubleshooting.md) · [FAQ](docs/help/faq.md) |
+| Teach agents about my mod or datapack | [For mod and datapack authors](docs/develop/mod-authors.md) |
 
 ## FAQ
 
-**Do players need to install anything?** No. Almighty adds no blocks, items or packets; vanilla clients join as usual.
+**Do players need to install anything?** No. Almighty adds no blocks, items or entities, and vanilla clients join as
+usual; its one packet channel
+(`almighty:ui`) serves only the optional client part for voice.
 
 **Single-player or LAN?** The bridge starts on dedicated servers. For a single-player or LAN world set
 `bridge.integrated = true`; it then listens on the local machine only.
@@ -174,7 +180,7 @@ runs of 170 lines each). The same checks run against the shipped host with [tool
 [Safety and security](docs/guide/security.md) first. A connected agent with owner rights is as powerful as shell
 access to the server machine, so approve only apps you run yourself.
 
-More: [FAQ](docs/guide/faq.md).
+More: [FAQ](docs/help/faq.md).
 
 ## For developers
 

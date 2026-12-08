@@ -25,7 +25,7 @@ python3 tools/live/drive.py smoke --run runs/smoke --model sonnet
 python3 tools/live/server.py stop                             # SIGTERM to the recorded pid only
 ```
 
-Needs Python 3.11+, Node 20+, Java 21+, and model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`,
+Needs Python 3.11+, Node 22.12+, Java 21+, and model credentials as Claude Code takes them (`ANTHROPIC_API_KEY`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, or the user's `claude login`; `mcp/gm/host/README.md`,
 "Credentials").
 

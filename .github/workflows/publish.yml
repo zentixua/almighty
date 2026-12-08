@@ -1,15 +1,15 @@
 # Modrinth and CurseForge pages: manual runs only (Actions → publish → Run workflow), in steps:
-#   draft   — Modrinth: create a draft page if absent, or update it from docs/store, with the repository's existing
+#   draft   — Modrinth: create a draft page if absent, or update it from publish/store, with the repository's existing
 #             icon and gallery, and the release's jars; visible only to the project team. Safe to repeat.
 #   submit  — Modrinth: submit the draft for review; CurseForge: the release's jars (the first file submits the project
 #             for review).
-#   release — a new release after review: Modrinth page from docs/store, jars to Modrinth and CurseForge.
+#   release — a new release after review: Modrinth page from publish/store, jars to Modrinth and CurseForge.
 # A release carries one jar per game version and loader, almighty-<version>+<game version>-<loader>.jar (the build
 # workflow's nodes, versions/*); each becomes its own file with its game version, loader and Java version.
 # Release: v<version> on GitHub (build workflow with release=true); empty means latest. Notes: docs/releases/<version>.md
 # from the run's branch, or the release body if absent. Skip Modrinth without MODRINTH_TOKEN; skip CurseForge without
 # CURSEFORGE_TOKEN or the CURSEFORGE_ID variable (create the CurseForge project manually on the site).
-# Fields and images: docs/store/modrinth.json; listing: docs/store/listing.md ("Publishing").
+# Fields and images: publish/store/modrinth.json; listing: publish/store/listing.md ("Publishing").
 name: publish
 run-name: publish ${{ inputs.step }} ${{ inputs.version || '(latest release)' }}
 
@@ -66,7 +66,8 @@ jobs:
           mkdir -p dist
           gh release download "v$v" --pattern "almighty-$v+*.jar" --dir dist
           if [ -f "docs/releases/$v.md" ]; then
-            cp "docs/releases/$v.md" dist/changelog.md
+            # Without the language line: its link is relative to the repository.
+            sed '/^English · \[Русский\](/d' "docs/releases/$v.md" > dist/changelog.md
             notes="docs/releases/$v.md ($GITHUB_REF_NAME)"
           else
             gh release view "v$v" --json body -q .body > dist/changelog.md
@@ -102,7 +103,7 @@ jobs:
           [ "$(jq length <<< "$files")" -gt 0 ] || { echo "::error::Release v$v has no almighty-$v+*.jar"; exit 1; }
           # Version environment for Modrinth and CurseForge from the page's client_side/server_side.
           environment=$(jq -r '[(.client_side | {required: "client", optional: "client?"}[.] // empty),
-            (.server_side | {required: "server", optional: "server?"}[.] // empty)] | join(" | ")' docs/store/modrinth.json)
+            (.server_side | {required: "server", optional: "server?"}[.] // empty)] | join(" | ")' publish/store/modrinth.json)
           # Release type from the SemVer pre-release part: 1.0.0-alpha.N alpha, 1.0.0-beta.N or -rc.N beta, else release.
           case $v in *-alpha*) type=alpha ;; *-*) type=beta ;; *) type=release ;; esac
           {

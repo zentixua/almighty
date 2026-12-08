@@ -7,8 +7,8 @@
 #   modrinth.sh submit              submit a draft (or rejected project) for review: status processing
 # page writes the project id to GITHUB_OUTPUT. A release has one jar per game version and loader; the workflow
 # calls uploaded and uploads once per jar.
-# Fields: docs/store/modrinth.json (missing key leaves the site field untouched; null clears it); page text:
-# docs/store/modrinth.md (English then Russian, from scripts/store.py). Skip icon/gallery files absent from the
+# Fields: publish/store/modrinth.json (missing key leaves the site field untouched; null clears it); page text:
+# publish/store/modrinth.md (English then Russian, from scripts/store.py). Skip icon/gallery files absent from the
 # repository and already-uploaded images
 # (their file sha1 appears in the Modrinth CDN URL): reruns add only new images and remove site images
 # no longer listed.
@@ -18,8 +18,8 @@
 set -euo pipefail
 
 API=${MODRINTH_API:-https://api.modrinth.com/v2}
-STORE_JSON=${STORE_JSON:-docs/store/modrinth.json}
-BODY_MD=${BODY_MD:-docs/store/modrinth.md}
+STORE_JSON=${STORE_JSON:-publish/store/modrinth.json}
+BODY_MD=${BODY_MD:-publish/store/modrinth.md}
 OUT=${GITHUB_OUTPUT:-/dev/null}
 SUMMARY=${GITHUB_STEP_SUMMARY:-/dev/null}
 

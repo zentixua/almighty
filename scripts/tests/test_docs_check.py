@@ -1,0 +1,152 @@
+"""Unit tests of scripts/docs_check.py: each check fails on the mistake it names."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import docs_check as dc  # noqa: E402
+
+EN = "docs/admin/hosting.md"
+RU = "docs/ru/admin/hosting.md"
+EN_TEXT = """# Hosting
+
+English · [Русский](../ru/admin/hosting.md)
+
+Run it at home; see [Safety](safety.md#threats) and the [GM
+host](../../mcp/gm/host/README.md).
+
+## Ports
+
+| Port | Use |
+|---|---|
+| 25650 | Bridge |
+
+```sh
+ss -ltn
+```
+
+![The console](../images/hosting-console.png)
+"""
+RU_TEXT = """# Хостинг
+
+[English](../../admin/hosting.md) · Русский
+
+Запустите дома; смотрите [Безопасность](safety.md#угрозы) и [хост
+ведущего](../../../mcp/gm/host/README.md).
+
+## Порты
+
+| Порт | Для чего |
+|---|---|
+| 25650 | Мост |
+
+```sh
+ss -ltn
+```
+
+![Консоль](../../images/hosting-console.png)
+"""
+PAGES = {EN, RU, "docs/admin/safety.md", "docs/ru/admin/safety.md"}
+
+
+class Twins(unittest.TestCase):
+    def test_paths(self):
+        self.assertEqual(dc.twin(EN), RU)
+        self.assertEqual(dc.twin(RU), EN)
+        self.assertIsNone(dc.twin("docs/develop/cli.md"))
+        self.assertIsNone(dc.twin("docs/reference/tools.md"))
+
+    def test_consistent_twins_pass(self):
+        self.assertEqual(dc.check_page(EN, EN_TEXT, PAGES), [])
+        self.assertEqual(dc.check_page(RU, RU_TEXT, PAGES), [])
+        self.assertEqual(dc.check_twins(EN, EN_TEXT, RU, RU_TEXT), [])
+
+    def test_missing_twin(self):
+        errors = dc.check_page(EN, EN_TEXT, PAGES - {RU})
+        self.assertTrue(any("no Russian twin" in e for e in errors), errors)
+
+    def test_language_line(self):
+        errors = dc.check_page(EN, EN_TEXT.replace("../ru/admin/hosting.md", "hosting.ru.md"), PAGES)
+        self.assertTrue(any("language line" in e for e in errors), errors)
+        errors = dc.check_page(RU, RU_TEXT.replace("[English](../../admin/hosting.md) · Русский\n", ""), PAGES)
+        self.assertTrue(any("language line" in e for e in errors), errors)
+
+    def test_language_line_without_h1(self):
+        # Release notes start with the language line: the GitHub release gives the title.
+        text = "English · [Русский](../ru/releases/1.0.0.md)\n\nNotes.\n"
+        self.assertEqual(dc.check_page("docs/releases/1.0.0.md", text, {"docs/releases/1.0.0.md",
+                                                                         "docs/ru/releases/1.0.0.md"}), [])
+
+    def test_english_only_page_has_no_language_line(self):
+        text = "# CLI\n\nEnglish · [Русский](../ru/develop/cli.md)\n"
+        self.assertTrue(dc.check_page("docs/develop/cli.md", text, {"docs/develop/cli.md"}))
+        self.assertEqual(dc.check_page("docs/develop/cli.md", "# CLI\n\nText.\n", {"docs/develop/cli.md"}), [])
+
+    def test_cyrillic(self):
+        errors = dc.check_page(EN, EN_TEXT + "\nОсталось по-русски.\n", PAGES)
+        self.assertTrue(any("Cyrillic in an English page" in e for e in errors), errors)
+        # Quoted Russian (a name players type) and code are fine.
+        self.assertEqual(dc.check_page(EN, EN_TEXT + '\nIt answers to "алмайти" and `кнопка`.\n', PAGES), [])
+        english_body = "# Hosting\n\n[English](../../admin/hosting.md) · Русский\n\nAll English.\n"
+        errors = dc.check_page(RU, english_body, PAGES)
+        self.assertTrue(any("no Russian text" in e for e in errors), errors)
+
+
+class Structure(unittest.TestCase):
+    def test_heading_counts(self):
+        errors = dc.check_twins(EN, EN_TEXT + "\n## Extra\n", RU, RU_TEXT)
+        self.assertTrue(any("headings differ" in e for e in errors), errors)
+
+    def test_table_rows_code_blocks_images(self):
+        self.assertTrue(any("table rows" in e for e in dc.check_twins(EN, EN_TEXT + "\n| a | b |\n", RU, RU_TEXT)))
+        self.assertTrue(any("code blocks" in e for e in dc.check_twins(EN, EN_TEXT + "\n```text\nx\n```\n", RU,
+                                                                      RU_TEXT)))
+        self.assertTrue(any("images" in e for e in dc.check_twins(EN, EN_TEXT + "\n![x](../images/x.png)\n", RU,
+                                                                 RU_TEXT)))
+
+    def test_stale_code_block(self):
+        errors = dc.check_twins(EN, EN_TEXT.replace("ss -ltn", "ss -ltnp"), RU, RU_TEXT)
+        self.assertTrue(any("code block 1" in e for e in errors), errors)
+        # A translated example block is not stale.
+        en = EN_TEXT.replace("ss -ltn", "Ask the game master")
+        ru = RU_TEXT.replace("ss -ltn", "Попросите ведущего")
+        self.assertEqual(dc.check_twins(EN, en, RU, ru), [])
+
+    def test_link_targets(self):
+        errors = dc.check_twins(EN, EN_TEXT, RU, RU_TEXT.replace("safety.md#угрозы", "permissions.md"))
+        self.assertTrue(any("links no page for docs/admin/safety.md" in e for e in errors), errors)
+        self.assertTrue(any("links docs/admin/permissions.md" in e for e in errors), errors)
+
+    def test_russian_page_links_russian_twin(self):
+        errors = dc.check_twins(EN, EN_TEXT, RU, RU_TEXT.replace("(safety.md#угрозы)", "(../../admin/safety.md)"))
+        self.assertTrue(any("link its Russian twin docs/ru/admin/safety.md" in e for e in errors), errors)
+
+
+class PullRequest(unittest.TestCase):
+    def test_one_twin_changed(self):
+        # docs/ru/... exists in the repository for any page; use a real pair.
+        errors = dc.check_pr(["docs/connect/codex.md"], "")
+        self.assertTrue(any("docs/ru/connect/codex.md" in e for e in errors), errors)
+        self.assertEqual(dc.check_pr(["docs/connect/codex.md", "docs/ru/connect/codex.md"], ""), [])
+        self.assertEqual(dc.check_pr(["docs/connect/codex.md"], "Fix a typo.\n\nDocs-twin: none\n"), [])
+        self.assertEqual(dc.check_pr(["docs/reference/tools.md", "src/Main.java"], ""), [])
+
+
+class Images(unittest.TestCase):
+    def test_limits(self):
+        import struct
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=dc.ROOT) as tmp:
+            wide = Path(tmp) / "wide.png"
+            wide.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 2000, 100) + b"\0" * 10)
+            big = Path(tmp) / "big.png"
+            big.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\0\0\0\rIHDR" + struct.pack(">II", 100, 100)
+                            + b"\0" * (dc.IMAGE_BYTES + 1))
+            rel = [str(p.relative_to(dc.ROOT)) for p in (wide, big)]
+            errors = dc.check_images(rel)
+            self.assertTrue(any("2000 px wide" in e for e in errors), errors)
+            self.assertTrue(any("KB, over 300 KB" in e for e in errors), errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

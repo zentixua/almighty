@@ -1,0 +1,4 @@
+# Link check (lychee): .github/workflows/docs.yml runs it offline on every pull request (relative links and their
+# #anchors) and online once a week (external links). Inputs come from the workflow: every Markdown file git tracks.
+include_fragments = "anchor-only"
+hidden = true

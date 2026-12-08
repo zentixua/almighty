@@ -9,7 +9,7 @@ paths:
 # Tests
 
 A test supports a promise made in a comment, tool description or README; what cannot be tested says so beside it. What
-each suite covers: [docs/architecture/testing.md](../../docs/architecture/testing.md). Running GameTest, reading its
+each suite covers: [contributing/architecture/testing.md](../../contributing/architecture/testing.md). Running GameTest, reading its
 report and adding a test class: the `gametest` skill.
 
 - Unit tests in `src/test` need no world; GameTests in `src/devtest` run on a headless server with only this mod (plus

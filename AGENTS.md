@@ -3,9 +3,9 @@
 These rules apply to every contributor, human or agent. This file is the always-loaded core; area detail loads on
 demand (see "Where knowledge lives").
 
-**The goal is [docs/VISION.md](docs/VISION.md)** (Artem, 01.12.2026): the product vision (idea, four layers,
+**The goal is [contributing/vision.md](contributing/vision.md)** (Artem, 01.12.2026): the product vision (idea, four layers,
 principles, limits). Judge every feature, design and release against it. "VISION V<n>" in code and docs refers to the
-earlier checklist in [docs/archive/VISION-2026-11-30.md](docs/archive/VISION-2026-11-30.md).
+earlier checklist in [contributing/archive/VISION-2026-11-30.md](contributing/archive/VISION-2026-11-30.md).
 
 A server-side mod for NeoForge and Fabric (Minecraft 1.21.1, 26.1.2, 26.3) through which an AI agent, the game master
 (GM), sees and acts in the world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/almighty.py`
@@ -23,8 +23,8 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 - **Artem** (GitHub zentixua, in game ZentixUA) is the author. Chat with him in Russian, briefly and to the point.
 - **Languages (26.10).** Everything in the repository is English: code, comments, logs, rules, docs, tools, CI,
   commits, PRs; also text for owners and agents (README, settings, bridge errors, tool descriptions). English plus
-  Russian only for what players need: the public docs (README, `docs/guide`, release notes, store pages) and the mod's
-  interface (`en_us`/`ru_ru`). No mixing inside one file.
+  Russian only for what players need: the public docs (README, `docs/` and its Russian twin
+  `docs/ru/`, release notes, store pages) and the mod's interface (`en_us`/`ru_ru`). No mixing inside one file.
 - **Delete boldly.** The mod is unreleased: no legacy paths, migrations or backward compatibility. Replace, then delete
   what the new way makes dead (code, settings, docs, tests).
 - **Mechanism, not policy** (VISION principle 1). Widen a general mechanism (a row in the rights table, a kind in the
@@ -89,7 +89,9 @@ uv run mcp/almighty.py call status       # one bridge call
 One source in `src/`, one Stonecutter node per game version and loader in `versions/`; the committed source is written
 for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node; the required check is "Сборка и
 тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
-files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`.
+files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`. The
+docs workflow (`docs.yml`) checks links and anchors (lychee, `lychee.toml`), Markdown lint (`.markdownlint-cli2.jsonc`)
+and English/Russian twins (`python3 scripts/docs_check.py`).
 
 ## Hard invariants
 
@@ -106,34 +108,36 @@ files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md
 
 | Package | What | Detail |
 |---|---|---|
-| `Almighty`, `GmServer`, `Api`, `platform/`, `neoforge/`, `fabric/`, `work/`, `world/`, `building/`, `view/` | lifecycle, the loader seam, method table, jobs and the tick budget, chunk leases, building, views | [core](docs/architecture/core.md) |
-| `bridge/`, `mcp/`, `mcp/signin/` | HTTP bridge, lanes, agents and tokens, TLS, MCP endpoint and tools, OAuth sign-in; every method | [bridge-and-mcp](docs/architecture/bridge-and-mcp.md) |
-| `policy/`, `policy/rights/` | the gate, confirmations, presets, zones, roles, quotas, claims, the rights table | [policy-gate](docs/architecture/policy-gate.md) |
-| `policy/effect/`, `policy/ContentLimits`, `policy/DenyList` | effects read from vanilla's parse, content limits, deny list | [policy-effects](docs/architecture/policy-effects.md) |
-| `documents/`, `policy/ConfigFiles` | file areas, policy edits, the document store, export and import | [documents](docs/architecture/documents.md) |
-| `audit/`, `command/`, `mixin/` | audit, pause and stop, the change journal and undo, holds and the global lane | [journal](docs/architecture/journal.md) |
-| `scope/` | the ownership tree: what each call makes joins its scope; list, pause, stop (fence), undo | [scopes](docs/architecture/scopes.md) |
-| `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](docs/architecture/feed-and-chat.md) |
-| `mind/` | minds: registry, tokens, rights minus drop, lines and `for`, the host protocol | [minds](docs/architecture/minds.md) |
-| `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](docs/architecture/knowledge.md) |
-| `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](docs/architecture/levers.md) |
-| `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](docs/architecture/scripts-and-rules.md) |
-| `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](docs/architecture/bots-compat-voice.md), [Bots and vision](docs/agent-bots.md) |
+| `Almighty`, `GmServer`, `Api`, `platform/`, `neoforge/`, `fabric/`, `work/`, `world/`, `building/`, `view/` | lifecycle, the loader seam, method table, jobs and the tick budget, chunk leases, building, views | [core](contributing/architecture/core.md) |
+| `bridge/`, `mcp/`, `mcp/signin/` | HTTP bridge, lanes, agents and tokens, TLS, MCP endpoint and tools, OAuth sign-in; every method | [bridge-and-mcp](contributing/architecture/bridge-and-mcp.md) |
+| `policy/`, `policy/rights/` | the gate, confirmations, presets, zones, roles, quotas, claims, the rights table | [policy-gate](contributing/architecture/policy-gate.md) |
+| `policy/effect/`, `policy/ContentLimits`, `policy/DenyList` | effects read from vanilla's parse, content limits, deny list | [policy-effects](contributing/architecture/policy-effects.md) |
+| `documents/`, `policy/ConfigFiles` | file areas, policy edits, the document store, export and import | [documents](contributing/architecture/documents.md) |
+| `audit/`, `command/`, `mixin/` | audit, pause and stop, the change journal and undo, holds and the global lane | [journal](contributing/architecture/journal.md) |
+| `scope/` | the ownership tree: what each call makes joins its scope; list, pause, stop (fence), undo | [scopes](contributing/architecture/scopes.md) |
+| `act/`, `feed/`, `stream/` | commands, chat markup and buttons, the streams and `say` deliveries, `/gm`, status line, addressing, tickets | [feed-and-chat](contributing/architecture/feed-and-chat.md) |
+| `mind/` | minds: registry, tokens, rights minus drop, lines and `for`, the host protocol | [minds](contributing/architecture/minds.md) |
+| `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](contributing/architecture/knowledge.md) |
+| `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](contributing/architecture/levers.md) |
+| `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](contributing/architecture/scripts-and-rules.md) |
+| `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
-session per mind), `tools/live/` (the live measurement; [harness](docs/architecture/harness.md)); versions, CI and
-release gates: [versions-and-loaders](docs/architecture/versions-and-loaders.md); what each test covers:
-[testing](docs/architecture/testing.md).
+session per mind), `tools/live/` (the live measurement; [harness](contributing/architecture/harness.md)); versions, CI and
+release gates: [versions-and-loaders](contributing/architecture/versions-and-loaders.md); what each test covers:
+[testing](contributing/architecture/testing.md).
 
 ## Where knowledge lives
 
 - **This file**: what every session needs. Keep it short; add here only what applies everywhere.
 - **`.claude/rules/<area>.md`**: pitfalls and must-knows of one area, scoped by `paths:` (Claude Code loads one when
   you touch its files; other agents read the one for the area they change).
-- **`docs/architecture/<area>.md`**: how each area works, in full. A new mechanism or fact goes into its page, never
+- **`contributing/architecture/<area>.md`**: how each area works, in full. A new mechanism or fact goes into its page, never
   here.
 - Before planning or changing bot or vision behavior (compat drivers and tests included), read
-  [docs/agent-bots.md](docs/agent-bots.md) in full.
+  [contributing/agent-bots.md](contributing/agent-bots.md) in full.
 - **`.claude/skills/`**: procedures: `release`, `store-pages`, `trial-server`, `gametest`; `.claude/agents/reviewer.md`:
   the review round.
-- Player and owner docs: `docs/guide/` (en + ru); the developer overview: [docs/developers.md](docs/developers.md).
+- Public docs: `docs/` (English) and `docs/ru/` (Russian, same paths; developer pages under `docs/develop/` are English
+  only); the developer overview: [docs/developers.md](docs/developers.md). Contributor and internal material:
+  `contributing/`; store sources and the brand kit: `publish/`.

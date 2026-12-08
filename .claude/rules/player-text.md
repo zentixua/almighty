@@ -51,3 +51,5 @@ confirmations, refusals "just in case") and follow text literally, so a word in 
   show helps.
 - The public docs are checked by `docs.yml`: links and anchors (lychee), Markdown lint and `python3 scripts/docs_check.py`
   (every English page in `docs/` has its twin in `docs/ru/` with the same structure and a language line).
+- A change players, owners or agents see adds its line to `docs/releases/unreleased.md` and `docs/ru/releases/unreleased.md`
+  (or the PR body says `Changelog: none`); pages follow [docs-style.md](../../contributing/docs-style.md).

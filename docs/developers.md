@@ -4,28 +4,7 @@ How Almighty is built and how to talk to it from your own code. Server owners ne
 [guide](README.md) covers installing, connecting and configuring. Mod and datapack authors who want to teach
 agents about their content: [For mod and datapack authors](develop/mod-authors.md).
 
-## Layout
-
-| Path | What |
-|---|---|
-| `src/main/java/ua/zentix/almighty/` | The mod: one source for every Minecraft version and loader |
-| `src/main/java/.../neoforge/`, `.../fabric/` | The loader entry points; everything else is plain Java and vanilla Minecraft |
-| `src/main/java/.../compat/` | Optional mod support, loaded only when that mod is installed |
-| `src/test/`, `src/devtest/` | Unit tests and GameTests |
-| `versions/<version>-<loader>/` | One build node per Minecraft version and loader ([Stonecutter](https://stonecutter.kikugie.dev/)) |
-| `src/main/resources/assets/almighty/mcp/tools.json` | The MCP tools agents see; `docs/reference/tools.md` is generated from it |
-| `src/main/resources/data/almighty/almighty/notes/` | The notes shipped in the jar; `plugin/almighty/skills/` is generated from them |
-| `mcp/almighty.py` | Optional command line and stdio MCP relay |
-| `mcp/gm/host/` | The GM host: one Claude Code session per mind the mod opens (Agent SDK, TypeScript) |
-| `tools/live/` | The live measurement: real Claude Code sessions through the host on a trial server with bot players |
-| `plugin/almighty/` | The Almighty plugin (game master skills) for Claude Code, Codex, Cursor and VS Code |
-
-[AGENTS.md](../AGENTS.md) holds the contributor rules; [architecture/](../contributing/architecture/) is the full
-developer guide:
-threading and the tick budget, every bridge method with its parameters, the permission gate; `.claude/rules/` lists the
-known pitfalls of each area, Minecraft version and loader.
-[Bots and vision](../contributing/agent-bots.md) covers the bot players. Building and testing:
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+Building, testing and the source layout: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## The bridge
 

@@ -2,3 +2,5 @@
 # #anchors) and online once a week (external links). Inputs come from the workflow: every Markdown file git tracks.
 include_fragments = "anchor-only"
 hidden = true
+# The docs templates hold placeholder links.
+exclude_path = ["contributing/docs-templates/"]

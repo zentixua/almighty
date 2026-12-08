@@ -77,7 +77,8 @@ owner pause, and the game master is told which.
 
 ## Claims
 
-With Open Parties and Claims or FTB Chunks installed, a build below the owner runs only on chunks the requesting
+With Open Parties and Claims, FTB Chunks or, on Fabric 26.x, a claim mod that registers with Common Protection API
+installed, a build below the owner runs only on chunks the requesting
 player may build in; an unasked build only on unclaimed chunks. The same holds for commands, rules and bots. This is a
 default you can lift: name `others.claims` in a role's `kinds` in your copy of the world's profile, and that role and
 the roles above it may build in others' claims. Players are told of it when they join.
@@ -120,10 +121,10 @@ redo) replays block data, so it needs both `blocks.data` and `blocks.never_build
 
 A rule without a script (conditions on an event and actions: cancel, say, deliver to a mind, write a file, run a
 command) belongs to whoever asked for it. Its creator's rights are checked again at every event: it cancels only where
-they may build, runs commands as them, stops when they lose `almighty.rules`, and expires after at most 7 days. Rules
-made by owners have no time limit. A rule that passes an event's fields on (in what it says, writes or runs) needs
-`almighty.observe.players`, because they carry players' names and places. Blocks a rule's commands write are recorded
-like any other change, so they can be undone.
+they may build, runs commands as them, is held while they lack `almighty.rules` (and runs again when they get it back),
+and expires after at most 7 days. Rules made by owners have no time limit. A rule that passes an event's fields on (in
+what it says, writes or runs) needs `almighty.observe.players`, because they carry players' names and places. Blocks a
+rule's commands write are recorded like any other change, so they can be undone.
 
 Scripts in `config/almighty/scripts/<name>.groovy` run by name for anyone with `almighty.scripts.run` once you approve
 them with `/almighty script approve <name>`, and only until the file changes. An approved script runs with full

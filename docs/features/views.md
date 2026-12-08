@@ -1,0 +1,71 @@
+# Maps and views
+
+English · [Русский](../ru/features/views.md)
+
+The game master sees the world in pictures: a top-down map, a side view of a box, or the view through a player's, a
+bot's or a creature's eyes. It uses them to find a place, check its work before it says it is done, and answer questions
+about what is where.
+
+![A first-person picture from a bot standing above an airfield with an airliner](../images/views-eye.png)
+
+## What it can do
+
+| View | What it shows |
+|---|---|
+| Map | A place from above, like a vanilla map, north up, with a chunk grid; players, bots and the game master's own markers as coloured squares. It can look under a ceiling from a given height (caves, the Nether). |
+| Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
+| Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. |
+| Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |
+
+![A top-down map of the same airfield with a chunk grid](../images/views-map.png)
+
+![A side view of the airliner and the hangar behind it](../images/views-look.png)
+
+Views work in every dimension, mods' included. Only loaded chunks are drawn; the rest is a grey checkerboard (or `?` in
+the block text). For a place where no player is, the game master loads it in the background first, without ticking it.
+
+## Who may use it
+
+| Node | Default role | Allows |
+|---|---|---|
+| [`almighty.observe.world`](../reference/permission-nodes.md) | guest | Maps, side views, block text, a bot's eyes and a free camera |
+| [`almighty.observe.self`](../reference/permission-nodes.md) | guest | The requesting player's own eyes |
+| [`almighty.observe.players`](../reference/permission-nodes.md) | admin | Another player's eyes, and where other players are: their markers on a map, players seen from a free camera or through a player's own eyes |
+| [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
+
+Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a player's
+own eyes see.
+
+## How to use it
+
+- "Show me a map of spawn."
+- "Look at my house from the south: is the roof finished?"
+- "What do I see right now?"
+- "Find the village west of here and tell me how far it is."
+
+The pictures go to the game master's agent, not to the players; it answers in chat with what it saw. The tools behind
+them are in [Tools](../reference/tools.md#view) (in English, as the agent reads them).
+
+## Settings
+
+In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#configalmighty-commontoml)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos and pictures, in ms |
+
+## Limits
+
+- Cost to the server: a picture is drawn in portions within the game master's share of each tick, shared with builds and
+  undos (a quarter of it while the server lags), and compressed off the server thread. Looking never changes the world
+  and loads no chunk by itself.
+- Cost to the agent: a picture is scaled to about 512 pixels on its longer side; each one the agent reads takes room in
+  its model's context. The game master can ask for the text alone (the map's legend, the eyes' description).
+- Map: at most 1,024 blocks per side, drawn at most 512 cells wide (one cell covers several blocks on a larger map).
+- Side view: a face of at most 256 × 256 blocks, at most 256 blocks deep, 4,000,000 blocks in all.
+- Block text: at most 64 blocks along each side, 32,768 blocks in all.
+- Eyes: a picture of 224 × 126 by default, up to 480 × 270; sight 96 blocks by default, up to 256; creatures listed
+  within 48 blocks, up to 128.
+
+See also: [Building and undo](building.md) · [Bots](bots.md) · [Performance](../admin/performance.md) ·
+[Tools](../reference/tools.md#view)

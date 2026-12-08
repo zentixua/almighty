@@ -14,4 +14,5 @@ Every command, setting, permission node, file and error, facts only. How things 
 | [GM host settings](gm-host.md) | `host.toml`, environment variables and flags of the GM host |
 | [Files](files.md) | Every file the mod and the host write: what it is, whether it is secret, whether to back it up |
 | [Errors and refusals](errors.md) | Status codes and refusals agents get, and what to do |
+| [Glossary](glossary.md) | The product's terms, one line each |
 | [Tools](tools.md) | The tools agents get, as they read them (English only) |

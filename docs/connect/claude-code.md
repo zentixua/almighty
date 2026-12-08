@@ -16,7 +16,7 @@ claude mcp add --transport http --scope user almighty http://127.0.0.1:25650/mcp
 
 **Sign in:** in a session, `/mcp`, choose `almighty`, Authenticate (or `claude mcp login almighty` in a terminal).
 The browser shows a code; type `/almighty approve <code>` on the server, as the page says ([who may approve, and what
-the app gets](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). Claude Code keeps and refreshes the
+the app gets](../start/quick-start.md#4-approve-the-sign-in)). Claude Code keeps and refreshes the
 login
 itself. It connects as agent `claude-code` (or the name you gave).
 
@@ -30,7 +30,7 @@ claude plugin install almighty@almighty
 ```
 
 Headless (`claude -p`, the Agent SDK): the stored login works there too; for CI use an agent token, see
-[headless.md](headless.md). To answer players as they write, see [Game master mode](../guide/game-master.md).
+[headless.md](headless.md). To answer players as they write, see [Game master mode](../features/game-master.md).
 
 ## Your app's own tools
 

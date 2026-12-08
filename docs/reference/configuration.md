@@ -7,12 +7,13 @@ player's computer. Policy (who may do what) is in [`policy.toml`](policy.md).
 
 ## `config/almighty-common.toml`
 
-Written with comments on first start. The server rereads the file within seconds of a change; the Applies column
-says whether a change takes effect then or only when the server starts again. On Fabric a file with a mistake keeps
-the current settings, and the log names the key. An owner (or a role holding `almighty.file.settings`) can also change
-these settings by asking the game master, except the machine's own keys (where the bridge listens, its certificate,
-public addresses, the restart supervision and the on and off switches), which change only by hand. The game master's
-names are in `policy.toml` (`[agents.<name>]`, see [`policy.toml`](policy.md#agentsname)).
+Written with comments on first start. The server rereads the file within seconds of a change; the Applies column says
+whether a change takes effect then, only when the server starts again, or only for companions opened after it. On Fabric
+a file with a mistake keeps the current settings, and the log names the key. An owner (or a role holding
+`almighty.file.settings`) can also change these settings by asking the game master, except the machine's own keys (where
+the bridge listens, its certificate, public addresses, the restart supervision and the on and off switches), which
+change only by hand. The game master's names are in `policy.toml` (`[agents.<name>]`, see
+[`policy.toml`](policy.md#agentsname)).
 
 | Key | Default | Applies | Meaning |
 |---|---|---|---|
@@ -38,7 +39,7 @@ names are in `policy.toml` (`[agents.<name>]`, see [`policy.toml`](policy.md#age
 | `feed.away_seconds` | `30` | At once | If the agent has not read a message after this many seconds, the server tells the player the game master is away (the message is kept). |
 | `minds.host_agent` | `gm` | At once | The agent the GM host runs as: only it reads the minds' lines (`host.*`), and each mind acts as it, with that mind's own token. |
 | `minds.quiet_s` | `0` | At once | A person's lines to a mind that follow each other within this many seconds reach it together, as one turn, each unchanged (`0`: each at once; a line that arrives while a turn runs joins that turn anyway). Raise it when an input splits one thought into fast lines (a relay that cuts long messages). |
-| `minds.person_budget_usd` | `0` | At once | What one person's companion mind may spend with everything it opens, in USD (0: no limit). Past it their lines wait and they see that the budget is used. |
+| `minds.person_budget_usd` | `0` | New companions | What one person's companion mind may spend with everything it opens, in USD (0: no limit). Past it their lines wait and they see that the budget is used. |
 | `minds.open_guest`, `minds.open_member`, `minds.open_builder` | `0`, `1`, `3` | At once | Live minds a guest, member or builder may have open (opened by their own call or for them); admins and owners have no bound. |
 | `streams.max_events` | `50000` | At once | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
 | `streams.days` | `7` | At once | Days an event stays in the streams. |

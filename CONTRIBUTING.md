@@ -22,7 +22,7 @@ The jars are in `versions/<version>-<loader>/build/libs/`. The GM host is tested
 One source tree serves every version: code that differs between versions sits in Stonecutter conditions, and the
 committed source is the 1.21.1 NeoForge one. [contributing/](contributing/README.md) holds the source layout, the
 internals of every area and the docs style; [AGENTS.md](AGENTS.md) holds the rules every contributor follows, and
-`.claude/rules/` lists the known pitfalls of each area. The bridge API is in [docs/developers.md](docs/developers.md).
+`.claude/rules/` lists the known pitfalls of each area. The bridge API is in [docs/develop/](docs/develop/README.md).
 
 ## Changes
 

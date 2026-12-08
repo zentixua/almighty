@@ -82,7 +82,7 @@ The agent lacks that capability for this call. Unasked it acts at its floor (a m
 Approve it with `owner`, then either ask in game with `/gm` as an owner or give it `floor = "owner"` ([Your own
 app](../admin/permissions.md#your-own-app)).
 
-### A player's `/gm` gets "The game master here takes requests only from players trusted with what it can do."
+### A player's `/gm` gets "Almighty takes requests here only from trusted players. An admin can give you access."
 
 The player is below the agent's floor: on `private` only owners are heard, on `friends` only verified players ([Who an
 agent hears](../admin/permissions.md#who-an-agent-hears)). On `private`, switch to `friends` or add the player as an
@@ -137,12 +137,12 @@ emits).
 
 Its chunks are not loaded yet; it waits up to 2 minutes. A place on a Sable ship plot is refused.
 
-### Players get "The game master is away right now; your message is kept."
+### Players get "Almighty is away right now; it will read your message when it is back."
 
 The agent has not read their message within `feed.away_seconds`. Start the GM host ([Install the GM
-host](../install/gm-host.md)), or keep your app running ([Game master mode](../guide/game-master.md)).
+host](../install/gm-host.md)), or keep your app running ([Game master mode](../features/game-master.md)).
 
-### Players get "The game master is paused by the server owner; your message is kept."
+### Players get "Almighty is paused by the server owner; it will read your message when it is back."
 
 The agent is paused: `/almighty resume [agent]`.
 

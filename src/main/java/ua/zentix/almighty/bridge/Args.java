@@ -43,7 +43,7 @@ public final class Args {
 
     public int integer(String name, int min, int max) throws RpcException {
         if (!has(name)) throw RpcException.badRequest("Missing parameter " + name);
-        return range(name, primitive(name, "a number"), min, max);
+        return range(name, numeric(name), min, max);
     }
 
     public int integer(String name, int fallback, int min, int max) throws RpcException {
@@ -52,8 +52,7 @@ public final class Args {
 
     public long longValue(String name, long fallback, long min, long max) throws RpcException {
         if (!has(name)) return fallback;
-        JsonPrimitive p = primitive(name, "a number");
-        if (!p.isNumber()) throw RpcException.badRequest(name + ": expected a number");
+        JsonPrimitive p = numeric(name);
         double d = p.getAsDouble();
         if (d != Math.rint(d)) throw RpcException.badRequest(name + ": expected an integer");
         long v = p.getAsLong();
@@ -63,9 +62,7 @@ public final class Args {
 
     public double number(String name, double fallback, double min, double max) throws RpcException {
         if (!has(name)) return fallback;
-        JsonPrimitive p = primitive(name, "a number");
-        if (!p.isNumber()) throw RpcException.badRequest(name + ": expected a number");
-        double v = p.getAsDouble();
+        double v = numeric(name).getAsDouble();
         if (!(v >= min && v <= max)) throw RpcException.badRequest(name + ": must be from " + min + " to " + max);
         return v;
     }
@@ -139,8 +136,25 @@ public final class Args {
         return e.getAsJsonPrimitive();
     }
 
+    /**
+     * A number, or a string holding one ({@code "88"}): models often quote numbers, and a schema-valid call refused for
+     * it costs a turn (game 08.12, {@code build undo_change}). Read with {@link java.math.BigDecimal}, Java's own
+     * number grammar, never a pattern; anything else is refused.
+     */
+    private JsonPrimitive numeric(String name) throws RpcException {
+        JsonPrimitive p = primitive(name, "a number");
+        if (p.isNumber()) return p;
+        if (p.isString()) {
+            try {
+                return new JsonPrimitive(new java.math.BigDecimal(p.getAsString().strip()));
+            } catch (NumberFormatException e) {
+                // falls through to the refusal
+            }
+        }
+        throw RpcException.badRequest(name + ": expected a number");
+    }
+
     private static int range(String name, JsonPrimitive p, int min, int max) throws RpcException {
-        if (!p.isNumber()) throw RpcException.badRequest(name + ": expected a number");
         double d = p.getAsDouble();
         if (d != Math.rint(d)) throw RpcException.badRequest(name + ": expected an integer");
         if (d < min || d > max) throw RpcException.badRequest(name + ": must be from " + min + " to " + max);

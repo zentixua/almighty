@@ -54,11 +54,12 @@ hint and still chooses each line's audience.
 ### Settings and lifts
 
 Ask to change a setting ("give the game master 5 ms per tick") and it edits `config/almighty-common.toml` for you,
-except the machine's own keys (where the bridge listens, its certificate, public addresses, the restart supervision
-and the on and off switches), which change only by hand. Ask to let a role do something for a while ("members may use
-TNT tonight") and it proposes one row of the rights table: from your own request it applies at once and you see the
-server's reading of it with `[Undo]`; on the game master's own initiative it waits for your click. Harm to others, the
-world's rules, server administration and code are never lifted this way.
+except the machine's own keys (where the bridge listens, its certificate, public addresses, the restart supervision and
+the on and off switches), which change only by hand. Its answer lists each setting the edit changed, from what to what.
+Ask to let a role do something for a while ("members may use TNT tonight") and it proposes one row of the rights table:
+from your own request it applies at once and you see the server's reading of it with `[Undo]`; on the game master's own
+initiative it waits for your click. Harm to others, the world's rules, server administration and code are never lifted
+this way.
 
 ### The policy
 

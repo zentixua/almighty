@@ -14,7 +14,8 @@ Which files agents may change, friction by origin, the document store with histo
   validated by their own readers, history and undo through the store, read again within seconds, exported;
   `GmDocumentsGameTests.theOwnersRightsTablesAreDocuments`), and the mod's settings as `settings.toml` (G63, `config/almighty-common.toml`
   through a store beside it: owner origin or `almighty.file.settings`, checked against the declared settings by
-  `documents/Settings`, the machine's own keys kept as they are; `SettingsTest`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
+  `documents/Settings`, the machine's own keys kept as they are; a write answers `changed`, each setting it moved,
+  `Settings.changes`; `SettingsTest`). `PortableTest.everyStoreWriterIsExported` (G23) fails on a
   writer path that does not travel unless `ConfigFiles.STAYS` names it.
   Roles by asking: `role`
   (`policy/RoleChanges.role`, `policy/RoleCalls`; node `policy`): the console at once; a request with that player's rights

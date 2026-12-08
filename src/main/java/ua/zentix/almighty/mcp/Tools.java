@@ -282,7 +282,7 @@ public final class Tools {
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
                 String action = a.string("action", "list");
                 Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
-                        "list", List.of("path"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
+                        "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
                         "purge", List.of("path"));
                 if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");
                 List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));

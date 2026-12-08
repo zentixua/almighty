@@ -54,7 +54,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
 `map {center+size | from/to [x,z], below?, marks?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `undo {job}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
-`area.release {id}`, `areas`, `events {streams?, after?, wait? ≤60, limit? ≤1000}`,
+`area.release {id}`, `areas`, `events {streams?, after?, wait? ≤50, limit? ≤1000}`,
 `script {code | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
 `rule.add {on, script? | when?+then?, name?, every?, limit?, priority?, budget_ms?, persist?, ttl_hours?, claim?, missed?}` (`file` is set only by `RuleFiles`; a call's is dropped), `rule.remove {id | name}`,
 `rules {query?, detail?}`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,

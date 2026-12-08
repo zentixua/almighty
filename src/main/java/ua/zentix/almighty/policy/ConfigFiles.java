@@ -414,7 +414,13 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                         ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
                 if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
                 store.write(ua.zentix.almighty.documents.Settings.FILE, text);
-                return done(SETTINGS, "write", "applied (the loader reads it again within seconds; the machine's own keys kept as they were)");
+                List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
+                JsonObject out = done(SETTINGS, "write", changed.isEmpty() ? "nothing changed: every value was already so"
+                        : "applied (the loader reads it again within seconds; the machine's own keys kept as they were)");
+                JsonArray list = new JsonArray();
+                changed.forEach(list::add);
+                out.add("changed", list);
+                return out;
             }
             case "undo" -> {
                 if (!owner(a)) throw new RpcException(403, "policy", SETTINGS + " is walked back only when the owner asks");

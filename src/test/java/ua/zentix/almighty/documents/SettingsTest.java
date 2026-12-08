@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.voice.VoiceConfig;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -34,5 +35,15 @@ class SettingsTest {
         assertTrue(merged.contains("max_mb = 4096") && merged.contains("call_threads = 16"), "settings the text left out stay: " + merged);
         assertFalse(merged.contains("0.0.0.0") || merged.contains("enabled = false"), merged);
         assertTrue(Settings.error("[journal]\nmax_days = 90.0\n", VoiceConfig.with(GmConfig.ALL)).contains("whole number"));
+    }
+
+    /** Game 08.12: a write's answer names each setting it moved, so a text cut on the way shows what it changed. */
+    @Test
+    void aWriteNamesWhatItChanged() {
+        String now = "[bots]\nmax = 20\n[journal]\nmax_days = 30\nmax_mb = 4096\n";
+        String after = Settings.applied("[bots]\nmax = 2\n[journal]\nmax_days = 30\n", now);
+        assertEquals(java.util.List.of("bots.max: 20 -> 2"), Settings.changes(now, after));
+        assertEquals(java.util.List.of(), Settings.changes(now, Settings.applied("[journal]\nmax_days = 30\n", now)), "nothing moved");
+        assertEquals(java.util.List.of("feed.x: (unset) -> \"a\""), Settings.changes("", "[feed]\nx = \"a\"\n"));
     }
 }

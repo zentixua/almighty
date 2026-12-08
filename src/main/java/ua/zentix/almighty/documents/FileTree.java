@@ -232,6 +232,8 @@ public final class FileTree {
                 return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
+            // Only the catalog pages a list; a list elsewhere is whole, so an offset there would be ignored silently.
+            if (action.equals("list") && a.has("offset")) throw RpcException.badRequest("offset: only lists and searches under catalog/ page (next_offset)");
             if (!folderAction) named(path);
             return switch (action) {
                 case "read" -> manualOr(path, m -> m != null ? manualRead(m) : read(path, who));

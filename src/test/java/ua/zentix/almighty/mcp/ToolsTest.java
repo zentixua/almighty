@@ -69,6 +69,9 @@ class ToolsTest {
         call("file", "{\"action\":\"search\",\"query\":\"raid\",\"path\":\"skills/\"}", "file", "{\"action\":\"search\",\"path\":\"skills/\",\"query\":\"raid\"}");
         call("file", "{\"action\":\"search\",\"query\":\"stone\",\"path\":\"catalog/blocks\",\"offset\":40}", "file",
                 "{\"action\":\"search\",\"path\":\"catalog/blocks\",\"query\":\"stone\",\"offset\":40}");
+        // Game 08.12: a list's next_offset is taken back (it was refused as not a list's argument).
+        call("file", "{\"action\":\"list\",\"path\":\"catalog/blocks\",\"offset\":40}", "file",
+                "{\"action\":\"list\",\"path\":\"catalog/blocks\",\"offset\":40}");
     }
 
     /**

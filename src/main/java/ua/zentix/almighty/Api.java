@@ -38,6 +38,11 @@ import java.util.concurrent.CompletableFuture;
  * for job completion, then return its current description; continue with {@code job}.
  */
 public final class Api {
+    /**
+     * The longest {@code wait} of any call, in seconds: below the bridge's 60 s for an answer and an MCP client's own
+     * timeout, so a waiting call answers rather than times out (game 08.12: {@code events} allowed 60 and timed out).
+     * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
+     */
     static final int MAX_WAIT = 50;
     /** How many ticks a build waits for its chunks to load: 2 minutes at 20 ticks per second. */
     static final long CHUNK_WAIT_TICKS = 2400;

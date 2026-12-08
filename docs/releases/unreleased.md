@@ -52,6 +52,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   budget. A wait with no known end is told once it has lasted two minutes. Retrying a refused turn no longer hands the
   GM the waiting messages again: each retry added another copy of them, so the GM would have read the same question many
   times.
+- Tools now keep their own promises: `events` waits at most 50 seconds like every other `wait` (at 60 it timed out
+  before answering), a number given as text (`"88"`) is taken wherever a number is due, and listing a catalog kind
+  takes the `offset` its answer hands back. Changing the mod's settings in words answers with each setting the edit
+  changed, from what to what.
 - The docs said the GM host needs Node.js 20; it needs 22.12 or newer.
 - The README and the FAQ said Almighty adds no packets; it has one optional channel, `almighty:ui`, for the voice
   client part.

@@ -659,6 +659,11 @@ public final class GmGameTests {
         check(config.getAsJsonArray("entries").get(0).getAsJsonObject().get("value").getAsString().equals(String.valueOf(GmConfig.BRIDGE_PORT.get())), "config: " + config);
         JsonObject all = soon(call(h, "file", params("{\"action\":\"search\",\"path\":\"catalog/\",\"query\":\"minecraft:\"}"))).getAsJsonObject();
         check(all.getAsJsonArray("entries").size() == ua.zentix.almighty.documents.FileTree.MAX_FOUND && all.get("next_offset").getAsInt() == ua.zentix.almighty.documents.FileTree.MAX_FOUND, "paging: " + all.get("total"));
+        // Game 08.12: a kind's list pages too: its next_offset is taken back as offset.
+        JsonObject page1 = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/blocks\"}"))).getAsJsonObject();
+        int next = page1.get("next_offset").getAsInt();
+        JsonObject page2 = soon(call(h, "file", params("{\"action\":\"list\",\"path\":\"catalog/blocks\",\"offset\":%d}", next))).getAsJsonObject();
+        check(!page2.getAsJsonArray("entries").get(0).equals(page1.getAsJsonArray("entries").get(0)), "the next page of a list: " + page2.get("entries"));
 
         // A world file written by an agent on its own: read back with who wrote it, removed by empty text.
         ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(

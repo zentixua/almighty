@@ -421,7 +421,7 @@
       "type": "integer",
       "default": 0,
       "minimum": 0,
-      "maximum": 60,
+      "maximum": 50,
       "description": "Seconds to wait for something new"
      },
      "limit": {
@@ -1023,7 +1023,7 @@
      "offset": {
       "type": "integer",
       "minimum": 0,
-      "description": "search under catalog/: skip this many entries (the next_offset of the page before)"
+      "description": "list or search under catalog/: skip this many entries (the next_offset of the page before)"
      }
     }
    }

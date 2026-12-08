@@ -1,6 +1,6 @@
 # Almighty: AI Game Master
 
-![Almighty: an AI game master for your server](https://raw.githubusercontent.com/zentixua/almighty/main/publish/brand/store/curseforge-header-1600x400.png)
+![Almighty: an AI game master for your server](https://raw.githubusercontent.com/zentixua/almighty/v1.0.0-alpha.2/publish/brand/store/curseforge-header-1600x400.png)
 
 An AI game master for your Minecraft server. Minecraft 1.21.1, 26.1.2 and 26.3, on NeoForge and Fabric.
 
@@ -24,9 +24,9 @@ how much of that it may do, for whom and where. Players install nothing.
 - **Play alongside you:** bot players that walk, mine, build, open chests, ride horses, camels, pigs, striders and
   boats, and fly Immersive Aircraft planes. A bot uses only what a real player's client can send.
 
-![What a bot sees: the eye view of an airport, drawn by the server, with the crosshair in the middle](https://raw.githubusercontent.com/zentixua/almighty/main/docs/images/views-eye.png)
+![What a bot sees: the eye view of an airport, drawn by the server, with the crosshair in the middle](https://raw.githubusercontent.com/zentixua/almighty/v1.0.0-alpha.2/docs/images/views-eye.png)
 
-![The map view: an airport from above, drawn like a vanilla map](https://raw.githubusercontent.com/zentixua/almighty/main/docs/images/views-map.png)
+![The map view: an airport from above, drawn like a vanilla map](https://raw.githubusercontent.com/zentixua/almighty/v1.0.0-alpha.2/docs/images/views-map.png)
 
 ### You decide what it may do
 
@@ -101,7 +101,7 @@ tells you about any problem, with its fix.
 
 Claude Code, Codex (also in the ChatGPT desktop app), Cursor, VS Code, opencode, Gemini CLI, Antigravity and local
 models all work. For a server on a VPS or a hosting panel, see
-[Hosting](https://github.com/zentixua/almighty/blob/main/docs/admin/hosting.md).
+[Hosting](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/admin/hosting.md).
 
 ## Requirements and dependencies
 
@@ -136,7 +136,7 @@ Parties and Claims, FTB Chunks or a protection mod that uses the Common Protecti
 
 **I make mods. Can the game master learn mine?** It already reads your blocks, items, recipes and commands from the
 running server. To explain more, ship a note at `data/<namespace>/almighty/notes/<name>.md`; see
-[For mod and datapack authors](https://github.com/zentixua/almighty/blob/main/docs/develop/mod-authors.md).
+[For mod and datapack authors](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/develop/mod-authors.md).
 
 ## AI disclosure
 
@@ -153,11 +153,11 @@ running server. To explain more, ship a note at `data/<namespace>/almighty/notes
 
 ## Links
 
-[Guide](https://github.com/zentixua/almighty/blob/main/docs/README.md) · [Permissions](https://github.com/zentixua/almighty/blob/main/docs/admin/permissions.md) · [FAQ](https://github.com/zentixua/almighty/blob/main/docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
+[Guide](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/README.md) · [Permissions](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/admin/permissions.md) · [FAQ](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
 
 ## License and credits
 
-Made by ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/main/LICENSE). Includes Groovy 4
+Made by ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/LICENSE). Includes Groovy 4
 (Apache License 2.0); the Fabric build also includes NightConfig (LGPL-3.0).
 
 ---
@@ -262,7 +262,7 @@ Almighty — это управление вашим сервером со сто
 
 Подходят Claude Code, Codex (и в настольном приложении ChatGPT), Cursor, VS Code, opencode, Gemini CLI, Antigravity и
 локальные модели. Сервер на VPS или хостинге — см.
-[Хостинг](https://github.com/zentixua/almighty/blob/main/docs/ru/admin/hosting.md).
+[Хостинг](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/ru/admin/hosting.md).
 
 ## Требования и зависимости
 
@@ -297,7 +297,7 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 
 **Я делаю моды. Ведущий разберётся в моём?** Он уже читает ваши блоки, предметы, рецепты и команды с работающего
 сервера. Чтобы объяснить больше, положите заметку в `data/<namespace>/almighty/notes/<name>.md`; см.
-[Авторам модов и датапаков](https://github.com/zentixua/almighty/blob/main/docs/develop/mod-authors.md) (на английском).
+[Авторам модов и датапаков](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/develop/mod-authors.md) (на английском).
 
 ## Раскрытие об ИИ
 
@@ -314,9 +314,9 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 
 ## Ссылки
 
-[Руководство](https://github.com/zentixua/almighty/blob/main/docs/ru/README.md) · [Права](https://github.com/zentixua/almighty/blob/main/docs/ru/admin/permissions.md) · [Вопросы и ответы](https://github.com/zentixua/almighty/blob/main/docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
+[Руководство](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/ru/README.md) · [Права](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/ru/admin/permissions.md) · [Вопросы и ответы](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
 
 ## Лицензия и благодарности
 
-Автор — ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/main/LICENSE). Включает Groovy 4
+Автор — ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.2/LICENSE). Включает Groovy 4
 (Apache License 2.0); сборка для Fabric также включает NightConfig (LGPL-3.0).

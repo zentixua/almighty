@@ -529,6 +529,19 @@ final class Rule {
         return spec.name() != null ? spec.name() : "#" + id;
     }
 
+    /** {@code then} with each script action's code replaced by {@code true}. */
+    private static JsonArray withoutScripts(JsonArray then) {
+        JsonArray out = new JsonArray();
+        for (com.google.gson.JsonElement a : then) {
+            if (a instanceof JsonObject o && o.has("script")) {
+                JsonObject brief = o.deepCopy();
+                brief.addProperty("script", true);
+                out.add(brief);
+            } else out.add(a);
+        }
+        return out;
+    }
+
     /** Another creator's claiming rule as anyone sees it (rule list): who claims whose lines, not what it does. */
     JsonObject brief() {
         JsonObject out = new JsonObject();
@@ -542,7 +555,13 @@ final class Rule {
         return out;
     }
 
-    JsonObject describe() {
+    /**
+     * The rule as its creator and admins see it. {@code detail} (07.12b B: three searches of the disk for a turned-off
+     * rule's text) adds its script text: a top-level {@code script} as written, and each {@code {script}} of
+     * {@code then} with its code; without it {@code script} is whether one runs and {@code then} shows {@code script:
+     * true} in place of each body.
+     */
+    JsonObject describe(boolean detail) {
         JsonObject out = who();
         out.addProperty("on", spec.on());
         if (spec.trigger() instanceof Trigger.Bus b) {
@@ -552,9 +571,10 @@ final class Rule {
         out.addProperty("state", off != null ? "off" : heldFor != null ? "held" : "on");
         if (off != null) out.addProperty("reason", off);
         else if (heldFor != null) out.addProperty("reason", heldFor);
-        out.addProperty("script", spec.scripts());
+        if (detail && spec.params().get("script") instanceof com.google.gson.JsonPrimitive code) out.add("script", code);
+        else out.addProperty("script", spec.scripts());
         if (spec.params().has("when")) out.add("when", spec.params().get("when"));
-        if (spec.params().has("then")) out.add("then", spec.params().get("then"));
+        if (spec.params().get("then") instanceof JsonArray then) out.add("then", detail ? then : withoutScripts(then));
         if (spec.claim()) {
             out.addProperty("claim", true);
             Set<java.util.UUID> back = rules.ruleState.released(label());

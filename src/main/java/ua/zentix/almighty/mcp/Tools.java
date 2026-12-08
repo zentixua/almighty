@@ -340,11 +340,12 @@ public final class Tools {
                 "ttl_hours", "name");
         List<String> all = new ArrayList<>(adds);
         all.add("query");
+        all.add("detail");
         List<String> known = new ArrayList<>(all);
         known.add("action");
         a.allow(known.toArray(String[]::new));
         String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of("query"), "types", List.of("query"));
+        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of("query", "detail"), "types", List.of("query"));
         if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
         List<String> not = new ArrayList<>(all);
         not.removeAll(takes.get(action));
@@ -360,7 +361,7 @@ public final class Tools {
                 a.need("name");
                 yield call("rule.remove", "name", a.get("name"));
             }
-            case "list" -> call("rules", "query", a.get("query"));
+            case "list" -> call("rules", "query", a.get("query"), "detail", a.get("detail"));
             default -> call("event.types", "query", a.get("query"));
         };
     }

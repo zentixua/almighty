@@ -38,6 +38,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * GM scripts and rules in the world. Rules attach to the shared server bus: each test removes its rules in
@@ -135,6 +136,32 @@ public final class GmScriptGameTests {
 
     private static boolean of(JsonObject event, JsonObject rule) {
         return event.has("rule") && event.get("rule").getAsLong() == rule.get("rule").getAsLong();
+    }
+
+    /**
+     * 07.12b B, the rule tool description: a turned-off rule is listed once with state off and its reason; with detail
+     * its script text comes back, without it no script body appears (top-level or in then). Who sees which rule is
+     * unchanged by B (the test world's agents all hold undo.any, so it is not checked here).
+     */
+    private static void turnedOffRuleReadsBackWhole(GameTestHelper h, GmServer gm) {
+        JsonArray concise = now(call(h, "rules", params("{\"query\":\"gm-test-throw\"}"))).getAsJsonArray();
+        check(concise.size() == 1, "listed once: " + concise);
+        JsonObject row = concise.get(0).getAsJsonObject();
+        check(row.get("state").getAsString().equals("off") && row.has("reason"), "off with its reason: " + row);
+        check(row.get("script").getAsBoolean() && !concise.toString().contains("throw new"), "no script body without detail: " + row);
+        JsonObject full = now(call(h, "rules", params("{\"query\":\"gm-test-throw\",\"detail\":true}"))).getAsJsonArray().get(0).getAsJsonObject();
+        check(full.get("script").getAsString().contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
+        JsonObject p = params("{\"on\":\"tick\",\"name\":\"gm-test-then-script\",\"limit\":100,\"every\":72000,"
+                + "\"then\":[{\"script\":\"def secretBody = 1\"}]}");
+        now(call(h, "rule.add", p));
+        try {
+            String thenRow = now(call(h, "rules", params("{\"query\":\"gm-test-then-script\"}"))).toString();
+            check(thenRow.contains("\"script\":true") && !thenRow.contains("secretBody"), "then shows script: true: " + thenRow);
+            check(now(call(h, "rules", params("{\"query\":\"gm-test-then-script\",\"detail\":true}"))).toString().contains("secretBody"),
+                    "detail: then with its code");
+        } finally {
+            drop(h, "gm-test-then-script");
+        }
     }
 
     private static JsonObject described(GmServer gm, String name) {
@@ -513,6 +540,7 @@ public final class GmScriptGameTests {
                         JsonObject off = find(gm, after, "rule.off", e -> of(e, failing));
                         check(off != null && off.get("reason").getAsString().startsWith(Rules.ERRORS_OFF + " errors in a row"), "disabled after errors: " + off);
                         check(described(gm, "gm-test-throw").get("errors").getAsInt() == Rules.ERRORS_OFF, "errors: " + described(gm, "gm-test-throw"));
+                        turnedOffRuleReadsBackWhole(h, gm);
                     } finally {
                         drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");
                     }

@@ -431,8 +431,9 @@ public final class Api {
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
             String query = a.string("query", null);
+            boolean detail = a.bool("detail", false);
             return gm.onMain(() -> {
-                JsonArray all = gm.rules().describe(c -> admin || sameCreator(c, me, a.caller().mind()));
+                JsonArray all = gm.rules().describe(c -> admin || sameCreator(c, me, a.caller().mind()), detail);
                 if (query == null) return all;
                 // query: the rules whose name holds it (a cut list names this as the way to the rest).
                 JsonArray out = new JsonArray();

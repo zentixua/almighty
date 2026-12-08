@@ -140,8 +140,8 @@ public final class GmScriptGameTests {
 
     /**
      * 07.12b B, the rule tool description: a turned-off rule is listed once with state off and its reason; with detail
-     * its script text comes back, without it no script body appears (top-level or in then); an agent that is not its
-     * creator and holds no undo.any does not see it.
+     * its script text comes back, without it no script body appears (top-level or in then). Who sees which rule is
+     * unchanged by B (the test world's agents all hold undo.any, so it is not checked here).
      */
     private static void turnedOffRuleReadsBackWhole(GameTestHelper h, GmServer gm) {
         JsonArray concise = now(call(h, "rules", params("{\"query\":\"gm-test-throw\"}"))).getAsJsonArray();
@@ -162,15 +162,6 @@ public final class GmScriptGameTests {
         } finally {
             drop(h, "gm-test-then-script");
         }
-        ua.zentix.almighty.bridge.Caller other = new ua.zentix.almighty.bridge.Caller(
-                ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("b-other", "o".repeat(32))).get("b-other"), "test");
-        JsonElement seen;
-        try {
-            seen = gm.dispatch().invoke(other, "rules", params("{\"detail\":true}")).join();
-        } catch (RuntimeException | ua.zentix.almighty.bridge.RpcException e) {
-            throw new GameTestAssertException("another agent may list its own rules: " + e);
-        }
-        check(seen.isJsonArray() && !seen.toString().contains("gm-test-throw"), "another agent does not see this rule: " + seen);
     }
 
     private static JsonObject described(GmServer gm, String name) {

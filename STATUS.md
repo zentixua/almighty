@@ -45,7 +45,15 @@ Both read-only: no sudo, no restart, write only a temp folder they remove; PASS/
 - `box-closed.sh --from-git main`: PASS (`/srv`, `/home/ubuntu`, the state_dir; Claude Code runs inside). Control: the
   installed host FAILs `/srv` as expected.
 
-## Update archive (over c6a5e08)
+## Update archive from the release (current)
+
+zentixua/test branch `almighty-incoming-1.0.0-alpha.1`: `INSTALL.md`, `almighty-1.0.0-alpha.1-update.zip`
+(sha256 `0d79c0ad979c1ef39dd095671234e73a087b181356a2fa41ca6a3d834db43485`, also in `.sha256`). The jar is the
+v1.0.0-alpha.1 release asset (sha256 `1fea998c…dcb7a`, the same as the release digest). Host and plugin come from tag
+v1.0.0-alpha.1 (979b20b): all 8 files of `git diff c6a5e08..v1.0.0-alpha.1 -- mcp/gm/host plugin`. INSTALL.md lists the
+PRs and has backup and rollback steps.
+
+## Update archive (over c6a5e08), SUPERSEDED by the one above
 
 zentixua/test branch `almighty-incoming-1207b`: `INSTALL.md`, `almighty-1207b-update.zip`
 (sha256 `13fe6b43ad9716b2be8c4f97ea1a3160e4a1d29be56d33ea094d15b7c6cb4f25`, also in `.sha256`). Holds the

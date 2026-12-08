@@ -103,6 +103,12 @@ run's lines would be redelivered and its notes would reach new sessions). Scores
 results naming the delivery (`result.read`), background work the host's task sets, tool calls and reads Claude Code's
 transcripts. `score.py` and `modes_score.py` turn them into the checks' numbers and the judge's facts. Tests:
 `python3 -m unittest discover -s tools/live/tests` (the scores on made-up runs; CI).
+`tools/hostcheck/` (read-only checks on the machine the GM host runs on; no sudo, no restart, PASS/FAIL lines, exit 1 on
+a FAIL; each writes only a temp folder it removes): `disk-cap.sh` kills a writer shaped like a mind's Bash task and
+compares what stays with the sweep's sum (`box.ts diskBytes`; a file deleted while its writer runs costs disk the sweep
+cannot see), then reads the minds' folders against `disk_mb`; `box-closed.sh` starts one box for a throwaway mind with the
+host's own code and config (or a build of `--from-git REF` in the temp folder) and checks from inside that `/srv`, the
+homes, the Crafty folders and the other minds show nothing and that Claude Code still runs there.
 The release load gate (VISION's scale axis; CI job "Нагрузочный тест" on a release) is the same rig without a model:
 `drive.py gate` runs the host with stub minds and N players `lt_NN` (each line within a second of the start, then
 after the answer plus 3-8 s; optionally the host SIGKILLed and restarted mid-run), and `gate.py` scores it: first

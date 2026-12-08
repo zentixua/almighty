@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Closed box check (game 07.12b, D): a mind's box reads only what it is given.
+#
+# What it checks, on the machine the GM host runs on: it starts one box for a throwaway mind with the host's own code
+# (its dist/ and packages: box.ts boxDenyRead/boxReadOnly, box-spec.ts buildSpec, box-run.js and the sandbox runtime)
+# and its own config, then from inside:
+#   - /srv, every folder under /home, the Crafty folders (--crafty, default /var/opt/minecraft/crafty and
+#     /srv/crafty when present) and the host's real state_dir (the other minds) show none of the entries this user sees
+#     outside, beside the folders the box is given (its own, the host's packages, [workspace] read_only), and up to
+#     three readable files in each read as nothing;
+#   - the mind's process still runs: the host's Claude Code binary answers `--version` inside the box.
+# The box is torn down at the end (its process group is killed and the temp folder removed).
+#
+# Run it as the user the GM host runs as (for the systemd unit's DynamicUser that needs root, so run it as the user
+# who can read the host folder: the box is the same; only that user's own home differs). What this user cannot read
+# outside is reported as nothing to compare, never as PASS.
+#
+# Which code: --host-dir (default ~/almighty/mcp/gm/host, else /srv/almighty/mcp/gm/host), the installed host. The
+# closed box ships in #662; to check it before installing, --from-git REF clones zentixua/almighty at REF into the
+# temp folder and builds the host there (npm ci; needs network), leaving the installed host untouched.
+#
+# It changes nothing outside one temp folder it creates (mktemp) and removes at exit; no sudo; it does not restart or
+# touch the game server or the GM host. Prints PASS/FAIL lines (INFO for context) and exits 1 on any FAIL.
+#
+# Usage: tools/hostcheck/box-closed.sh [--host-dir DIR | --from-git REF] [--config FILE] [--crafty DIR]... [--node BIN]
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+HOST_DIR=""
+FROM_GIT=""
+CONFIG=""
+NODE=node
+CRAFTY=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --host-dir) HOST_DIR=$2; shift 2 ;;
+    --from-git) FROM_GIT=$2; shift 2 ;;
+    --config) CONFIG=$2; shift 2 ;;
+    --crafty) CRAFTY+=("$2"); shift 2 ;;
+    --node) NODE=$2; shift 2 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $1" >&2; exit 2 ;;
+  esac
+done
+if [ -z "$CONFIG" ]; then
+  for c in "$HOME/host.toml" /etc/almighty/host.toml; do [ -e "$c" ] && { CONFIG=$c; break; }; done
+fi
+if [ ${#CRAFTY[@]} -eq 0 ]; then
+  for c in /var/opt/minecraft/crafty /srv/crafty; do [ -e "$c" ] && CRAFTY+=("$c"); done
+fi
+
+SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/almighty-hostcheck-box.XXXXXX") || { echo "FAIL cannot create a temp folder"; exit 1; }
+trap 'rm -rf -- "$SCRATCH"' EXIT INT TERM
+
+if [ -n "$FROM_GIT" ]; then
+  echo "INFO building the host of zentixua/almighty $FROM_GIT in $SCRATCH/src"
+  if ! git clone -q --depth 1 --branch "$FROM_GIT" https://github.com/zentixua/almighty "$SCRATCH/src" 2>/dev/null &&
+     ! { git clone -q https://github.com/zentixua/almighty "$SCRATCH/src" && git -C "$SCRATCH/src" checkout -q "$FROM_GIT"; }; then
+    echo "FAIL cannot fetch $FROM_GIT"; exit 1
+  fi
+  HOST_DIR=$SCRATCH/src/mcp/gm/host
+  (cd "$HOST_DIR" && npm ci --silent --no-audit --no-fund >/dev/null && npm run -s build) || { echo "FAIL the host did not build"; exit 1; }
+elif [ -z "$HOST_DIR" ]; then
+  for d in "$HOME/almighty/mcp/gm/host" /srv/almighty/mcp/gm/host; do [ -d "$d/dist" ] && { HOST_DIR=$d; break; }; done
+fi
+if [ -z "$HOST_DIR" ] || [ ! -f "$HOST_DIR/dist/src/box.js" ]; then
+  echo "FAIL no built host (dist/src/box.js) at '${HOST_DIR:-~/almighty/mcp/gm/host or /srv/almighty/mcp/gm/host}': pass --host-dir"
+  exit 1
+fi
+
+mkdir -p "$SCRATCH/run"
+TARGETS=(/srv)
+for h in /home/*/; do [ -d "$h" ] && TARGETS+=("${h%/}"); done
+"$NODE" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" "${CRAFTY[@]}"

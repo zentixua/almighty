@@ -3,6 +3,7 @@ package ua.zentix.almighty.feed;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -62,6 +63,28 @@ class StatusTest {
         Status.Shown s = new Status.Shown(Status.Line.ON_IT, T + Status.HOLD_MS);
         assertEquals(Status.Outcome.KEEP, Status.step(s, waiting(0, null), T + Status.HOLD_MS - 1));
         assertEquals(Status.Outcome.WAITING, Status.step(s, waiting(0, null), T + Status.HOLD_MS));
+    }
+
+    /**
+     * Game 08.12: a hold whose end the host named, with at least {@link Status#TELL_HELD_MS} left, goes to chat once
+     * (the actionbar alone hid a weekly model limit); a short or endless hold does not; a later end is told again.
+     */
+    @Test
+    void aLongHoldWithItsEndIsToldInChatOnce() {
+        Status.Shown s = thinking();
+        var held = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 3_600_000, 3_600_000);
+        assertEquals(Status.Outcome.KEEP, Status.step(s, held, T + 1000));
+        assertTrue(Status.tellHeld(s, held), "told");
+        assertFalse(Status.tellHeld(s, held), "once");
+        var later = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 7_200_000, 7_200_000);
+        assertTrue(Status.tellHeld(s, later), "a later end is a new hold");
+        Status.Shown t = thinking();
+        var brief = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 30_000, 30_000);
+        Status.step(t, brief, T + 1000);
+        assertFalse(Status.tellHeld(t, brief), "a short hold stays on the actionbar");
+        var endless = waiting(1, "model_limit");
+        assertFalse(Status.tellHeld(t, endless), "no end named: nothing to tell");
+        assertFalse(Status.tellHeld(thinking(), taken()), "not held");
     }
 
     /** E8.4: the player reads which limit holds them: one line per reason. */

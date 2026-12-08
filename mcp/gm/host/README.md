@@ -88,7 +88,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else
-  `model_limit_pause_s`) and the mod hears `host.limit model_limit`.
+  `model_limit_pause_s`) and the mod hears `host.limit model_limit` with `until`, so the people waiting read how long.
+  A boxed mind reaches the model through its relay as a custom endpoint, where Claude Code reports no reset time: the
+  relay reads it from the provider's 429 itself (`anthropic-ratelimit-unified-reset`, `retry-after`). The budget's
+  hold is told with its free time the same way.
 - **What a mind may use.** Its shape follows its powers (`powers` in `open` and `set`, computed by the mod like
   every right) and this machine (FINAL §5):
 

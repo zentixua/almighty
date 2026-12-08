@@ -14,7 +14,7 @@ import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, 
 import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, mindDirs, programRoots, PROGRAM_ROOTS, quote, runtimeTmp } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
-import { modelAuth, Relay, type Usage } from '../src/relay.js';
+import { modelAuth, Relay, resetAt, type Usage } from '../src/relay.js';
 
 test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', () => {
   const d = mindDirs('/state', 'alex');
@@ -135,6 +135,40 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   assert.equal(modelAuth({ CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_API_KEY: 'k' }), undefined, 'a cloud provider cannot be relayed');
   assert.equal(modelAuth({}), undefined, 'only a login: nothing to inject');
   assert.deepEqual(modelAuth({ ANTHROPIC_API_KEY: 'k' })!.headers, { 'x-api-key': 'k' });
+});
+
+test('a provider\'s 429 through the relay tells the host when the limit lifts (game 08.12: a boxed mind retried every 30 s for hours)', async () => {
+  const reset = Math.floor(Date.now() / 1000) + 14 * 3600;
+  const up = http.createServer((q, r) => {
+    if (q.url === '/mcp') { r.writeHead(429, { 'retry-after': '5' }); return r.end('busy bridge'); }
+    r.writeHead(429, { 'anthropic-ratelimit-unified-status': 'rejected', 'anthropic-ratelimit-unified-reset': String(reset) });
+    r.end('{"type":"error","error":{"type":"rate_limit_error"}}');
+  });
+  await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
+  const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
+  const told: (number | undefined)[] = [];
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!,
+    limited: u => told.push(u) }).start();
+  const r = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key }, body: '{}' });
+  assert.equal(r.status, 429, 'the refusal still reaches the box as it was');
+  await r.text();
+  assert.deepEqual(told, [reset * 1000]);
+  const b = await fetch(`http://127.0.0.1:${relay.port}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${relay.key}` }, body: '{}' });
+  await b.text();
+  assert.equal(told.length, 1, 'the bridge\'s own 429 is not the model provider\'s');
+  await relay.close();
+  up.close();
+});
+
+test('resetAt reads the provider\'s reset or retry-after, the later of the two, never a past time', () => {
+  const now = 1_800_000_000_000;
+  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 + 60) }, now), now + 60_000);
+  assert.equal(resetAt({ 'retry-after': '30' }, now), now + 30_000);
+  assert.equal(resetAt({ 'retry-after': new Date(now + 90_000).toUTCString() }, now), now + 90_000);
+  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 + 60), 'retry-after': '600' }, now), now + 600_000);
+  assert.equal(resetAt({ 'anthropic-ratelimit-unified-reset': String(now / 1000 - 5) }, now), undefined, 'already past');
+  assert.equal(resetAt({ 'retry-after': 'soon' }, now), undefined);
+  assert.equal(resetAt({}, now), undefined);
 });
 
 /** One raw request through the relay: the request line as given (absolute-form included). */

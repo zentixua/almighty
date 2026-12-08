@@ -161,8 +161,12 @@ the host agent), with `allow` for them (`Gate.canAllowPerson`: owners and admins
 none and on notes, kept on a redelivery; the mind treats it like `for` and says who can allow it. Holds: a paused scope (the mind's root or the scope it was opened in), the mind's own budget, a
 scope's `budget_usd` with everything below it (`scope open {budget_usd}`; opening again changes it); a budget hold is
 written once to `system` as `limit` (reason `budget`, the scope). `host.limit {reason: budget|model_limit|limit|failed|workspace,
-mind?, detail?}` goes to `system` and shows on the person's status line until an ack or report of that mind (a global
-one until any ack), or 30 minutes. `workspace` (#618; `detail`: why no box can be built and the fix) holds no
+mind?, detail?, until?}` goes to `system` and shows on the person's status line until an ack of that mind (a global one
+until any ack), a busy report of it (a turn or task runs again; an idle report, sent after a turn the provider refused
+and every minute for egress, lifts nothing: game 08.12), or its end: `until` (epoch ms, capped at 8 days) when the host
+names it (the provider's reset, the hourly budget's free time), else 30 minutes. A busy report lifts a named hold only
+once its end has passed. A hold with an end and at least 2 minutes left is also told once in chat to each person
+whose line waits, with how long (`Status.tellHeld`, `almighty.status.held*`). `workspace` (#618; `detail`: why no box can be built and the fix) holds no
 line, since the minds keep the bridge: it shows in `/almighty minds` (globally in the header, per mind as
 `workspace_limit` in the listing), and the mind reads it in its first note (the host's). It stays until the host
 clears it, `host.limit {reason: workspace}` with an empty or no `detail` for the same mind or none (told on `system`

@@ -305,6 +305,21 @@ test('the provider\'s rate limit holds new turns for a while and tells the mod',
   await stopAll();
 });
 
+test('a provider limit with a known reset is told with it and holds every turn until then', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 } });
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first');
+  const until = Date.now() + 600;
+  claude.last('alex').rateLimited(until);
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
+  assert.equal(bridge.of('host.limit').find(l => l.reason === 'model_limit')!.until, until, 'the mod hears when it lifts');
+  bridge.push(line('alex', 'd2', 'two'));
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(claude.last('alex').seen.length, 1, 'held past the default pause: the reset is the provider\'s word');
+  await waitFor(() => bridge.of('host.ack').length === 2, 'released at the reset', 2000);
+  await stopAll();
+});
+
 test('busy (P1): a turn, a live task, and a task just ended keep the mind busy; it is idle only after all have passed', async () => {
   const settle = timing.settleMs;
   timing.settleMs = 150;

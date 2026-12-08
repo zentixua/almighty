@@ -31,7 +31,7 @@ the credential, names anything missing with its fix, and exits without a model c
 | `[models]` | | Opus, Sonnet, Haiku 5.5 | Model family (`opus`, `sonnet`, `haiku`) → model id. |
 | `time_zone` | | the machine's | The clock in what minds read. |
 | `poll_wait_s` | | `25` | How long one poll of the bridge waits, in seconds. |
-| `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. |
+| `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. With a reset time the host waits until then and players are told how long. |
 | `worker` | | `host` | The name the bridge counts this host's calls by. |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local Unix socket (mode 600) that takes `{"compact": "<mind>"}` lines. Off by default. |
 | `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). |

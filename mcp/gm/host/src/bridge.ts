@@ -57,10 +57,11 @@ export class Bridge implements HostApi {
     await this.call('host.report', params);
   }
   async stopped(mind: string, stop: string) { await this.call('host.stopped', { mind, stop }); }
-  async limit(reason: LimitReason, mind?: string, detail?: string) {
+  async limit(reason: LimitReason, mind?: string, detail?: string, until?: number) {
     const params: Record<string, unknown> = { reason };
     if (mind) params.mind = mind;
     if (detail) params.detail = detail;
+    if (until) params.until = Math.round(until);
     await this.call('host.limit', params);
   }
 

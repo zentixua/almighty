@@ -152,7 +152,8 @@ public final class MindMethods {
             hostOnly(gm, a);
             String detail = a.string("detail", null);
             host.limit(a.string("reason"), a.string("mind", null),
-                    detail == null ? null : ua.zentix.almighty.platform.PlainText.clip(detail, 1000));
+                    detail == null ? null : ua.zentix.almighty.platform.PlainText.clip(detail, 1000),
+                    a.longValue("until", 0, 0, Long.MAX_VALUE));
             return ok();
         });
     }

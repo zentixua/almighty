@@ -472,6 +472,7 @@ export class Host implements MindEvents {
           bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
           meter: (model, u) => this.metered(m, model, u),
           allowModel: () => !this.budget.exceeded(this.now()),
+          limited: until => this.modelLimit(m, until),
         }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
@@ -654,13 +655,14 @@ export class Host implements MindEvents {
     return undefined;
   }
 
-  /** `host.limit` once per mind and hold (the mod tells the waiting person which limit and their place). */
-  private tell(reason: LimitReason, m?: Mind, detail?: string) {
+  /** `host.limit` once per mind and hold (the mod tells the waiting person which limit, their place and, with
+   * `until`, when it lifts). */
+  private tell(reason: LimitReason, m?: Mind, detail?: string, until?: number) {
     const key = `${reason}:${m?.name ?? ''}`;
     if (this.told.has(key)) return;
     this.told.add(key);
-    this.store.ev('limit', { reason, mind: m?.name ?? null, detail: detail ?? null });
-    this.call('limit', () => this.api.limit(reason, m?.name, detail));
+    this.store.ev('limit', { reason, mind: m?.name ?? null, detail: detail ?? null, until: until ?? null });
+    this.call('limit', () => this.api.limit(reason, m?.name, detail, until));
   }
 
   private release(at: number) {
@@ -676,7 +678,7 @@ export class Host implements MindEvents {
   }
 
   private overBudget() {
-    this.tell('budget');
+    this.tell('budget', undefined, undefined, this.budget.freeAt(this.now()));
     // Reached: no new turn starts, and what runs in the background is stopped (round 3 §2.3.6).
     for (const m of this.minds.values()) void m.stopTasks();
     this.release(this.budget.freeAt(this.now()));
@@ -796,13 +798,16 @@ export class Host implements MindEvents {
     }
   }
 
+  /** The provider refused: every mind waits until `until` (its own word, from the relay or Claude Code), else for
+   * `model_limit_pause_s`. A later end than the one told is told again, so the people waiting read the real one. */
   modelLimit(m: Mind, until: number | undefined) {
     const t = until && until > this.now() ? until : this.now() + this.cfg.model_limit_pause_s * 1000;
     if (t > this.modelLimitUntil) {
+      if (until && until > this.now()) this.told.delete(`model_limit:${m.name}`);
       this.modelLimitUntil = t;
       this.release(t);
     }
-    this.tell('model_limit', m);
+    this.tell('model_limit', m, undefined, until && until > this.now() ? this.modelLimitUntil : undefined);
   }
 
   ended(m: Mind, error: string | undefined) {

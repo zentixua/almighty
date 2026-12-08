@@ -48,7 +48,7 @@ class GmMessagesTest {
             var c = GmMessages.get("almighty.prompt.dialog_title", "en_us");
             assertEquals("Merlin asks your permission", c.getString());
             assertTrue(((net.minecraft.network.chat.contents.TranslatableContents) c.getContents()).getKey().endsWith("#"));
-            assertEquals("Merlin → вам: ", GmMessages.get("almighty.say.to_you", "ru_ru").getString());
+            assertEquals("Вы → Merlin: привет", GmMessages.get("almighty.gm.echo", "ru_ru", "привет").getString());
             assertFalse(GmMessages.raw("almighty.gm.privacy_notice", "en_us").contains(GmMessages.NAME));
             // Not a name players can read, or one that would pose as the server's marker: policy.toml refuses it.
             for (String bad : new String[]{"", " ", "[Almighty]", "Merlin: hi", "M", "§cMerlin", "100%", "Mer→lin", "x".repeat(25), "123", "A1"}) {

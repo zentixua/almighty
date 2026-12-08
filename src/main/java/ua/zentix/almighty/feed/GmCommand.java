@@ -397,8 +397,8 @@ public final class GmCommand {
         return 1;
     }
 
-    /** The sender's own copy of their /gm line, in their language: "To Almighty: …" / "Ведущему: …" (every node). */
+    /** The sender's own copy of their /gm line, in their language: "You → Almighty: …" / "Вы → Almighty: …", gray so the answers ({@link ua.zentix.almighty.act.Chat#whisper}) stand out. */
     public static Component echo(String text, String lang) {
-        return GmMessages.get("almighty.gm.echo", lang, text).copy().withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+        return GmMessages.get("almighty.gm.echo", lang, text).copy().withStyle(ChatFormatting.GRAY);
     }
 }

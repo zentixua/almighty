@@ -1,0 +1,46 @@
+# game-1207b-build: status
+
+Agent-Task: game-1207b-build. Tracking PR: #655. Updated 2026-12-08.
+
+## Merged (each: unit tests + GameTest where the mod changed, CI "Сборка и тесты" green on every node, one `reviewer` round, rebased on fresh main before its merge)
+
+| Item | PR | What |
+|---|---|---|
+| E | #656 | `job` list rows concise (value, output, undo_partial and `*_ms_max` only in detail) |
+| C | #658 | A mind's unasked note says what changed (`rule 7 in mind:judge/screen off: …`) |
+| A | #660 | `gm.call` in scripts takes the MCP tool names (`Tools.route`); a wrong name is a 404 that lists the tools |
+| B | #659 | `rule list` with `detail` returns the script text; without it script bodies show as `true` |
+| D | #662 | A box reads only what it is given: `/` denied, program roots re-opened read-only; probe step "the box cannot see into …" |
+| 6 | #664 | `[voice] utterance_seconds` (default 60, the provider limit as verified; #663 tracks the provider's own maximum) |
+| V, D checks | #666 | `tools/hostcheck/disk-cap.sh`, `tools/hostcheck/box-closed.sh` (+ `box-closed.mjs`) |
+
+Final main: `2c642084021f7dae46b96659872eac728dfbf105`.
+
+`docs/proposals/game-1207b/` was never on main (only on `claude/game-1207b-proposal`), so nothing to remove there; the
+lasting facts are in `docs/architecture/` (minds.md, scripts-and-rules.md, harness.md, bots-compat-voice.md,
+bridge-and-mcp.md).
+
+## The two netcup checks
+
+Both read-only: no sudo, no restart, write only a temp folder they remove; PASS/FAIL lines, exit 1 on any FAIL.
+
+- `tools/hostcheck/disk-cap.sh [--state-dir DIR] [--cap-mb N]`: does a killed Bash task's output stay, and does the
+  sweep's sum (`diskBytes`) count it; what a file deleted while still written costs unseen; the minds' folders
+  against `disk_mb` (skipped when the state_dir is not readable by the caller).
+- `tools/hostcheck/box-closed.sh [--host-dir DIR | --from-git REF] [--config FILE] [--state-dir DIR] [--home DIR] [--crafty DIR]`:
+  one throwaway mind's box built by the host's own code; `/srv`, `/home/*`, Crafty and the real state_dir must show
+  nothing inside, and Claude Code must answer `--version` inside.
+  - The installed host (c6a5e08) predates #662 and is expected to FAIL; to check the closed box before installing:
+    `tools/hostcheck/box-closed.sh --from-git main` (builds main's host in the temp folder; needs network for npm).
+  - No restart of the GM host is needed for either script.
+  - Run as the user the host runs as. Under the systemd unit's DynamicUser, its Environment= is read with
+    `systemctl show`; what the caller cannot read outside is "nothing to compare", never a PASS.
+
+## Waiting for
+
+- The lead's netcup results for both scripts; then the update archive over c6a5e08 (zentixua/test
+  `almighty-incoming-1207b`), whose path goes here.
+
+## Needs Artem's word
+
+- Any public release (GitHub release, Modrinth, CurseForge) of these changes.

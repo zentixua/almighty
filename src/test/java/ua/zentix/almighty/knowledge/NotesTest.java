@@ -180,15 +180,18 @@ class NotesTest {
      * Issue #677 (game 08.12): "one message of a few sentences at most" neither stopped a nine-line report nor left
      * room for an explanation someone asked for; a reply's length follows what its reader needs now (the base's
      * reason: a narrow chat read while playing). No shipped text a mind reads caps a reply by a count of sentences or
-     * lines.
+     * lines. A refusal stays "one sentence" on purpose: it is a kind of reply, not a reader's need that varies.
      */
     @Test
     void noShippedTextCapsAReplyByCount() throws IOException {
         java.util.regex.Pattern capped = java.util.regex.Pattern.compile(
-                "(?i)\\b(a few|one or two|one to two|two|three|\\d)[- ](sentences?|lines?)( at most| max(imum)?)\\b"
-                        + "|\\bat most (a few|one or two|two|three|\\d) (sentences|lines)\\b");
+                "(?i)\\b(a few|one or two|one to two|one|two|three|an?|\\d+)[- ](sentences?|lines?)( at most| max(imum)?)\\b"
+                        + "|\\b(at most|no more than|under) (a few|one or two|one|two|three|an?|\\d+) (sentences?|lines?)\\b"
+                        + "|\\bkeep (replies|answers|messages) to (one|two|\\d+)( or two)? (sentences?|lines?)\\b");
         assertTrue(capped.matcher("One reply is one message of a few sentences at most (chat wraps it)").find());
         assertTrue(capped.matcher("answers of 1-2 lines max").find());
+        assertTrue(capped.matcher("Keep replies to 2 lines, no more than two sentences").find());
+        assertFalse(capped.matcher("tell in two sentences what this server is").find(), "a request for a summary is no cap");
         for (var e : shippedTexts().entrySet()) {
             var m = capped.matcher(e.getValue());
             if (m.find()) throw new AssertionError(e.getKey() + " caps a reply by count: \"" + m.group() + "\"");

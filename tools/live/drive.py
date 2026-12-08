@@ -126,11 +126,18 @@ def cmd_length(a):
     run.begin()
     mind = f"companion-{p.lower()}"
     for st in S.LENGTH:
-        run.exchange(p, st, timeout=180, quiet=8, phase="length")
+        t_line = run.exchange(p, st, timeout=180, quiet=8, phase="length")
         if st["type"] == "work":
+            # only this line's task sets: an earlier line's empty set would end the wait before its worker starts
+            def sets():
+                return [e for e in run.log.kinds("tasks", mind=mind) if e["t"] > t_line]
             t = time.time()
-            while time.time() - t < 600 and (busy(run, mind) or not run.log.kinds("tasks", mind=mind)):
-                if time.time() - t > 60 and not run.log.kinds("tasks", mind=mind):
+            while time.time() - t < 600:
+                mine = sets()
+                started = any(e["tasks"] for e in mine)
+                if started and not mine[-1]["tasks"]:
+                    break   # its background work started and has ended
+                if not started and time.time() - t > 60:
                     break   # the mind did the work in its own turn: nothing to wait for
                 time.sleep(3)
             time.sleep(20)   # the report goes out after the task's notification reaches the mind

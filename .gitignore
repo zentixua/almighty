@@ -16,3 +16,6 @@ node_modules/
 .claude/settings.local.json
 .claude/worktrees/
 CLAUDE.local.md
+
+# The docs site build (mkdocs.yml, mkdocs.ru.yml)
+/site/

@@ -5,8 +5,8 @@
 # (its dist/ and packages: box.ts boxDenyRead/boxReadOnly, box-spec.ts buildSpec, box-run.js and the sandbox runtime)
 # and its own config, then from inside:
 #   - /srv, every folder under /home, the Crafty folders (--crafty; by default /var/opt/minecraft/crafty and
-#     /srv/crafty when present, and the server folder the host's token_file lies in with any `crafty` folder above
-#     it, e.g. ~/airstrike-server/crafty) and the host's real state_dir (the other minds) show none of the entries this user sees
+#     /srv/crafty when present, and the folders above the host's token_file up to a `crafty` one or the home,
+#     e.g. ~/airstrike-server/crafty) and the host's real state_dir (the other minds) show none of the entries this user sees
 #     outside, beside the folders the box is given (its own, the host's packages, [workspace] read_only), and up to
 #     three readable files in each read as nothing;
 #   - the mind's process still runs: the host's Claude Code binary answers `--version` inside the box.
@@ -63,20 +63,26 @@ SCRATCH=$(mktemp -d "${TMPDIR:-/tmp}/almighty-hostcheck-box.XXXXXX") || { echo "
 trap 'rm -rf -- "$SCRATCH"' EXIT
 trap 'exit 130' INT TERM HUP
 
-# The unit's environment, when the host runs under systemd: a user unit (systemctl --user) first, then a system one.
+# The unit's environment, when the host runs under systemd: the user unit (systemctl --user) if it is loaded, else the
+# system one. HOME, PATH and the host's own ALMIGHTY_* settings are taken from it, and the caller's own ALMIGHTY_*
+# are dropped so they cannot stand in for the host's; an EnvironmentFile= is not read.
 UNIT_PATH=""
+UNIT_VARS=()
+for v in $(compgen -e | grep '^ALMIGHTY_'); do unset "$v"; done
 for scope in --user --system; do
   command -v systemctl >/dev/null || break
-  UNIT_ENV=$(systemctl "$scope" show -p Environment --value almighty-gm-host 2>/dev/null) || continue
-  [ -n "$UNIT_ENV" ] || continue
-  echo "INFO the ${scope#--} unit almighty-gm-host: $UNIT_ENV"
-  for kv in $UNIT_ENV; do
+  [ "$(systemctl "$scope" show -p LoadState --value almighty-gm-host 2>/dev/null)" = loaded ] || continue
+  UNIT_ENV=$(systemctl "$scope" show -p Environment --value almighty-gm-host 2>/dev/null)
+  echo "INFO the ${scope#--} unit almighty-gm-host: ${UNIT_ENV:-no Environment=}"
+  # One entry per line: xargs undoes systemd's quoting of values with spaces, without word splitting or globbing.
+  while IFS= read -r kv; do
     case "$kv" in
       HOME=*) [ -z "$HOST_HOME" ] && HOST_HOME=${kv#HOME=} ;;
       PATH=*) UNIT_PATH=${kv#PATH=} ;;
       ALMIGHTY_HOST_STATE_DIR=*) [ -z "$STATE_DIR" ] && STATE_DIR=${kv#ALMIGHTY_HOST_STATE_DIR=} ;;
+      ALMIGHTY_*=*) UNIT_VARS+=("$kv") ;;
     esac
-  done
+  done < <(printf '%s' "$UNIT_ENV" | xargs -r -n1 printf '%s\n' 2>/dev/null)
   break
 done
 
@@ -101,9 +107,11 @@ fi
 mkdir -p "$SCRATCH/run"
 TARGETS=(/srv)
 for h in /home/*/; do [ -d "$h" ] && TARGETS+=("${h%/}"); done
-ENVS=()
+# Node by its full path before PATH may change to the unit's.
+NODE_BIN=$(command -v "$NODE") || { echo "FAIL no node at '$NODE': pass --node"; exit 1; }
+ENVS=(${UNIT_VARS[@]+"${UNIT_VARS[@]}"})
 [ -n "$HOST_HOME" ] && ENVS+=("HOME=$HOST_HOME")
 [ -n "$STATE_DIR" ] && ENVS+=("ALMIGHTY_HOST_STATE_DIR=$STATE_DIR")
 # The host finds bubblewrap, socat and ripgrep on its own PATH (a user unit often puts ~/.local/bin first).
 [ -n "$UNIT_PATH" ] && ENVS+=("PATH=$UNIT_PATH")
-env ${ENVS[@]+"${ENVS[@]}"} "$NODE" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" ${CRAFTY[@]+"${CRAFTY[@]}"}
+env ${ENVS[@]+"${ENVS[@]}"} "$NODE_BIN" "$HERE/box-closed.mjs" "$HOST_DIR" "$SCRATCH/run" "$CONFIG" "${TARGETS[@]}" ${CRAFTY[@]+"${CRAFTY[@]}"}

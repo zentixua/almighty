@@ -51,20 +51,23 @@ async function main() {
     info('no host config found: the host defaults and the environment');
   }
   const realState = real(cfg.state_dir);
-  // The server the host serves: the folder its token_file lies in (<server>/config/almighty/token) and any Crafty
-  // folder above it (Crafty keeps servers in crafty/servers/<id>), e.g. under the host user's own home.
+  // The server the host serves: the folders above its token_file (`<server>/config/almighty/token`), up to and
+  // including a Crafty folder (Crafty keeps servers in crafty/servers/<id>), else the folder below the home or `/`.
+  // Found from the path itself, not from box.ts's deny rule, so a gap in that rule shows.
   if (cfg.token_file) {
-    const parts = path.resolve(cfg.token_file).split(path.sep);
-    const n = parts.length;
-    if (n >= 4 && parts[n - 2] === 'almighty' && parts[n - 3] === 'config') targets.push(parts.slice(0, n - 3).join(path.sep) || path.sep);
-    const c = parts.findIndex(p => /^crafty$/i.test(p));
-    if (c > 0) targets.push(parts.slice(0, c + 1).join(path.sep));
+    const home = path.resolve(os.homedir());
+    let d = path.dirname(path.resolve(cfg.token_file));
+    for (;;) {
+      targets.push(d);
+      const up = path.dirname(d);
+      if (/^crafty$/i.test(path.basename(d)) || up === d || up === home || up === '/') break;
+      d = up;
+    }
+  } else {
+    info('the host\'s token_file is not known here (no token_file in the config or the unit): the server folder it lies in is not checked; pass --crafty');
   }
   info(`the host's home ${os.homedir()}, state_dir ${realState}`);
   if (!(() => { try { fs.lstatSync(realState); return true; } catch { return false; } })()) fail(`state_dir ${realState} does not exist: not the host's (pass --state-dir)`);
-  if (process.env.CREDENTIALS_DIRECTORY === undefined && !cfg.token_file) {
-    info('the token file is not known here (the unit passes it as a systemd credential, which the boxes deny as well)');
-  }
   // The throwaway mind lives in the temp folder; the box denies the host's real state_dir as a real mind's box does
   // (buildSpec denies the state_dir it is given, which here is the temp one).
   const stateDir = path.join(tmp, 'state');

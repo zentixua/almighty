@@ -13,6 +13,7 @@ Agent-Task: game-1207b-build. Tracking PR: #655. Updated 2026-12-08.
 | D | #662 | A box reads only what it is given: `/` denied, program roots re-opened read-only; probe step "the box cannot see into …" |
 | 6 | #664 | `[voice] utterance_seconds` (default 60, the provider limit as verified; #663 tracks the provider's own maximum) |
 | V, D checks | #666 | `tools/hostcheck/disk-cap.sh`, `tools/hostcheck/box-closed.sh` (+ `box-closed.mjs`) |
+| checks follow-up | #667 | box-closed: the user unit's PATH; the served server and its Crafty checked by default |
 
 Final main: `2c642084021f7dae46b96659872eac728dfbf105`.
 
@@ -36,10 +37,20 @@ Both read-only: no sudo, no restart, write only a temp folder they remove; PASS/
   - Run as the user the host runs as. Under the systemd unit's DynamicUser, its Environment= is read with
     `systemctl show`; what the caller cannot read outside is "nothing to compare", never a PASS.
 
-## Waiting for
+## Netcup results (lead, 08.12 ~07:05 UTC, main 2c64208)
 
-- The lead's netcup results for both scripts; then the update archive over c6a5e08 (zentixua/test
-  `almighty-incoming-1207b`), whose path goes here.
+- `disk-cap.sh`: PASS (a killed task's output stays, stops growing, the sweep counts it; companion-zentixua 9 of 2048
+  MiB). V: no sweep bug, no code change.
+- `box-closed.sh --from-git main`: PASS (`/srv`, `/home/ubuntu`, the state_dir; Claude Code runs inside). Control: the
+  installed host FAILs `/srv` as expected.
+
+## Update archive (over c6a5e08)
+
+zentixua/test branch `almighty-incoming-1207b`: `INSTALL.md`, `almighty-1207b-update.zip`
+(sha256 `13fe6b43ad9716b2be8c4f97ea1a3160e4a1d29be56d33ea094d15b7c6cb4f25`, also in `.sha256`). Holds the
+1.21.1-neoforge jar `almighty-1.0.0-alpha.1+1.21.1-neoforge.jar` (new name: the old jar is removed), the changed host
+and plugin files, `SHA256SUMS`. No owner setting is required; `[voice] utterance_seconds` is optional (default 60) and
+`[workspace] read_only` only if `--check`'s canary box fails.
 
 ## Needs Artem's word
 

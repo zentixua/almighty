@@ -8,7 +8,7 @@ Claude для хоста ведущего.
 
 ## 1. Установите мод
 
-Скачайте jar для вашего сервера со страницы [выпусков](https://github.com/zentixua/almighty/releases/latest):
+Скачайте jar для вашего сервера со страницы [выпусков](https://github.com/zentixua/almighty/releases):
 
 | Minecraft | Загрузчик | Java | Jar |
 |---|---|---|---|

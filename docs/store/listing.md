@@ -69,7 +69,8 @@ clients never need it.
 
 Files: a release carries one jar per node (`versions/<node>`), `almighty-<version>+<game version>-<loader>.jar`. The
 publish workflow uploads each as its own file named `Almighty <version> (<game version> <loader>)`, version number
-`<version>+<game version>-<loader>`, Release type, changelog `docs/releases/<version>.md` from the branch it runs on:
+`<version>+<game version>-<loader>`, type from the version (`1.0.0-alpha.N` Alpha, `1.0.0-beta.N` Beta, `1.0.0`
+Release), changelog `docs/releases/<version>.md` from the branch it runs on:
 
 | File | Loader | Minecraft | Java | Required | Optional |
 |---|---|---|---|---|---|

@@ -5,7 +5,7 @@
 <p align="center"><b>An AI game master for your Minecraft server.</b></p>
 
 <p align="center">
-<a href="https://github.com/zentixua/almighty/releases/latest">Download</a> ·
+<a href="https://github.com/zentixua/almighty/releases">Download</a> ·
 <a href="docs/guide/README.md">Guide</a> ·
 <a href="docs/guide/connect/README.md">Connect your agent</a> ·
 <a href="https://github.com/zentixua/almighty/issues">Issues</a> ·

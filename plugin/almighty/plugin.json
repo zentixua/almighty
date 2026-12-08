@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "almighty",
-  "version": "1.0.0",
+  "version": "1.0.0-alpha.1",
   "description": "Game master skills for Minecraft servers running the Almighty mod: how to run the server as its GM, build, drive bots, write scripts and rules, and learn unknown mods.",
   "author": { "name": "zentixua", "url": "https://github.com/zentixua" },
   "homepage": "https://github.com/zentixua/almighty",

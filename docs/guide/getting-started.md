@@ -8,7 +8,7 @@ credentials for the GM host.
 
 ## 1. Install the mod
 
-Download the jar for your server from the [releases](https://github.com/zentixua/almighty/releases/latest):
+Download the jar for your server from the [releases](https://github.com/zentixua/almighty/releases):
 
 | Minecraft | Loader | Java | Jar |
 |---|---|---|---|

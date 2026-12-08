@@ -1,0 +1,96 @@
+# The public docs site, English build (https://zentixua.github.io/almighty/). The Russian build is mkdocs.ru.yml:
+# keep the two in step (same nav, same pages). Built with Zensical by .github/workflows/docs.yml.
+site_name: Almighty
+site_description: An AI game master for your Minecraft server
+site_url: https://zentixua.github.io/almighty/
+repo_url: https://github.com/zentixua/almighty
+repo_name: zentixua/almighty
+edit_uri: edit/main/docs/guide/en/
+copyright: Almighty by ZentixUA · GPL-3.0-only
+docs_dir: en
+site_dir: ../../site
+
+theme:
+  name: material
+  language: en
+  logo: assets/icon.png
+  favicon: assets/icon.png
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.highlight
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-4
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-7
+        name: Light mode
+
+extra:
+  alternate:
+    - name: English
+      link: /almighty/
+      lang: en
+    - name: Русский
+      link: /almighty/ru/
+      lang: ru
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+
+nav:
+  - Home: index.md
+  - Install:
+      - The mod on your server: install.md
+      - The GM host: gm-host.md
+      - The client part (voice): client.md
+  - Set up:
+      - Owner and first sign-in: sign-in.md
+      - Permissions and policy: permissions.md
+      - Voice: voice.md
+      - Hosting and remote access: hosting.md
+      - Connect your agent:
+          - connect/index.md
+          - Claude Code: connect/claude-code.md
+          - Codex and the ChatGPT app: connect/codex.md
+          - Cursor: connect/cursor.md
+          - VS Code: connect/vscode.md
+          - opencode: connect/opencode.md
+          - Gemini CLI: connect/gemini-cli.md
+          - Antigravity: connect/antigravity.md
+          - Local models: connect/local-models.md
+          - Cloud apps: connect/cloud.md
+          - Scripts and CI: connect/headless.md
+  - Use:
+      - Game master mode: game-master.md
+      - Many players at once: many-players.md
+      - Safety and security: security.md
+      - For mod and datapack authors: for-mod-authors.md
+  - Reference:
+      - Commands: commands.md
+      - Configuration: configuration.md
+      - Files: files.md
+      - Tools: tools.md
+  - Update and remove:
+      - Update: update.md
+      - Uninstall and clean reinstall: uninstall.md
+  - Help:
+      - Troubleshooting: troubleshooting.md
+      - FAQ: faq.md

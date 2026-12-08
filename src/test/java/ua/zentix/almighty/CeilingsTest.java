@@ -83,6 +83,7 @@ class CeilingsTest {
             Map.entry("feed/Friction.MAX_OPEN", HEAP + " (requests watched for friction)"),
             Map.entry("feed/Receipts.MAX_MS", HEAP + " (a request that never settles is forgotten)"),
             Map.entry("mind/Host.LIMIT_MS", "a guard: how long a host's limit holds a mind's lines without an ack or report"),
+            Map.entry("mind/Host.LIMIT_UNTIL_MAX_MS", "a guard: a host's limit with an end holds a mind's lines at most this far ahead (a weekly provider limit fits)"),
             Map.entry("mind/Host.QUIET_MAX", "a guard: a steady stream of lines is gathered at most this many quiet windows (quiet_s is the owner's)"),
             Map.entry("mind/MindMethods.MAX_ALSO", INPUT + " (lines one host.ack ends with its delivery)"),
             Map.entry("mind/MindMethods.MAX_EGRESS", INPUT + " (destinations one host.report audits)"),

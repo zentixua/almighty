@@ -41,6 +41,14 @@ public final class Status {
     static final long REPEAT_MS = 2_000;
     /** The plain "waiting" words go to chat at most this often per player, else to the actionbar. */
     static final long TELL_EVERY_MS = 5 * 60_000;
+    /**
+     * A hold whose end the host named and that has this long or more left is also told in chat, once per hold, with how
+     * long (game 08.12: a weekly model limit showed only on the actionbar, then not at all, and the owner asked "are you
+     * there?" three times). Shorter holds pass on the actionbar alone.
+     */
+    static final long TELL_HELD_MS = 2 * 60_000;
+    /** A hold's end that moves by at most this is the same hold, not told again. */
+    static final long RETELL_MS = 60_000;
 
     /** The line a player reads. */
     public enum Line {
@@ -81,6 +89,10 @@ public final class Status {
         long skew;
         /** Sent again at the next tick (it changed). */
         boolean dirty = true;
+        /** The end of the last hold told in chat ({@link #tellHeld}), 0: none, -1: a hold with no end named. */
+        long toldUntil;
+        /** When a host's limit began holding this line as seen here, 0: not held. */
+        long heldSince;
 
         Shown(Line line, long until) {
             this.line = line;
@@ -118,6 +130,40 @@ public final class Status {
         // The limit was lifted: waiting for the host to take it, no longer behind it.
         if (s.line.queued()) s.set(Line.THINKING, now);
         return now >= s.until ? Outcome.WAITING : Outcome.KEEP;
+    }
+
+    /**
+     * Whether this hold goes to chat now: a host's limit holds the line, and either the host named when it ends, at
+     * least {@value #TELL_HELD_MS} ms ahead, and this end was not told yet (a later end is a new hold), or no end is
+     * named and the hold has lasted {@value #TELL_HELD_MS} ms (told once). Pure but for {@code s}.
+     */
+    static boolean tellHeld(Shown s, ua.zentix.almighty.mind.Host.Waiting w, long now) {
+        if (w == null || w.limit() == null || !s.line.queued()) {
+            s.heldSince = 0;
+            return false;
+        }
+        if (s.heldSince == 0) s.heldSince = now;
+        if (w.until() > 0) {
+            // A new hold only when its end moves by more than a minute (a quick retry's 429 names an end a moment later).
+            if (w.leftMs() < TELL_HELD_MS || (s.toldUntil > 0 && Math.abs(w.until() - s.toldUntil) <= RETELL_MS)) return false;
+            s.toldUntil = w.until();
+            return true;
+        }
+        if (s.toldUntil != 0 || now - s.heldSince < TELL_HELD_MS) return false;
+        s.toldUntil = -1;
+        return true;
+    }
+
+    /** The chat words for a held line: which limit, for about how long (leftMs 0: unknown), and that the line is kept. */
+    public static Component held(Line line, long leftMs, String lang) {
+        if (leftMs <= 0) return GmMessages.get("almighty.status.held_open", lang, name());
+        String key = line == Line.QUEUED_MODEL ? "almighty.status.held_model"
+                : line == Line.QUEUED_BUDGET ? "almighty.status.held_budget" : "almighty.status.held";
+        long minutes = Math.max(1, (leftMs + 59_999) / 60_000);
+        Component left = minutes < 90
+                ? GmMessages.get("almighty.status.minutes", lang, String.format(Locale.ROOT, "%d", minutes))
+                : GmMessages.get("almighty.status.hours", lang, String.format(Locale.ROOT, "%d", Math.round(minutes / 60.0)));
+        return GmMessages.get(key, lang, name(), left);
     }
 
     private final MinecraftServer server;
@@ -248,8 +294,10 @@ public final class Status {
             }
             Shown s = e.getValue();
             long at = now + s.skew;
-            Outcome o = step(s, waiting.apply(e.getKey()), at);
+            ua.zentix.almighty.mind.Host.Waiting w = waiting.apply(e.getKey());
+            Outcome o = step(s, w, at);
             if (o == Outcome.KEEP) {
+                if (tellHeld(s, w, at)) p.sendSystemMessage(held(s.line, s.toldUntil < 0 ? 0 : w.leftMs(), GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.GRAY));
                 if (s.dirty || now - s.sent >= REPEAT_MS) send(p, s, now);
                 continue;
             }

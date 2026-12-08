@@ -458,10 +458,11 @@ public final class GmStatusGameTests {
                 .thenExecuteAfter(11, () -> {
                     check(gm.status().line(bob.getUUID()) == ua.zentix.almighty.feed.Status.Line.QUEUED_BUDGET, "budget: " + gm.status().line(bob.getUUID()));
                     try {
-                        // The host works again: an ack or a report ends a mind's limit; Bob's budget is raised.
+                        // The host works again: an ack or a busy report ends a mind's limit (an idle one lifts
+                        // nothing: it follows a refused turn too, game 08.12); Bob's budget is raised.
                         host.ack(annMind, List.of(annLines.getFirst()));
                         gm.minds().set(bobMind, new ua.zentix.almighty.mind.Minds.Change(null, null, null, null, 0.0, null, null, null));
-                        host.report(bobMind, new com.google.gson.JsonArray(), 0, false);
+                        host.report(bobMind, new com.google.gson.JsonArray(), 0, true);
                     } catch (Exception e) {
                         throw new GameTestAssertException("lift: " + e);
                     }

@@ -61,6 +61,8 @@ export interface RelayOptions {
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
   allowModel?: () => boolean;
+  /** The provider refused a model call with 429: until when (epoch ms) its headers say, if they say. */
+  limited?: (until: number | undefined) => void;
 }
 
 export class Relay {
@@ -136,6 +138,9 @@ export class Relay {
     const lib = target.protocol === 'https:' ? https : http;
     const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
+      // A boxed Claude Code reaches the model through this relay as a custom endpoint, so it never reports the
+      // provider's limit with its reset time (no `rate_limit_event`): the relay reads it from the refusal itself.
+      if (!bridge && r.statusCode === 429 && this.o.limited) this.o.limited(resetAt(r.headers, Date.now()));
       if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
       r.pipe(res);
     });
@@ -146,6 +151,25 @@ export class Relay {
     res.on('close', () => up.destroy());
     req.pipe(up);
   }
+}
+
+/**
+ * When a provider's 429 says its limit lifts (epoch ms), or undefined. Anthropic's subscription limits send
+ * `anthropic-ratelimit-unified-reset` (epoch seconds); any HTTP server may send `retry-after` (seconds or an HTTP
+ * date, RFC 9110 §10.2.3). The later of the two wins; a time in the past says nothing.
+ */
+export function resetAt(h: http.IncomingHttpHeaders, now: number): number | undefined {
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim();
+  let at: number | undefined;
+  const unified = Number(one(h['anthropic-ratelimit-unified-reset']));
+  if (Number.isFinite(unified) && unified > 0) at = unified < 1e12 ? unified * 1000 : unified;
+  const retry = one(h['retry-after']);
+  if (retry) {
+    const s = Number(retry);
+    const t = Number.isFinite(s) ? now + s * 1000 : Date.parse(retry);
+    if (Number.isFinite(t) && (at === undefined || t > at)) at = t;
+  }
+  return at !== undefined && at > now ? at : undefined;
 }
 
 /** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and

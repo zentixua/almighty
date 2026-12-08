@@ -34,8 +34,10 @@ import java.util.UUID;
  * and a batch mind's until its batch is due. A stop passes every hold. Guarded by the registry's lock.
  */
 public final class Host {
-    /** How long a {@code host.limit} without a later ack or report holds a person's place in line, at most. */
+    /** How long a {@code host.limit} without {@code until}, a later ack or a busy report holds a person's place in line, at most. */
     static final long LIMIT_MS = 30 * 60_000;
+    /** The latest {@code until} a {@code host.limit} may name: a provider's weekly limit is the longest hold there is. */
+    static final long LIMIT_UNTIL_MAX_MS = 8L * 24 * 3600_000;
     /** The host counts as present within this long of its last call. */
     static final long PRESENT_MS = 60_000;
     public static final Set<String> LIMITS = Set.of("budget", "model_limit", "limit", "failed", "workspace");
@@ -51,7 +53,12 @@ public final class Host {
     private final TreeMap<Long, JsonObject> sent = new TreeMap<>();
     private long seq, cursor;
     private volatile long seenAt;
-    private record Limit(String reason, long at) {}
+    /** {@code until}: when the host says the hold lifts (epoch ms), 0 when it does not know. */
+    private record Limit(String reason, long at, long until) {
+        boolean over(long now) {
+            return until > 0 ? now >= until : now - at >= LIMIT_MS;
+        }
+    }
     /** The host's word on what holds a mind's lines ({@code ""}: all of them). */
     private final Map<String, Limit> limits = new HashMap<>();
     /**
@@ -300,24 +307,38 @@ public final class Host {
         return h != null;
     }
 
-    /** What a person's status line shows: whether the host took their line, else their place in line and what holds it. */
-    public record Waiting(boolean taken, int position, String limit) {}
+    /**
+     * What a person's status line shows: whether the host took their line, else their place in line and what holds it;
+     * {@code until} (epoch ms, 0: unknown) names the hold, {@code leftMs} is how long it has left by the registry's clock.
+     */
+    public record Waiting(boolean taken, int position, String limit, long until, long leftMs) {
+        public Waiting(boolean taken, int position, String limit) {
+            this(taken, position, limit, 0, 0);
+        }
+    }
 
     /** The person's newest unacked line to a mind, as their status line reads it; null when none is unacked. */
     public Waiting waiting(UUID person) {
         long now = minds.clock.getAsLong();
         synchronized (minds.lock) {
-            limits.values().removeIf(l -> now - l.at >= LIMIT_MS);
-            record Held(long seq, UUID person, String reason) {}
+            limits.values().removeIf(l -> l.over(now));
+            record Held(long seq, UUID person, String reason, long until) {}
             List<Held> all = new ArrayList<>();
             boolean any = false, taken = false;
             for (Mind m : minds.live.values()) {
                 String why = hold(m);
-                if (why == null && limits.get(m.name) != null) why = limits.get(m.name).reason;
-                if (why == null && limits.get("") != null) why = limits.get("").reason;
+                long until = 0;
+                Limit l = limits.get(m.name) != null ? limits.get(m.name) : limits.get("");
+                if (why == null && l != null) {
+                    why = l.reason;
+                    until = l.until;
+                    // A mind's own limit without an end, under the same global one with an end: that end holds it.
+                    Limit global = limits.get("");
+                    if (until <= 0 && global != null && global.reason.equals(l.reason)) until = global.until;
+                }
                 for (Mind.Delivery d : m.inbox.values()) {
                     if (d.person == null || !"line".equals(d.kind)) continue;
-                    if (why != null) all.add(new Held(d.seq, d.person, why));
+                    if (why != null) all.add(new Held(d.seq, d.person, why, until));
                     if (!d.person.equals(person)) continue;
                     any = true;
                     if (why == null && d.item > 0 && present()) taken = true;   // a host gone quiet no longer has it: told, never "thinking" for ever
@@ -329,9 +350,9 @@ public final class Host {
                 Held h = all.get(i);
                 if (!h.person.equals(person)) continue;
                 String r = h.reason.startsWith("budget") ? "budget" : h.reason.equals("limit") ? "capacity" : h.reason;
-                return new Waiting(false, i + 1, r);
+                return new Waiting(false, i + 1, r, h.until, h.until > 0 ? h.until - now : 0);
             }
-            return new Waiting(taken, 0, null);
+            return new Waiting(taken, 0, null, 0, 0);
         }
     }
 
@@ -446,8 +467,10 @@ public final class Host {
                 minds.scopes.spend(m.root(), spendUsd);
                 if (m.scope != null) minds.scopes.spend(m.scope, spendUsd);
             }
-            // A report follows a turn the mind ran: whatever held it has passed.
-            limits.remove(mind);
+            // A busy report says a turn or task runs: whatever held the mind has passed, unless the host named a later
+            // end. An idle report (after a turn the provider refused, the minute's egress) lifts nothing (game 08.12).
+            Limit l = limits.get(mind);
+            if (busy && l != null && l.until <= minds.clock.getAsLong()) limits.remove(mind);
             held(m);
             minds.saveSoon();
             changed();
@@ -483,8 +506,20 @@ public final class Host {
      * box works again and clears it.
      */
     public void limit(String reason, String mind, String detail) throws RpcException {
+        limit(reason, mind, detail, 0);
+    }
+
+    /**
+     * As {@link #limit(String, String, String)}, with {@code until}: when the host knows the hold lifts (the provider's
+     * reset, the hourly budget's free time; epoch ms, 0: unknown). The hold then lasts until that time (game 08.12: a
+     * weekly model limit was cleared by the host's next report and the owner read "thinking…" for minutes), and the
+     * people whose lines wait are told how long ({@code Status}).
+     */
+    public void limit(String reason, String mind, String detail, long until) throws RpcException {
         seen();
         if (!LIMITS.contains(reason)) throw RpcException.badRequest("reason: budget, model_limit, limit, failed or workspace");
+        long now = minds.clock.getAsLong();
+        long ends = until > now ? Math.min(until, now + LIMIT_UNTIL_MAX_MS) : 0;
         boolean cleared = reason.equals("workspace") && (detail == null || detail.isBlank());
         synchronized (minds.lock) {
             if (mind != null) mind(mind);
@@ -495,7 +530,7 @@ public final class Host {
             } else if (reason.equals("workspace")) {
                 noBox.put(key, detail);
             } else {
-                limits.put(key, new Limit(reason, minds.clock.getAsLong()));
+                limits.put(key, new Limit(reason, now, ends));
             }
         }
         if (cleared) {
@@ -512,6 +547,7 @@ public final class Host {
         e.addProperty("reason", reason);
         if (mind != null) e.addProperty("mind", mind);
         if (detail != null) e.addProperty("detail", detail);
+        if (ends > 0) e.addProperty("until", ends);
         minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
         minds.told.limits();
     }

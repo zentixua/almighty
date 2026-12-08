@@ -305,6 +305,34 @@ test('the provider\'s rate limit holds new turns for a while and tells the mod',
   await stopAll();
 });
 
+test('a provider limit with a known reset is told with it and holds every turn until then', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 } });
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first');
+  const until = Date.now() + 600;
+  claude.last('alex').rateLimited(until);
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
+  assert.equal(bridge.of('host.limit').find(l => l.reason === 'model_limit')!.until, until, 'the mod hears when it lifts');
+  bridge.push(line('alex', 'd2', 'two'));
+  await new Promise(r => setTimeout(r, 300));
+  assert.equal(claude.last('alex').seen.length, 1, 'held past the default pause: the reset is the provider\'s word');
+  await waitFor(() => bridge.of('host.ack').length === 2, 'released at the reset', 2000);
+  await stopAll();
+});
+
+test('every mind a provider limit holds is told its end, not only the one refused', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 0.1 }, minds: [info('alex'), info('bea')] });
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first');
+  const until = Date.now() + 600;
+  claude.last('alex').rateLimited(until);
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'model_limit told');
+  bridge.push(line('bea', 'd2', 'two'));
+  await waitFor(() => bridge.of('host.limit').some(l => l.mind === 'bea'), 'bea held');
+  assert.equal(bridge.of('host.limit').find(l => l.mind === 'bea')!.until, until, 'her people hear the same end');
+  await stopAll();
+});
+
 test('busy (P1): a turn, a live task, and a task just ended keep the mind busy; it is idle only after all have passed', async () => {
   const settle = timing.settleMs;
   timing.settleMs = 150;
@@ -432,19 +460,24 @@ test('after an empty result that consumed the line, a stop is still confirmed an
   await stopAll();
 });
 
-test('a turn that fails at the provider acks nothing; its line goes in again after a pause', async () => {
+test('a turn that fails at the provider acks nothing; after a pause a bare retry starts the turn, the line is not sent again', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q = claude.last('alex');
-  q.apiError();
-  await waitFor(() => q.seen.length === 2, 'handed over again', 4000);
+  // Game 08.12: Claude Code keeps a refused turn's message in the session; each retry that re-sent it added a copy.
+  for (let i = 1; i <= 3; i++) {
+    q.apiError();
+    await waitFor(() => q.seen.length === 1 + i, `retry ${i}`, 8000);
+  }
   assert.deepEqual(bridge.of('host.ack'), []);
-  assert.equal(q.seen[1].text, q.seen[0].text);
-  assert.notEqual(q.seen[1].uuid, q.seen[0].uuid, 'a new uuid');
+  assert.equal(q.seen.filter(s => s.text === q.seen[0].text).length, 1, 'the person\'s line reached the session once');
+  assert.ok(q.seen.slice(1).every(s => s.text.includes('failed at the model provider')), 'each retry is the host\'s bare note');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the answered turn');
+  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d1', 'ok']],
+    'the answered turn acks the line it held, with its text: the retry note is no second reader');
   await stopAll();
 });
 

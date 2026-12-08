@@ -270,6 +270,57 @@ class MindsTest {
         assertTrue(m.host().waiting(alex).taken());
     }
 
+    /**
+     * Game 08.12: a {@code host.limit} that names its end holds the person's place until then. An idle report (the host
+     * reports after a turn the provider refused, and every minute for egress) lifts no hold; a busy one lifts only a
+     * hold with no end or a passed one. The end is capped, and the system stream carries it.
+     */
+    @Test
+    void aLimitWithItsEndHoldsUntilThenWhateverTheReports() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        line(m, "judge", "are you there?");
+        poll(m, null);
+        long hours14 = 14 * 3_600_000L, until = now.get() + hours14;
+        m.host().limit("model_limit", "judge", null, until);
+        m.host().report("judge", new JsonArray(), 0, false);
+        Host.Waiting w = m.host().waiting(alex);
+        assertEquals("model_limit", w.limit(), "an idle report after a refused turn lifts nothing");
+        assertEquals(1, w.position());
+        assertEquals(until, w.until());
+        assertEquals(hours14, w.leftMs());
+        m.host().report("judge", new JsonArray(), 0, true);
+        assertEquals("model_limit", m.host().waiting(alex).limit(), "nor a busy one before the named end");
+        JsonObject told = streams.stream("system", 0).stream().filter(e -> e.get("type").getAsString().equals("limit")).toList().getLast();
+        assertEquals(until, told.get("until").getAsLong());
+        now.addAndGet(hours14);
+        assertNull(m.host().waiting(alex).limit(), "past its end the hold is gone");
+
+        m.host().limit("model_limit", "judge", null, 0);
+        m.host().report("judge", new JsonArray(), 0, false);
+        assertEquals("model_limit", m.host().waiting(alex).limit(), "no end named: an idle report lifts nothing");
+        m.host().report("judge", new JsonArray(), 0, true);
+        assertTrue(m.host().waiting(alex).taken(), "a busy report says the mind runs again");
+
+        m.host().limit("model_limit", "judge", null, now.get() + 365L * 24 * 3_600_000L);
+        assertEquals(Host.LIMIT_UNTIL_MAX_MS, m.host().waiting(alex).leftMs(), "capped");
+    }
+
+    /** Review 08.12: a mind's own limit without an end, under the same global limit with one (the budget), says that end. */
+    @Test
+    void aMindsLimitWithoutAnEndTakesTheGlobalOnesEnd() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        line(m, "judge", "are you there?");
+        poll(m, null);
+        long until = now.get() + 3_600_000L;
+        m.host().limit("budget", null, null, until);
+        m.host().limit("budget", "judge", null, 0);
+        Host.Waiting w = m.host().waiting(alex);
+        assertEquals("budget", w.limit());
+        assertEquals(until, w.until(), "the global budget's end holds the mind's own budget hold");
+    }
+
     /** C2/C5: a stop below a mind's root is a stop item for it; the fence holds until host.stopped, not for the stopper itself. */
     @Test
     void aStopReachesTheMindsBelowItAndHoldsUntilConfirmed() throws Exception {

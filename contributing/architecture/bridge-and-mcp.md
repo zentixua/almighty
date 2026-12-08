@@ -70,7 +70,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `mind.close {name}`, `minds`, `scope.open`, `scope.use`, `scope.pause`, `scope.resume`, `scope.stop`, `scope.undo`
 ([scopes](scopes.md)), and the host protocol for the host agent only ([minds](minds.md)): `host.poll {after?, wait? ≤55}`,
 `host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery, reply?}`, `host.report {mind, tasks?, spend_usd?}`,
-`host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed), mind?, detail?}`,
+`host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed|workspace), mind?, detail?, until?}`,
 `pack {action: add|remove|list, name, files | zip_base64, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
 whose line it serves; another agent passes the ticket of the person's line) and, on `/rpc`, a top-level idempotency
 `key`. A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).

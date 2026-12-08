@@ -123,7 +123,9 @@ export interface HostApi {
   /** `busy`: a turn runs, a background task lives, or one just ended (P1: the mod keeps whom the work acts for). */
   report(mind: string, tasks: Task[], spendUsd: number, busy: boolean, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
-  limit(reason: LimitReason, mind?: string, detail?: string): Promise<void>;
+  /** `until`: when the hold lifts (epoch ms), when the host knows (the provider's reset time, the budget's free
+   * time); the mod tells the people waiting. */
+  limit(reason: LimitReason, mind?: string, detail?: string, until?: number): Promise<void>;
   /** The base instruction every mind's system prompt appends. */
   base(): Promise<string>;
 }

@@ -22,7 +22,9 @@ You may send it 120 messages an hour, unless the server owner set another number
 hotbar may say what it is doing, such as "Almighty heard you · thinking…", or your place in line.
 
 When nobody can answer, the server tells you why instead of leaving you in silence: the game master is away or
-paused (your message is kept), takes requests only from trusted players, or nobody is listening right now.
+paused (your message is kept), takes requests only from trusted players, nobody is listening right now, or it cannot
+answer for a while (its model's usage limit or the owner's budget; the chat says about how long, and your message is
+kept).
 
 ## What it may do for you
 

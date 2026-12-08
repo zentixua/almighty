@@ -2,7 +2,6 @@
 // routing, scopes, files, the fence and every inbox; the host only keeps processes: it starts, parks and resumes
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -23,6 +22,10 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const RECENT = 5000;
 /** A report the mod did not take is sent again after this long (its busy word must arrive). */
 const REPORT_RETRY_MS = 2_000;
+/** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
+const RETRY = 'retry';
+/** A provider's later end is told again only when it moves by more than this. */
+const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
 const FAILURES_TOLD = 3;
 /** How often memory (ms) and disk (ms) of live boxes are measured, and how often egress is reported. */
@@ -51,6 +54,8 @@ export class Host implements MindEvents {
   readonly waiting: string[] = [];
   private budget: Budget;
   private modelLimitUntil = 0;
+  /** The provider named when its limit lifts (else modelLimitUntil is only the host's own pause). */
+  private modelLimitKnown = false;
   private told = new Set<string>();
   /** Minds whose box was stopped over the disk cap: the bytes their folder held then, until it is back under the cap. */
   private diskHeld = new Map<string, number>();
@@ -435,7 +440,7 @@ export class Host implements MindEvents {
     force ||= m.backlog.some(p => p.kind === 'stop');
     if (!force) {
       const hold = this.hold();
-      if (hold) return this.tell(hold, m);
+      if (hold) return this.tell(hold, m, undefined, this.holdEnd(hold));
     }
     if (m.state === 'down') {
       if (!force && !this.room(m)) {
@@ -472,6 +477,7 @@ export class Host implements MindEvents {
           bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
           meter: (model, u) => this.metered(m, model, u),
           allowModel: () => !this.budget.exceeded(this.now()),
+          limited: until => this.modelLimit(m, until),
         }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
@@ -647,6 +653,12 @@ export class Host implements MindEvents {
 
   // ---- holds: the hourly budget and the provider's limit --------------------------------------------------------
 
+  /** When a hold lifts, if known: every mind it holds is told the same end (review 08.12: only the refused one was). */
+  private holdEnd(hold: LimitReason): number | undefined {
+    if (hold === 'budget') return this.budget.freeAt(this.now());
+    return hold === 'model_limit' && this.modelLimitKnown ? this.modelLimitUntil : undefined;
+  }
+
   private hold(): LimitReason | undefined {
     const now = this.now();
     if (this.budget.exceeded(now)) return 'budget';
@@ -654,13 +666,14 @@ export class Host implements MindEvents {
     return undefined;
   }
 
-  /** `host.limit` once per mind and hold (the mod tells the waiting person which limit and their place). */
-  private tell(reason: LimitReason, m?: Mind, detail?: string) {
+  /** `host.limit` once per mind and hold (the mod tells the waiting person which limit, their place and, with
+   * `until`, when it lifts). */
+  private tell(reason: LimitReason, m?: Mind, detail?: string, until?: number) {
     const key = `${reason}:${m?.name ?? ''}`;
     if (this.told.has(key)) return;
     this.told.add(key);
-    this.store.ev('limit', { reason, mind: m?.name ?? null, detail: detail ?? null });
-    this.call('limit', () => this.api.limit(reason, m?.name, detail));
+    this.store.ev('limit', { reason, mind: m?.name ?? null, detail: detail ?? null, until: until ?? null });
+    this.call('limit', () => this.api.limit(reason, m?.name, detail, until));
   }
 
   private release(at: number) {
@@ -668,6 +681,7 @@ export class Host implements MindEvents {
       this.timers.delete(t);
       const hold = this.hold();
       if (hold) return this.release(hold === 'budget' ? this.budget.freeAt(this.now()) : this.modelLimitUntil);
+      this.modelLimitKnown = false;
       for (const k of [...this.told]) if (!k.startsWith('limit:')) this.told.delete(k);
       for (const m of this.minds.values()) this.pump(m);
       this.drain();
@@ -676,7 +690,7 @@ export class Host implements MindEvents {
   }
 
   private overBudget() {
-    this.tell('budget');
+    this.tell('budget', undefined, undefined, this.budget.freeAt(this.now()));
     // Reached: no new turn starts, and what runs in the background is stopped (round 3 §2.3.6).
     for (const m of this.minds.values()) void m.stopTasks();
     this.release(this.budget.freeAt(this.now()));
@@ -707,6 +721,8 @@ export class Host implements MindEvents {
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
     // has no text: no reply (the mod tells the person instead).
+    // The host's own retry note (a refused turn's bare retry) is not something the turn read for anyone.
+    consumed = consumed.filter(p => !(p.kind === 'notice' && p.id === RETRY));
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
@@ -741,14 +757,21 @@ export class Host implements MindEvents {
   }
 
   failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
-    // Nothing is acked or confirmed: what the turn read goes in again (with a new uuid: Claude Code has seen the old
-    // one) after a pause; the mod would redeliver it at a restart anyway.
+    // Nothing is acked or confirmed. Claude Code keeps a refused turn's messages in its session, so handing them over
+    // again added a copy at every retry (game 08.12: two lines were in the session 16 times after eight minutes).
+    // What the turn read stays outstanding, held by the session, and the next turn that runs takes it by position;
+    // that turn is started by one short host note, the bare retry, never by the lines again. An earlier retry note
+    // is done: the new one replaces it.
     for (const p of consumed) {
-      p.msg = { ...p.msg, uuid: randomUUID() };
-      p.sent = false;
-      p.echoed = false;
+      if (p.kind === 'notice' && p.id === RETRY) continue;
+      p.sent = true;
+      p.echoed = true;
+      m.outstanding.set(p.msg.uuid, p);
     }
-    m.backlog.unshift(...consumed);
+    if ([...m.outstanding.values()].some(p => p.kind !== 'control') && !m.backlog.some(p => p.kind === 'notice' && p.id === RETRY)) {
+      m.backlog.unshift({ kind: 'notice', id: RETRY, msg: noteMessage(hostText('Your last turn failed at the model provider, '
+        + 'so nobody was answered. Answer what above is still unanswered now.', this.now(), this.at), RETRY) });
+    }
     this.spent(m, spendUsd, consumed, r);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
   }
@@ -796,13 +819,23 @@ export class Host implements MindEvents {
     }
   }
 
+  /** The provider refused: every mind waits until `until` (its own word, from the relay or Claude Code), else for
+   * `model_limit_pause_s`. A later end than the one told is told again, so the people waiting read the real one. */
   modelLimit(m: Mind, until: number | undefined) {
-    const t = until && until > this.now() ? until : this.now() + this.cfg.model_limit_pause_s * 1000;
+    const known = !!until && until > this.now();
+    const t = known ? until! : this.now() + this.cfg.model_limit_pause_s * 1000;
     if (t > this.modelLimitUntil) {
+      // Told again only when the end moves by more than a minute: each quick retry's 429 names an end a moment later.
+      if (known && (!this.modelLimitKnown || t > this.modelLimitUntil + RETELL_MS)) {
+        for (const k of [...this.told]) if (k.startsWith('model_limit:')) this.told.delete(k);
+      }
       this.modelLimitUntil = t;
       this.release(t);
     }
-    this.tell('model_limit', m);
+    if (known) this.modelLimitKnown = true;
+    this.tell('model_limit', m, undefined, this.holdEnd('model_limit'));
+    // Every other mind already held hears the end too (its people wait as long).
+    for (const o of this.minds.values()) if (o !== m && o.backlog.length) this.pump(o);
   }
 
   ended(m: Mind, error: string | undefined) {

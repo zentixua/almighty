@@ -46,6 +46,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   helper's looping script no longer refuses its siblings' and the GM's calls, and cleaning up (`cancel`, releasing an
   area, removing a rule or a bot) counts only toward the agent's overall ceiling, so the loop can be stopped. The
   refusal names the scope.
+- When the game master's model provider refused it for hours (a usage limit), players who wrote to it read only
+  "thinking…" and then nothing. The GM host now learns when the limit lifts, waits until then, and each player whose
+  message waits is told once in chat about how long, and that the message is kept; the same goes for the owner's hourly
+  budget. A wait with no known end is told once it has lasted two minutes. Retrying a refused turn no longer hands the
+  GM the waiting messages again: each retry added another copy of them, so the GM would have read the same question many
+  times.
 - The docs said the GM host needs Node.js 20; it needs 22.12 or newer.
 - The README and the FAQ said Almighty adds no packets; it has one optional channel, `almighty:ui`, for the voice
   client part.

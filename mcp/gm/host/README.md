@@ -54,8 +54,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
   person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
   it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
-  and a zeroed result (a failed start) ack nothing: the delivery goes in again after a pause, or comes back from the
-  mod after a restart.
+  acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again and the
+  next turn that runs takes the delivery by position (handing it over again added a copy per retry, game 08.12). A
+  zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back, or comes
+  back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
   resume), hands over the stop line after everything delivered before it
@@ -88,7 +90,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else
-  `model_limit_pause_s`) and the mod hears `host.limit model_limit`.
+  `model_limit_pause_s`) and the mod hears `host.limit model_limit` with `until`, so the people waiting read how long.
+  A boxed mind reaches the model through its relay as a custom endpoint, where Claude Code reports no reset time: the
+  relay reads it from the provider's 429 itself (`anthropic-ratelimit-unified-reset`, `retry-after`). The budget's
+  hold is told with its free time the same way.
 - **What a mind may use.** Its shape follows its powers (`powers` in `open` and `set`, computed by the mod like
   every right) and this machine (FINAL §5):
 

@@ -333,8 +333,8 @@ public final class Host {
                     why = l.reason;
                     until = l.until;
                     // A mind's own limit without an end, under the same global one with an end: that end holds it.
-                    Limit all = limits.get("");
-                    if (until <= 0 && all != null && all.reason.equals(l.reason)) until = all.until;
+                    Limit global = limits.get("");
+                    if (until <= 0 && global != null && global.reason.equals(l.reason)) until = global.until;
                 }
                 for (Mind.Delivery d : m.inbox.values()) {
                     if (d.person == null || !"line".equals(d.kind)) continue;

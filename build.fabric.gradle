@@ -142,10 +142,15 @@ processResources {
         minecraft_version_range: minecraft_version_range, fabric_loader_version: fabric_loader_version,
         mod_version: mod_version, mod_license: mod_license, mod_authors: mod_authors, mod_url: mod_url,
         // At least the Fabric API built against (its version without the "+<game>" build part).
-        fabric_api_min: fabric_api_version.split('\\+')[0],
+        fabric_api_min: fabric_api_version.split('\\+')[0], docs_ref: docs_ref,
     ]
     inputs.properties replaceProperties
     filesMatching('fabric.mod.json') { expand replaceProperties }
+    // The templates beside the NeoForge metadata that every loader ships (assets/almighty/docs.properties: Docs.REF).
+    from(rootProject.file('src/main/templates')) {
+        include 'assets/**'
+        expand replaceProperties
+    }
     exclude 'META-INF/neoforge.mods.toml'
 }
 sourceSets.main.resources.srcDir rootProject.file('src/fabric/resources')

@@ -1,6 +1,7 @@
 # The public docs stay correct: on every pull request and push to main, relative links
 # and their #anchors resolve (lychee, offline), the Markdown lints (markdownlint-cli2, .markdownlint-cli2.jsonc) and
-# English and Russian twins agree (scripts/docs_check.py, with its unit tests). Once a week, and by hand before a
+# English and Russian twins agree, the generated blocks are current and links from code resolve (scripts/docs_check.py
+# and docs_blocks.py, with their unit tests). Once a week, and by hand before a
 # release, lychee checks external links online and opens or updates an issue instead of blocking a pull request.
 name: docs
 

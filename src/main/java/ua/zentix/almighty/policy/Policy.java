@@ -48,7 +48,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                            int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, double lagMarginMs, int lagHoldSeconds,
                            boolean lagPausesRules, int normsMaxChars, int maxFiles) {
         public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 0, 10, true, 1000, 2000);
-        static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
+        public static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
                 "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
                 "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes", "lag_margin_ms", "lag_hold_seconds", "lag_pauses_rules",
                 "norms_max_chars", "max_files");
@@ -167,7 +167,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         public static final int AGENT_FACTOR = 20;
         public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240, 300, 1200L * AGENT_FACTOR);
 
-        static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons",
+        public static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons",
                 "agent_calls_per_minute");
 
         /** Whether any limit here is larger than in {@code old} (0 calls per minute is no limit). */
@@ -342,6 +342,17 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         }
     }
 
+    /**
+     * The keys the parser accepts, per table ({@link Defaults#KEYS} and {@link Limits#KEYS} beside their tables); every
+     * one has its row in docs/reference/policy.md ({@code ReferenceCoverageTest}).
+     */
+    public static final Set<String> TOP_KEYS = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas", "defaults");
+    public static final Set<String> AGENT_KEYS = Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in", "names",
+            "typo_names", "display_name", "minds");
+    public static final Set<String> MIND_KEYS = Set.of("deny", "grant", "deny_in", "until");
+    public static final Set<String> SAFETY_KEYS = Set.of("ask_admin", "confirm_first", "privacy_notice");
+    public static final Set<String> ZONE_KEYS = Set.of("dim", "from", "to", "deny", "agent_may");
+
     /** Parse the file's text; every error names its key. */
     public static Policy parse(String toml) throws Invalid {
         Config c;
@@ -351,8 +362,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             throw new Invalid("not valid TOML: " + e.getMessage());
         }
         List<String> errors = new ArrayList<>();
-        Set<String> known = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas", "defaults");
-        for (Config.Entry entry : c.entrySet()) if (!known.contains(entry.getKey())) errors.add("unknown key " + entry.getKey());
+        for (Config.Entry entry : c.entrySet()) if (!TOP_KEYS.contains(entry.getKey())) errors.add("unknown key " + entry.getKey());
         Preset preset = Preset.PRIVATE;
         Object p = c.get("preset");
         if (p != null) {
@@ -401,8 +411,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     continue;
                 }
                 for (Config.Entry k : t.entrySet()) {
-                    if (!Set.of("ceiling", "floor", "profile", "images", "allow_from", "deny", "grant", "deny_in", "names", "typo_names",
-                            "display_name", "minds").contains(k.getKey())) {
+                    if (!AGENT_KEYS.contains(k.getKey())) {
                         errors.add("agents." + name + ": unknown key " + k.getKey());
                     }
                 }
@@ -456,7 +465,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                             continue;
                         }
                         for (Config.Entry k : m.entrySet()) {
-                            if (!Set.of("deny", "grant", "deny_in", "until").contains(k.getKey())) errors.add(at + ": unknown key " + k.getKey());
+                            if (!MIND_KEYS.contains(k.getKey())) errors.add(at + ": unknown key " + k.getKey());
                         }
                         minds.put(me.getKey(), new MindRules(agentKinds(m.get("deny"), at + ".deny", errors), grants(m.get("grant"), at, errors),
                                 denyIn(m.get("deny_in"), at, errors), until(m.get("until"), at + ".until", zone, errors)));
@@ -483,7 +492,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         Object sf = c.get("safety");
         if (sf instanceof Config t) {
             for (Config.Entry k : t.entrySet()) {
-                if (!Set.of("ask_admin", "confirm_first", "privacy_notice").contains(k.getKey())) errors.add("safety: unknown key " + k.getKey());
+                if (!SAFETY_KEYS.contains(k.getKey())) errors.add("safety: unknown key " + k.getKey());
             }
             Object notice = t.get("privacy_notice");
             if (notice != null && !(notice instanceof Boolean)) errors.add("safety.privacy_notice: true or false");
@@ -503,7 +512,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     continue;
                 }
                 for (Config.Entry k : t.entrySet()) {
-                    if (!Set.of("dim", "from", "to", "deny", "agent_may").contains(k.getKey())) errors.add(key + ": unknown key " + k.getKey());
+                    if (!ZONE_KEYS.contains(k.getKey())) errors.add(key + ": unknown key " + k.getKey());
                 }
                 String dim = t.get("dim") == null ? "minecraft:overworld" : String.valueOf(t.<Object>get("dim"));
                 dim = ua.zentix.almighty.world.Dims.id(dim);

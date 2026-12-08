@@ -102,11 +102,13 @@ Almighty — это управление вашим сервером со сто
 
 ## Требования и зависимости
 
+<!-- generated:requirements-store -->
 **Minecraft 1.21.1 · NeoForge 21.1.264+ · Java 21**
 
 **Minecraft 26.1.2 · NeoForge 26.1.2.130+ или Fabric Loader 0.20.1+ с Fabric API 0.155.3+ · Java 25**
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ или Fabric Loader 0.20.1+ с Fabric API 0.167.0+ · Java 25**
+<!-- /generated -->
 
 Almighty работает на сервере; игроки заходят обычным клиентом. Тот же jar в клиенте необязателен и добавляет голос для ведущего. Другие моды не нужны (на Fabric — только Fabric API). Immersive Aircraft
 (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims, FTB Chunks (1.21.1, 26.1.2), моды защиты, которые

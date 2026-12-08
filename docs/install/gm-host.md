@@ -11,7 +11,7 @@ the mod](server.md) first). What minds are and how lines reach them: [Game maste
 - The server with Almighty (the bridge on, `config/almighty/token` written at first start).
 - A machine for the host: the server's own or another one that reaches the bridge ([Hosting](../admin/hosting.md)).
   Linux (boxes need Linux; on macOS the host runs without boxes, with `isolation = "none"`),
-  [Node.js](https://nodejs.org) 22.12 or newer.
+  [Node.js](https://nodejs.org) <!-- generated:host-node -->22.12<!-- /generated --> or newer.
 - Claude credentials: API credits or a Claude subscription (below).
 - The same release of the host as of the mod: a host from another release can expect methods your mod does not have.
 

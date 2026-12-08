@@ -231,7 +231,7 @@ public final class SignInEndpoints implements HttpHandler {
                 // G29 (VISION Limits): the app's own tools are its owner's choice, said where an agent is connected.
                 + "<p class=\"small\">Almighty decides only what the app does in the game. The app's own tools (shell, files, web)"
                 + " are the app's and its machine's to decide, and the server's journal cannot undo them: see"
-                + " <a rel=\"noreferrer\" href=\"https://github.com/zentixua/almighty/blob/main/docs/admin/safety.md#your-apps-own-tools\">your app's own tools</a>.</p>"
+                + " <a rel=\"noreferrer\" href=\"" + ua.zentix.almighty.Docs.url("admin/safety.md#your-apps-own-tools", null) + "\">your app's own tools</a>.</p>"
                 + "<p id=\"state\" class=\"small\">Waiting for approval…</p>";
         html(exchange, 200, page("Connect to Almighty", body, p.id()));
     }

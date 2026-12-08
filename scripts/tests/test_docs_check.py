@@ -206,5 +206,25 @@ class Navigation(unittest.TestCase):
         self.assertTrue(any("outside docs/" in e for e in errors), errors)
 
 
+class CodeLinks(unittest.TestCase):
+    def test_slug_as_github(self):
+        self.assertEqual("your-apps-own-tools", dc.slug("Your app's own tools"))
+        self.assertEqual("собственные-инструменты-приложения", dc.slug("Собственные инструменты приложения"))
+        self.assertEqual("agentsname", dc.slug("`[agents.<name>]`"))
+        self.assertEqual("the-gm-host", dc.slug("The [GM host](gm-host.md)"))
+
+    def test_anchors_skip_code_and_number_repeats(self):
+        text = "# Page\n\n## Steps\n\n```sh\n# not a heading\n```\n\n## Steps\n"
+        self.assertEqual({"page", "steps", "steps-1"}, dc.anchors(text))
+
+    def test_missing_file_and_anchor(self):
+        self.assertEqual([], dc.target_errors("x", "docs/admin/safety.md", "your-apps-own-tools"))
+        self.assertTrue(dc.target_errors("x", "docs/admin/safety.md", "no-such-heading"))
+        self.assertTrue(dc.target_errors("x", "docs/admin/no-such-page.md", ""))
+
+    def test_the_tree_links_resolve(self):
+        self.assertEqual([], dc.check_code_links())
+
+
 if __name__ == "__main__":
     unittest.main()

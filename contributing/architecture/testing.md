@@ -110,3 +110,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `mcp/gm/host/test/stub.test.ts` checks the stub's half (one say per person through the mind's MCP, folded lines
   answered before the turn ends, redelivered named, notes unanswered, a refused say told in the host log, off by
   default).
+- Docs against the code: `ReferenceCoverageTest` (every setting of both config files with its default, every
+  permission node with its default role, every key the `policy.toml` parser accepts, in English and Russian, and no
+  row for what the mod lacks); GameTest `GmReferenceGameTests` (every `/almighty` literal in the server's command
+  tree and every `/gm` control word has its heading in `docs/reference/commands.md`, and every heading is a command);
+  `DocsTest` (the jar's links follow its build's ref and the reader's language); `scripts/tests/test_docs_blocks.py`
+  and `test_docs_check.py` (generated requirements blocks, links from code with their anchors).

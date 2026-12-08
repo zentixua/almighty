@@ -187,7 +187,7 @@
   "almighty.say.to_you": "%s → you: ",
   "almighty.connect.own_tools": "Almighty decides only what the agent does in the game. Your app's own tools (shell, files, web) are your app's and your machine's to decide, and the journal cannot undo them: %s",
   "almighty.connect.own_tools.link": "your app's own tools",
-  "almighty.connect.own_tools.url": "https://github.com/zentixua/almighty/blob/main/docs/admin/safety.md#your-apps-own-tools",
+  "almighty.connect.own_tools.page": "admin/safety.md#your-apps-own-tools",
   "almighty.signin.notice": "%s (from %s) asks to connect to this server as an agent. If you started it, type the code from its sign-in page: /almighty approve <code>",
   "almighty.undo.running": "It is being undone right now.",
   "almighty.status.thinking": "%s heard you · thinking…",

@@ -11,7 +11,6 @@ previous policy stays. How these keys work together: [How permissions work](../a
 
 | Key | Default | Description |
 |---|---|---|
-| `version` | `1` | The file's format version. A file from a newer Almighty is refused with the reason, and the previous policy stays. |
 | `preset` | `"friends"` | What agents do unasked: `private`, `friends` or `public` ([Presets](../admin/permissions.md#presets)). |
 | `owners` | `[]` | The owners' UUIDs. `/almighty owner add` and `remove` edit it. |
 | `identity` | `"auto"` | Which players count as verified: `auto`, `mojang`, `proxy` or `offline` ([Verified players](../admin/permissions.md#verified-players)). |

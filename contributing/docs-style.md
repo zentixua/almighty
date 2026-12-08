@@ -109,7 +109,14 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
 - Links from `docs/` to files outside it (code, READMEs beside code) are absolute GitHub URLs: the published site has
   only `docs/`.
 - Anything that ships with a release links the docs at its tag (`blob/v<version>/docs/...`): release notes, store
-  pages (`store.py` writes the URLs) and, later, links in the jar. `main` documents the next release.
+  pages (`store.py` writes the URLs) and links in the jar (`ua.zentix.almighty.Docs.url`: the release build passes
+  `-Pdocs_ref=v<version>`, every other build links `main`). `main` documents the next release.
+- A link from the mod names its page in the lang files (a `*.page` key: the anchor differs per language) or in a
+  `Docs.url("<page>")` literal; `docs_check.py` resolves both, and every `blob/main/` URL in `src/`, `mcp/`, `plugin/`,
+  `.github/` and the store descriptions, to a file and its heading.
+- Facts the build holds are generated, not typed: the requirements table (`versions/<node>/gradle.properties`) and
+  the host's Node.js (`mcp/gm/host/package.json`) sit between `<!-- generated:<name> -->` and `<!-- /generated -->`;
+  `python3 scripts/docs_blocks.py` rewrites them after a bump.
 - Page paths may change freely until 1.0.0; after it, a moved page leaves a one-line "Moved to …" page for one release.
 
 ## Images
@@ -144,13 +151,16 @@ The `docs` workflow ([`.github/workflows/docs.yml`](../.github/workflows/docs.ym
 - [`scripts/docs_check.py`](../scripts/docs_check.py): English and Russian twins exist, have the language line, the
   same structure (headings per level, table rows, code blocks, images) and link the same pages; no Cyrillic in English
   pages, Russian text in Russian ones; every page listed in its folder's `README.md` (or the nearest one above it),
-  no relative link from `docs/` to outside it; image size; with `--pr`, both twins changed together and the changelog line
-  present;
+  no relative link from `docs/` to outside it; image size; generated blocks current
+  ([`scripts/docs_blocks.py`](../scripts/docs_blocks.py)); links from code resolve, file and anchor; with `--pr`, both
+  twins changed together and the changelog line present;
 - external links once a week, reported as an issue.
 
 The build workflow checks the generated files (`gen_tools_md.py --check`, `export_skills.py --check`,
-`store.py --check`). Not checkable: whether the prose is true and the translation faithful. The review round reads
-the pages against the diff.
+`store.py --check`). Unit tests check the reference against the code (`ReferenceCoverageTest`: every setting with its
+default, every permission node with its default role, every `policy.toml` key; `GmReferenceGameTests`: every
+command in the server's command tree). Not checkable: whether the prose is true and the translation faithful. The
+review round reads the pages against the diff.
 
 ## Adding a page
 

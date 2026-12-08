@@ -21,6 +21,11 @@ EN_ONLY pages have no twin. Checks:
   parent's, up to docs/README.md and docs/ru/README.md), and no relative link leaves docs/ (the published site has
   only docs/; a file outside it is linked by its absolute GitHub URL);
 - the changelog pair docs/releases/unreleased.md and docs/ru/releases/unreleased.md exists;
+- generated blocks (scripts/docs_blocks.py: the requirements tables and the host's Node.js) are current;
+- links from code to the docs resolve, file and anchor (GitHub's heading slug): a lang file's *.page keys (en_us in
+  docs/, ru_ru in docs/ru/: ua.zentix.almighty.Docs builds the URL at the jar's release tag), Docs.url("<page>")
+  literals in the mod's source, and github.com/zentixua/almighty/blob/main/ URLs in src/, mcp/, plugin/, .github/
+  and the store descriptions;
 - with --pr: a pull request that changes one twin changes the other, unless its body (environment PR_BODY) has
   the line "Docs-twin: none" (a typo fixed in one language); and a pull request that changes the mod, the GM host or
   the plugin (CHANGELOG_SOURCES) adds its line to both unreleased.md files, unless its body has the line
@@ -289,6 +294,77 @@ def check_tree() -> list:
     return errors + check_images(images)
 
 
+def slug(heading: str) -> str:
+    """GitHub's anchor of a heading: links reduced to their text, lower case, punctuation but - and _ dropped,
+    spaces as hyphens."""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip()).lower()
+    return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
+
+
+def anchors(text: str) -> set:
+    """The anchors of a page's headings, outside fenced code (a repeated slug gets -1, -2, ... as on GitHub)."""
+    out, seen, fence = set(), {}, None
+    for line in text.split("\n"):
+        m = FENCE.match(line)
+        if fence is None and m:
+            fence = m.group(2)[0] * len(m.group(2))
+            continue
+        if fence is not None:
+            if line.strip().startswith(fence):
+                fence = None
+            continue
+        h = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if h:
+            base = slug(h.group(1))
+            n = seen.get(base, 0)
+            seen[base] = n + 1
+            out.add(base if n == 0 else f"{base}-{n}")
+    return out
+
+
+def target_errors(where: str, path: str, anchor: str) -> list:
+    f = ROOT / path
+    if not f.is_file():
+        return [f"{where}: {path} does not exist"]
+    if anchor and path.endswith(".md") and anchor not in anchors(f.read_text(encoding="utf-8")):
+        return [f"{where}: {path} has no heading #{anchor}"]
+    return []
+
+
+BLOB = re.compile(r"https://github\.com/zentixua/almighty/blob/main/([^\s)\"'<>`#]+)(?:#([^\s)\"'<>`]+))?")
+DOCS_URL = re.compile(r"Docs\.url\(\s*\"([^\"]+)\"")
+LANGS = {"en_us": DOCS, "ru_ru": RU}
+LANG_DIR = "src/main/resources/assets/almighty/lang"
+LINKING = ("src/*", "mcp/*", "plugin/*", ".github/*", "publish/store/description*.md")
+
+
+def check_code_links() -> list:
+    """Every docs page the mod, the host, the plugin or the issue forms link exists, with its anchor."""
+    import json
+    errors = []
+    for lang, base in LANGS.items():
+        f = f"{LANG_DIR}/{lang}.json"
+        for key, value in json.loads((ROOT / f).read_text(encoding="utf-8")).items():
+            if key.endswith(".page"):
+                page, _, anchor = value.partition("#")
+                errors += target_errors(f"{f} {key}", f"{base}/{page}", anchor)
+    files = [f for pattern in LINKING for f in tracked(pattern) if not f.startswith("mcp/gm/host/node_modules/")]
+    for f in sorted(set(files)):
+        if not re.search(r"\.(java|json|md|yml|yaml|ts|js|py|toml|txt)$", f):
+            continue
+        text = (ROOT / f).read_text(encoding="utf-8", errors="replace")
+        for n, line in enumerate(text.split("\n"), 1):
+            for m in BLOB.finditer(line):
+                errors += target_errors(f"{f}:{n}", m.group(1).rstrip(".,;:"), m.group(2) or "")
+            if f.endswith(".java"):
+                for m in DOCS_URL.finditer(line):
+                    page, _, anchor = m.group(1).partition("#")
+                    errors += target_errors(f"{f}:{n}", f"{DOCS}/{page}", anchor)
+                    # The English anchor is for an English reader; the Russian page must exist all the same.
+                    errors += target_errors(f"{f}:{n}", f"{RU}/{page}", "")
+    return errors
+
+
 def check_changelog(changed, body: str) -> list:
     """A pull request changing the mod, the host or the plugin adds its line to both unreleased.md files, or says
     "Changelog: none"."""
@@ -321,7 +397,9 @@ def check_pr(changed, body: str) -> list:
 
 
 def main(argv) -> int:
-    errors = check_tree()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import docs_blocks
+    errors = check_tree() + docs_blocks.check() + check_code_links()
     if "--pr" in argv:
         base = argv[argv.index("--pr") + 1]
         diff = subprocess.run(["git", "diff", "--name-only", f"{base}...HEAD"], cwd=ROOT, capture_output=True,
@@ -332,7 +410,7 @@ def main(argv) -> int:
     for e in errors:
         print(f"docs: {e}", file=sys.stderr)
     if not errors:
-        print("docs: twins, language lines, structure and images are consistent")
+        print("docs: twins, language lines, structure, images, generated blocks and links from code are consistent")
     return 1 if errors else 0
 
 

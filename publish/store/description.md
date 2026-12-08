@@ -153,7 +153,7 @@ running server. To explain more, ship a note at `data/<namespace>/almighty/notes
 
 ## Links
 
-[Guide](../../docs/README.md) · [Permissions](../../docs/guide/permissions.md) · [FAQ](../../docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
+[Guide](../../docs/README.md) · [Permissions](../../docs/admin/permissions.md) · [FAQ](../../docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
 
 ## License and credits
 

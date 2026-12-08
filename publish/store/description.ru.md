@@ -150,7 +150,7 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 
 ## Ссылки
 
-[Руководство](../../docs/ru/README.md) · [Права](../../docs/ru/guide/permissions.md) · [Вопросы и ответы](../../docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
+[Руководство](../../docs/ru/README.md) · [Права](../../docs/ru/admin/permissions.md) · [Вопросы и ответы](../../docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
 
 ## Лицензия и благодарности
 

@@ -1,6 +1,9 @@
 # Safety and security
 
-English · [Русский](../ru/guide/security.md)
+English · [Русский](../ru/admin/safety.md)
+
+What the AI is, what a connected agent can do, and what protects the server from it and from players. For the
+server owner.
 
 ## What the AI is
 
@@ -37,7 +40,7 @@ Almighty decides only what the app may do **in the game**. The app's own tools, 
 and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide them. Actions
 in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app where those tools
 can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn them off. The [GM
-host](../../mcp/gm/host/README.md) does the first by default: each mind gets Claude Code's full toolset inside a box of
+host](../install/gm-host.md#boxes) does the first by default: each mind gets Claude Code's full toolset inside a box of
 its own (only its workspace and the system's program folders, no host secrets, no other folder of the machine: not the
 server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network you allow, capped
 memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights
@@ -51,7 +54,7 @@ the model's provider and is not); nothing outside the game is undone.
 - **The bridge listens on loopback** (`127.0.0.1`) by default. Nothing outside the machine reaches it. When it must
   listen elsewhere, give it your certificate (`bridge.tls_cert`, `bridge.tls_key`) so it speaks only HTTPS; without
   one it does not start off loopback unless you set `bridge.allow_plain_http_off_loopback`
-  ([Hosting](../admin/hosting.md)).
+  ([Hosting](hosting.md)).
 - **Every app signs in with a code.** The owner types the four-digit code shown on the sign-in page, in the console
   or in game as an owner who is also a level-4 operator. On a server without an owner, the first verified level-4
   operator who approves becomes the owner. The notice in game never shows the code, so approving something you did
@@ -87,60 +90,9 @@ the model's provider and is not); nothing outside the game is undone.
   it and run within that tick time, so a long or stuck script never freezes the world. A rule that runs over its time
   budget, fails 10 times in a row or emits too much turns itself off, and bots its script was driving stop.
 
-## Undo, audit and the red button
-
-- **Change journal.** Undo reverts exactly what the game master's own operations recorded, at the operation itself: the
-  blocks its builds and block commands (`fill`, `setblock`, `clone`, block data and loot) write, with what was there
-  before, recorded on disk so a change can be undone even after a crash. An undo puts back only positions that still
-  hold what the change put there; anything changed since stays. A change also records the items it gave online players
-  or took from them (their inventory slots) and the mobs and other entities it summoned, tagged `almighty.c<change>`: an
-  undo takes a gift back (only the gift's own count, if more of the item came since), gives taken items back and removes
-  the summoned entities that are loaded. Nothing else about a player is undone: a teleported player stays where they
-  were sent, and effects, experience and game mode stay as the change left them. So below the owner, teleporting,
-  pranking, giving effects to or changing the game mode of another player needs the owner's yes first; your own teleport
-  or effects, and going to another player, do not. Mobs and other entities a command killed, moved or rewrote (`kill`,
-  `tp`, `spreadplayers`, `data merge entity`, `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an
-  undo leaves them as they are now. Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's
-  strike blows up, what fire burns and what lava or water floods stay after an undo (the block the command itself placed
-  is undone). So below the owner, a command, a build or a game master's bot that sets off explosives (summoned TNT, a
-  mod's strike that a data table marks explosive), sets fire or pours a fluid needs the owner's yes first (minigame and
-  single-player profiles lift this). `clone` is undone only in part: what flows or burns out of what it copied stays.
-  `place` is not recorded: an undo leaves what it generated (said as "not fully undoable"). What a script changes
-  through its own code (a `gm.sync` block) rather than the game master's methods, and what a game master's datapack's
-  functions do on the tick, are not recorded either: such a change says it is not fully undoable, and below the owner a
-  datapack whose functions change anything needs the owner's yes. Sand and gravel are ordinary building: an undo takes
-  back the block it placed, and where one has fallen to stays as it is. `setblock` and `fill` in `destroy` mode are not
-  undone: the broken blocks drop their loot for anyone to pick up (where they break another player's blocks, below the
-  owner they need the owner's yes first). A game master's bot acts as a player does: what it mines, builds or takes out
-  of a chest is not in the change journal and no undo takes it back (hitting another player, lighting explosives,
-  setting fire or pouring a fluid needs the owner's yes first, as above). Dropped items, the ender chest and players who
-  died in the call are not recorded. An attached block (a door half, a torch) that a build, an undo or a recorded block
-  command breaks drops no item only where undo puts it back; anywhere else (a lantern someone hung under a ceiling an
-  undo removes) it drops as usual, so nothing is lost and nothing is doubled.
-- **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
-  `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
-  "Undoing change 2. Blocks changed since then stay as they are."; a second click says the change is already undone.
-- **Audit log.** Every call with an effect and every refusal is a line in `logs/almighty/audit-<date>.jsonl` (kept
-  30 days, `audit.days`); `/almighty log [agent | player] [count]` shows the latest, of one
-  agent or made for one player, at the server's local time (`timezone` in `policy.toml`).
-- **Pause.** `/almighty pause [agent]`: that agent, or every agent, may only look and clean up until
-  `/almighty resume`. Its builds wait and its bots stop, and players' `/gm` to it are answered that the game master is
-  paused. With a name every rule that agent made stops too; without a
-  name every rule with a script and every rule made below the owner.
-- **Off switches.** `scripts.enabled = false` refuses scripts and rules with a script; `bridge.enabled = false` turns
-  the bridge off. Both in `config/almighty-common.toml`.
-
-## Before opening the server to strangers
-
-- Set `preset = "public"` in `config/almighty/policy.toml` and make sure you are an owner (`/almighty whoami`; the
-  first level-4 operator who approves a sign-in becomes one, or `/almighty owner add <name>` in the console). Check
-  `identity` matches how players join ([verified players](permissions.md#verified-players)).
-- Keep the bridge on loopback; reach it through an SSH tunnel or a reverse proxy with HTTPS
-  ([Hosting](../admin/hosting.md)).
-- Protect spawn and builds with zones, and keep quotas ([Permissions](permissions.md#zones)).
-- Turn scripts off if you do not need them: `scripts.enabled = false`.
-- Approve only sign-ins you started yourself, and remove agents you no longer use.
-
 ## Reporting a vulnerability
 
-See [SECURITY.md](../../SECURITY.md).
+See [SECURITY.md](https://github.com/zentixua/almighty/blob/main/SECURITY.md).
+
+See also: [Before opening the server to strangers](public-server.md) · [Audit, undo and the stop
+button](audit-and-undo.md) · [How permissions work](permissions.md)

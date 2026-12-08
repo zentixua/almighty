@@ -37,4 +37,4 @@ address; see [cloud.md](cloud.md).
 Small local models: add `?profile=compact&images=false` to the address for 5 short tools and no pictures.
 
 Every app also has its own tools (shell, files, web): Almighty neither decides nor journals them. See
-[Safety and security](../guide/security.md#your-apps-own-tools).
+[Safety and security](../admin/safety.md#your-apps-own-tools).

@@ -4,7 +4,8 @@ How Almighty is built and how to talk to it from your own code. Server owners ne
 [guide](README.md) covers installing, connecting and configuring. Mod and datapack authors who want to teach
 agents about their content: [For mod and datapack authors](develop/mod-authors.md).
 
-Building, testing and the source layout: [CONTRIBUTING.md](../CONTRIBUTING.md).
+Building, testing and the source layout:
+[CONTRIBUTING.md](https://github.com/zentixua/almighty/blob/main/CONTRIBUTING.md).
 
 ## The bridge
 
@@ -20,12 +21,13 @@ serves:
 - **`/rpc`**: plain JSON for scripts. `POST /rpc` with `Authorization: Bearer <token>` and
   `{"method": "status", "params": {}}`; the answer is `{"ok": true, "result": …}` or
   `{"ok": false, "error": {"code": …, "message": …}}`. A top-level `"key"` (up to 128 characters) makes a call with
-  effects idempotent for 10 minutes. A call made for a player carries `for` in its params, the ticket from that
-  player's addressed event (a mind passes the player's name); it then runs with that player's rights. Methods with no
-  tool (`changes`, `undo` of one change, `audit`, `players`, `ships`, `pending`) are on `/rpc` only. The GM host speaks
-  the `host.*` methods here too ([Minds](../contributing/architecture/minds.md#the-host-protocol-c5)). The methods are
-  listed in
-  [Bridge, MCP and sign-in](../contributing/architecture/bridge-and-mcp.md#methods).
+  effects idempotent for 10 minutes. A call made for a player carries `for` in its params, the ticket from that player's
+  addressed event (a mind passes the player's name); it then runs with that player's rights. Methods with no tool
+  (`changes`, `undo` of one change, `audit`, `players`, `ships`, `pending`) are on `/rpc` only. The GM host speaks the
+  `host.*` methods here too
+  ([Minds](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)). The
+  methods are listed in [Bridge, MCP and
+  sign-in](https://github.com/zentixua/almighty/blob/main/contributing/architecture/bridge-and-mcp.md#methods).
 
 Every call, from any transport, passes the same checks: the deny list, pause, the permission gate, and the audit log.
 Per agent, `policy.toml` can limit where its token is accepted (`[agents.<name>] allow_from`: 403 `not_allowed_from`)
@@ -43,9 +45,9 @@ your own code: `/almighty agent add <name>` in the console writes it to `config/
 
 ## Command line
 
-[`mcp/almighty.py`](../mcp/almighty.py) needs [uv](https://docs.astral.sh/uv/). It reads the address from
-`ALMIGHTY_URL` (default `http://127.0.0.1:25650`) and the token from `ALMIGHTY_TOKEN` or the file in
-`ALMIGHTY_TOKEN_FILE`.
+[`mcp/almighty.py`](https://github.com/zentixua/almighty/blob/main/mcp/almighty.py) needs
+[uv](https://docs.astral.sh/uv/). It reads the address from `ALMIGHTY_URL` (default `http://127.0.0.1:25650`) and the
+token from `ALMIGHTY_TOKEN` or the file in `ALMIGHTY_TOKEN_FILE`.
 
 ```sh
 uv run mcp/almighty.py call status                                       # one call, JSON answer

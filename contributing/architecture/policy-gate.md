@@ -160,7 +160,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `digest_minutes` 10, and the lag guard's `lag_margin_ms` 0, `lag_hold_seconds` 10, `lag_pauses_rules` true, `norms_max_chars` 1000, `max_files` 2000 (G56; the budget cut
   stays the stability part, `LagGuardTest.theOwnersMarginAndHold`) (`PolicyTest.defaultsParse`, `AddressingTest.conversationWindowIsTheOwnersDefault`,
   `ConfirmationsTest.adminAskLimitsAreTheOwnersDefaults`); stability caps stay constants, listed in
-  docs/guide/configuration.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
+  docs/reference/policy.md. Role ladder without a plugin: `/almighty role <player> <role|clear>
   [duration]` (admins and the console, only below their own role, never past the granter's own time-bound role, G112; never owner; `config/almighty/roles.json`,
   `policy/Roles`); `/almighty owner add|remove <player>` (level 4) edits `owners` in place, validated
   (`policy/PolicyFile`). `Nodes.handler` stands in for a permission handler in GameTest (the LuckPerms path).

@@ -31,7 +31,7 @@ already signed in with a code (on the same computer) needs no token: the stored 
 Many parallel runs on one token (one worker per conversation): give each its own name with the header
 `X-Almighty-Worker: <name>` (or `?worker=<name>` at the end of the address). Each name gets its own
 `calls_per_minute`, and all of them together at most `agent_calls_per_minute`
-([Permissions](../guide/permissions.md#quotas)).
+([Permissions](../admin/limits.md#quotas)).
 
 To accept the token only from the CI machine, add `allow_from = ["203.0.113.7"]` under `[agents.ci]` in
 `policy.toml` and run `/almighty reload` ([Hosting](../admin/hosting.md#approving-sign-ins-on-a-remote-server)).
@@ -48,8 +48,8 @@ Almighty decides only what the app may do **in the game**. The app's own tools, 
 and writing files or fetching web pages, are outside Almighty: the app and the machine it runs on decide them. Actions
 in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app where those tools
 can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn them off. The [GM
-host](../../mcp/gm/host/README.md) does this by default: each mind's Claude Code runs in a box of its own, with only its
+host](../install/gm-host.md) does this by default: each mind's Claude Code runs in a box of its own, with only its
 workspace inside and the bridge as its only way into the game ([Your app's own
-tools](../guide/security.md#your-apps-own-tools)).
+tools](../admin/safety.md#your-apps-own-tools)).
 
 A headless run has nobody to ask before a tool runs: allow only Almighty's tools in the app's settings.

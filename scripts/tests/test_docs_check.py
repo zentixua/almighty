@@ -173,5 +173,38 @@ class Images(unittest.TestCase):
             self.assertTrue(any("KB, over 300 KB" in e for e in errors), errors)
 
 
+class Navigation(unittest.TestCase):
+    def tree(self, **extra):
+        texts = {
+            "docs/README.md": "# Docs\n\n[Admin](admin/README.md), [FAQ](help/faq.md)\n",
+            "docs/admin/README.md": "# Admin\n\n[Hosting](hosting.md)\n",
+            "docs/admin/hosting.md": "# Hosting\n\nSee [the FAQ](../help/faq.md).\n",
+            "docs/help/faq.md": "# FAQ\n",
+        }
+        texts.update(extra)
+        return texts
+
+    def test_listed_tree_passes(self):
+        self.assertEqual(dc.check_navigation(self.tree()), [])
+
+    def test_page_missing_from_its_index(self):
+        errors = dc.check_navigation(self.tree(**{"docs/admin/limits.md": "# Limits\n"}))
+        self.assertEqual(errors, ["docs/admin/limits.md: not listed in its folder index docs/admin/README.md"])
+
+    def test_folder_without_index_falls_back_to_home(self):
+        errors = dc.check_navigation(self.tree(**{"docs/guide/a.md": "# A\n"}))
+        self.assertEqual(errors, ["docs/guide/a.md: not listed in its folder index docs/README.md"])
+
+    def test_subfolder_index_listed_by_home(self):
+        texts = self.tree()
+        texts["docs/README.md"] = "# Docs\n\n[FAQ](help/faq.md)\n"
+        self.assertEqual(dc.check_navigation(texts),
+                         ["docs/admin/README.md: not listed in its folder index docs/README.md"])
+
+    def test_relative_link_out_of_docs(self):
+        errors = dc.check_navigation(self.tree(**{"docs/help/faq.md": "# FAQ\n\n[Host](../../mcp/README.md)\n"}))
+        self.assertTrue(any("outside docs/" in e for e in errors), errors)
+
+
 if __name__ == "__main__":
     unittest.main()

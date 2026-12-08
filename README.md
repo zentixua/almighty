@@ -47,8 +47,8 @@ where, and every block it changes is recorded and can be put back.
 
 - **[Game master mode](docs/guide/game-master.md):** players talk with `/gm` or its name; it answers in chat.
 - **[A mind for each player](docs/guide/many-players.md):** with the GM host, each player and game is answered apart.
-- **[Permissions](docs/guide/permissions.md):** one rights table, presets, roles, zones, quotas, claims, LuckPerms.
-- **[Building with undo](docs/guide/security.md#undo-audit-and-the-red-button):** millions of blocks, all journaled.
+- **[Permissions](docs/admin/permissions.md):** one rights table, presets, roles, zones, quotas, claims, LuckPerms.
+- **[Building with undo](docs/admin/audit-and-undo.md):** millions of blocks, all journaled.
 - **[Maps and views](docs/reference/tools.md#view):** maps, side views and a bot's eyes of any place.
 - **[Bot players](docs/reference/tools.md#bot):** marked `[bot]`; they walk, mine, build, ride and fly.
 - **[Scripts and rules](docs/reference/tools.md#rule):** Groovy on any game or mod event, off when over budget.
@@ -76,7 +76,7 @@ Then ask it "show me a map of spawn". Walkthrough: [Getting started](docs/guide/
 | 26.3 | Fabric Loader 0.20.1 or newer, Fabric API 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
 
 Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md). The game
-master's minds need the [GM host](docs/guide/many-players.md) (Node.js 22.12 or newer, Claude API credits or a Claude
+master's minds need the [GM host](docs/install/gm-host.md) (Node.js 22.12 or newer, Claude API credits or a Claude
 subscription); any other agent is an [MCP app](docs/connect/README.md) on a computer you control.
 
 ## Documentation
@@ -86,9 +86,9 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
 | Know what players can do on a server that has Almighty | [Commands for every player](docs/reference/commands.md#for-every-player) |
 | Install it and connect my first agent | [Getting started](docs/guide/getting-started.md) |
 | Connect a particular app | [Connect your agent](docs/connect/README.md) |
-| Decide who may make the agent do what | [Permissions and policy](docs/guide/permissions.md) |
-| Know what can go wrong and what protects the server | [Safety and security](docs/guide/security.md) |
-| Look up a command or a setting | [Commands](docs/reference/commands.md) · [Configuration](docs/guide/configuration.md) |
+| Decide who may make the agent do what | [Permissions and policy](docs/admin/permissions.md) |
+| Know what can go wrong and what protects the server | [Safety and security](docs/admin/safety.md) |
+| Look up a command or a setting | [Commands](docs/reference/commands.md) · [Configuration](docs/reference/configuration.md) |
 | Everything else | [The documentation](docs/README.md) |
 
 ## About the AI
@@ -104,7 +104,7 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
   joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
 - **Almighty itself contacts nothing on the internet**, except an app's public sign-in description during sign-in
   and a skin lookup through Mojang when the agent asks for a bot with a player's skin; with voice on, players' clients
-  stream speech to ElevenLabs on your key. No telemetry ([details](docs/guide/security.md#what-the-ai-is)).
+  stream speech to ElevenLabs on your key. No telemetry ([details](docs/admin/safety.md#what-the-ai-is)).
 
 ## Help
 

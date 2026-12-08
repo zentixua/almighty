@@ -1,0 +1,214 @@
+# How permissions work
+
+English · [Русский](../ru/admin/permissions.md)
+
+The agent can do everything an operator can, and more. One file, `config/almighty/policy.toml`, decides how much of that
+it uses, for whom and where. It is written with comments on first start. Edit it and run `/almighty reload`, or ask the
+game master to change it ([Permission tasks](permission-tasks.md#changing-the-policy-by-asking)). A file with a mistake
+is refused with the exact error, and the previous policy stays in force.
+
+## Roles
+
+Every player and every agent has one of five roles. Each includes everything below it.
+
+| Role | Who has it without a permission plugin | What it allows by default |
+|---|---|---|
+| owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
+| admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
+| builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
+| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the world's files (memory, games, skills, notes) |
+| guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
+
+Commands always go through vanilla's own permission checks: a request runs its commands at the requester's own
+operator level, or at the level of their role if that is higher (owner 4, admin 3, builder 2, member and guest 0),
+never above the agent's ceiling. Unasked, the agent runs commands at the level of its floor.
+
+Owners are listed by UUID, never by name. On a server with no owner yet, the first verified level-4 operator who
+approves a sign-in in game becomes the owner ([Getting
+started](../guide/getting-started.md#3-approve-the-sign-in-with-its-code)). Add more with `/almighty owner add <player>`
+in the console or in game as an owner (the player must have joined once). `/almighty role <player> <role> [duration]`
+raises a verified player to a role for a while, for example `/almighty role Alex builder 3h`; admins may give only roles
+below their own, nobody can give owner this way, and it never lowers what the preset or operator level gives (to
+restrict someone, use LuckPerms).
+
+The game master gives roles by asking too ("make Bob a builder until 23:00"; `until` is in the policy's `timezone`). An
+owner's or admin's request applies at once, for roles below the requester's own. On its own initiative the agent may
+only clear or narrow an existing grant (a role no higher, ending no later; owners online are told); any other grant
+waits for a holder of `almighty.policy.approve` to allow it in game.
+
+### Verified players
+
+`identity` in `policy.toml` sets which players count as verified:
+
+| Value | Verified |
+|---|---|
+| `auto` (default) | Players with a Mojang account UUID on an online-mode server, and Bedrock players through Floodgate |
+| `mojang` | The same, without Floodgate |
+| `proxy` | As `auto`, for a server behind Velocity with modern forwarding (its own `online-mode` is off) |
+| `offline` | Everyone: you vouch for every name, for example on an offline LAN among friends |
+
+With `auto` or `mojang` on a server with `online-mode=false`, nobody is verified, because any client can claim any UUID
+there. An unverified player is a guest for Almighty's capabilities whatever their role or a permission plugin says;
+commands they ask for still run at their vanilla operator level.
+
+## Presets
+
+`preset` sets what an agent does when nobody asked: its own initiative, or text from players it reads in chat.
+
+| Preset | Unasked, an agent acts as | For |
+|---|---|---|
+| `private` | Its ceiling (below) | A server where only owners talk to the agents |
+| `friends` | A member | A server among people you know. A fresh install starts here |
+| `public` | A guest | A server open to anyone |
+
+A request from a player is different: the agent attaches the ticket of that player's message (`for`, which every tool
+takes), and the call runs with that player's rights. A ticket only narrows: it never gives more than the agent's
+ceiling.
+
+### Who an agent hears
+
+An agent hears a player only if that player holds every right the agent has unasked: each capability of its floor
+and its command level. So acting on what it reads never gives anyone more than they may do themselves.
+
+- On `private` an agent's floor is its ceiling, so only owners reach an owner-ceiling agent.
+- On `friends` verified players (members and up) reach it; unverified players do not.
+- On `public` everyone reaches it.
+
+Below that, `/gm` is answered by the server: "The game master here takes requests only from players trusted with
+what it can do." Their chat lines, typed commands and whispers to its bots stay out of what that agent reads. A GM
+bot's own chat is always heard.
+
+## Agents: ceiling and floor
+
+```toml
+[agents.gm]
+ceiling = "owner"
+
+[agents.codex]
+ceiling = "admin"
+floor = "builder"
+```
+
+- **ceiling** is the most an agent may ever do, whoever asks. Unlisted agents have `admin`; the default agent `gm`
+  has `owner` in the template.
+- **floor** is what it may do unasked. Without it the preset decides; it is never above the ceiling.
+- **profile** (`full` or `compact`) and **images** (`true` or `false`) are that agent's MCP defaults: `compact` gives
+  5 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
+  connection address override them.
+- **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
+  From anywhere else the token is refused and counts as a wrong token. Without it, any address.
+- **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
+  `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you; `[agents.<name>.grant]`
+  with `member = ["self.creative"]` lets members do that through this agent only; `[agents.<name>.deny_in]` with
+  `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits its own policy to refuse less
+  or give more, the change waits for your approval.
+- **minds** give rights through one mind of this game master only, for example for an event: the minds a game master
+  opens all run under its agent, so this is how you name one. `[agents.gm.minds.chaos-god]` with
+  `until = 2026-12-07T23:00:00` (in your `timezone`) and `[agents.gm.minds.chaos-god.grant]` with
+  `member = ["world.explosive"]` lets members ask that mind for explosions until 23:00, and nothing more through any
+  other mind; `deny` and `deny_in` work as above. Players see what such a section gives or refuses them in `/gm who`
+  while it lasts.
+- **names**, **typo_names** and **display_name** say how players call this game master and what its lines are signed
+  with: `names = ["chaos", "хаос"]` makes "Chaos, …" in public chat a line to the game master, `typo_names` are also
+  heard with one typo (use only names no real word is one letter away from), and `display_name = "Chaos"` (2 to 24
+  letters, digits, spaces, `_`, `'` or `-`) starts its lines. Without them the default agent is called "almighty" or
+  "алмайти" and signs "Almighty". Which mind takes a line is decided by rules, not by the name ([Game master
+  mode](../guide/game-master.md#minds-and-where-a-line-goes)). All game masters share the same files.
+
+### Your own app
+
+`/almighty approve <code> <name> owner` adds `ceiling = "owner"` for that app; on a new server the first app gets it
+from the plain `/almighty approve <code>`. On a friends' or public server the app still acts unasked as a member or a
+guest, because player text can reach it through the event streams. When you ask in game with `/gm`, your request carries
+your owner rights. To give the app your rights for everything, add `floor = "owner"` under its `[agents.<name>]` and run
+`/almighty reload`; the app then hears only owners (see [Who an agent hears](#who-an-agent-hears)).
+
+## Rights by effect (world profiles)
+
+A world that runs on a profile (`profile = "survival-friends"` and the others in `<world>/almighty/world.toml`: a new
+world gets one from its facts, and the owner can pick another) decides commands by what they do, not by their names. The
+server reads each command with the game's own parser, names its effect (`self.move`, `others.give`, `spawn`,
+`world.rules`, `others.harm` …) and checks it against the kinds the player's role holds in the profile:
+
+- within the player's rights it runs at once, as the player's own command, at the role's `max_level` (never below
+  their own operator level, never above the agent's ceiling). Nobody is asked: no `[Allow]` for `tp` to yourself,
+  `data get`, `spreadplayers` on yourself or a gift to a friend where the profile allows gifts;
+- beyond them it is refused with what is missing in plain words and who can allow it;
+- a command of a mod no effect table names runs only at the level the player could type it themself;
+- what undo cannot bring back and that lands on another player or the world (a kill, a spawn point set for someone,
+  teleporting, pranking, giving effects to or changing the game mode of another player, a game rule, a biome, an
+  explosion, fire or a fluid poured, a map reset) asks an owner first, never the owner's own request; a cow killed runs
+  at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
+  owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
+  where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
+- content limits and quotas hold on every path ([Zones, quotas and limits](limits.md)).
+
+A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
+`[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`,
+`script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
+decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
+`data/minecraft/almighty/effects/vanilla.json`; these files win over datapacks).
+
+### Asking the owner
+
+On a profile with `above_rights = "ask_owner_now"` (the friends, rp, minigames and skyblock templates), a verified
+player's request beyond their rights is also put at once to the owners online, as one private line. Admins online who
+hold the right are asked too. The player hears who was asked. The line offers:
+
+- **[Allow]** runs this one request with the decider's rights, as the player's own command. Nothing is remembered.
+- **[Members, tonight]** / **[Members, always]** (owners only) do the same and also give that right to the player's
+  role, until 06:00 in the policy's time zone or until you take it back. Only rights up to a builder's are offered,
+  never to guests. Harm to others, the world's rules, server administration, code, mod commands without an effect
+  table and a map reset are never given to a role this way.
+- **[Deny]** refuses it, and that player is not asked about that right again until 06:00.
+
+`/almighty grants` lists the rights given to roles; `/almighty grants clear <right>` takes one back. They are kept in
+`config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
+Public servers and single-player worlds never ask this way.
+
+A world gets its profile when Almighty first starts on it (the template setup picks, `<world>/almighty/world.toml`).
+Another template is chosen by asking the game master (Rights by effect, above), or by writing `profile = "<name>"` in
+that file; the world reads it within a few seconds.
+
+## Confirmations
+
+By default nothing a player asks for waits for their own yes: a request within their rights runs at once, and one beyond
+them is refused or goes to the owner (above). You choose what still waits, in `[safety] confirm_first`: effect kinds
+(`others.move`, `world.rules`, `blocks`; `/almighty check <player> <command>` shows a command's kind) or methods
+(`build`, `script`); a command name there is a mistake the policy names. Owners are never asked. The server asks the
+requester in one sentence: the game master's own short summary in quotes, marked as its words, then what really runs in
+the server's own words (the action and its target, taken from the call itself), with `[Allow]`, `[Deny]` and
+`[Details]`:
+
+```text
+[Almighty] Almighty asks to “clear the arena”. Will run: kill (2 other players or what is theirs). [Allow] [Deny] [Details] (answer within 2 min)
+```
+
+The summary is optional, at most 80 characters, and can never hide or change the server's part. The question ends
+with "You can undo it." for a `build` or a command whose every effect is block writes the journal reverts (not in
+`destroy` mode, no `execute store`); any other question claims nothing about undo. The exact call is on hover and
+behind `[Details]` or `/almighty show <id>`. Where nobody can click (Bedrock players through Geyser, the console),
+the typed commands and the exact call are written out too. On 26.x a confirmation dialog with the same buttons opens
+too. Only that player can answer, within 2 minutes. At most 3 requests wait per player.
+
+- A function asks only for its first line: a listed kind on a later line is refused (send it as a call of its own).
+- A rule's command of a listed kind is refused: nobody is there to confirm when the rule fires.
+- The outcome reaches the player as one line in their game language: done, failed, denied or expired.
+
+`[safety]` adjusts this:
+
+```toml
+[safety]
+ask_admin = ["server.admin"]    # these may go to an admin when the player lacks the right
+confirm_first = ["others.move"] # these always need the requester's confirmation
+```
+
+`ask_admin` takes effect kinds and methods. A request it lists that is above the player's rights or level goes to admins
+who hold what it needs (for a command, `almighty.approve`). Admins online are asked directly in chat, with the server's
+facts and the exact call: at most 3 questions per admin and one per player or agent every 10 minutes, and a repeat of a
+waiting request is never asked again. The rest wait in `/almighty inbox`, announced by one quiet line at most every 10
+minutes. An approved request runs once with that admin's rights. Empty `ask_admin` (the default) means such requests are
+simply refused.
+
+See also: [Permission tasks](permission-tasks.md) · [`policy.toml`](../reference/policy.md) ·
+[Permission nodes](../reference/permission-nodes.md) · [Zones, quotas and limits](limits.md) · [LuckPerms](luckperms.md)

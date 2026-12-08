@@ -22,6 +22,8 @@ node dist/src/main.js --config host.toml
 
 Node.js 22.12 or newer, Linux for boxes, and bubblewrap, socat and ripgrep (below: without root too). The Agent SDK
 brings its own Claude Code and the sandbox runtime comes with the host's packages.
+Installing it on a server (the release asset, boxes, credentials, the systemd unit): [Install the GM
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
 ## How it works
 
@@ -172,42 +174,13 @@ unattended runs.
   token or a `claude setup-token` token; a cloud provider or a bare `claude login` cannot be relayed). Any failure: no
   boxes (table above), with the failed step and its fix.
 
-**Prerequisites without root.** Debian and Ubuntu: `apt-get download bubblewrap socat ripgrep`, then
-`dpkg -x <file>.deb ~/.local/pkg` for each and link `~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin`
-(bubblewrap must not be setuid; the host finds `~/.local/bin` itself). Unprivileged user namespaces are the kernel's
-and the admin's: on Ubuntu 23.10 and later `sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and where the
-`bwrap-userns-restrict` AppArmor profile is loaded, unloading it (`apparmor_parser -R
-/etc/apparmor.d/bwrap-userns-restrict`): it strips the capabilities the runtime's seccomp helper needs inside the box
-([Claude Code docs](https://code.claude.com/docs/en/sandboxing)); elsewhere `kernel.unprivileged_userns_clone=1`. Where
-that cannot be had, run the host on another machine (a VPS or a home PC) and point it at the bridge over TLS.
+**Prerequisites** (bubblewrap, socat, ripgrep, user namespaces, with and without root): [Install the GM
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#boxes).
 
 ## Settings
 
-`host.example.toml` lists every key (TOML, or the same keys in a `.json` file); an unknown key is an error.
-
-| Setting | Environment | Default | Meaning |
-|---|---|---|---|
-| `url` | `ALMIGHTY_URL` | `http://127.0.0.1:25650` | The bridge |
-| `token_file` | `ALMIGHTY_TOKEN_FILE` (or the token in `ALMIGHTY_TOKEN`) | none | The host agent's token |
-| `state_dir` | `ALMIGHTY_HOST_STATE_DIR` | `~/.local/state/almighty-gm-host` | State file, log, each mind's working directory |
-| `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | 8 | Live processes at once (0: no cap) |
-| `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | 0 (none) | Dollars per sliding hour over every mind |
-| `plugin_dir` | `ALMIGHTY_HOST_PLUGIN_DIR` | this repository's `plugin/almighty` | The plugin |
-| `default_model`, `effort` | | `opus`, `low` | For a mind the mod leaves them empty |
-| `[models]` | | Opus, Sonnet, Haiku 5.5 | Family → model id |
-| `time_zone` | | this machine's | The envelope clock |
-| `poll_wait_s`, `model_limit_pause_s` | | 25, 30 | Long poll; pause after a rate limit with no reset time |
-| `worker` | | `host` | The name the bridge counts this host by |
-| `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local control socket (below) |
-| `compact_at_tokens` | | 120000 | Compact a mind (Claude Code's `/compact`) after the turn that took its context past this (0: only Claude Code's own) |
-| `stub_claude` | | 0 (Claude Code) | Test runs only: every mind on the stub (below), answering after this many ms |
-| `isolation` | | `box` | `box`: a box per mind where one can be built; `none`: no boxes, the full toolset for `engine` holders |
-| `[workspace] mem_mb`, `disk_mb` | | 1024, 2048 | One box's memory and folder caps, MiB (0: none) |
-| `[workspace] domains` | | `[]` (any public host) | With `web`: the hosts a box may reach |
-| `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders outside the program roots (or under a denied path) it may read |
-
-The config file is `--config <file>` or `ALMIGHTY_HOST_CONFIG`. The bridge over TLS (`https://`) must present a
-certificate Node.js trusts (`NODE_EXTRA_CA_CERTS` for your own CA).
+Every key of `host.toml` (`host.example.toml` lists them; an unknown key is an error), its environment
+variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
 **Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)
 for one JSON command per line: `{"compact": "<mind>"}` hands that mind's session Claude Code's `/compact` (after what
@@ -224,30 +197,22 @@ model. Never set it on a server people play on: nobody would answer them.
 
 ## Credentials
 
-The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as; the host
-never asks for a login of its own. In Claude Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway
-token (`ANTHROPIC_AUTH_TOKEN`), an API key (`ANTHROPIC_API_KEY`, Claude Console credits), a subscription token
-(`CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`), then that user's `claude login`. `--check` and the first log
-line say which one applies (never the secret). Boxed minds need one the relays can add, from the host's environment:
-`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (no box ever holds it). Check Anthropic's terms for what a subscription may serve: API credits
-are the safe choice for a server whose players are not the owner's friends.
+The minds sign in exactly as Claude Code does for the user the host runs as; the host never asks for a
+login of its own. Which credential applies, and which boxed minds need: [Install the GM
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#credentials).
 
 ## Running as a service
 
-`almighty-gm-host.service` is an example systemd unit, hardened like the server's own: a user of its own, the system
-read-only, the server's files out of reach (the token comes in as a credential), memory and tasks bounded, first for
-the out-of-memory killer, cores apart from the server. Model credentials go in its `EnvironmentFile` (mode 600). With
-`DynamicUser` there is no `claude login`: use an API key or `claude setup-token`. On SIGTERM the host ends every
-process at once; the mod redelivers what was not acked and the next start tells each mind which tasks ended. Boxes
-create user, mount, PID and network namespaces, so the unit leaves namespaces and the mount system calls allowed
-(no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its `MemoryMax` and `TasksMax` cap every box.
+`almighty-gm-host.service` is an example systemd unit; installing it: [Install the GM
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#run-it-as-a-service). On SIGTERM the host ends every process at once; the mod
+redelivers what was not acked and the next start tells each mind which tasks ended. Boxes create user, mount, PID
+and network namespaces, so the unit leaves namespaces and the mount system calls allowed (no `RestrictNamespaces`,
+`PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its `MemoryMax` and `TasksMax` cap
+every box.
 
 ## State
 
-`state_dir/host-state.json` (the last cursor, each mind's session id and live tasks, cost totals, the hour's spend),
-`state_dir/host.jsonl` (one line per event: deliveries, results, stops, limits, errors) and `state_dir/minds/<name>/`
-(each mind's box folders: workspace, home, Claude Code's config and transcripts, temp; removed when the mind closes).
-Keep it on a local disk.
+`state_dir/host-state.json`, `state_dir/host.jsonl` and `state_dir/minds/<name>/`: [Files](https://github.com/zentixua/almighty/blob/main/docs/reference/files.md#the-gm-host). Keep it on a local disk.
 
 ## Tests
 

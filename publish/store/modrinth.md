@@ -153,7 +153,7 @@ running server. To explain more, ship a note at `data/<namespace>/almighty/notes
 
 ## Links
 
-[Guide](https://github.com/zentixua/almighty/blob/main/docs/README.md) · [Permissions](https://github.com/zentixua/almighty/blob/main/docs/guide/permissions.md) · [FAQ](https://github.com/zentixua/almighty/blob/main/docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
+[Guide](https://github.com/zentixua/almighty/blob/main/docs/README.md) · [Permissions](https://github.com/zentixua/almighty/blob/main/docs/admin/permissions.md) · [FAQ](https://github.com/zentixua/almighty/blob/main/docs/help/faq.md) · [Issues](https://github.com/zentixua/almighty/issues) · [Source](https://github.com/zentixua/almighty)
 
 ## License and credits
 
@@ -314,7 +314,7 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 
 ## Ссылки
 
-[Руководство](https://github.com/zentixua/almighty/blob/main/docs/ru/README.md) · [Права](https://github.com/zentixua/almighty/blob/main/docs/ru/guide/permissions.md) · [Вопросы и ответы](https://github.com/zentixua/almighty/blob/main/docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
+[Руководство](https://github.com/zentixua/almighty/blob/main/docs/ru/README.md) · [Права](https://github.com/zentixua/almighty/blob/main/docs/ru/admin/permissions.md) · [Вопросы и ответы](https://github.com/zentixua/almighty/blob/main/docs/ru/help/faq.md) · [Ошибки](https://github.com/zentixua/almighty/issues) · [Исходный код](https://github.com/zentixua/almighty)
 
 ## Лицензия и благодарности
 

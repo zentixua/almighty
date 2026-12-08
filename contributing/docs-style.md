@@ -105,7 +105,7 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
 - Within `docs/`, relative links (`../admin/hosting.md#ports`), so they resolve on any branch or tag. A Russian page
   links Russian twins.
 - Links from `docs/` to files outside it (code, READMEs beside code) are absolute GitHub URLs: the published site has
-  only `docs/`. (Older pages still link some relatively; the check comes with the folder indexes.)
+  only `docs/`.
 - Anything that ships with a release links the docs at its tag (`blob/v<version>/docs/...`): release notes, store
   pages (`store.py` writes the URLs) and, later, links in the jar. `main` documents the next release.
 - Page paths may change freely until 1.0.0; after it, a moved page leaves a one-line "Moved to …" page for one release.
@@ -141,7 +141,8 @@ The `docs` workflow ([`.github/workflows/docs.yml`](../.github/workflows/docs.ym
 - Markdown lint ([`.markdownlint-cli2.jsonc`](../.markdownlint-cli2.jsonc));
 - [`scripts/docs_check.py`](../scripts/docs_check.py): English and Russian twins exist, have the language line, the
   same structure (headings per level, table rows, code blocks, images) and link the same pages; no Cyrillic in English
-  pages, Russian text in Russian ones; image size; with `--pr`, both twins changed together and the changelog line
+  pages, Russian text in Russian ones; every page listed in its folder's `README.md` (or the nearest one above it),
+  no relative link from `docs/` to outside it; image size; with `--pr`, both twins changed together and the changelog line
   present;
 - external links once a week, reported as an issue.
 

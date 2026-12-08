@@ -2,11 +2,34 @@
 
 English · [Русский](../ru/admin/performance.md)
 
-How many players the game master serves, measured.
+How much of the server the game master takes, how it stays within that, and how large a machine the GM host needs.
+
+## The server's tick
+
+Game master work (builds, undos, pictures, other world calls) shares a fixed time per tick: `work.ms_per_tick`, 3 ms
+by default. When ticks run long for `lag_hold_seconds` (10 s), the lag guard cuts it to a quarter until the server
+recovers, and rules made below the owner pause (`lag_pauses_rules`). A script runs on its own thread, never the
+server's. A bot costs the server as much as a player; `bots.max` (8) caps them. Keys:
+[Configuration](../reference/configuration.md) and [`[defaults]`](../reference/policy.md#defaults).
 
 ## How many players
 
-A measured figure, not a promise: with the [GM host](../guide/many-players.md) (its prototype: one Claude Code
-session per person, Opus 5.5 at low effort), 10 players talking for 20 minutes lost no line, every reply reached the
-right player and none leaked to another, and chat replies came at p50 1.8–2.0 s (three runs of 170 lines each). The
-same checks run against the shipped host with [tools/live](https://github.com/zentixua/almighty/tree/main/tools/live).
+A measured figure, not a promise: with the [GM host](../install/gm-host.md) (its prototype: one Claude Code session
+per person, Opus 5.5 at low effort, on 4 cores and 15 GB with the server on 2 cores), 10 players talking for 20 minutes
+lost no line, every reply reached the right player and none leaked to another, chat replies came at p50 1.8–2.0 s and
+the server's tick at p50 6–8 ms (three runs of 170 lines each). The same checks run against the shipped host with
+[tools/live](https://github.com/zentixua/almighty/tree/main/tools/live).
+
+## Host size
+
+Each live mind is one Claude Code process of about 200–250 MB in its box (about 100 MB more). `max_live` (default 8)
+caps how many live at once: past it, the mind that was idle longest is parked and resumes its session on its next line
+(a few seconds more for that reply); when every live mind is busy, a new one waits and the player sees their place in
+line. So:
+
+- **Memory ≈ 350 MB × players who talk at once, plus 0.5 GB** (each box adds about 100 MB to its Claude Code, plus
+  what its work uses, up to `[workspace] mem_mb`). Set `max_live` to that number of players.
+- **The Minecraft server**: keep it on its own cores (`CPUAffinity=` in the unit, or `taskset`), so the GM never
+  takes its CPU. The minds are first for the out-of-memory killer, never the server.
+
+See also: [Install the GM host](../install/gm-host.md) · [Configuration](../reference/configuration.md)

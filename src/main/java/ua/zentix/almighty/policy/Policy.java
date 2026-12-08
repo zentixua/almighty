@@ -24,7 +24,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * {@code [defaults]}, the component {@code numbers} (E2.8, principle 2: "every number in the mod is either an owner's default or protection of the
      * server from crashing"): the product numbers the owner may change, each with today's value. Stability caps that
      * protect the server (the hard script deadline, chunk and command caps, rules' self-disable) are not here; they are
-     * listed in docs/guide/configuration.md. The live values are read where they act ({@link #live}).
+     * listed in docs/reference/policy.md. The live values are read where they act ({@link #live}).
      *
      * @param scriptMsBelowOwner      how long a script call below the owner may run, ms (the owner's own run up to 10 s)
      * @param ruleBudgetMsBelowOwner  a rule's per-tick time budget below the owner, ms

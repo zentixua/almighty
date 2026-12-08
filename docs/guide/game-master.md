@@ -11,9 +11,9 @@ instead ([below](#without-the-host-keep-an-agent-running)).
 ## How players reach the game master
 
 - **`/gm <text>`** is a private message to the game master. The player sees it echoed as "You → Almighty: \<text>" (in
-  their game language); other players and operators do not see it, and the game master can answer that player alone. **`/gm`**
-  alone opens a box for a long message (up to 2000 characters, line breaks kept): a game dialog on 26.x, the optional
-  client's window on 1.21.1.
+  their game language); other players and operators do not see it, and the game master can answer that player alone.
+  **`/gm`** alone opens a box for a long message (up to 2000 characters, line breaks kept): a game dialog on 26.x, the
+  optional client's window on 1.21.1.
 - **Its name in public chat** addresses it too, even with stretched letters or, for names in `typo_names`, one typo:
   "almighty" and "алмайти" by default, or the `names` and `display_name` of an `[agents.<name>]` table in
   `policy.toml`.
@@ -27,7 +27,7 @@ signed-in app of yours to hear players. Each joining player is told that an AI g
 acts on messages addressed to it (`[safety] privacy_notice`).
 
 An agent hears only players trusted with what it can do unasked: on a private server only owners, on a friends'
-server verified players, on a public server everyone ([Who an agent hears](permissions.md#who-an-agent-hears)).
+server verified players, on a public server everyone ([Who an agent hears](../admin/permissions.md#who-an-agent-hears)).
 
 The server, not the agent, decides what is addressed. Each player may address the game master 120 times an hour
 (`feed.gm_messages`; the server's owners have no limit); more get "Too many messages to the game master; try again
@@ -39,10 +39,10 @@ new app. While you pause it (`/almighty pause`), the server answers "The game ma
 message is kept." These lines follow the player's game language: Russian for `ru_ru`, English otherwise.
 
 Each addressed message carries a ticket. When the game master acts on it (every tool takes `for`: a mind names the
-person, another agent passes the ticket), the call runs with that player's rights ([Permissions](permissions.md)),
-and anything that affects others waits for the player's confirmation. Every tool
-also takes a short `summary` in the agent's own words, which players see in quotes beside the server's own account of
-what runs in a confirmation; a receipt shows the summary alone, with what ran on hover.
+person, another agent passes the ticket), the call runs with that player's rights
+([Permissions](../admin/permissions.md)), and anything that affects others waits for the player's confirmation. Every
+tool also takes a short `summary` in the agent's own words, which players see in quotes beside the server's own account
+of what runs in a confirmation; a receipt shows the summary alone, with what ran on hover.
 
 ## Minds and where a line goes
 

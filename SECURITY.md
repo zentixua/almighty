@@ -29,4 +29,4 @@ details, and the maintainer will arrange a private channel.
 
 Include the affected versions, steps to reproduce, the impact, and any workaround. No response time is guaranteed.
 
-How Almighty protects a server, and how to set it up safely: [Safety and security](docs/guide/security.md).
+How Almighty protects a server, and how to set it up safely: [Safety and security](docs/admin/safety.md).

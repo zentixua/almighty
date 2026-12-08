@@ -166,6 +166,7 @@ final class FileTables {
             case "list" -> {
                 // A kind's list pages like its search: next_offset is given back as offset (game 08.12).
                 if (kind != null) return c.search(kind, null, a.integer("offset", 0, 0, Integer.MAX_VALUE), FileTree.MAX_FOUND).thenApply(o -> o);
+                if (a.has("offset")) throw RpcException.badRequest("offset: catalog/ lists its kinds whole; page a kind's list (catalog/<kind>)");
                 JsonArray kinds = new JsonArray();
                 for (String k : c.kinds()) {
                     JsonObject f = new JsonObject();

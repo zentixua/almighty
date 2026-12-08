@@ -79,9 +79,14 @@ public final class Api {
      */
     public static boolean standingPoll(ua.zentix.almighty.stream.Streams streams, String method, JsonObject params) {
         if (!method.equals("events") || params == null) return false;
-        JsonElement wait = params.get("wait"), after = params.get("after");
-        return wait != null && wait.isJsonPrimitive() && wait.getAsJsonPrimitive().isNumber() && wait.getAsDouble() > 0
-                && after != null && after.isJsonPrimitive() && after.getAsJsonPrimitive().isNumber() && streams.caughtUp(after.getAsLong());
+        // Read as the method reads them (a number given as text too), so a quoted poll stands as a plain one does.
+        Args a = new Args(params);
+        try {
+            long after = a.longValue("after", -1, 0, Long.MAX_VALUE);
+            return a.number("wait", 0, 0, Double.MAX_VALUE) > 0 && after >= 0 && streams.caughtUp(after);
+        } catch (RpcException e) {
+            return false;
+        }
     }
 
     /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, undo and purge. */

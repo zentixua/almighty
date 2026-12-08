@@ -101,7 +101,14 @@ public final class Settings {
     }
 
     private static String shown(Object v) {
-        return v == null ? "(unset)" : v instanceof String s ? "\"" + s + "\"" : String.valueOf(v);
+        return v == null ? "(unset)" : v instanceof String s ? new com.google.gson.JsonPrimitive(s).toString() : String.valueOf(v);
+    }
+
+    /** The machine's own keys ({@link Portable#MACHINE_KEYS}) a written text names: kept, so its answer says so. */
+    public static List<String> machineKeys(String text) {
+        List<String> out = new ArrayList<>();
+        for (String k : flat(text).keySet()) if (Portable.MACHINE_KEYS.contains(List.of(k.split("\\.", 2)))) out.add(k);
+        return out;
     }
 
     private static Setting<?> find(List<Setting<?>> declared, String section, String key) {

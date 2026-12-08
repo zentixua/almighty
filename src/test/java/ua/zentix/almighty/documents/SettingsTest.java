@@ -45,5 +45,7 @@ class SettingsTest {
         assertEquals(java.util.List.of("bots.max: 20 -> 2"), Settings.changes(now, after));
         assertEquals(java.util.List.of(), Settings.changes(now, Settings.applied("[journal]\nmax_days = 30\n", now)), "nothing moved");
         assertEquals(java.util.List.of("feed.x: (unset) -> \"a\""), Settings.changes("", "[feed]\nx = \"a\"\n"));
+        assertEquals(java.util.List.of("bridge.host"), Settings.machineKeys("[bridge]\nhost = \"0.0.0.0\"\n[journal]\nmax_days = 9\n"),
+                "a text naming the machine's keys is told they were kept");
     }
 }

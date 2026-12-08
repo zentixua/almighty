@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Game 08.12: {@code build {undo_change: "88"}} was refused although its schema takes the change's number. Every
- * number parameter takes a number or a string holding one (read with Java's number grammar); anything else, a
+ * scalar number parameter takes a number or a string holding one (read with Java's number grammar); anything else, a
  * fraction where an integer is due, or a value out of range is still refused.
  */
 class ArgsTest {

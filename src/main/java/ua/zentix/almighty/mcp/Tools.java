@@ -263,7 +263,7 @@ public final class Tools {
             case "job" -> {
                 a.allow("id", "wait", "cancel", "detail");
                 boolean cancel = a.bool("cancel");
-                boolean wait = a.has("wait") && a.get("wait").getAsDouble() != 0;
+                boolean wait = a.has("wait") && !zero(a.get("wait"));
                 if (!a.has("id")) {
                     if (cancel || wait) throw new ToolError("job: cancel and wait need a job id");
                     yield call("jobs", "detail", a.get("detail"));
@@ -652,6 +652,16 @@ public final class Tools {
                     throw new ToolError(tool + ": " + k + " must be " + (n == 2 ? "[x, z]" : "[x, y, z]"));
                 }
             }
+        }
+    }
+
+    /** Whether a {@code wait} is zero, read as the method reads it (a number given as text too); anything else is not. */
+    private static boolean zero(com.google.gson.JsonElement e) {
+        if (!e.isJsonPrimitive()) return false;
+        try {
+            return new java.math.BigDecimal(e.getAsString().strip()).signum() == 0;
+        } catch (NumberFormatException x) {
+            return false;
         }
     }
 }

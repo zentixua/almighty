@@ -225,6 +225,9 @@ public final class FileTree {
         boolean folderAction = action.equals("list") || action.equals("search");
         String given = clean(a.has("path") ? a.string("path") : "", folderAction);
         String path = folderAction ? given : grantPath(given, action, a, who);
+        // Only the catalog pages a list; a list elsewhere is whole, so an offset there would be ignored silently.
+        boolean inCatalog = path.startsWith(CATALOG) || path.equals("catalog");
+        if (action.equals("list") && a.has("offset") && !inCatalog) throw RpcException.badRequest("offset: only lists and searches under catalog/ page (next_offset)");
         try {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
@@ -232,8 +235,6 @@ public final class FileTree {
                 return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
-            // Only the catalog pages a list; a list elsewhere is whole, so an offset there would be ignored silently.
-            if (action.equals("list") && a.has("offset")) throw RpcException.badRequest("offset: only lists and searches under catalog/ page (next_offset)");
             if (!folderAction) named(path);
             return switch (action) {
                 case "read" -> manualOr(path, m -> m != null ? manualRead(m) : read(path, who));

@@ -413,10 +413,11 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 String why = ua.zentix.almighty.documents.Settings.error(text,
                         ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
                 if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
-                store.write(ua.zentix.almighty.documents.Settings.FILE, text);
                 List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
-                JsonObject out = done(SETTINGS, "write", changed.isEmpty() ? "nothing changed: every value was already so"
-                        : "applied (the loader reads it again within seconds; the machine's own keys kept as they were)");
+                List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
+                if (!changed.isEmpty()) store.write(ua.zentix.almighty.documents.Settings.FILE, text);
+                JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed" : "applied (the loader reads it again within seconds)")
+                        + (kept.isEmpty() ? "" : "; the machine's own keys change only by hand, kept as they were: " + String.join(", ", kept)));
                 JsonArray list = new JsonArray();
                 changed.forEach(list::add);
                 out.add("changed", list);

@@ -92,7 +92,13 @@ public final class ScriptCalls {
         offServerThread("gm.call");
         if (name == null || name.equals("script")) throw new CallError(SCRIPT_REFUSED);
         job.ready();
-        JsonElement p = Json.from(params == null ? Map.of() : params);
+        JsonElement p;
+        try {
+            // Whole, never clipped: the bounds of Json.from are for what the GM reads, not for what a call is given.
+            p = Json.exact(params == null ? Map.of() : params);
+        } catch (IllegalArgumentException e) {
+            throw new CallError(name, RpcException.badRequest(name + ": arguments " + e.getMessage()));
+        }
         if (!p.isJsonObject()) throw new CallError(name + ": arguments are a map");
         String method = name;
         JsonObject args = p.getAsJsonObject();
@@ -228,7 +234,12 @@ public final class ScriptCalls {
                 try {
                     Object v = Scripts.within(syncMs, () -> block.getMaximumNumberOfParameters() >= 2
                             ? block.call(gm.server(), api) : block.call(gm.server()));
-                    return Json.toJava(Json.from(v));
+                    // Back to the script whole, as a call's result comes back; on the server thread, so within a size.
+                    try {
+                        return Json.toJava(Json.exact(v, Json.ON_MAIN_SIZE));
+                    } catch (IllegalArgumentException e) {
+                        throw RpcException.badRequest("gm.sync: its value is " + e.getMessage());
+                    }
                 } finally {
                     job.synced(System.nanoTime() - start);
                 }

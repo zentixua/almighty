@@ -273,6 +273,29 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * Game 08.12: what a script gives a call arrives whole. A 20 000-character text written with {@code gm.call('file')}
+     * reads back unchanged (the bounds of a script's answer are for what the GM reads, never for what a call is given:
+     * a settings text, two source files and a 1 001-op build were cut there; lists and maps: {@code JsonTest}).
+     */
+    @GameTest(template = "floor", batch = "gm_script_exact", timeoutTicks = 4000)
+    public static void aScriptsCallArgumentsArriveWhole(GameTestHelper h) {
+        var main = script(h, """
+                def text = (0..<2000).collect { String.format('%09d', it) }.join('\\n') + '\\n'
+                gm.call('file', [action: 'write', path: 'games/gt-exact/long.txt', text: text, base: 'new'])
+                def back = gm.call('file', [action: 'read', path: 'games/gt-exact/long.txt']).text
+                [sent: text.length(), read: back.length(), same: back == text]
+                """, null, null);
+        h.succeedWhen(() -> {
+            pace(5);
+            JsonObject r = answer(main);
+            JsonObject v = r.getAsJsonObject("value");
+            check(r.get("ok").getAsBoolean(), "script: " + r);
+            check(v.get("sent").getAsInt() == 20_000 && v.get("read").getAsInt() == 20_000 && v.get("same").getAsBoolean(),
+                    "the text arrived whole: " + v);
+        });
+    }
+
+    /**
      * P2: the world never waits for a script. While one script spins on its own thread and another makes a hundred
      * world calls, the server keeps ticking, and the calls' time on the server thread stays within the tick budget
      * ({@code work.ms_per_tick}) in every tick ({@code tick_ms_max}: past the budget run only the call running when it ran out and the one call

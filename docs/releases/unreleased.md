@@ -39,6 +39,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
+- A script's calls (`gm.call`) and bot programs got texts over 4000 characters and lists over 1000 items cut short and
+  acted on the cut: a settings change was lost, files were saved truncated, a large build was refused. What a script
+  gives a call now arrives whole.
+
 - The docs said the GM host needs Node.js 20; it needs 22.12 or newer.
 - The README and the FAQ said Almighty adds no packets; it has one optional channel, `almighty:ui`, for the voice
   client part.

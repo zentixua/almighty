@@ -799,7 +799,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # do unasked (derived from the preset unless set, never above the ceiling).
                 [agents.gm]
                 ceiling = "owner"
-                # profile = "compact"   # MCP tools for this agent: full (14) or compact (6, small local models)
+                # profile = "compact"   # MCP tools for this agent: full (15) or compact (5, small local models)
                 # images = false        # views as text only; a connection URL's ?profile= and ?images= still override
                 # allow_from = ["203.0.113.7", "10.0.0.0/8"]   # the token works only from these addresses
 

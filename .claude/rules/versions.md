@@ -37,8 +37,9 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
   `connection.handleAcceptPlayerLoad`. Player data is loaded in the configuration
   phase, which bots skip: `Bots.place` loads it itself (`Platform.playerLoaded` fires the loader's event). Ticket
   types are registry entries: ours (`Areas.TICKET`, loading only, not saved, no timeout) is registered by the
-  loader. Boats are per-wood entities (`driven_by_rider` lists ids as optional entries). Unit tests of 26.x nodes run
-  under moddev's `unitTest` (game classes need FML at class init).
+  loader. Boats are per-wood entities (`driven_by_rider` lists ids as optional entries). Unit tests of 26.x NeoForge
+  nodes run under moddev's `unitTest` (game classes need FML at class init); Fabric nodes run them under Loom's
+  `test`, bootstrapping the game first through `fabric/GameBootstrap`.
 - 26.3: a teleport confirmation carries the client's position and the server applies it as a movement packet,
   checked against the position at the listener's last tick start; a bot's listener never ticks, so the bot resets
   it before confirming (`Bot.acceptTeleport`; otherwise "moved too quickly", a teleport back and a new

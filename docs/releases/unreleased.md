@@ -7,4 +7,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
-- The comment on `profile` in a new `policy.toml` gives the right tool counts: full has 15 tools, compact 5.
+- The comment on [`profile`](../reference/policy.md#agentsname) in a new `policy.toml` gives the right tool counts: full has 15 tools, compact 5.

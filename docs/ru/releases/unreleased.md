@@ -7,4 +7,4 @@
 
 ## Исправлено
 
-- Комментарий к `profile` в новом `policy.toml` называет верное число инструментов: в full их 15, в compact 5.
+- Комментарий к [`profile`](../reference/policy.md#agentsname) в новом `policy.toml` называет верное число инструментов: в full их 15, в compact 5.

@@ -30,8 +30,9 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 - **Mechanism, not policy** (VISION principle 1). Widen a general mechanism (a row in the rights table, a kind in the
   effect tables, a lever an agent already has) instead of adding a narrow special case for one scenario or mode.
 - **Quality over speed:** build, unit tests, GameTest and a diff review before delivery. Merge your own ready PR after
-  green CI and one review round by a model that did not write the code (only serious errors block).
-- **Public steps need Artem's own word:** GitHub releases, Modrinth, CurseForge, anything public.
+  green CI and one review round by a fresh agent that did not write the code (only serious errors block).
+- **Public steps need Artem's own word:** GitHub releases, Modrinth, CurseForge, and anything posted outside this
+  repository (videos, posts, public replies). Branches, PRs and merging our own PRs here are ours.
 - `Locale.ROOT` for numbers in game text and commands (Artem's locale is Russian; `%.1f` would give a comma).
 - End each commit message with your own agent's `Co-Authored-By:` line.
 
@@ -71,7 +72,7 @@ Task → branch → code → build and tests → PR → CI → one review round 
 - **Test invariants.** Anything expressible as a check (no synchronous chunk loads, no bot ticks without ready
   chunks, rules disabled on budget overrun) needs a unit test or GameTest, and every test supports a promise
   in a comment, tool description or README; what cannot be tested says so beside it.
-- **One review round** by a model that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
+- **One review round** by a fresh agent that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
   body. Only serious errors block (wrong behavior, crashes, a blown tick budget); the author fixes the rest.
 - **Docs and changelog in the same PR.** A change that alters what an owner, a player or an agent sees (a command, a
   setting, a default, a message, a right, a requirement, a limit) updates the page that explains it and its reference

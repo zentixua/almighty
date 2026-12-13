@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: The required review round for an Almighty PR, by a model that did not write the code. Use after the code is pushed and before merging; give it the branch or diff, not the author's reasoning.
+description: The required review round for an Almighty PR, by a fresh agent (its own context) that did not write the code. Use after the code is pushed and before merging; give it the branch or diff, not the author's reasoning.
 tools: Read, Grep, Glob, Bash
 ---
 

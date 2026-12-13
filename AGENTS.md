@@ -21,7 +21,7 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 ## Artem's rules
 
 - **Artem** (GitHub zentixua, in game ZentixUA) is the author. Chat with him in Russian, briefly and to the point.
-- **Languages (26.10).** Everything in the repository is English: code, comments, logs, rules, docs, tools, CI,
+- **Languages.** Everything in the repository is English: code, comments, logs, rules, docs, tools, CI,
   commits, PRs; also text for owners and agents (README, settings, bridge errors, tool descriptions). English plus
   Russian only for what players need: the public docs (README, `docs/` and its Russian twin
   `docs/ru/`, release notes, store pages) and the mod's interface (`en_us`/`ru_ru`). No mixing inside one file.

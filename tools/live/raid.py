@@ -61,7 +61,7 @@ def play(run, script, t0, end):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
-    ap.add_argument("--model", default="opus")
+    ap.add_argument("--model", help="the host's ANTHROPIC_MODEL (default: Claude Code's)")
     ap.add_argument("--effort")
     a = ap.parse_args()
     run = Run(a, PLAYERS)

@@ -325,7 +325,7 @@ def main():
     g.add_argument("--tag", help="the run's name in the gate file (default: the run directory's name)")
     for x in (k, s, l, r, g):
         x.add_argument("--run", required=True)
-        x.add_argument("--model", default="opus", help="the host's default_model: opus, sonnet, haiku or a full id")
+        x.add_argument("--model", help="the host's ANTHROPIC_MODEL: an alias or a full id (default: Claude Code's)")
         x.add_argument("--effort")
     a = ap.parse_args()
     {"smoke": cmd_smoke, "session": cmd_session, "load": cmd_load, "restart": cmd_restart, "gate": cmd_gate}[a.cmd](a)

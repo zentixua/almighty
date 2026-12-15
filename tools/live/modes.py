@@ -346,7 +346,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", required=True, choices=list(MODES))
     ap.add_argument("--run", required=True)
-    ap.add_argument("--model", default="opus")
+    ap.add_argument("--model", help="the host's ANTHROPIC_MODEL (default: Claude Code's)")
     ap.add_argument("--effort")
     a = ap.parse_args()
     M = MODES[a.mode]

@@ -22,9 +22,10 @@ max_live = 8
 # and people see that the game master has used its budget. A restart does not reset it.
 budget_usd_per_hour = 0
 
-# Models for minds whose model the mod leaves empty, and effort (measured: low keeps a conversation answering within
-# seconds; heavy work goes to background subagents).
-default_model = "opus"
+# Effort for minds whose effort the mod leaves empty (measured: low keeps a conversation answering within seconds;
+# heavy work goes to background subagents). There is no model setting: a mind the mod names no model for runs on
+# Claude Code's default model. To pin models, set Claude Code's own ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_OPUS_MODEL,
+# ANTHROPIC_DEFAULT_SONNET_MODEL, ANTHROPIC_DEFAULT_HAIKU_MODEL in the host's environment (README.md, "Models").
 effort = "low"
 
 # Time zone of the clock in each message's envelope (IANA name); empty = this machine's.
@@ -54,12 +55,6 @@ stub_claude = 0
 # "none": your own machine, your choice: minds holding `engine` get the full toolset WITHOUT a box (host access as
 # this user); the rest keep the bridge only.
 isolation = "box"
-
-# The mod names models by family; these are the ids Claude Code starts with.
-[models]
-opus = "claude-opus-5-5"
-sonnet = "claude-sonnet-5-5"
-haiku = "claude-haiku-5-5"
 
 # What one box may use. Who gets a box (`workspace`) and the web (`web`) are rows in the mod's rights table.
 [workspace]

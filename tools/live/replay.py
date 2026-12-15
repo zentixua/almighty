@@ -124,7 +124,7 @@ def world_setup(rpc):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", required=True)
-    ap.add_argument("--model", default="opus")
+    ap.add_argument("--model", help="the host's ANTHROPIC_MODEL (default: Claude Code's)")
     ap.add_argument("--effort")
     ap.add_argument("--stop-live", action="store_true",
                     help="variant: the +13:00 chat stop is replaced by /gm stop, so the stop meets the running war")

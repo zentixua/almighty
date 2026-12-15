@@ -34,13 +34,18 @@ export function prepareDirs(stateDir: string, mind: string): MindDirs {
   return d;
 }
 
-/** The environment a boxed Claude Code gets: nothing of the host's but locale, time zone and a search path; the
+/** The environment a boxed Claude Code gets: nothing of the host's but locale, time zone, the model pins and a search path; the
  * relay's key in place of every credential (the relay checks it and replaces it); its own config, home and temp
  * folders. */
+/** Claude Code's standard model settings an owner pins models with (its model configuration docs): they name models,
+ * never a credential, so a boxed Claude Code gets them from the host's environment as an unboxed one does. */
+export const MODEL_ENV = /^(ANTHROPIC_MODEL|ANTHROPIC_DEFAULT_[A-Z0-9]+_MODEL|CLAUDE_CODE_SUBAGENT_MODEL)$/;
+
 export function boxEnv(d: MindDirs, relayPort: number, key: string, sdkEnv: Record<string, string | undefined>): Record<string, string> {
   const relay = `http://127.0.0.1:${relayPort}`;
   const env: Record<string, string> = {};
   for (const k of ['LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM']) if (process.env[k]) env[k] = process.env[k]!;
+  for (const [k, v] of Object.entries(process.env)) if (v && MODEL_ENV.test(k)) env[k] = v;
   // What the SDK itself sets for the process it starts (entrypoint, client app, the scheduled-run flag, …), minus
   // anything that names a credential or a path outside the box.
   for (const [k, v] of Object.entries(sdkEnv)) {

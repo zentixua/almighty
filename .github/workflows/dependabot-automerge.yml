@@ -1,0 +1,25 @@
+# Patch bumps of @anthropic-ai/* from Dependabot (.github/dependabot.yml) merge by themselves once the required checks
+# pass: GitHub's documented pattern (dependabot/fetch-metadata, then auto-merge). Every other update, and every PR from
+# anyone else, goes through the review round (AGENTS.md, "How we work").
+name: dependabot-automerge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'zentixua/almighty'
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@v2
+      - name: Auto-merge a patch bump of @anthropic-ai/*
+        if: steps.meta.outputs.update-type == 'version-update:semver-patch' && steps.meta.outputs.dependency-group == 'anthropic'
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge --auto --squash "$PR_URL"

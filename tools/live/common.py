@@ -209,15 +209,18 @@ class Sampler(threading.Thread):
 class HostProc:
     """The real GM host (mcp/gm/host, built with `npm run build`) as a child process: `node dist/src/main.js` itself,
     so a SIGKILL hits the host and nothing between. Its settings file is written into the state directory: the server's
-    bridge and host-agent token, `default_model`, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host), the
-    local control socket (check 2's `/compact`) and, for the load gate, `stub_claude` (stub minds, no model). LIVE_GM_CPUS pins it (taskset), apart from the server."""
+    bridge and host-agent token, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host), the
+    local control socket (check 2's `/compact`) and, for the load gate, `stub_claude` (stub minds, no model). A `model`
+    reaches it as Claude Code's own ANTHROPIC_MODEL (minds the mod names no model for); none: Claude Code's default.
+    LIVE_GM_CPUS pins it (taskset), apart from the server."""
 
-    def __init__(self, state_dir, model="opus", effort=None, max_live=None, stub_ms=0):
+    def __init__(self, state_dir, model=None, effort=None, max_live=None, stub_ms=0):
         self.state_dir = state_dir
+        self.model = model
         self.p = None
         # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
         self.socket = os.path.join(tempfile.mkdtemp(prefix="alm-ctl-"), "control.sock")
-        cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir, "default_model": model,
+        cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir,
                "control_socket": self.socket}
         if effort:
             cfg["effort"] = effort
@@ -242,7 +245,8 @@ class HostProc:
         if others:
             raise RuntimeError(f"another GM host is running (pids {others}): stop it first (server.py stop does not)")
         out = open(os.path.join(self.state_dir, "host.out"), "a")
-        self.p = subprocess.Popen(argv, cwd=HOST_DIR, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        env = dict(os.environ, ANTHROPIC_MODEL=self.model) if self.model else None
+        self.p = subprocess.Popen(argv, cwd=HOST_DIR, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it
         # (the handler stops it at once: atexit runs only after the players' threads end).
         atexit.register(self.stop)

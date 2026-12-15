@@ -27,8 +27,7 @@ node dist/src/main.js [--config host.toml] [--check]
 | `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | `8` | Сколько процессов Claude Code живы одновременно (0 — без ограничения); сверх этого самый долго молчащий разум выгружается. |
 | `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | `0` (нет) | Сколько долларов США все разумы вместе могут потратить за скользящий час. |
 | `plugin_dir` | `ALMIGHTY_HOST_PLUGIN_DIR` | `plugin/almighty` рядом с хостом | Плагин Almighty. |
-| `default_model`, `effort` | | `opus`, `low` | Для разума, которому сервер не назвал модель или усилие. |
-| `[models]` | | Opus, Sonnet, Haiku 5.5 | Семейство моделей (`opus`, `sonnet`, `haiku`) → id модели. |
+| `effort` | | `low` | Для разума, которому сервер не назвал усилие. Измерено на разговорах с моделью по умолчанию; измеряется заново, когда эта модель меняется. |
 | `time_zone` | | пояс машины | Часы в том, что читают разумы. |
 | `poll_wait_s` | | `25` | Сколько ждёт один опрос моста, в секундах. |
 | `model_limit_pause_s` | | `30` | Пауза после ограничения скорости у поставщика модели, если он не назвал время сброса, в секундах. С временем сброса хост ждёт до него, а игрокам говорят, сколько ждать. |
@@ -46,5 +45,15 @@ node dist/src/main.js [--config host.toml] [--check]
 Это не настройки: их хост берёт из своего окружения: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude login`
 пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
+
+## Модели
+
+У хоста нет настройки модели. Разум, которому сервер не назвал модель, работает на модели Claude Code по умолчанию;
+модель, которую назвал сервер (псевдоним вроде `opus` или полный id), уходит в Claude Code как есть, а об имени, которое
+Claude Code отклонил, ведущий узнаёт из ограничения в потоке `system`. Чтобы закрепить модели, задайте собственные
+переменные Claude Code в окружении хоста, они действуют и в коробках: `ANTHROPIC_MODEL` (модель по умолчанию),
+`ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (что значит каждый
+псевдоним) и `CLAUDE_CODE_SUBAGENT_MODEL` ([настройка моделей Claude Code](https://code.claude.com/docs/en/model-config),
+на английском).
 
 Смотрите также: [Установка хоста ведущего](../install/gm-host.md) · [Режим ведущего](../features/game-master.md)

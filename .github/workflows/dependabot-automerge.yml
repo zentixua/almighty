@@ -1,4 +1,4 @@
-# Patch bumps of @anthropic-ai/* from Dependabot (.github/dependabot.yml) merge by themselves once the required checks
+# Patch bumps of @anthropic-ai/claude-agent-sdk from Dependabot (.github/dependabot.yml) merge by themselves once the required checks
 # pass: GitHub's documented pattern (dependabot/fetch-metadata, then auto-merge). Every other update, and every PR from
 # anyone else, goes through the review round (AGENTS.md, "How we work").
 name: dependabot-automerge
@@ -17,8 +17,13 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@v2
-      - name: Auto-merge a patch bump of @anthropic-ai/*
-        if: steps.meta.outputs.update-type == 'version-update:semver-patch' && steps.meta.outputs.dependency-group == 'anthropic'
+      - name: Auto-merge a patch bump of the Agent SDK
+        # Only the Agent SDK (0.3.x patch = a Claude Code 2.1.x release): sandbox-runtime is 0.0.x, where any bump may
+        # break the boxes, so it goes through the review round.
+        if: >-
+          steps.meta.outputs.update-type == 'version-update:semver-patch' &&
+          steps.meta.outputs.dependency-group == 'anthropic' &&
+          steps.meta.outputs.dependency-names == '@anthropic-ai/claude-agent-sdk'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

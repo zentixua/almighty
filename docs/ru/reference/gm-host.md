@@ -55,5 +55,7 @@ Claude Code отклонил, ведущий узнаёт из ограниче�
 `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (что значит каждый
 псевдоним) и `CLAUDE_CODE_SUBAGENT_MODEL` ([настройка моделей Claude Code](https://code.claude.com/docs/en/model-config),
 на английском).
+Модель Claude Code по умолчанию зависит от учётной записи, с которой он входит, а разумы в коробках ходят к модели
+через ретранслятор хоста, поэтому задайте `ANTHROPIC_MODEL`, если все разумы должны работать на одной модели.
 
 Смотрите также: [Установка хоста ведущего](../install/gm-host.md) · [Режим ведущего](../features/game-master.md)

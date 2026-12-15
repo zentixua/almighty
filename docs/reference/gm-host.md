@@ -54,5 +54,7 @@ reported to the game master as a limit on the `system` stream. To pin models, se
 environment, boxed minds included: `ANTHROPIC_MODEL` (the default model), `ANTHROPIC_DEFAULT_OPUS_MODEL`,
 `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (what each alias means) and
 `CLAUDE_CODE_SUBAGENT_MODEL` ([Claude Code model configuration](https://code.claude.com/docs/en/model-config)).
+Claude Code's default depends on the account it signs in with, and boxed minds reach the model through the host's
+relay, so set `ANTHROPIC_MODEL` if every mind must run on the same model.
 
 See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

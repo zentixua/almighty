@@ -107,7 +107,8 @@ Almighty release.
    `journalctl -u almighty-gm-host-update`.
 
 Without systemd, run `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the host folder once a day (cron) and
-restart the host when it reports changed packages.
+restart the host when it reports changed packages. The timer is for the release archive; in a git checkout, run
+`git checkout -- package-lock.json` before moving to the next tag, then `npm ci && npm run build`.
 
 ## Check that it works
 

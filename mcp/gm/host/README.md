@@ -229,7 +229,7 @@ day: `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the host folder, 
 unit, not the host, writes the folder, so the host stays read-only. An SDK 0.4, which may change its API, comes with an
 Almighty release. Installing it: [Install the GM
 host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#keep-claude-code-current). In this
-repository Dependabot proposes the same bumps daily, and patch bumps merge on green CI.
+repository Dependabot proposes the same bumps daily, and the SDK's patch bumps merge on green CI.
 
 ## State
 

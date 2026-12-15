@@ -110,7 +110,8 @@ TLS.
    `journalctl -u almighty-gm-host-update`.
 
 Без systemd раз в день (cron) выполняйте в папке хоста `npm update --omit=dev @anthropic-ai/claude-agent-sdk` и
-перезапускайте хост, когда он сообщает об изменённых пакетах.
+перезапускайте хост, когда он сообщает об изменённых пакетах. Таймер рассчитан на архив выпуска; в клоне git перед
+переходом на следующий тег выполните `git checkout -- package-lock.json`, затем `npm ci && npm run build`.
 
 ## Проверьте, что всё работает
 

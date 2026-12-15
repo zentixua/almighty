@@ -7,7 +7,7 @@ export interface MindInfo {
   /** The mind's own bearer token for `/mcp` (C1). Never logged. */
   token: string;
   brief: string;
-  /** `opus`, `sonnet`, `haiku` or a full model id. Empty: the host's default. */
+  /** Any Claude Code model alias or id, passed to Claude Code as it is. Empty: Claude Code's default (no option). */
   model?: string;
   effort?: string;
   drop?: string[];

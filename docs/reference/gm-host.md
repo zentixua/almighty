@@ -27,8 +27,7 @@ the credential, names anything missing with its fix, and exits without a model c
 | `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | `8` | Live Claude Code processes at once (0: no cap); past it the idlest mind is parked. |
 | `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | `0` (none) | US dollars every mind together may spend over a sliding hour. |
 | `plugin_dir` | `ALMIGHTY_HOST_PLUGIN_DIR` | `plugin/almighty` beside the host | The Almighty plugin. |
-| `default_model`, `effort` | | `opus`, `low` | For a mind the server names no model or effort for. |
-| `[models]` | | Opus, Sonnet, Haiku 5.5 | Model family (`opus`, `sonnet`, `haiku`) → model id. |
+| `effort` | | `low` | For a mind the server names no effort for. Measured on conversations with the default model; re-measured when that model changes. |
 | `time_zone` | | the machine's | The clock in what minds read. |
 | `poll_wait_s` | | `25` | How long one poll of the bridge waits, in seconds. |
 | `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. With a reset time the host waits until then and players are told how long. |
@@ -46,5 +45,16 @@ the credential, names anything missing with its fix, and exits without a model c
 Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, a cloud provider's variables such as `CLAUDE_CODE_USE_BEDROCK=1`, or the user's
 `claude login` ([Credentials](../install/gm-host.md#credentials)).
+
+## Models
+
+The host has no model setting. A mind the server names no model for runs on Claude Code's default model; a model the
+server names (an alias such as `opus`, or a full id) goes to Claude Code as it is, and a name Claude Code refuses is
+reported to the game master as a limit on the `system` stream. To pin models, set Claude Code's own variables in the host's
+environment, boxed minds included: `ANTHROPIC_MODEL` (the default model), `ANTHROPIC_DEFAULT_OPUS_MODEL`,
+`ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (what each alias means) and
+`CLAUDE_CODE_SUBAGENT_MODEL` ([Claude Code model configuration](https://code.claude.com/docs/en/model-config)).
+Claude Code's default depends on the account it signs in with, and boxed minds reach the model through the host's
+relay, so set `ANTHROPIC_MODEL` if every mind must run on the same model.
 
 See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

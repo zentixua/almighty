@@ -451,7 +451,11 @@ class MindsTest {
         assertEquals(1, kind(poll(m, null), "line").size(), "the default: at once");
     }
 
-    /** The mind tool offers exactly the models and efforts the mod accepts (tools.json and Minds agree). */
+    /**
+     * The mind tool offers exactly the efforts the mod accepts (tools.json and Minds agree); a model is any name Claude
+     * Code may know (an alias or a full id, passed through as it is: Claude Code refuses an unknown one), so the tool
+     * lists none.
+     */
     @Test
     void toolOffersWhatTheModAccepts() throws Exception {
         JsonObject props = null;
@@ -464,7 +468,13 @@ class MindsTest {
                 }
             }
         }
-        assertEquals(Minds.MODELS, set(props.getAsJsonObject("model").getAsJsonArray("enum")));
+        assertNull(props.getAsJsonObject("model").get("enum"), "no fixed list of models");
+        for (String ok : List.of("opus", "sonnet", "haiku", "claude-opus-5-5", "claude-sonnet-5-5[1m]", "us.anthropic.claude-haiku-5-5-v1:0")) {
+            assertTrue(Minds.MODEL.matcher(ok).matches(), ok);
+        }
+        for (String bad : List.of("", " opus", "opus sonnet", "-x", "a\nb", "x".repeat(129))) {
+            assertFalse(Minds.MODEL.matcher(bad).matches(), bad);
+        }
         assertEquals(Minds.EFFORTS, set(props.getAsJsonObject("effort").getAsJsonArray("enum")));
     }
 

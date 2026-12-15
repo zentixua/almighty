@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { authMode, ConfigError, loadConfig, modelId } from '../src/config.js';
+import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js';
 import { clock, deliveryText, noteMessage, onlyChanges } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
 
@@ -15,18 +15,23 @@ const tmp = (name: string, text: string) => {
 };
 
 test('host.toml is read, the environment wins, an unknown key is an error', () => {
-  const f = tmp('host.toml', 'url = "http://mc:25650/"\nmax_live = 3\n[models]\nopus = "claude-opus-6"\n');
+  const f = tmp('host.toml', 'url = "http://mc:25650/"\nmax_live = 3\n');
   const cfg = loadConfig(f, { ALMIGHTY_HOST_MAX_LIVE: '5' });
   assert.equal(cfg.url, 'http://mc:25650');
   assert.equal(cfg.max_live, 5);
-  assert.equal(modelId(cfg, 'opus'), 'claude-opus-6');
-  assert.equal(modelId(cfg, 'haiku'), 'claude-haiku-5-5');
-  assert.equal(modelId(cfg, ''), 'claude-opus-6', 'empty: the default family');
-  assert.equal(modelId(cfg, 'claude-sonnet-4-5'), 'claude-sonnet-4-5', 'a full id as it is');
+  assert.throws(() => loadConfig(tmp('host.toml', 'default_model = "opus"\n'), {}), ConfigError, 'the default model is Claude Code\'s');
+  assert.throws(() => loadConfig(tmp('host.toml', '[models]\nopus = "x"\n'), {}), ConfigError);
   assert.throws(() => loadConfig(tmp('host.toml', 'max_lives = 3\n'), {}), ConfigError);
   assert.throws(() => loadConfig(tmp('host.toml', 'max_live = "many"\n'), {}), ConfigError);
   assert.throws(() => loadConfig(tmp('host.toml', 'time_zone = "Mars/Base"\n'), {}), ConfigError);
   assert.equal(loadConfig(tmp('host.json', '{"budget_usd_per_hour": 2}'), {}).budget_usd_per_hour, 2);
+});
+
+test('a model passes to Claude Code as the mod names it; none: no option, so Claude Code\'s default', () => {
+  assert.deepEqual(modelOption('opus'), { model: 'opus' });
+  assert.deepEqual(modelOption('claude-sonnet-5-5[1m]'), { model: 'claude-sonnet-5-5[1m]' });
+  assert.deepEqual(modelOption(''), {});
+  assert.ok(!('model' in modelOption(undefined)), 'no model key at all');
 });
 
 test('the shipped example file is valid', () => {

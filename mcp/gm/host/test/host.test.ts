@@ -131,7 +131,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   delete process.env.ALMIGHTY_TOKEN;
   delete process.env.CLAUDE_CODE_EFFORT_LEVEL;
   const o = claude.last('judge').options;
-  assert.equal(o.model, 'claude-sonnet-5-5');
+  assert.equal(o.model, 'sonnet', 'the mod\'s name as it is: Claude Code resolves it');
   assert.equal(o.effort, 'medium');
   const append = (o.systemPrompt as { append: string }).append;
   assert.ok(append.startsWith('BASE INSTRUCTION\n\nYou are judge.\n\nYour tools: Almighty\'s bridge'), append);
@@ -152,6 +152,27 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
+  await stopAll();
+});
+
+test('a mind with no model gets no model option: Claude Code\'s default applies', async () => {
+  const { bridge, claude, stopAll } = await setup({ minds: [info('alex', { model: undefined })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  assert.ok(!('model' in claude.last('alex').options), 'no model key at all');
+  await stopAll();
+});
+
+test('a model Claude Code refuses is told to the mod at once (not at the third failure), with what to change', async () => {
+  const { bridge, claude, stopAll } = await setup({ minds: [info('alex', { model: 'opus-9' })] });
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  claude.last('alex').modelNotFound();
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'failed' && l.mind === 'alex'), 'refusal told', 2000);
+  const told = bridge.of('host.limit').find(l => l.reason === 'failed')!;
+  assert.match(String(told.detail), /refused the model "opus-9"/);
+  assert.deepEqual(bridge.of('host.ack'), [], 'nobody was answered');
   await stopAll();
 });
 

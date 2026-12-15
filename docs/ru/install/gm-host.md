@@ -96,6 +96,23 @@ TLS.
    `CLAUDE_CODE_OAUTH_TOKEN=…`), права 600. У юнита нет своего `claude login`.
 3. `systemctl daemon-reload && systemctl enable --now almighty-gm-host`; его лог: `journalctl -u almighty-gm-host`.
 
+## Держите Claude Code свежим
+
+Разумы работают на Claude Code из пакета Agent SDK хоста, и хост принимает любой его выпуск `0.3`.
+`almighty-gm-host-update.timer` обновляет его раз в день и перезапускает хост, только когда поставилось что-то новое;
+каждый разум продолжает с того же места, а на реплики, отправленные в это время, ответят после перезапуска. SDK `0.4`
+приходит с выпуском Almighty.
+
+1. Скопируйте `mcp/gm/host/almighty-gm-host-update.service` и `almighty-gm-host-update.timer` в `/etc/systemd/system/`
+   и проверьте папку хоста в `WorkingDirectory` и `ReadWritePaths`. Юнит обновления пишет в папку хоста; юнит самого
+   хоста остаётся только для чтения.
+2. `systemctl daemon-reload && systemctl enable --now almighty-gm-host-update.timer`; его последний запуск:
+   `journalctl -u almighty-gm-host-update`.
+
+Без systemd раз в день (cron) выполняйте в папке хоста `npm update --omit=dev @anthropic-ai/claude-agent-sdk` и
+перезапускайте хост, когда он сообщает об изменённых пакетах. Таймер рассчитан на архив выпуска; в клоне git перед
+переходом на следующий тег выполните `git checkout -- package-lock.json`, затем `npm ci && npm run build`.
+
 ## Проверьте, что всё работает
 
 `/almighty minds` в консоли сервера пишет `host connected`. Первая реплика игрока через `/gm` открывает его

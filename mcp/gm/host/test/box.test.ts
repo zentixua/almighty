@@ -65,6 +65,19 @@ test('a box\'s environment holds no host secret: the relay\'s key, the relay, it
   assert.ok(!Object.values(env).includes('host-secret') && !Object.values(env).includes('real-key'));
 });
 
+test('a box gets the owner\'s model pins (Claude Code\'s own settings), nothing else of the host\'s', () => {
+  const set = { ANTHROPIC_MODEL: 'opus', ANTHROPIC_DEFAULT_OPUS_MODEL: 'claude-opus-5-5', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-5-5',
+    CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', ANTHROPIC_MODEL_KEY: 'not-a-pin' };
+  Object.assign(process.env, set);
+  const env = boxEnv(mindDirs('/state', 'alex'), 4100, 'box-key', {});
+  for (const k of Object.keys(set)) delete process.env[k];
+  assert.equal(env.ANTHROPIC_MODEL, 'opus');
+  assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'claude-opus-5-5');
+  assert.equal(env.ANTHROPIC_DEFAULT_HAIKU_MODEL, 'claude-haiku-5-5');
+  assert.equal(env.CLAUDE_CODE_SUBAGENT_MODEL, 'sonnet');
+  assert.equal(env.ANTHROPIC_MODEL_KEY, undefined);
+});
+
 test('a box reads only what it is given: / is closed, the program roots re-opened (VISION, Limits); the probe looks into a closed folder', () => {
   const cfg = defaults();
   assert.ok(boxDenyRead(cfg, []).includes(CLOSED_ROOT), '/ is denied: the runtime expands it into the root\'s children at each start');

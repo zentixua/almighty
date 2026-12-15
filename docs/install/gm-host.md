@@ -93,6 +93,23 @@ first for the out-of-memory killer, cores apart from the server.
    `CLAUDE_CODE_OAUTH_TOKEN=…`), mode 600. The unit has no `claude login` of its own.
 3. `systemctl daemon-reload && systemctl enable --now almighty-gm-host`; its log: `journalctl -u almighty-gm-host`.
 
+## Keep Claude Code current
+
+The minds run the Claude Code that comes inside the host's Agent SDK package, and the host accepts any `0.3` release of
+it. `almighty-gm-host-update.timer` updates it once a day and restarts the host only when something new was installed;
+every mind resumes where it was, and lines sent meanwhile are answered after the restart. An SDK `0.4` comes with an
+Almighty release.
+
+1. Copy `mcp/gm/host/almighty-gm-host-update.service` and `almighty-gm-host-update.timer` to `/etc/systemd/system/`
+   and check the host folder in `WorkingDirectory` and `ReadWritePaths`. The update unit writes the host folder; the
+   host's own unit stays read-only.
+2. `systemctl daemon-reload && systemctl enable --now almighty-gm-host-update.timer`; its last run:
+   `journalctl -u almighty-gm-host-update`.
+
+Without systemd, run `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the host folder once a day (cron) and
+restart the host when it reports changed packages. The timer is for the release archive; in a git checkout, run
+`git checkout -- package-lock.json` before moving to the next tag, then `npm ci && npm run build`.
+
 ## Check that it works
 
 `/almighty minds` in the server console says `host connected`. A player's first `/gm` line opens their companion mind,

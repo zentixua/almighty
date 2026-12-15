@@ -68,8 +68,8 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 | 6 raid | `raid.py --run D` | `live-raid-skill.md` | A raid saved as a skill by one session (S1, then `mind.close`), found and run with new parameters by a fresh one |
 | 6 modes | `modes.py --mode war\|build\|rp --run D` | `live-mode-war-bunker.md`, `live-mode-build-battle.md`, `live-mode-rp-election.md` | Composed games with up to ten bot players; facts per rubric item for the judge |
 
-Each takes `--model opus|sonnet|haiku` (the host's `default_model` for every mind the mod leaves without one; Opus
-by default) and `--effort`. Each check runs twice (CRITERIA); every gating line must hold in both. The rubrics are
+Each takes `--model` (an alias such as `sonnet` or a full id, given to the host as Claude Code's `ANTHROPIC_MODEL` for
+every mind the mod leaves without one; Claude Code's default model when left out) and `--effort`. Each check runs twice (CRITERIA); every gating line must hold in both. The rubrics are
 the measurement's (`measure/rubrics/live-*.md` of the GM-session plan), with the turn scripts copied verbatim into
 `scripts.py`, `raid.py` and `modes.py`.
 

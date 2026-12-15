@@ -27,7 +27,7 @@ dest=$stage/$name
 mkdir -p "$dest/mcp/gm/host/dist" "$dest/plugin"
 cp -R "$host/dist/src" "$dest/mcp/gm/host/dist/src"
 cp "$host/package.json" "$host/package-lock.json" "$host/host.example.toml" "$host/almighty-gm-host.service" \
-  "$dest/mcp/gm/host/"
+  "$host/almighty-gm-host-update.service" "$host/almighty-gm-host-update.timer" "$dest/mcp/gm/host/"
 sed "s#https://github.com/zentixua/almighty/blob/main/docs/#https://github.com/zentixua/almighty/blob/v$version/docs/#g" \
   "$host/README.md" > "$dest/mcp/gm/host/README.md"
 git -C "$root" archive HEAD plugin/almighty ':(exclude)plugin/almighty/evals' | tar -x -C "$dest"
@@ -40,7 +40,8 @@ tar -czf "$archive" -C "$stage" --owner=0 --group=0 --sort=name "$name"
 # What an owner needs is there, and nothing that should not be (installed packages, tests, sources).
 list=$(tar -tzf "$archive")
 for f in mcp/gm/host/dist/src/main.js mcp/gm/host/dist/src/box-run.js mcp/gm/host/package-lock.json \
-  mcp/gm/host/host.example.toml mcp/gm/host/almighty-gm-host.service plugin/almighty/.claude-plugin/plugin.json LICENSE; do
+  mcp/gm/host/host.example.toml mcp/gm/host/almighty-gm-host.service mcp/gm/host/almighty-gm-host-update.service \
+  mcp/gm/host/almighty-gm-host-update.timer plugin/almighty/.claude-plugin/plugin.json LICENSE; do
   grep -qx "$name/$f" <<<"$list" || { echo "pack_gm_host: $f is missing from $archive" >&2; exit 1; }
 done
 if grep -E "/(node_modules|test|evals|src/[^/]+\.ts)(/|$)" <<<"$list" | grep -v '^.*/dist/src/' >&2; then

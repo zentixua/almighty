@@ -139,6 +139,13 @@ export class StubQuery {
   /** The turn fails at the provider (rate limit, overload): a result with is_error, nobody answered. */
   apiError() { this.finish('success', true); }
 
+  /** Claude Code refused the model (`model_not_found`): its error message, then the failed turn. */
+  modelNotFound() {
+    this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: null, uuid: randomUUID(), error: 'model_not_found',
+      message: { role: 'assistant', content: [{ type: 'text', text: 'API Error: 404 model not found' }] } });
+    this.finish('success', true);
+  }
+
   /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
   emptyResume(opts: { consume?: boolean } = {}) {
     const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);

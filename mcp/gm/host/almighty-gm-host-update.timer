@@ -1,0 +1,12 @@
+# Starts almighty-gm-host-update.service once a day (README.md "Updates"); a day missed while the machine was off runs
+# at the next boot. systemctl enable --now almighty-gm-host-update.timer
+[Unit]
+Description=Daily update of the Almighty GM host's Claude Code
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

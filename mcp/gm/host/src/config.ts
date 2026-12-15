@@ -16,12 +16,8 @@ export interface Config {
   max_live: number;
   /** US dollars per sliding hour over every mind (0: none). Reached: no new turn starts, background tasks stop. */
   budget_usd_per_hour: number;
-  /** A mind whose model the mod leaves empty gets this one. */
-  default_model: string;
   /** A mind whose effort the mod leaves empty gets this one (measured: low for conversations). */
   effort: string;
-  /** The mod names models by family; these are the ids Claude Code is started with. */
-  models: Record<string, string>;
   /** The Almighty plugin (skills, the `worker` subagent), loaded by path. */
   plugin_dir: string;
   /** Time zone of the envelope clock (IANA name); empty: the host's own. */
@@ -70,9 +66,7 @@ export function defaults(): Config {
     state_dir: path.join(os.homedir(), '.local', 'state', 'almighty-gm-host'),
     max_live: 8,
     budget_usd_per_hour: 0,
-    default_model: 'opus',
     effort: 'low',
-    models: { opus: 'claude-opus-5-5', sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' },
     // dist/src/config.js → the repository's plugin/almighty
     plugin_dir: path.resolve(HERE, '..', '..', '..', '..', '..', 'plugin', 'almighty'),
     time_zone: '',
@@ -123,12 +117,6 @@ function apply(cfg: Config, src: Record<string, unknown>, where: string) {
     } else if (key === 'isolation') {
       if (v !== 'box' && v !== 'none') throw new ConfigError(`${where}: isolation must be "box" or "none"`);
       cfg.isolation = v;
-    } else if (key === 'models') {
-      if (typeof v !== 'object' || v === null || Array.isArray(v)) throw new ConfigError(`${where}: models must be a table`);
-      for (const [f, id] of Object.entries(v)) {
-        if (typeof id !== 'string' || !id) throw new ConfigError(`${where}: models.${f} must be a model id`);
-        cfg.models[f] = id;
-      }
     } else if (want === 'number') {
       const n = typeof v === 'string' ? Number(v) : v;
       if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) throw new ConfigError(`${where}: ${k} must be a number ≥ 0`);
@@ -174,10 +162,12 @@ export function readToken(cfg: Config, env: NodeJS.ProcessEnv = process.env): st
   return fs.readFileSync(cfg.token_file, 'utf8').trim();
 }
 
-/** The model id a mind is started with: the mod's family name mapped by `models`, a full id as it is. */
-export function modelId(cfg: Config, model: string | undefined): string {
-  const m = (model || cfg.default_model).trim();
-  return cfg.models[m] ?? m;
+/** The model option a mind is started with: the mod's name as it is (Claude Code resolves an alias and refuses an
+ * unknown name), or none, so Claude Code's own default applies (an owner pins it with Claude Code's
+ * `ANTHROPIC_MODEL` and `ANTHROPIC_DEFAULT_*_MODEL`). */
+export function modelOption(model: string | undefined): { model?: string } {
+  const m = model?.trim();
+  return m ? { model: m } : {};
 }
 
 /** Which credential Claude Code will use, as its own order decides (never the secret). */

@@ -1,0 +1,34 @@
+# Daily update of the GM host's Claude Code (README.md "Updates"), run by almighty-gm-host-update.timer. Copy both to
+# /etc/systemd/system/ beside almighty-gm-host.service, check WorkingDirectory and ReadWritePaths (the host folder), then:
+# systemctl daemon-reload && systemctl enable --now almighty-gm-host-update.timer
+#
+# npm moves @anthropic-ai/claude-agent-sdk, and the Claude Code bundled in it (SDK 0.3.N is Claude Code 2.1.N), to the
+# newest release package.json allows (^0.3; an SDK 0.4 may change its API and comes with an Almighty release). The host
+# restarts only when that changed what is installed (package-lock.json); it resumes every mind's session and the mod
+# redelivers what was not answered. This unit, not the host, writes the host folder: the host stays read-only.
+# Meant for the release tarball's folder (a git checkout would see package-lock.json changed and lose dev packages).
+# No automated test runs systemd; the ExecStart line was checked by hand on an unpacked release tarball (PR #708):
+# 0.3.337 -> newest 0.3 and a restart, then a second run with no change and no restart.
+[Unit]
+Description=Update the Almighty GM host's Claude Code
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/almighty/mcp/gm/host
+CacheDirectory=almighty-gm-host-update
+Environment=npm_config_cache=%C/almighty-gm-host-update
+ExecStart=/bin/sh -ec 'old=$$(sha256sum package-lock.json); npm update --omit=dev --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk; [ "$$(sha256sum package-lock.json)" = "$$old" ] || systemctl try-restart almighty-gm-host.service'
+
+# Writes only the host folder (node_modules, package-lock.json) and its npm cache.
+ProtectSystem=strict
+ReadWritePaths=/srv/almighty/mcp/gm/host
+InaccessiblePaths=-/srv/minecraft
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes

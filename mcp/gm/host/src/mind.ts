@@ -6,7 +6,7 @@ import type {
   Options, Query, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { mindDirs } from './box-spec.js';
-import { modelId, type Config } from './config.js';
+import { modelOption, type Config } from './config.js';
 import type { Msg } from './envelope.js';
 import type { MindInfo, Task } from './protocol.js';
 import type { Store } from './state.js';
@@ -57,6 +57,9 @@ export interface MindEvents {
   failedTurn(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
+  /** Claude Code refused the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
+   * Claude Code's own default. */
+  modelRefused(mind: Mind, model: string | undefined): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
   /** `busy` changed (a turn runs, a background task lives, or one just ended): the mod keeps whom the work acts for. */
@@ -281,7 +284,7 @@ export class Mind {
     }
     const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
-      model: modelId(this.cfg, this.info.model),
+      ...modelOption(this.info.model),
       effort: (this.info.effort || this.cfg.effort) as Options['effort'],
       cwd: d.work,
       resume,
@@ -304,7 +307,7 @@ export class Mind {
       // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
     }
     this.state = 'live';
-    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model, effort: options.effort,
+    this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model ?? null, effort: options.effort,
       boxed: shape.boxed, full: shape.full, web: shape.web });
     let q: Query;
     try {
@@ -413,6 +416,9 @@ export class Mind {
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
+        // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
+        // the same way, so the mod hears it at once; it clears when the mind's model is set again (a restart).
+        if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
         break;
       }
       default:

@@ -281,7 +281,11 @@ public final class MindMethods {
 
     private static String model(Args a) throws RpcException {
         String m = a.string("model", null);
-        if (m != null && !Minds.MODELS.contains(m)) throw RpcException.badRequest("model: opus, sonnet or haiku");
+        if (m == null) return null;
+        m = m.strip();
+        if (!Minds.MODEL.matcher(m).matches()) {
+            throw RpcException.badRequest("model: a Claude Code model alias (opus, sonnet, haiku) or a full model id, 1 to 128 characters");
+        }
         return m;
     }
 

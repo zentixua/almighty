@@ -119,9 +119,14 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **The plugin** (`plugin/almighty`, loaded by path; its own MCP server is skipped, the host connects the mind's):
   the skills, and the `worker` subagent (Opus at medium effort by default, background; a mind may pick another model
   and effort per task) for long world work, so the conversation stays free to answer.
-- **Models.** The mod names a mind's model by family (`opus`, `sonnet`, `haiku`); `[models]` maps them to ids
-  (default Opus 5.5, Sonnet 5.5, Haiku 5.5). Effort comes from the mod, else `effort` (default `low`: measured on
-  conversations; heavy work goes to the background).
+- **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
+  model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
+  it (`model_not_found`), the mod hears `host.limit failed` at once, with what to change, and the game master reads it
+  on `system`. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
+  `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and
+  `CLAUDE_CODE_SUBAGENT_MODEL` ([model configuration](https://code.claude.com/docs/en/model-config)); boxes get them
+  too. Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;
+  heavy work goes to the background).
 
 ## The box
 
@@ -214,6 +219,17 @@ host ends every process at once; the mod redelivers what was not acked and the n
 ended. Boxes create user, mount, PID and network namespaces, so the unit leaves namespaces and the mount system calls
 allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its
 `MemoryMax` and `TasksMax` cap every box.
+
+## Updates
+
+The host runs the Claude Code bundled in `@anthropic-ai/claude-agent-sdk` (SDK 0.3.N is Claude Code 2.1.N), and
+`package.json` allows any `^0.3` release. `almighty-gm-host-update.timer` runs `almighty-gm-host-update.service` once a
+day: `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the host folder, then a restart of the host only when
+`package-lock.json` changed (every mind resumes its session; the mod redelivers what was not answered). The update
+unit, not the host, writes the folder, so the host stays read-only. An SDK 0.4, which may change its API, comes with an
+Almighty release. Installing it: [Install the GM
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#keep-claude-code-current). In this
+repository Dependabot proposes the same bumps daily, and the SDK's patch bumps merge on green CI.
 
 ## State
 

@@ -55,8 +55,12 @@ public final class Minds {
     public static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1,48}");
     /** The opener of a mind the owner's default route opened (a person's companion): the host agent's floor. */
     public static final String ROUTE = "route";
-    /** The models a mind may name; empty means the opener's (a mind's own), else the host's default. */
-    public static final Set<String> MODELS = Set.of("opus", "sonnet", "haiku");
+    /**
+     * A model name as the GM writes it: Claude Code's alias ({@code opus}) or a full id, passed to Claude Code as it is,
+     * which accepts or refuses it (the host tells a refusal as {@code host.limit failed}). Empty means the opener's (a
+     * mind's own), else Claude Code's default. This is only the shape of a plain token, not a list of models.
+     */
+    public static final Pattern MODEL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._:@/\\[\\]-]{0,127}");
     public static final Set<String> EFFORTS = Set.of("low", "medium", "high", "xhigh", "max");
     /** The stability bounds: live minds on one server, closed ones kept for {@code list}, unacked deliveries per mind. */
     static final int MAX_LIVE = 1024, MAX_CLOSED = 64, MAX_INBOX = 512;

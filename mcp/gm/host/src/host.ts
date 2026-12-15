@@ -838,6 +838,18 @@ export class Host implements MindEvents {
     for (const o of this.minds.values()) if (o !== m && o.backlog.length) this.pump(o);
   }
 
+  /** Claude Code refused the mind's model. Its turns keep failing the same way (and retry as any failed turn), so the
+   * mod hears at once, with what to change, rather than at the third failure; the next answered turn clears it. */
+  modelRefused(m: Mind, model: string | undefined) {
+    this.store.ev('model_refused', { mind: m.name, model: model ?? null });
+    this.tell('failed', m, model
+      ? `Claude Code refused the model "${model}" (unknown, or not available to this account): set the mind's model `
+        + 'to one Claude Code knows (an alias such as opus, sonnet or haiku, or a full model id), or open it without one '
+        + 'for Claude Code\'s default'
+      : 'Claude Code refused its default model: the host\'s ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL names a model '
+        + 'this account cannot use');
+  }
+
   ended(m: Mind, error: string | undefined) {
     const st = this.store.mind(m.name);
     m.failures++;

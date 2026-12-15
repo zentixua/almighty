@@ -1,0 +1,14 @@
+# Dependabot keeps the GM host's packages current (#706). The @anthropic-ai/* packages (the Agent SDK with its bundled
+# Claude Code, the sandbox runtime) come as one daily PR; patch bumps of the Agent SDK alone merge by themselves on green CI
+# (.github/workflows/dependabot-automerge.yml), the rest go through the review round. Installed hosts do not wait for
+# these: they update themselves within package.json's range (mcp/gm/host/almighty-gm-host-update.timer).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /mcp/gm/host
+    schedule:
+      interval: daily
+    groups:
+      anthropic:
+        patterns:
+          - "@anthropic-ai/*"

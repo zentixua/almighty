@@ -37,6 +37,39 @@ public final class LagGuard {
         return true;
     }
 
+    /**
+     * Turn the guard on now, as if ticks had run long for the hold (a start after the server crashed, #654); it turns off
+     * as usual once ticks stay below the threshold for the hold. Returns true if the state changed.
+     */
+    public boolean trip() {
+        crossedSince = -1;
+        if (lagging) return false;
+        lagging = true;
+        return true;
+    }
+
+    /**
+     * Whether the previous run ended in a crash or a kill (#654), from the {@code server} stream's kept events (oldest
+     * first) and the newest vanilla crash report's time ({@code crash-reports/crash-*-server.txt}, ms; 0: none). Its
+     * newest event is not a {@code stop} (killed, or halted while its tick hung), or a crash report was written after
+     * its {@code start} (vanilla's watchdog and a crash in the tick loop both write one; the watchdog's
+     * {@code System.exit} can still let the server stop as usual once a slow tick ends). A new world (no events) did
+     * not crash; with its {@code start} no longer kept, only the newest event tells.
+     */
+    public static boolean crashedBefore(java.util.List<com.google.gson.JsonObject> serverEvents, long newestCrashReportMs) {
+        if (serverEvents.isEmpty()) return false;
+        if (!"stop".equals(type(serverEvents.get(serverEvents.size() - 1)))) return true;
+        for (int i = serverEvents.size() - 1; i >= 0; i--) {
+            com.google.gson.JsonObject e = serverEvents.get(i);
+            if ("start".equals(type(e))) return e.get("time") instanceof com.google.gson.JsonPrimitive t && newestCrashReportMs > t.getAsLong();
+        }
+        return false;
+    }
+
+    private static String type(com.google.gson.JsonObject e) {
+        return e.get("type") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : null;
+    }
+
     public boolean lagging() {
         return lagging;
     }

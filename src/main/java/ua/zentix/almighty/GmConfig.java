@@ -49,6 +49,7 @@ public final class GmConfig {
     public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
+    public static final Setting<Double> BOTS_MS_PER_TICK;
     public static final Setting<Integer> HOLD_SECONDS;
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
     public static final Setting<Integer> GLOBAL_SETTLE_MS;
@@ -158,6 +159,8 @@ public final class GmConfig {
                         "as much as a player: it keeps the chunks around it loaded.");
         BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.Bots.visibleMarker(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
                         "is the bots.disguise row in the rights table, shown to the players it concerns (G60).");
+        BOTS_MS_PER_TICK = b.real("ms_per_tick", 10.0, 1.0, 40.0, "Time per server tick for all bots together, in ms (a quarter while the server lags). Past it,",
+                        "the bots take turns: some skip a tick, as players on a slow connection do, so bots never stall the server.");
         b.section("");
         ALL = b.all();
     }

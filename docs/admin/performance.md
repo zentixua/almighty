@@ -9,7 +9,8 @@ How much of the server the game master takes, how it stays within that, and how 
 Game master work (builds, undos, pictures, other world calls) shares a fixed time per tick: `work.ms_per_tick`, 3 ms
 by default. When ticks run long for `lag_hold_seconds` (10 s), the lag guard cuts it to a quarter until the server
 recovers, and rules made below the owner pause (`lag_pauses_rules`). A script runs on its own thread, never the
-server's. A bot costs the server as much as a player; `bots.max` (8) caps them. Keys:
+server's. A bot costs the server as much as a player; `bots.max` (8) caps them, and all bots together take at most
+`bots.ms_per_tick` (10 ms) of a tick, a quarter while the server lags: past it they take turns. Keys:
 [Configuration](../reference/configuration.md) and [`[defaults]`](../reference/policy.md#defaults).
 
 ## How many players

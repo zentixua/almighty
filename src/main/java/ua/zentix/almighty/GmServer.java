@@ -881,7 +881,13 @@ public final class GmServer {
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
         if (down > 0) up.addProperty("down_since", down);
+        // #654: the last run ended without a clean stop (the watchdog, a kill, a crash): say so, and start with the lag
+        // guard on, so rules made below the owner do not bring back on server/restart the work that stopped it.
+        boolean crashed = !gametest0 && ua.zentix.almighty.work.LagGuard.crashedBefore(gm.streams.stream("server", 0),
+                newestCrashReport(server.getServerDirectory().resolve("crash-reports")));
+        if (crashed) up.addProperty("after_crash", true);
         gm.streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("start", up));
+        if (crashed) gm.ticks.afterCrash();
         // GameTest never runs the bridge (Fabric API's test server calls itself dedicated).
         boolean gametest = server instanceof net.minecraft.gametest.framework.GameTestServer;
         boolean integrated = !server.isDedicatedServer();
@@ -942,6 +948,24 @@ public final class GmServer {
             return ua.zentix.almighty.bridge.Tls.context(dir.resolve(cert), dir.resolve(key));
         } catch (java.security.GeneralSecurityException e) {
             throw new IOException("TLS: " + e.getMessage(), e);
+        }
+    }
+
+    /** When vanilla last wrote a server crash report in {@code dir} ({@code crash-*-server.txt}), ms; 0 if never. */
+    private static long newestCrashReport(Path dir) {
+        if (!java.nio.file.Files.isDirectory(dir)) return 0;
+        try (java.util.stream.Stream<Path> files = java.nio.file.Files.list(dir)) {
+            return files.filter(f -> f.getFileName().toString().startsWith("crash-") && f.getFileName().toString().endsWith("-server.txt"))
+                    .mapToLong(f -> {
+                        try {
+                            return java.nio.file.Files.getLastModifiedTime(f).toMillis();
+                        } catch (IOException e) {
+                            return 0;
+                        }
+                    }).max().orElse(0);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Almighty: could not read {} ({}); a crash last time goes unnoticed", dir, e.toString());
+            return 0;
         }
     }
 

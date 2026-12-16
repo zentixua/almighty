@@ -1362,6 +1362,52 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
+    /**
+     * #654 (100 moving bots held the server thread until the watchdog stopped it): bot ticks stay within
+     * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. The held
+     * job clock makes every reading 1 ms, so a 2 ms budget holds exactly two bot ticks per server tick (concurrent
+     * tests' readings only use it up sooner); four bots then share the ticks instead of all ticking every tick.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_budget", timeoutTicks = 200, skyAccess = true)
+    public static void botTicksStayWithinTheirBudget(GameTestHelper h) {
+        String[] names = {"GmTestTurnA", "GmTestTurnB", "GmTestTurnC", "GmTestTurnD"};
+        Bot[] bots = new Bot[names.length];
+        for (int i = 0; i < names.length; i++) bots[i] = spawn(h, names[i], 4.5 + 2 * i, 4.5, "");
+        double before = GmConfig.BOTS_MS_PER_TICK.get();
+        long[] start = new long[names.length];
+        Object[] clock = new Object[1];
+        int ticks = 16;
+        h.startSequence()
+                .thenExecute(() -> {
+                    GmConfig.BOTS_MS_PER_TICK.set(2.0);
+                    clock[0] = ua.zentix.almighty.work.Ticks.testClock(ticks + 4);
+                })
+                // The first tick under the new budget: from here every bot tick reads the held clock.
+                .thenIdle(1)
+                .thenExecute(() -> {
+                    for (int i = 0; i < bots.length; i++) start[i] = bots[i].ticks();
+                })
+                .thenExecuteFor(ticks, () -> {
+                    int ran = gm(h).bots().tickedLastTick();
+                    check(ran >= 1 && ran <= 2, "bot ticks in one server tick under a 2 ms budget: " + ran);
+                })
+                .thenExecute(() -> {
+                    long sum = 0;
+                    for (int i = 0; i < bots.length; i++) {
+                        long got = bots[i].ticks() - start[i];
+                        check(got >= 1, names[i] + " never got its turn in " + ticks + " ticks");
+                        sum += got;
+                    }
+                    check(sum <= 2L * (ticks + 3), "four bots ran " + sum + " ticks in " + ticks + " server ticks at two a tick");
+                })
+                .thenExecute(() -> {
+                    ua.zentix.almighty.work.Ticks.releaseTestClock(clock[0]);
+                    GmConfig.BOTS_MS_PER_TICK.set(before);
+                    for (String n : names) leave(h, n);
+                })
+                .thenSucceed();
+    }
+
     /** Whether the agent's spawn is refused (at the gate or at the disguise row). */
     private static boolean refusedAs(ua.zentix.almighty.GmServer gm, ua.zentix.almighty.bridge.Caller caller, String json) {
         CompletableFuture<JsonElement> f;

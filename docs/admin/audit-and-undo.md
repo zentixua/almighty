@@ -19,7 +19,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   strike blows up, what fire burns and what lava or water floods stay after an undo (the block the command itself placed
   is undone). So below the owner, a command, a build or a game master's bot that sets off explosives (summoned TNT, a
   mod's strike that a data table marks explosive), sets fire or pours a fluid needs the owner's yes first (minigame and
-  single-player profiles lift this). `clone` is undone only in part: what flows or burns out of what it copied stays.
+  single-player profiles lift this). The same holds for a `clone` whose source holds fire, a fluid or TNT, and for a
+  summoned falling block that carries one: it lands as that block.
   `place` is not recorded: an undo leaves what it generated (said as "not fully undoable"). What a script changes
   through its own code (a `gm.sync` block) rather than the game master's methods, and what a game master's datapack's
   functions do on the tick, are not recorded either: such a change says it is not fully undoable, and below the owner a

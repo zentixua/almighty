@@ -16,5 +16,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
+- Below the owner, a `clone` of fire, a fluid or TNT and a summoned falling block carrying one now need the owner's
+  yes, as placing that block does ([Undo](../admin/audit-and-undo.md)).
+
 - The comment on [`profile`](../reference/policy.md#agentsname) in a new `policy.toml`
   gives the right tool counts: full has 15 tools, compact 5.

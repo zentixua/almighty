@@ -90,11 +90,15 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
   `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
   a waterlogged block), is none whatever its entry says, `EffectReader.spreads` (a falling block is ordinary building:
-  undoable, where it lands is kept): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
+  undoable, where it lands is kept; but one whose `BlockState` NBT, or a passenger's, carries fire, a fluid or TNT lands
+  as that block, #562, `EffectReader.carriedBlocks`; a `clone` whose source box holds one copies it, #574,
+  `EffectReader.cloneSource`: loaded chunks only, as vanilla's clone refuses an unloaded source, and bounded by
+  `CommandVolume.MAX_PER_CALL`, past which it counts as spreading; `clone from <dimension>` reads that dimension;
+  `GmDecideGameTests.spreadingCopiesAskTheOwner`): what explodes, spreads or flows on later ticks is no write of the GM's own operation; such an effect, `Effect.spreads`, lands
   on the world whoever runs it, so below the owner it asks the owner, `GmDecideGameTests.whatUndoCannotRestoreAsksTheOwner`). An entry's `reach` (blocks, at most
   512, none when absent) widens the box its command holds for its request (`CommandZones`, `world/Holds`). `clone` and
-  `place` are `partial` in vanilla's table: their own writes come back; what flows or burns out of what they copied or
-  generated does not, and they do not ask.
+  `place` are `partial` in vanilla's table: their own writes come back; what flows or burns out of what `place`
+  generated does not, and it does not ask (a clone of fire, a fluid or TNT is read as spreading above).
   Every kind marked journal somewhere has a GameTest that performs and reverts it, marked `@UndoCase`
   (`GmUndoKindGameTests.everyJournalKindHasATest` reads each marked command and fails on a kind without one;
   `EffectTableTest.shippedUndoable`). `Decide` is the pure decision by layers (content limits →

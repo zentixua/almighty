@@ -548,6 +548,57 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /**
+     * #574, #562 (VISION P5, "an action whose result undo cannot restore needs the owner's yes"): a clone copies what its
+     * source holds, and a falling block lands as the block it carries, so a clone of a source holding lava or TNT and a
+     * summoned falling block of lava, fire or TNT are read as that block placed: not undoable, the owner's to decide;
+     * a clone of plain stone and a falling block of sand stay ordinary building. A member's clone of lava asks the
+     * owner online and copies nothing before the yes.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_spreading_copies")
+    public static void spreadingCopiesAskTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "dc-cpowner", owner);
+        ServerPlayer alex = player(h, "dc-cpalex", UUID.randomUUID());
+        BlockPos lava = h.absolutePos(new BlockPos(1, 2, 1)), tnt = h.absolutePos(new BlockPos(1, 2, 3)), stone = h.absolutePos(new BlockPos(1, 2, 5));
+        BlockPos to = h.absolutePos(new BlockPos(6, 2, 6));
+        h.getLevel().setBlock(lava, net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState(), 2);
+        h.getLevel().setBlock(tnt, net.minecraft.world.level.block.Blocks.TNT.defaultBlockState(), 2);
+        h.getLevel().setBlock(stone, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2);
+        String cloneLava = "clone " + xyz(lava) + " " + xyz(lava) + " " + xyz(to);
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            var source = server.createCommandSourceStack().withLevel(h.getLevel());
+            for (String c : java.util.List.of(cloneLava, "clone " + xyz(tnt) + " " + xyz(tnt) + " " + xyz(to),
+                    "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:lava\"},Time:1}",
+                    "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:fire\"},Time:1}",
+                    "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:tnt\"},Time:1}",
+                    "summon minecraft:armor_stand " + xyz(to) + " {Passengers:[{id:\"minecraft:falling_block\",BlockState:{Name:\"minecraft:water\"}}]}")) {
+                var e = gm.effects().read(source, java.util.List.of(c), alex.getUUID()).get(0);
+                check("none".equals(e.undoable()) && e.spreads() && e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable()
+                        + ", spreads " + e.spreads() + ", owner decides " + e.unrestorable());
+            }
+            for (String c : java.util.List.of("clone " + xyz(stone) + " " + xyz(stone) + " " + xyz(to),
+                    "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:sand\"},Time:1}")) {
+                var e = gm.effects().read(source, java.util.List.of(c), alex.getUUID()).get(0);
+                check(!e.spreads() && !e.unrestorable(), c + " stays ordinary building: spreads " + e.spreads() + ", owner decides " + e.unrestorable());
+            }
+            if (!gm.claims().active()) {
+                RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "copy the lava moat"), cloneLava));
+                check(asked.status() == 202 && asked.getMessage().contains("dc-cpowner"), "a member's clone of lava asks the owner: " + asked.getMessage());
+                check(h.getLevel().getBlockState(to).isAir(), "nothing copied before the owner's yes");
+            }
+        } finally {
+            for (BlockPos p : new BlockPos[] {lava, tnt, stone, to}) h.getLevel().setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            restore(h, gm, before);
+            remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
     /** A profile whose members hold only reading and replying: every other kind is refused by the allowance. */
     private static final String KINDS_PROFILE = """
             version = 2

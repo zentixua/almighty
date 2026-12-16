@@ -119,6 +119,8 @@ public final class EffectReader {
         // cannot take it back. A falling block is not: building with sand is ordinary, and where it lands is a block
         // the undo leaves (kept), never one it duplicates.
         boolean[] spreads = {false};
+        // #574: the dimension a clone copies from (clone from <dimension>), else where it runs.
+        Object[] cloneFrom = {null};
         // G74: a place below the world's floor (a move there is a death in the void); G77: a negative amount.
         boolean[] belowWorld = {false};
         boolean[] negative = {false};
@@ -174,6 +176,16 @@ public final class EffectReader {
                             also.add("world.explosive");
                         }
                     }
+                    // #562: a falling block (or a passenger) carrying fire, a fluid or TNT lands as that block: it
+                    // spreads, flows or explodes on later ticks as the same block placed by setblock would.
+                    if (v instanceof net.minecraft.nbt.CompoundTag tag) {
+                        int carried = carriedBlocks(server, tag, 0);
+                        if ((carried & SPREADING) != 0) spreads[0] = true;
+                        if ((carried & EXPLODING) != 0) {
+                            explosives[0] += Math.max(1, at.sources().size());
+                            also.add("world.explosive");
+                        }
+                    }
                     if (v instanceof net.minecraft.nbt.CompoundTag tag && summoned[0] instanceof Long forks) {
                         // summon <mob> <pos> {NoAI:1b}: the mob just summoned stands still and costs the server little.
                         if (Mc.bool(tag, "NoAI")) live[0] -= forks;
@@ -184,6 +196,7 @@ public final class EffectReader {
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && spreads(b.getState())) spreads[0] = true;
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
+                    if (name.equals("sourceDimension") && v instanceof ResourceLocation dimension) cloneFrom[0] = dimension;
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // Who an execute runs it as or at, in plain words (not "positioned as" or "rotated as": a place).
@@ -456,6 +469,10 @@ public final class EffectReader {
                 });
             } else if (path.get(0).equals("clone") && places.size() >= 3) {
                 int[] b = places.get(0), e = places.get(1), d = places.get(2);
+                net.minecraft.server.level.ServerLevel from = cloneFrom[0] instanceof ResourceLocation dimension
+                        ? server.getLevel(net.minecraft.resources.ResourceKey.create(Registries.DIMENSION, dimension)) : level;
+                if (from == null) from = level;
+                net.minecraft.server.level.ServerLevel copyFrom = from;
                 int[] lo = new int[3], hi = new int[3];
                 for (int k = 0; k < 3; k++) {
                     lo[k] = d[k];
@@ -464,9 +481,17 @@ public final class EffectReader {
                 int[] from = {Math.min(b[0], e[0]), Math.min(b[1], e[1]), Math.min(b[2], e[2])};
                 hit = buried(level, requester, isBot, lo, hi, q -> {
                     BlockPos src = new BlockPos(from[0] + q.getX() - lo[0], from[1] + q.getY() - lo[1], from[2] + q.getZ() - lo[2]);
-                    var chunk = level.getChunkSource().getChunkNow(src.getX() >> 4, src.getZ() >> 4);
-                    return chunk != null && kills(chunk.getBlockState(src), level, src);
+                    var chunk = copyFrom.getChunkSource().getChunkNow(src.getX() >> 4, src.getZ() >> 4);
+                    return chunk != null && kills(chunk.getBlockState(src), copyFrom, src);
                 });
+                // #574: what the source holds is copied as it is: fire, a fluid or TNT spreads, flows or explodes on
+                // later ticks as the same block placed by setblock would, so the clone is read as that block placed.
+                int copied = cloneSource(copyFrom, b, e);
+                if ((copied & SPREADING) != 0) spreads[0] = true;
+                if ((copied & EXPLODING) != 0) {
+                    explosives[0] = Math.max(1, explosives[0]);
+                    also.add("world.explosive");
+                }
             }
             if (!hit.isEmpty()) {
                 kind = "others.harm";
@@ -603,6 +628,66 @@ public final class EffectReader {
      */
     public static boolean spreads(net.minecraft.world.level.block.state.BlockState state) {
         return state.getBlock() instanceof net.minecraft.world.level.block.BaseFireBlock || !state.getFluidState().isEmpty();
+    }
+
+    /** {@link #cloneSource} and {@link #carriedBlocks}: a block that spreads or flows ({@link #spreads}). */
+    static final int SPREADING = 1;
+    /** {@link #cloneSource} and {@link #carriedBlocks}: a block in {@code #almighty:explosive} (TNT). */
+    static final int EXPLODING = 2;
+
+    /**
+     * #574: what a clone's source box {@code b..e} in {@code level} holds that changes the world on later ticks:
+     * {@link #SPREADING} for fire or a fluid, {@link #EXPLODING} for TNT. Loaded chunks only ({@code getChunkNow}:
+     * vanilla's clone refuses an unloaded source, so nothing there is copied); a box past
+     * {@link ua.zentix.almighty.act.CommandVolume#MAX_PER_CALL} positions (the call is refused for its size anyway) is
+     * not read and counts as spreading, so the scan is bounded.
+     */
+    static int cloneSource(net.minecraft.server.level.ServerLevel level, int[] b, int[] e) {
+        int[] lo = {Math.min(b[0], e[0]), Math.min(b[1], e[1]), Math.min(b[2], e[2])};
+        int[] hi = {Math.max(b[0], e[0]), Math.max(b[1], e[1]), Math.max(b[2], e[2])};
+        long volume = (long) (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1);
+        if (volume > ua.zentix.almighty.act.CommandVolume.MAX_PER_CALL) return SPREADING;
+        int found = 0;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int cx = lo[0] >> 4; cx <= hi[0] >> 4; cx++) {
+            for (int cz = lo[2] >> 4; cz <= hi[2] >> 4; cz++) {
+                var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                int x0 = Math.max(lo[0], cx << 4), x1 = Math.min(hi[0], (cx << 4) + 15);
+                int z0 = Math.max(lo[2], cz << 4), z1 = Math.min(hi[2], (cz << 4) + 15);
+                for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = lo[1]; y <= hi[1]; y++) {
+                    var state = chunk.getBlockState(m.set(x, y, z));
+                    if (spreads(state)) found |= SPREADING;
+                    if (state.is(EXPLOSIVE_BLOCK)) found |= EXPLODING;
+                    if (found == (SPREADING | EXPLODING)) return found;
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * #562: what an entity's NBT carries as a block that lands as itself ({@code BlockState}: a falling block), read by
+     * the version's own block-state reader, passengers' NBT the same way (depth 16 at most): {@link #SPREADING} for
+     * fire or a fluid, {@link #EXPLODING} for TNT, 0 for none.
+     */
+    static int carriedBlocks(MinecraftServer server, net.minecraft.nbt.CompoundTag tag, int depth) {
+        if (depth > 16) return 0;
+        int found = 0;
+        if (tag.get("BlockState") instanceof net.minecraft.nbt.CompoundTag saved) {
+            // A copy: 26.3 renames a state's fields in place, and the argument is the command's own parse.
+            net.minecraft.nbt.CompoundTag copy = saved.copy();
+            Mc.blockStateName(copy);
+            var state = net.minecraft.nbt.NbtUtils.readBlockState(server.registryAccess().lookupOrThrow(Registries.BLOCK), copy);
+            if (spreads(state)) found |= SPREADING;
+            if (state.is(EXPLOSIVE_BLOCK)) found |= EXPLODING;
+        }
+        if (tag.get("Passengers") instanceof net.minecraft.nbt.ListTag list) {
+            for (net.minecraft.nbt.Tag t : list) {
+                if (t instanceof net.minecraft.nbt.CompoundTag p) found |= carriedBlocks(server, p, depth + 1);
+            }
+        }
+        return found;
     }
 
     /** At most this many entity targets' places per command (the rest are judged by those). */

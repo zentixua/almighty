@@ -286,13 +286,14 @@ public final class GmScopeGameTests {
                     }
                 })
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build continued after resume"))
-                .thenExecute(() -> {
-                    try {
-                        check(rule(gm, name).get("fired").getAsLong() > before[0], "the rule fires again");
-                    } finally {
-                        cleanUp.run();
-                    }
+                // Another pig each tick until the rule fires: a test running beside this one may hold the lag guard on
+                // for a few ticks (GmCapsGameTests), which pauses rules made below the owner too, scope or not.
+                .thenWaitUntil(() -> {
+                    if (rule(gm, name).get("fired").getAsLong() > before[0]) return;
+                    pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
+                    check(false, "the rule fires again");
                 })
+                .thenExecute(cleanUp)
                 .thenSucceed();
     }
 

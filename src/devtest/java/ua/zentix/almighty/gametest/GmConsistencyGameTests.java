@@ -106,6 +106,24 @@ public final class GmConsistencyGameTests {
         }
     }
 
+    /** Whether a global change this requester's request made is in the lane. */
+    private static boolean inLane(GmServer gm, UUID requester) {
+        for (JsonElement e : gm.consistency().lane().describe(64)) {
+            if (e.getAsJsonObject().get("requester") instanceof com.google.gson.JsonPrimitive r && r.getAsString().equals(requester.toString())) return true;
+        }
+        return false;
+    }
+
+    /** What a call failed with, for a failed check; "ok" if it did not. */
+    private static String why(CompletableFuture<JsonElement> f) {
+        try {
+            f.join();
+            return "ok";
+        } catch (CompletionException e) {
+            return e.getCause() instanceof RpcException r ? r.status() + " " + r.code() + ": " + r.getMessage() : String.valueOf(e.getCause());
+        }
+    }
+
     private static String fill(GameTestHelper h, int x1, int y1, int z1, int x2, int y2, int z2, String block) {
         return "{\"op\":\"fill\",\"from\":" + at(h, x1, y1, z1) + ",\"to\":" + at(h, x2, y2, z2) + ",\"block\":\"" + block + "\"}";
     }
@@ -196,9 +214,10 @@ public final class GmConsistencyGameTests {
      * it; the feed's global event names the change it overrides; Alex's receipt goes with the true end state (told);
      * Bob's own result names no later change. The world border stands in for the time: no other test touches it, while
      * tests running beside this one on 26.x set the time and weather. The settle counts server ticks, so Bob's call,
-     * queued before it ends, always lands before it, however fast GameTest ticks run. Both calls are queued before the
-     * server thread runs either (#565: on a loaded runner the worker thread used to reach the second call only after
-     * the first's settle had ended, so the two never overlapped).
+     * queued before it ends, always lands before it. The test holds both settles until both calls are in the lane
+     * ({@code Consistency.testHoldSettles}): a call's parameters are checked on the server thread before it runs, so on
+     * a loaded runner the worker could spend the first's whole settle before the second call ran, and the two never
+     * overlapped (#565).
      */
     @GameTest(template = "floor", batch = "gm_consistency_day_night", timeoutTicks = 6000, skyAccess = true)
     public static void dayAgainstNightEachLearnsTheTrueEndState(GameTestHelper h) throws Exception {
@@ -215,29 +234,25 @@ public final class GmConsistencyGameTests {
         var night = new CompletableFuture<JsonElement>();
         String[] first = {null};
         long[] firstLane = {0};
-        java.util.concurrent.CountDownLatch queued = new java.util.concurrent.CountDownLatch(1);
+        gm.consistency().testHoldSettles(true, alex.getUUID(), bob.getUUID());
         CompletableFuture.runAsync(() -> {
-            try {
-                call(gm, "command", params("{\"commands\":[\"worldborder set 59999000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
-                    if (e != null) day.completeExceptionally(e);
-                    else day.complete(v);
-                });
-                call(gm, "command", params("{\"commands\":[\"worldborder set 59999500\"],\"for\":\"%s\"}", tb)).whenComplete((v, e) -> {
-                    if (e != null) night.completeExceptionally(e);
-                    else night.complete(v);
-                });
-            } finally {
-                queued.countDown();
-            }
+            call(gm, "command", params("{\"commands\":[\"worldborder set 59999000\"],\"for\":\"%s\"}", ta)).whenComplete((v, e) -> {
+                if (e != null) day.completeExceptionally(e);
+                else day.complete(v);
+            });
+            call(gm, "command", params("{\"commands\":[\"worldborder set 59999500\"],\"for\":\"%s\"}", tb)).whenComplete((v, e) -> {
+                if (e != null) night.completeExceptionally(e);
+                else night.complete(v);
+            });
         });
-        // The server thread waits here until both calls are in its queue (a call off the server thread only queues its
-        // world part, GmServer.onMain): they then run within a tick or two of each other, long before the first's
-        // settle (20 ticks) ends, whatever the machine's load.
-        check(queued.await(30, java.util.concurrent.TimeUnit.SECONDS), "both calls queued");
         h.startSequence()
+                // Both ran (in the lane) while their settles wait, or one was refused before it ran.
+                .thenWaitUntil(() -> check(inLane(gm, alex.getUUID()) && inLane(gm, bob.getUUID())
+                        || day.isCompletedExceptionally() || night.isCompletedExceptionally(), "both calls reach the lane"))
+                .thenExecute(() -> gm.consistency().testHoldSettles(false, alex.getUUID(), bob.getUUID()))
                 .thenWaitUntil(() -> check(day.isDone() && night.isDone(), "both answer after the settle"))
                 .thenExecute(() -> {
-                    check(!day.isCompletedExceptionally() && !night.isCompletedExceptionally(), "both ran: " + day + " " + night);
+                    check(!day.isCompletedExceptionally() && !night.isCompletedExceptionally(), "both ran: " + why(day) + " / " + why(night));
                     JsonObject ga = day.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
                     JsonObject gbb = night.join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
                     check(ga != null && gbb != null && ga.get("kind").getAsString().equals("worldborder"), "both are global changes: " + day.join());

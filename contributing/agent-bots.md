@@ -5,8 +5,9 @@ Everything it does goes through client packets and the normal handler (`channel.
 `ServerGamePacketListenerImpl`). Client-side calculations (movement, aim, tick-based mining, click delays,
 vehicles) are reproduced from client code in `Controls` and `Vehicles`. Servers, permission plugins and mods thus
 see an ordinary player: events, advancements, permissions, vanilla anticheat. `bot.act` steps and results:
-`mcp/almighty.py` (`bot`). A timed key (`hold` with `ticks`) releases itself at tick start after `ticks` (another
-`hold` extends it); rule-driven autopilot controls must use this. The bot executes a rule's step on its next tick,
+`mcp/almighty.py` (`bot`). A timed key (`hold` with `ticks`) releases itself at tick start after `ticks` of the bot's
+own ticks (`Bot.ticks`: bots take turns, so a key never runs out between two turns; another `hold` extends it);
+rule-driven autopilot controls must use this. The bot executes a rule's step on its next tick,
 after releasing expired keys: a rule running every tick needs `ticks` at least 2, or the key releases and presses
 again (a new click for `attack`/`use`).
 
@@ -56,7 +57,10 @@ again (a new click for `attack`/`use`).
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.
 - Bot connections are not in `ServerConnectionListener`, so nothing ticks them; `Bots.tick` (start of the mod's
-  `ServerTickEvent.Post`) calls `doTick` and steps itself. Bots skip `ServerGamePacketListenerImpl.tick` (keepalive,
+  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` (a quarter while
+  the lag guard holds) in turns (`Turns`, #654: 100 moving bots, each `chunkSource.move` scanning every tracked
+  entity, held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
+  budget lasts, round robin, so a bot left out goes first next tick, like a player on a slow connection. Bots skip `ServerGamePacketListenerImpl.tick` (keepalive,
   idle kick, position reset to client coordinates with `absMoveTo`); vanilla `disconnect` still calls
   `handleDisconnection` via `executeBlocking`. That tick also reduces spam counters (chat and commands +20 per
   message, kick above 200; creative dropping). Bots decrement them by one per tick themselves (reflection), or the

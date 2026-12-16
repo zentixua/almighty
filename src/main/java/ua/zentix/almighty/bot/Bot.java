@@ -100,6 +100,8 @@ public final class Bot {
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
     private int chatAcks, deadTicks;
+    /** Its ticks run so far: bots take turns within the tick budget, so this can lag the server's ticks (#654). */
+    private long ticks;
     /** A teleport not yet acknowledged by the bot: waits for the destination chunk ({@link #acceptTeleport}). */
     private int teleportId;
     private boolean teleportPending;
@@ -305,6 +307,7 @@ public final class Bot {
     /** Bot tick at server tick end; false means the bot left (kicked, error, shutdown). */
     boolean tick() {
         if (!channel.isOpen()) return false;
+        ticks++;
         try {
             drain();
             acceptTeleport();
@@ -344,6 +347,11 @@ public final class Bot {
             disconnect(Component.literal("Internal server error"));
         }
         return channel.isOpen();
+    }
+
+    /** Its ticks run so far (GameTest: bots take turns within the tick budget). */
+    public long ticks() {
+        return ticks;
     }
 
     /**

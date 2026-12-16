@@ -487,9 +487,10 @@ public final class Bots {
         if (byName.isEmpty()) return;
         // G90: once a second the marked bots' label is put back if a command took it off.
         if (tickNow() % 20 == 0) for (Bot bot : all()) if (bot.online()) labelOverHead(bot, bot.name());
+        List<Bot> online = new ArrayList<>();
         for (Bot bot : all()) {
             // Plan F12: a bot spawned below owner costs its agent a minute of bot_minutes per online minute; when they
-            // run out, the bot leaves (its chunks with it).
+            // run out, the bot leaves (its chunks with it). Online time, so counted whether or not the bot gets its turn.
             if (bot.meter != null && ++bot.meteredTicks % MINUTE_TICKS == 0) {
                 try {
                     chargeMinute(bot.meter);
@@ -499,13 +500,40 @@ public final class Bots {
                     continue;
                 }
             }
+            online.add(bot);
+        }
+        // #654: the bots' ticks share bots.ms_per_tick (a quarter while the lag guard holds) in turns, whatever they do.
+        // Wall time, not the jobs' clock: a GameTest holding that clock must not starve every other test's bots.
+        java.util.function.ToLongFunction<Bot> cost = testCost;
+        long[] extra = {0};
+        ua.zentix.almighty.work.Budget budget = new ua.zentix.almighty.work.Budget(() -> System.nanoTime() + extra[0], budgetNanos());
+        turns.run(online, budget::left, bot -> {
             // A bot acts like a player: what it mines, places or moves is not journaled and not undoable (undo reverts only
             // what the GM's own operations recorded); acts that touch others' things or spread ask as their acts are decided.
+            // A bot that left is noticed at its next turn: its leave event may come a few ticks late while bots take turns.
             if (!bot.tick()) {
                 bot.closed();
                 gone(bot, true);
             }
-        }
+            if (cost != null) extra[0] += cost.applyAsLong(bot);
+        });
+    }
+
+    /** Bot ticks in turns within the budget (#654). */
+    private final Turns turns = new Turns();
+
+    /** The bots' time per tick: {@code bots.ms_per_tick}, a quarter while the lag guard holds GM work at its minimum. */
+    private long budgetNanos() {
+        long nanos = (long) (GmConfig.BOTS_MS_PER_TICK.get() * 1_000_000L);
+        return gm.ticks().lagging() ? nanos / 4 : nanos;
+    }
+
+    /** GameTest: extra nanoseconds a bot's tick counts as (a heavy bot without a heavy world); null when none. */
+    private volatile java.util.function.ToLongFunction<Bot> testCost;
+
+    /** GameTest: count each tick of a bot as {@code cost} more nanoseconds of the budget; null to stop. */
+    public void testCost(java.util.function.ToLongFunction<Bot> cost) {
+        testCost = cost;
     }
 
     /** What a bot does in the world, as the loaders' interaction events report it (E2.12, ADR-15). */

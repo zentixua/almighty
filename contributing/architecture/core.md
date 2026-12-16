@@ -59,7 +59,14 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   derived from mspt) (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9);
   `lag_guard` feed event (`Ticks.lagUpdate`; `tick_ms` is what the guard read; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
-  `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
+  `lag_guard` in `status`. A start after a crash or a kill (#654) trips the guard at once (`LagGuard.trip`,
+  `Ticks.afterCrash`; the `lag_guard` event has `reason: after_crash`, the `start` event `after_crash: true`), so a
+  rule made below the owner does not bring back on `server/restart` the work that stopped the server: the previous run
+  crashed when the `server` stream's newest event is not `stop`, or a vanilla `crash-*-server.txt` was written between
+  its `start` and `stop` (`LagGuard.crashedBefore`; the watchdog's `System.exit` runs the shutdown hook, which may still
+  stop the server cleanly once a slow tick ends). Bots tick within their own budget (`bots.ms_per_tick`, a quarter
+  while the guard holds) in turns (`bot/Turns`, #654): at most that budget plus one bot's tick per server tick
+  (`TurnsTest`, `GmBotGameTests.botTicksStayWithinTheirBudget`). Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
   `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an

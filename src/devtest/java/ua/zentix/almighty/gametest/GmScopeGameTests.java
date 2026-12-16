@@ -264,21 +264,36 @@ public final class GmScopeGameTests {
         List<net.minecraft.world.entity.Entity> pigs = new java.util.ArrayList<>();
         pigs.add(h.spawn(Gt.PIG, 3, 2, 3));
         long[] before = {0};
+        // The rule fires on every entity's arrival server-wide: removed when a step below fails too, or it would fire into
+        // the changes of tests that run later (#682: GmUndoGameTests.dressedSummonStays). A timeout of the build's wait
+        // has no hook here and still leaves it.
+        Runnable cleanUp = () -> {
+            GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
+            pigs.forEach(net.minecraft.world.entity.Entity::discard);
+        };
         h.startSequence()
                 .thenIdle(10)
                 .thenExecute(() -> {
-                    check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
-                    check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
-                    before[0] = fired;
-                    now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
-                    pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
+                    try {
+                        check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
+                        check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
+                        before[0] = fired;
+                        now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
+                        pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
+                    } catch (RuntimeException e) {
+                        cleanUp.run();
+                        throw e;
+                    }
                 })
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build continued after resume"))
-                .thenExecute(() -> {
-                    check(rule(gm, name).get("fired").getAsLong() > before[0], "the rule fires again");
-                    GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
-                    pigs.forEach(net.minecraft.world.entity.Entity::discard);
+                // Another pig each tick until the rule fires: a test running beside this one may hold the lag guard on
+                // for a few ticks (GmCapsGameTests), which pauses rules made below the owner too, scope or not.
+                .thenWaitUntil(() -> {
+                    if (rule(gm, name).get("fired").getAsLong() > before[0]) return;
+                    pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
+                    check(false, "the rule fires again");
                 })
+                .thenExecute(cleanUp)
                 .thenSucceed();
     }
 

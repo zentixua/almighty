@@ -66,7 +66,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   its `start` and `stop` (`LagGuard.crashedBefore`; the watchdog's `System.exit` runs the shutdown hook, which may still
   stop the server cleanly once a slow tick ends). Bots tick within their own budget (`bots.ms_per_tick`, a quarter
   while the guard holds) in turns (`bot/Turns`, #654): at most that budget plus one bot's tick per server tick
-  (`TurnsTest`, `GmBotGameTests.botTicksStayWithinTheirBudget`). Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
+  (`TurnsTest`, `GmBotGameTests.botTicksStayWithinTheirBudget`). A GameTest server never feeds the guard its own tick
+  time (no tick length to keep there; a slow CI runner read as lag paused other tests' rules, #682): its GameTests feed
+  readings to `Ticks.lagUpdate`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
   `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an

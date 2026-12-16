@@ -44,6 +44,7 @@ public final class Consistency {
         this.testOwners = gm.server() instanceof net.minecraft.gametest.framework.GameTestServer
                 ? java.util.concurrent.ConcurrentHashMap.newKeySet() : null;
         this.testQuiet = testOwners == null ? null : java.util.concurrent.ConcurrentHashMap.newKeySet();
+        this.testSettling = testOwners == null ? null : java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.holds = new Holds(System::currentTimeMillis, () -> GmConfig.HOLD_SECONDS.get() * 1000L,
                 id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
         this.lane = new GlobalLane(System::currentTimeMillis, () -> GmConfig.GLOBAL_WINDOW_SECONDS.get() * 1000L);
@@ -65,6 +66,23 @@ public final class Consistency {
      * 26.x). The journal still records them. Null in production.
      */
     private final java.util.Set<String> testQuiet;
+
+    /**
+     * GameTest only: requesters whose settles wait past their tick while a test names them, so two requests can be made
+     * to overlap within the settle however long a worker thread waits between them (a call's parameters are checked on
+     * the server thread first, so a loaded runner can spend the 20 ticks before the second call runs, #565). Other
+     * requesters' settles answer as ever. Null in production.
+     */
+    private final java.util.Set<java.util.UUID> testSettling;
+
+    /** GameTest: the settles of these requesters wait ({@code on}) until the test lets them answer. */
+    public void testHoldSettles(boolean on, java.util.UUID... requesters) {
+        if (testSettling == null) return;
+        for (java.util.UUID r : requesters) {
+            if (on) testSettling.add(r);
+            else testSettling.remove(r);
+        }
+    }
 
     /** GameTest: this owner's global changes stay out of the lane ({@code on}), or enter it again. */
     public void testLaneQuiet(boolean on, String owner) {
@@ -435,11 +453,11 @@ public final class Consistency {
                 later.completeExceptionally(x);
             }
         };
-        settling.add(new Settle(gm.server().getTickCount() + ticks, read));
+        settling.add(new Settle(gm.server().getTickCount() + ticks, caller.requester(), read));
         return later;
     }
 
-    private record Settle(int due, Runnable read) {}
+    private record Settle(int due, java.util.UUID requester, Runnable read) {}
 
     /** Settles waiting for their tick: added from any thread, run at tick end on the server thread ({@link #tick}). */
     private final java.util.concurrent.ConcurrentLinkedQueue<Settle> settling = new java.util.concurrent.ConcurrentLinkedQueue<>();
@@ -449,7 +467,7 @@ public final class Consistency {
         int now = gm.server().getTickCount();
         for (var it = settling.iterator(); it.hasNext(); ) {
             Settle s = it.next();
-            if (s.due() > now) continue;
+            if (s.due() > now || testSettling != null && s.requester() != null && testSettling.contains(s.requester())) continue;
             it.remove();
             s.read().run();
         }

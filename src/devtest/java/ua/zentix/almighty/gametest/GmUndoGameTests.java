@@ -48,8 +48,23 @@ public final class GmUndoGameTests {
         if (!ok) throw new GameTestAssertException(what);
     }
 
-    private static long newest(GmServer gm) {
-        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+    /** The newest change id now (0: none); a call's own change comes after it. */
+    private static long mark(GmServer gm) {
+        com.google.gson.JsonArray last = gm.journal().list(1);
+        return last.isEmpty() ? 0 : last.get(0).getAsJsonObject().get("id").getAsLong();
+    }
+
+    /**
+     * The change of this class's GM {@code command} call made after {@code mark}. Not simply the newest change: a rule
+     * firing on what the command did (an entity's arrival, a block placed) opens its own rule change after the call's,
+     * and on 26.x calls of tests running beside this one open changes too (#682: a rule another test left behind took
+     * the newest id, so the summons were looked up under the wrong tag).
+     */
+    private static long commandChange(GmServer gm, long mark) {
+        com.google.gson.JsonArray own = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark
+                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(GM.name()));
+        check(own.size() == 1, "the command opened one change of its own: " + own);
+        return own.get(0).getAsJsonObject().get("id").getAsLong();
     }
 
     /** A GM command, run at once (the server thread calls it); its change id. */
@@ -58,9 +73,10 @@ public final class GmUndoGameTests {
         for (String c : commands) a.add(c);
         JsonObject p = new JsonObject();
         p.add("commands", a);
+        long mark = mark(gm);
         com.google.gson.JsonArray r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray();
         for (var e : r) check(e.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
-        return newest(gm);
+        return commandChange(gm, mark);
     }
 
     private static JsonObject undo(GmServer gm, long id) throws Exception {
@@ -467,8 +483,9 @@ public final class GmUndoGameTests {
         cmds.add(String.format(Locale.ROOT, "execute store result block %d %d %d LootTableSeed long 1 run seed", chest.getX(), chest.getY(), chest.getZ()));
         JsonObject call = new JsonObject();
         call.add("commands", cmds);
+        long before = mark(gm);
         gm.dispatch().invoke(GM, "command", call).join();
-        long id = newest(gm);
+        long id = commandChange(gm, before);
         JsonObject d = gm.journal().describe(id);
         check(d.has("unrecorded") && "partial".equals(d.get("undo").getAsString()), "partial: " + d);
         h.getLevel().setBlockAndUpdate(chest, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());

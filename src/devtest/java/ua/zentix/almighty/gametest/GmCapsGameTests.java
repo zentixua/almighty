@@ -264,8 +264,8 @@ public final class GmCapsGameTests {
     }
 
     /**
-     * Healthy ticks past the guard's hold, at times ahead of the real readings each tick feeds it (a reading at or
-     * before theirs would start its hold again).
+     * Healthy ticks past the guard's hold. A GameTest server feeds the guard no readings of its own (Ticks.measuredLag);
+     * the times stay ahead of the wall clock all the same, after any reading another test fed.
      */
     private static void healthy(GmServer gm) {
         long t = System.currentTimeMillis() + 3_600_000L;

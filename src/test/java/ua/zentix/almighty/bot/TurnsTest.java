@@ -37,7 +37,7 @@ class TurnsTest {
                 ticked.add(b);
             });
             assertTrue(clock[0] - start <= 11 * MS, "one server tick spent " + (clock[0] - start) / MS + " ms on bots");
-            assertEquals(ran, turns.lastRun());
+            assertTrue(ran <= 10, ran + " bots in one tick");
             assertTrue(serverTicks <= 10, "every bot ticks within ten server ticks");
         }
         assertEquals(10, serverTicks);

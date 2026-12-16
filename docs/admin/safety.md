@@ -95,8 +95,9 @@ the model's provider and is not); nothing outside the game is undone.
   budget, fails 10 times in a row or emits too much turns itself off, and bots its script was driving stop. Bots share
   their own time per tick (`bots.ms_per_tick`, 10 ms; a quarter while the server lags) and take turns past it, however
   many there are. After the server crashed or was stopped by force (the watchdog, a kill), it starts with that
-  protection on: rules made below the owner stay paused, and miss the restart, until ticks have run healthy for 10
-  seconds, so a rule cannot bring back the work that stopped the server.
+  protection on until ticks have run healthy for `lag_hold_seconds` (10 s): with `lag_pauses_rules` (on by default),
+  rules made below the owner stay paused meanwhile and miss the restart, so such a rule cannot bring back the work that
+  stopped the server ([`[defaults]`](../reference/policy.md#defaults)).
 
 ## Reporting a vulnerability
 

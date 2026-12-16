@@ -70,7 +70,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - `bots.max` bots at once (8). A bot costs the server as much as a player.
 - All bots together take at most `bots.ms_per_tick` (10 ms) of each server tick, a quarter of it while the server lags.
   Past that they take turns: some skip a tick, as a player on a slow connection does, and move more slowly. However
-  many bots the game master runs, they never stall the server.
+  many bots the game master runs, they hold a tick for at most that time plus one bot's own tick.
 - `bot_minutes` in `[quotas]` of `policy.toml` (240): minutes per hour the bots an agent spawned below the owner may be
   online; then a running bot is removed and new ones are refused ([Quotas](../admin/limits.md#quotas)).
 - A bot's name is 3 to 16 Latin letters, digits or `_`, and cannot be the name of a player who is online.

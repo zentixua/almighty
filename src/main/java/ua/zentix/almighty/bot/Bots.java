@@ -503,14 +503,19 @@ public final class Bots {
             online.add(bot);
         }
         // #654: the bots' ticks share bots.ms_per_tick (a quarter while the lag guard holds) in turns, whatever they do.
-        ua.zentix.almighty.work.Budget budget = new ua.zentix.almighty.work.Budget(ua.zentix.almighty.work.Ticks::jobNanos, budgetNanos());
+        // Wall time, not the jobs' clock: a GameTest holding that clock must not starve every other test's bots.
+        java.util.function.ToLongFunction<Bot> cost = testCost;
+        long[] extra = {0};
+        ua.zentix.almighty.work.Budget budget = new ua.zentix.almighty.work.Budget(() -> System.nanoTime() + extra[0], budgetNanos());
         turns.run(online, budget::left, bot -> {
             // A bot acts like a player: what it mines, places or moves is not journaled and not undoable (undo reverts only
             // what the GM's own operations recorded); acts that touch others' things or spread ask as their acts are decided.
+            // A bot that left is noticed at its next turn: its leave event may come a few ticks late while bots take turns.
             if (!bot.tick()) {
                 bot.closed();
                 gone(bot, true);
             }
+            if (cost != null) extra[0] += cost.applyAsLong(bot);
         });
     }
 
@@ -523,9 +528,12 @@ public final class Bots {
         return gm.ticks().lagging() ? nanos / 4 : nanos;
     }
 
-    /** How many bots ticked in the last server tick (the rest wait for their turn; GameTest). */
-    public int tickedLastTick() {
-        return turns.lastRun();
+    /** GameTest: extra nanoseconds a bot's tick counts as (a heavy bot without a heavy world); null when none. */
+    private volatile java.util.function.ToLongFunction<Bot> testCost;
+
+    /** GameTest: count each tick of a bot as {@code cost} more nanoseconds of the budget; null to stop. */
+    public void testCost(java.util.function.ToLongFunction<Bot> cost) {
+        testCost = cost;
     }
 
     /** What a bot does in the world, as the loaders' interaction events report it (E2.12, ADR-15). */

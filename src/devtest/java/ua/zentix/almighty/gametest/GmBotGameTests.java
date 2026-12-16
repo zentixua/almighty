@@ -1364,45 +1364,41 @@ public final class GmBotGameTests {
 
     /**
      * #654 (100 moving bots held the server thread until the watchdog stopped it): bot ticks stay within
-     * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. The held
-     * job clock makes every reading 1 ms, so a 2 ms budget holds exactly two bot ticks per server tick (concurrent
-     * tests' readings only use it up sooner); four bots then share the ticks instead of all ticking every tick.
+     * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. Each of
+     * this test's four bots counts as 6 ms (a heavy bot without a heavy world; only these bots, so tests beside it keep
+     * their bots' pace): the 10 ms budget (2.5 ms while the lag guard holds) then lets at most two of them tick per server
+     * tick, and every one of them still gets its turns.
      */
     @GameTest(template = "floor", batch = "gm_bot_budget", timeoutTicks = 200, skyAccess = true)
     public static void botTicksStayWithinTheirBudget(GameTestHelper h) {
         String[] names = {"GmTestTurnA", "GmTestTurnB", "GmTestTurnC", "GmTestTurnD"};
         Bot[] bots = new Bot[names.length];
         for (int i = 0; i < names.length; i++) bots[i] = spawn(h, names[i], 4.5 + 2 * i, 4.5, "");
-        double before = GmConfig.BOTS_MS_PER_TICK.get();
+        java.util.Set<Bot> heavy = java.util.Set.of(bots);
         long[] start = new long[names.length];
-        Object[] clock = new Object[1];
+        long[] last = {0};
         int ticks = 16;
         h.startSequence()
                 .thenExecute(() -> {
-                    GmConfig.BOTS_MS_PER_TICK.set(2.0);
-                    clock[0] = ua.zentix.almighty.work.Ticks.testClock(ticks + 4);
-                })
-                // The first tick under the new budget: from here every bot tick reads the held clock.
-                .thenIdle(1)
-                .thenExecute(() -> {
+                    gm(h).bots().testCost(b -> heavy.contains(b) ? 6_000_000L : 0);
                     for (int i = 0; i < bots.length; i++) start[i] = bots[i].ticks();
+                    last[0] = Arrays.stream(bots).mapToLong(Bot::ticks).sum();
                 })
+                // One server tick (its bot turns at tick end) between each of these checks.
                 .thenExecuteFor(ticks, () -> {
-                    int ran = gm(h).bots().tickedLastTick();
-                    check(ran >= 1 && ran <= 2, "bot ticks in one server tick under a 2 ms budget: " + ran);
+                    long sum = Arrays.stream(bots).mapToLong(Bot::ticks).sum();
+                    check(sum - last[0] <= 2, "heavy bots ticked in one server tick: " + (sum - last[0]));
+                    last[0] = sum;
                 })
                 .thenExecute(() -> {
+                    gm(h).bots().testCost(null);
                     long sum = 0;
                     for (int i = 0; i < bots.length; i++) {
                         long got = bots[i].ticks() - start[i];
                         check(got >= 1, names[i] + " never got its turn in " + ticks + " ticks");
                         sum += got;
                     }
-                    check(sum <= 2L * (ticks + 3), "four bots ran " + sum + " ticks in " + ticks + " server ticks at two a tick");
-                })
-                .thenExecute(() -> {
-                    ua.zentix.almighty.work.Ticks.releaseTestClock(clock[0]);
-                    GmConfig.BOTS_MS_PER_TICK.set(before);
+                    check(sum < 4L * ticks, "four heavy bots ran " + sum + " ticks in " + ticks + " server ticks");
                     for (String n : names) leave(h, n);
                 })
                 .thenSucceed();

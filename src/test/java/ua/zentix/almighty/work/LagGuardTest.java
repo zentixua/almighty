@@ -68,8 +68,8 @@ class LagGuardTest {
 
     /**
      * The last run's end: a clean stop leaves "stop" newest on the server stream; a kill or a halt mid-tick leaves
-     * something else; the watchdog and a tick-loop crash write a crash report after the run's start (and the watchdog's
-     * exit may still stop the server as usual).
+     * something else; the watchdog and a tick-loop crash write a crash report between the run's start and its stop (the
+     * watchdog's exit may still stop the server as usual).
      */
     @Test
     void aStartReadsTheLastRunsEnd() {
@@ -78,6 +78,7 @@ class LagGuardTest {
         assertFalse(LagGuard.crashedBefore(clean, 0));
         assertFalse(LagGuard.crashedBefore(clean, 500), "a crash report from an earlier run");
         assertTrue(LagGuard.crashedBefore(clean, 4000), "the watchdog wrote a crash report, then the server stopped");
+        assertFalse(LagGuard.crashedBefore(clean, 6000), "a crash report of another world after this one stopped");
         assertTrue(LagGuard.crashedBefore(java.util.List.of(event("{\"type\":\"start\",\"time\":1000}"),
                 event("{\"type\":\"lag_guard\",\"time\":3000}")), 0), "halted while its tick hung");
         assertTrue(LagGuard.crashedBefore(java.util.List.of(event("{\"type\":\"start\",\"time\":1000}")), 0), "killed right after its start");

@@ -27,5 +27,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
+- Many moving bots can no longer hold the server back until the watchdog stops it: all bots together take at most
+  [`bots.ms_per_tick`](../reference/configuration.md) (10 ms) of a tick and take turns past it. After a crash or a
+  forced stop, the server starts with the [lag guard](../admin/safety.md) on, so rules made below the owner do not bring
+  back on restart the work that stopped it.
 - The comment on [`profile`](../reference/policy.md#agentsname) in a new `policy.toml`
   gives the right tool counts: full has 15 tools, compact 5.

@@ -58,6 +58,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `restart.exit_code` | `75` | At once | The exit code of a supervised stop (75 is restarted by systemd's `Restart=on-failure` and by loops that stop only on 0). |
 | `restart.countdown_seconds` | `10` | At once | Seconds of countdown in chat before the server stops. |
 | `bots.max` | `8` | At once | Most bots on the server at once. A bot costs the server as much as a player. |
+| `bots.ms_per_tick` | `10.0` | At once | Time per server tick for all bots together, in ms (1 to 40); a quarter while the server lags. Past it, bots take turns and some skip a tick, so all bots hold a tick at most that long plus one bot's tick. |
 | `bots.marker` | `"[bot]"` | At once | Marker before a bot's name in the tab list and chat. Empty means the default: a bot shows unmarked only through the `bots.disguise` row, which players are told of. |
 | `voice.enabled` | `true` | At once | Voice to the game master for players whose client has Almighty. Needs the owner's ElevenLabs key ([Voice](../features/voice.md)); without a key voice is off. |
 | `voice.player_minutes_per_hour` | `60` | At once | Minutes of speech each player may send in any hour (0 to 600). |

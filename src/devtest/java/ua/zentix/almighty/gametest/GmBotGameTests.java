@@ -1362,6 +1362,48 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
+    /**
+     * #654 (100 moving bots held the server thread until the watchdog stopped it): bot ticks stay within
+     * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. Each of
+     * this test's four bots counts as 6 ms (a heavy bot without a heavy world; only these bots, so tests beside it keep
+     * their bots' pace): the 10 ms budget (2.5 ms while the lag guard holds) then lets at most two of them tick per server
+     * tick, and every one of them still gets its turns.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_budget", timeoutTicks = 200, skyAccess = true)
+    public static void botTicksStayWithinTheirBudget(GameTestHelper h) {
+        String[] names = {"GmTestTurnA", "GmTestTurnB", "GmTestTurnC", "GmTestTurnD"};
+        Bot[] bots = new Bot[names.length];
+        for (int i = 0; i < names.length; i++) bots[i] = spawn(h, names[i], 4.5 + 2 * i, 4.5, "");
+        java.util.Set<Bot> heavy = java.util.Set.of(bots);
+        long[] start = new long[names.length];
+        long[] last = {0};
+        int ticks = 16;
+        h.startSequence()
+                .thenExecute(() -> {
+                    gm(h).bots().testCost(b -> heavy.contains(b) ? 6_000_000L : 0);
+                    for (int i = 0; i < bots.length; i++) start[i] = bots[i].ticks();
+                    last[0] = Arrays.stream(bots).mapToLong(Bot::ticks).sum();
+                })
+                // One server tick (its bot turns at tick end) between each of these checks.
+                .thenExecuteFor(ticks, () -> {
+                    long sum = Arrays.stream(bots).mapToLong(Bot::ticks).sum();
+                    check(sum - last[0] <= 2, "heavy bots ticked in one server tick: " + (sum - last[0]));
+                    last[0] = sum;
+                })
+                .thenExecute(() -> {
+                    gm(h).bots().testCost(null);
+                    long sum = 0;
+                    for (int i = 0; i < bots.length; i++) {
+                        long got = bots[i].ticks() - start[i];
+                        check(got >= 1, names[i] + " never got its turn in " + ticks + " ticks");
+                        sum += got;
+                    }
+                    check(sum < 4L * ticks, "four heavy bots ran " + sum + " ticks in " + ticks + " server ticks");
+                    for (String n : names) leave(h, n);
+                })
+                .thenSucceed();
+    }
+
     /** Whether the agent's spawn is refused (at the gate or at the disguise row). */
     private static boolean refusedAs(ua.zentix.almighty.GmServer gm, ua.zentix.almighty.bridge.Caller caller, String json) {
         CompletableFuture<JsonElement> f;

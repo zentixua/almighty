@@ -103,7 +103,7 @@ final class Controls {
     /** Remaining ticks for timed keys; indefinite keys are omitted. */
     EnumMap<Key, Long> leases() {
         EnumMap<Key, Long> left = new EnumMap<>(Key.class);
-        long now = bot.tickNow();
+        long now = bot.ticks();
         until.forEach((k, t) -> left.put(k, Math.max(0, t - now)));
         return left;
     }
@@ -130,7 +130,7 @@ final class Controls {
 
     /** Client tick start: counters; releasing use stops item use (a drawn bow fires). */
     void begin(ServerPlayer p) {
-        long now = bot.tickNow();
+        long now = bot.ticks();
         for (Key key : Key.values()) {
             Long t = until.get(key);
             if (t != null && now >= t) release(p, key);
@@ -143,11 +143,13 @@ final class Controls {
 
     /**
      * Hold a key for {@code ticks} ticks (0 means until released): a timed key releases itself at the start of
-     * the tick {@code ticks} later. An already held key is extended (or held indefinitely) without another click.
+     * the tick {@code ticks} later, counted in the bot's own ticks ({@link Bot#ticks}): bots take turns within the
+     * tick budget, and a key must not run out between two turns (a rule's autopilot holding with {@code ticks: 2}
+     * would click again every turn). An already held key is extended (or held indefinitely) without another click.
      */
     void hold(ServerPlayer p, Key key, int ticks, JsonObject out) {
         press(p, key, out);
-        if (ticks > 0) until.put(key, bot.tickNow() + ticks);
+        if (ticks > 0) until.put(key, bot.ticks() + ticks);
         else until.remove(key);
     }
 

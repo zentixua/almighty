@@ -5,8 +5,19 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
+## Before you update
+
+- Delete `default_model` and the `[models]` table from the GM host's `host.toml`: the host no longer has them and does
+  not start with a setting it does not know. To pin a model, set `ANTHROPIC_MODEL` in the host's environment
+  ([Models](../reference/gm-host.md#models)).
+- To have the host keep its Claude Code current, install the new `almighty-gm-host-update.service` and
+  `almighty-gm-host-update.timer` from the release archive ([Keep Claude Code current](../install/gm-host.md#keep-claude-code-current)).
+
 ## Changed
 
+- [Update Almighty](../install/updating.md) gives every step of updating the GM host: stop it, replace its build,
+  delete settings the release removed, copy new systemd units, start it and check it; and updates the plugin in Claude
+  Code with `claude plugin update`.
 - The [GM host](../install/gm-host.md#keep-claude-code-current) keeps its Claude Code current by itself: a daily
   systemd timer installs the newest `0.3` Agent SDK and restarts the host only when something changed.
 - Minds run on Claude Code's default model unless the game master names one; the host's `default_model` and `[models]`

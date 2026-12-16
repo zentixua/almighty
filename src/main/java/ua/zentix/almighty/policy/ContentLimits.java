@@ -460,8 +460,9 @@ public final class ContentLimits {
             }
         }
         int copies = "clone".equals(root) ? cloneSource(server, w) : 0;
-        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge.
-        if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return Amounts.NONE;
+        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge. What a
+        // clone copies is still told: the command is decided at a raised level and may run so.
+        if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return new Amounts(0, 0, 0, 0, copies);
         long forks = w.sources().size();
         // The box its effect-table entry names (fill, clone, fillbiome, setblock; a mod's by its own table): each
         // position a block, with what each placed block carries.

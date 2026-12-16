@@ -150,21 +150,22 @@ public final class ContentLimits {
     /**
      * What one command takes from the hourly quotas (before it runs), and {@code volume}: the positions of the box its
      * effect-table entry names ({@code "box"}) over every fork, for the per-call bound ({@code act/CommandVolume}; set by the effect reader,
-     * never charged).
+     * never charged), and {@code copies}: what a clone's source holds that changes the world on later ticks
+     * ({@link #COPIES_SPREADING}, {@link #COPIES_EXPLOSIVE}; #574), read by the effect reader, never charged.
      */
-    public record Amounts(long items, long blocks, long summons, long volume) {
+    public record Amounts(long items, long blocks, long summons, long volume, int copies) {
         public static final Amounts NONE = new Amounts(0, 0, 0);
 
         public Amounts(long items, long blocks, long summons) {
-            this(items, blocks, summons, 0);
+            this(items, blocks, summons, 0, 0);
         }
 
         public Amounts plus(Amounts o) {
-            return new Amounts(items + o.items, blocks + o.blocks, summons + o.summons, volume + o.volume);
+            return new Amounts(items + o.items, blocks + o.blocks, summons + o.summons, volume + o.volume, copies | o.copies);
         }
 
         public Amounts withVolume(long v) {
-            return new Amounts(items, blocks, summons, v);
+            return new Amounts(items, blocks, summons, v, copies);
         }
 
         public boolean none() {
@@ -458,9 +459,10 @@ public final class ContentLimits {
                 if (ITEM_KEYS.contains(k)) refuse(ENTITY_ITEMS, "writing an entity's item data (" + k + ") needs the owner");
             }
         }
-        if ("clone".equals(root)) cloneSource(server, w);
-        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge.
-        if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return Amounts.NONE;
+        int copies = "clone".equals(root) ? cloneSource(server, w) : 0;
+        // A command its own source cannot run (a level it lacks) fails without taking anything: nothing to charge. What a
+        // clone copies is still told: the command is decided at a raised level and may run so.
+        if (CommandWalk.full(source) != source && !CommandWalk.complete(dispatcher.parse(w.text(), source))) return new Amounts(0, 0, 0, 0, copies);
         long forks = w.sources().size();
         // The box its effect-table entry names (fill, clone, fillbiome, setblock; a mod's by its own table): each
         // position a block, with what each placed block carries.
@@ -479,7 +481,7 @@ public final class ContentLimits {
                 default -> {}
             }
         }
-        return new Amounts(taken[0], taken[1], taken[2]);
+        return new Amounts(taken[0], taken[1], taken[2], 0, copies);
     }
 
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */
@@ -516,54 +518,90 @@ public final class ContentLimits {
         return ITEM_KEYS.contains(first);
     }
 
+    /** {@link Amounts#copies}: a clone's source holds fire or a fluid ({@code EffectReader.spreads}). */
+    public static final int COPIES_SPREADING = 1;
+    /** {@link Amounts#copies}: a clone's source holds a block in {@code #almighty:explosive} (TNT). */
+    public static final int COPIES_EXPLOSIVE = 2;
+
     /**
      * {@code clone} copies whatever its source holds: below owner the source may hold no block entity (chests full of
-     * items, spawners, command blocks: duplication) and no never-built block. Loaded chunks only (clone itself refuses
-     * an unloaded source); the box is at most vanilla's clone limit, so the scan is bounded.
+     * items, spawners, command blocks: duplication) and no never-built block. Returns what it copies that changes the
+     * world on later ticks ({@link Amounts#copies}, #574: fire, a fluid, TNT), the same scan of every fork's own source
+     * box (an {@code execute} repeats it per entity) in its own dimension ({@code clone from}). Loaded chunks only
+     * (clone itself refuses an unloaded source); a box past {@code CommandVolume.MAX_PER_CALL} is not read (the call is
+     * refused for its size) and counts as spreading, so the scan is bounded.
      */
-    private static void cloneSource(MinecraftServer server, CommandWalk.Walked w) throws RpcException {
+    private static int cloneSource(MinecraftServer server, CommandWalk.Walked w) throws RpcException {
         var args = w.last().getArguments();
         if (!(args.get("begin") != null && args.get("begin").getResult() instanceof Coordinates a)
-                || !(args.get("end") != null && args.get("end").getResult() instanceof Coordinates b)) return;
+                || !(args.get("end") != null && args.get("end").getResult() instanceof Coordinates b)) return 0;
+        // clone … filtered <block>: only what the filter matches is copied (masked skips only air, which never spreads).
+        @SuppressWarnings("unchecked")
+        java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld> filter =
+                args.get("filter") != null && args.get("filter").getResult() instanceof java.util.function.Predicate<?> f
+                        ? (java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld>) f : null;
+        int copies = 0;
+        // Lifted once (the scope let it pass), the rest of the box is not asked again per block.
+        boolean[] lifted = {false, false}; // never built, block data
         for (CommandSourceStack src : w.sources()) {
             net.minecraft.server.level.ServerLevel level = src.getLevel();
             if (args.get("sourceDimension") != null && args.get("sourceDimension").getResult() instanceof ResourceLocation dim) {
                 level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
-                if (level == null) return;
+                if (level == null) return copies;
             }
             BlockPos p = a.getBlockPos(src), q = b.getBlockPos(src);
-            BlockPos lo = new BlockPos(Math.min(p.getX(), q.getX()), Math.min(p.getY(), q.getY()), Math.min(p.getZ(), q.getZ()));
-            BlockPos hi = new BlockPos(Math.max(p.getX(), q.getX()), Math.max(p.getY(), q.getY()), Math.max(p.getZ(), q.getZ()));
-            long volume = (long) (hi.getX() - lo.getX() + 1) * (hi.getY() - lo.getY() + 1) * (hi.getZ() - lo.getZ() + 1);
-            if (volume > ua.zentix.almighty.act.CommandVolume.MAX_PER_CALL) return;
-            // Lifted once (the scope let it pass), the rest of the box is not asked again per block.
-            boolean neverBuiltLifted = false, dataLifted = false;
-            for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) {
-                for (int cz = lo.getZ() >> 4; cz <= hi.getZ() >> 4; cz++) {
-                    net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                    if (chunk == null) continue;
-                    for (BlockPos be : chunk.getBlockEntities().keySet()) {
-                        if (!dataLifted && be.getX() >= lo.getX() && be.getX() <= hi.getX() && be.getY() >= lo.getY() && be.getY() <= hi.getY()
-                                && be.getZ() >= lo.getZ() && be.getZ() <= hi.getZ()) {
-                            refuse(BLOCKS_DATA, "clone of blocks that hold data (a chest, a spawner at " + be.toShortString()
-                                    + ") needs the owner");
-                            dataLifted = true;
-                        }
+            copies |= scanSource(level, p, q, filter, lifted);
+        }
+        return copies;
+    }
+
+    /**
+     * One clone source box {@code p..q} in {@code level}, read through loaded chunks only: refuses a block entity or a
+     * never-built block (each once, {@code lifted}) and returns what it copies that spreads or explodes
+     * ({@link Amounts#copies}); past {@code CommandVolume.MAX_PER_CALL} positions it reads nothing and returns
+     * {@link #COPIES_SPREADING}. Public for its GameTest ({@code GmDecideGameTests.spreadingCopiesAskTheOwner}).
+     */
+    public static int scanSource(net.minecraft.server.level.ServerLevel level, BlockPos p, BlockPos q,
+                                 java.util.function.Predicate<net.minecraft.world.level.block.state.pattern.BlockInWorld> filter,
+                                 boolean[] lifted) throws RpcException {
+        BlockPos lo = new BlockPos(Math.min(p.getX(), q.getX()), Math.min(p.getY(), q.getY()), Math.min(p.getZ(), q.getZ()));
+        BlockPos hi = new BlockPos(Math.max(p.getX(), q.getX()), Math.max(p.getY(), q.getY()), Math.max(p.getZ(), q.getZ()));
+        long volume = (long) (hi.getX() - lo.getX() + 1) * (hi.getY() - lo.getY() + 1) * (hi.getZ() - lo.getZ() + 1);
+        if (volume > ua.zentix.almighty.act.CommandVolume.MAX_PER_CALL) return COPIES_SPREADING;
+        int copies = 0;
+        for (int cx = lo.getX() >> 4; cx <= hi.getX() >> 4; cx++) {
+            for (int cz = lo.getZ() >> 4; cz <= hi.getZ() >> 4; cz++) {
+                net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (BlockPos be : chunk.getBlockEntities().keySet()) {
+                    if (!lifted[1] && be.getX() >= lo.getX() && be.getX() <= hi.getX() && be.getY() >= lo.getY() && be.getY() <= hi.getY()
+                            && be.getZ() >= lo.getZ() && be.getZ() <= hi.getZ()) {
+                        refuse(BLOCKS_DATA, "clone of blocks that hold data (a chest, a spawner at " + be.toShortString()
+                                + ") needs the owner");
+                        lifted[1] = true;
                     }
-                    int x0 = Math.max(lo.getX(), cx << 4), x1 = Math.min(hi.getX(), (cx << 4) + 15);
-                    int z0 = Math.max(lo.getZ(), cz << 4), z1 = Math.min(hi.getZ(), (cz << 4) + 15);
-                    BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
-                    for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = lo.getY(); y <= hi.getY(); y++) {
-                        BlockState st = chunk.getBlockState(m.set(x, y, z));
-                        if (!neverBuiltLifted && st.is(NEVER_BUILD)) {
-                            refuse(NEVER_BUILT, "clone of " + BuiltInRegistries.BLOCK.getKey(st.getBlock())
-                                    + " (#almighty:never_build) needs the owner");
-                            neverBuiltLifted = true;
-                        }
+                }
+                int x0 = Math.max(lo.getX(), cx << 4), x1 = Math.min(hi.getX(), (cx << 4) + 15);
+                int z0 = Math.max(lo.getZ(), cz << 4), z1 = Math.min(hi.getZ(), (cz << 4) + 15);
+                BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+                for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) for (int y = lo.getY(); y <= hi.getY(); y++) {
+                    BlockState st = chunk.getBlockState(m.set(x, y, z));
+                    if (!lifted[0] && st.is(NEVER_BUILD)) {
+                        refuse(NEVER_BUILT, "clone of " + BuiltInRegistries.BLOCK.getKey(st.getBlock())
+                                + " (#almighty:never_build) needs the owner");
+                        lifted[0] = true;
+                    }
+                    boolean spreads = ua.zentix.almighty.policy.effect.EffectReader.spreads(st);
+                    boolean explodes = st.is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK);
+                    // The filter is asked only of what would matter (its chunk is loaded: the read loads nothing).
+                    if ((spreads || explodes) && (filter == null || filter.test(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level, m.immutable(), false)))) {
+                        if (spreads) copies |= COPIES_SPREADING;
+                        if (explodes) copies |= COPIES_EXPLOSIVE;
                     }
                 }
             }
         }
+        return copies;
     }
 
     /** Whether a parse is a whole command that runs ({@link CommandWalk#complete}). */

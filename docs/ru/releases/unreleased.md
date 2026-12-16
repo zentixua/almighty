@@ -11,14 +11,13 @@
   настройкой он не запускается. Чтобы закрепить модель, задайте `ANTHROPIC_MODEL` в окружении хоста
   ([Модели](../reference/gm-host.md#модели)).
 - Чтобы хост сам держал Claude Code свежим, поставьте новые `almighty-gm-host-update.service` и
-  `almighty-gm-host-update.timer` из архива выпуска ([Обновление Almighty](../install/updating.md#обновите-хост-ведущего)).
+  `almighty-gm-host-update.timer` из архива выпуска ([Держите Claude Code свежим](../install/gm-host.md#держите-claude-code-свежим)).
 
 ## Изменено
 
 - [Обновление Almighty](../install/updating.md) даёт все шаги обновления хоста ведущего: остановить его, заменить
   сборку, удалить настройки, которые выпуск убрал, скопировать новые юниты systemd, запустить и проверить; а плагин в
   Claude Code обновляет командой `claude plugin update`.
-
 - [Хост ведущего](../install/gm-host.md#держите-claude-code-свежим) сам держит Claude Code свежим: таймер systemd
   раз в день ставит новейший Agent SDK `0.3` и перезапускает хост, только когда что-то изменилось.
 - Разумы работают на модели Claude Code по умолчанию, если ведущий не назвал другую; настроек хоста `default_model` и

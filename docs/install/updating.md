@@ -10,7 +10,8 @@ Move a server to a new release of Almighty: the mod, the GM host, the plugin and
   update" part. Alphas and betas are marked Pre-release there and are never shown as Latest: take the newest version
   at the top. Until 1.0.0 a release may change a file without migrating it; the notes say what to do.
 - Back up the world, `config/almighty/` ([files](../reference/files.md)) and the GM host's `host.toml`.
-- Update the mod and the GM host together: the host must come from the same release as the mod.
+- Update the mod and the GM host together: the host must come from the same release as the mod. Stop the host
+  first (step 1 below), update the mod, then finish the host.
 
 ## Update the mod
 
@@ -30,9 +31,9 @@ policy, agents and world data stay. In single-player, do the same in the game in
    cd /srv/almighty/mcp/gm/host && npm ci --omit=dev
    ```
 
-   Your `host.toml` and `host.env` stay: the archive has only `host.example.toml`. With a clone, run
-   `git checkout -- package-lock.json && git fetch --depth 1 origin tag v<version> && git checkout v<version>`, then
-   `npm ci && npm run build`.
+   Your `host.toml` and `host.env` stay: the archive has only `host.example.toml`. With a clone, run in
+   `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag v<version>`, then
+   `git checkout v<version> && rm -rf dist && npm ci && npm run build`.
 3. Compare your `host.toml` with the new `host.example.toml` and the release notes. The host refuses a setting it does
    not know (`unknown setting "…"`), so delete the ones the release removed
    ([GM host settings](../reference/gm-host.md)).

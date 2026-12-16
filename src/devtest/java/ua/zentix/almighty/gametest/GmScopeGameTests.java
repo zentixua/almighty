@@ -264,20 +264,33 @@ public final class GmScopeGameTests {
         List<net.minecraft.world.entity.Entity> pigs = new java.util.ArrayList<>();
         pigs.add(h.spawn(Gt.PIG, 3, 2, 3));
         long[] before = {0};
+        // The rule fires on every entity's arrival server-wide: removed on a failed check too, or it would fire into the
+        // changes of tests that run later (#682: GmUndoGameTests.dressedSummonStays).
+        Runnable cleanUp = () -> {
+            GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
+            pigs.forEach(net.minecraft.world.entity.Entity::discard);
+        };
         h.startSequence()
                 .thenIdle(10)
                 .thenExecute(() -> {
-                    check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
-                    check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
+                    try {
+                        check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
+                        check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
+                    } catch (RuntimeException e) {
+                        cleanUp.run();
+                        throw e;
+                    }
                     before[0] = fired;
                     now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
                     pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
                 })
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build continued after resume"))
                 .thenExecute(() -> {
-                    check(rule(gm, name).get("fired").getAsLong() > before[0], "the rule fires again");
-                    GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
-                    pigs.forEach(net.minecraft.world.entity.Entity::discard);
+                    try {
+                        check(rule(gm, name).get("fired").getAsLong() > before[0], "the rule fires again");
+                    } finally {
+                        cleanUp.run();
+                    }
                 })
                 .thenSucceed();
     }

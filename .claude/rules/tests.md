@@ -25,7 +25,11 @@ report and adding a test class: the `gametest` skill.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that
   thread); `join` on a future waiting for a tick deadlocks the server thread.
 - Tests load build chunks themselves (`level.getChunk`); background loading cannot keep up with GameTest ticks.
-- Remove rules in `finally` (the server shares the bus) and bots at test end.
+- Remove rules in `finally` (the server shares the bus) and bots at test end; in a sequence, also when a step's
+  check fails, or the rule fires into later tests.
+- A call's own change is not always the newest: rule fires during it open rule changes, and on 26.x tests running
+  beside it open changes too; find it by method and agent after a mark (`GmUndoGameTests.commandChange`).
+- The lag guard never reads the machine on a GameTest server; a test of it feeds `Ticks.lagUpdate`.
 - Platform: the GameTest structure block is below the `almighty:floor` template; `absolutePos` counts from it, so floor
   stone is at y=1 and standing height at 2.
 - Mock players are an anonymous `ServerPlayer` subclass (`GmGameTests.player`); they need all mod channels

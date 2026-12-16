@@ -59,7 +59,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   derived from mspt) (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9);
   `lag_guard` feed event (`Ticks.lagUpdate`; `tick_ms` is what the guard read; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
-  `lag_guard` in `status`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
+  `lag_guard` in `status`. A GameTest server never feeds the guard its own tick time (no tick length to keep there;
+  a slow CI runner read as lag paused other tests' rules, #682): its GameTest feeds readings to `Ticks.lagUpdate`. Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
   `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an

@@ -47,11 +47,19 @@ public final class Ticks {
     private final boolean paced;
     /** When this tick started (server thread): the server's own work in it ends where ours begins. */
     private long tickStartNanos;
+    /**
+     * Whether the server's measured tick time drives the lag guard: everywhere but a GameTest server. There ticks run
+     * back to back with no tick length to keep, and a loaded CI machine read as lag would pause the rules and cut the
+     * budget of every test running beside it (#682: a scope test's rule skipped its fires for 12 s on a slow runner).
+     * The guard itself is tested by feeding readings ({@link #lagUpdate}, {@code GmCapsGameTests.lagGuardPausesGmRules}).
+     */
+    private final boolean measuredLag;
 
     public Ticks(GmServer gm, MinecraftServer server) {
         this.gm = gm;
         this.server = server;
         this.paced = server.isDedicatedServer() && !(server instanceof net.minecraft.gametest.framework.GameTestServer);
+        this.measuredLag = !(server instanceof net.minecraft.gametest.framework.GameTestServer);
     }
 
     // ---- the jobs' clock ----
@@ -134,8 +142,10 @@ public final class Ticks {
     public void runGmWork(Jobs jobs) {
         // The measured rate too: time lost between ticks (main-thread tasks, chunk IO, other mods) is lag the average
         // tick time never shows (06.12 session, B3).
-        double mspt = rate.guardMspt(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().tickrate(), TickRate.SHORT_NANOS, System.nanoTime());
-        lagUpdate(mspt, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
+        if (measuredLag) {
+            double mspt = rate.guardMspt(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().tickrate(), TickRate.SHORT_NANOS, System.nanoTime());
+            lagUpdate(mspt, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
+        }
         long budget = budget();
         runWorldCalls(Math.max(0, budget - usedThisTick), true);
         long jobsStart = System.nanoTime();

@@ -179,6 +179,9 @@ public final class GmLimitsGameTests {
             gm.policies().set(before);
             throw e;
         }
+        // The quota is server-wide: if the script never answers, put the policy back before the timeout (400 ticks), or
+        // every later test's agent stays at 4 calls a minute and fails for it.
+        h.runAfterDelay(390, () -> gm.policies().set(before));
         h.succeedWhen(() -> {
             check(run.isDone(), "the script has not answered yet");
             gm.policies().set(before);

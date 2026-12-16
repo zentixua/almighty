@@ -10,7 +10,8 @@ Until 1.0.0 only the latest release gets security fixes, for every Minecraft ver
 
 | Version | Supported |
 |---|---|
-| 1.0.0-alpha.2 (latest) | Yes |
+| 1.0.0-alpha.3 (latest) | Yes |
+| 1.0.0-alpha.2 | No |
 | 1.0.0-alpha.1 | No |
 | Development builds from `main` | Fixed on `main` |
 

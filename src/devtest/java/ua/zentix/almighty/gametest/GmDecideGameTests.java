@@ -552,8 +552,11 @@ public final class GmDecideGameTests {
      * #574, #562 (VISION P5, "an action whose result undo cannot restore needs the owner's yes"): a clone copies what its
      * source holds, and a falling block lands as the block it carries, so a clone of a source holding lava or TNT and a
      * summoned falling block of lava, fire or TNT are read as that block placed: not undoable, the owner's to decide;
-     * a clone of plain stone and a falling block of sand stay ordinary building. A member's clone of lava asks the
-     * owner online and copies nothing before the yes.
+     * a clone of plain stone and a falling block of sand stay ordinary building. Every fork's source is read (an
+     * {@code execute as} whose first entity stands over stone and a later one over lava), {@code clone from} reads its
+     * dimension, a falling block turned into lava by {@code data modify} is read the same way, and a source box past the
+     * per-call bound counts as spreading unread. A member's clone of lava asks the owner online and copies nothing
+     * before the yes.
      */
     @GameTest(template = "floor", batch = "gm_decide_spreading_copies")
     public static void spreadingCopiesAskTheOwner(GameTestHelper h) throws Exception {
@@ -569,10 +572,21 @@ public final class GmDecideGameTests {
         h.getLevel().setBlock(tnt, net.minecraft.world.level.block.Blocks.TNT.defaultBlockState(), 2);
         h.getLevel().setBlock(stone, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 2);
         String cloneLava = "clone " + xyz(lava) + " " + xyz(lava) + " " + xyz(to);
+        var run = server.createCommandSourceStack().withSuppressedOutput().withLevel(h.getLevel());
+        for (BlockPos over : new BlockPos[] {stone.above(), lava.above()}) {
+            server.getCommands().performPrefixedCommand(run, "summon minecraft:armor_stand " + xyz(over) + " {NoGravity:1b,Invulnerable:1b,Tags:[\"cpfork\"]}");
+        }
+        server.getCommands().performPrefixedCommand(run, "summon minecraft:falling_block " + xyz(to.above(3))
+                + " {NoGravity:1b,Time:-2147483648,BlockState:{Name:\"minecraft:sand\"},Tags:[\"cpsand\"]}");
         try {
             byEffect(h, gm, "survival-friends", owner);
             var source = server.createCommandSourceStack().withLevel(h.getLevel());
             for (String c : java.util.List.of(cloneLava, "clone " + xyz(tnt) + " " + xyz(tnt) + " " + xyz(to),
+                    // The nearest entity to the start stands over stone: only a later fork copies the lava.
+                    "execute positioned " + xyz(stone.above()) + " as @e[tag=cpfork,sort=nearest] at @s run clone ~ ~-1 ~ ~ ~-1 ~ " + xyz(to),
+                    "clone from minecraft:overworld " + xyz(lava) + " " + xyz(lava) + " to minecraft:overworld " + xyz(to),
+                    "data modify entity @e[tag=cpsand,limit=1] BlockState.Name set value \"minecraft:lava\"",
+                    "data modify entity @e[tag=cpsand,limit=1] BlockState set value {Name:\"minecraft:fire\"}",
                     "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:lava\"},Time:1}",
                     "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:fire\"},Time:1}",
                     "summon minecraft:falling_block " + xyz(to) + " {BlockState:{Name:\"minecraft:tnt\"},Time:1}",
@@ -586,6 +600,9 @@ public final class GmDecideGameTests {
                 var e = gm.effects().read(source, java.util.List.of(c), alex.getUUID()).get(0);
                 check(!e.spreads() && !e.unrestorable(), c + " stays ordinary building: spreads " + e.spreads() + ", owner decides " + e.unrestorable());
             }
+            // The scan is bounded: a box past the per-call bound is not read and counts as spreading.
+            check(ua.zentix.almighty.policy.ContentLimits.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
+                    == ua.zentix.almighty.policy.ContentLimits.COPIES_SPREADING, "a box past the bound counts as spreading");
             if (!gm.claims().active()) {
                 RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, "copy the lava moat"), cloneLava));
                 check(asked.status() == 202 && asked.getMessage().contains("dc-cpowner"), "a member's clone of lava asks the owner: " + asked.getMessage());
@@ -593,6 +610,8 @@ public final class GmDecideGameTests {
             }
         } finally {
             for (BlockPos p : new BlockPos[] {lava, tnt, stone, to}) h.getLevel().setBlock(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), 2);
+            server.getCommands().performPrefixedCommand(run, "kill @e[tag=cpfork]");
+            server.getCommands().performPrefixedCommand(run, "kill @e[tag=cpsand]");
             restore(h, gm, before);
             remove(h, artem, alex);
         }

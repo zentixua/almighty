@@ -469,10 +469,10 @@ public final class EffectReader {
                 });
             } else if (path.get(0).equals("clone") && places.size() >= 3) {
                 int[] b = places.get(0), e = places.get(1), d = places.get(2);
-                net.minecraft.server.level.ServerLevel from = cloneFrom[0] instanceof ResourceLocation dimension
+                net.minecraft.server.level.ServerLevel fromLevel = cloneFrom[0] instanceof ResourceLocation dimension
                         ? server.getLevel(net.minecraft.resources.ResourceKey.create(Registries.DIMENSION, dimension)) : level;
-                if (from == null) from = level;
-                net.minecraft.server.level.ServerLevel copyFrom = from;
+                if (fromLevel == null) fromLevel = level;
+                net.minecraft.server.level.ServerLevel copyFrom = fromLevel;
                 int[] lo = new int[3], hi = new int[3];
                 for (int k = 0; k < 3; k++) {
                     lo[k] = d[k];

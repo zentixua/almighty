@@ -313,7 +313,8 @@ public final class GmScopeGameTests {
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(b).is(Blocks.DIAMOND_BLOCK)
                         && gm.jobs().active().stream().noneMatch(j -> j.agent().equals("scope-u")), "both builds done"))
                 .thenExecute(() -> undo.set(as(gm, u, "scope.undo", "{\"name\":\"one\"}")))
-                .thenWaitUntil(() -> check(undo.get().isDone() && h.getLevel().getBlockState(a).isAir(), "scope one undone"))
+                // A refused undo leaves the reference empty: fail the test with a check, not an NPE that stops every other test.
+                .thenWaitUntil(() -> check(undo.get() != null && undo.get().isDone() && h.getLevel().getBlockState(a).isAir(), "scope one undone"))
                 .thenExecute(() -> {
                     JsonObject r = undo.get().join().getAsJsonObject();
                     check(r.getAsJsonArray("reverted").size() == 1, "one change reverted: " + r);

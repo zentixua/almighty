@@ -264,8 +264,9 @@ public final class GmScopeGameTests {
         List<net.minecraft.world.entity.Entity> pigs = new java.util.ArrayList<>();
         pigs.add(h.spawn(Gt.PIG, 3, 2, 3));
         long[] before = {0};
-        // The rule fires on every entity's arrival server-wide: removed on a failed check too, or it would fire into the
-        // changes of tests that run later (#682: GmUndoGameTests.dressedSummonStays).
+        // The rule fires on every entity's arrival server-wide: removed when a step below fails too, or it would fire into
+        // the changes of tests that run later (#682: GmUndoGameTests.dressedSummonStays). A timeout of the build's wait
+        // has no hook here and still leaves it.
         Runnable cleanUp = () -> {
             GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", name));
             pigs.forEach(net.minecraft.world.entity.Entity::discard);
@@ -276,13 +277,13 @@ public final class GmScopeGameTests {
                     try {
                         check(!job.state().finished() && !h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build waits: " + job.describe());
                         check(rule(gm, name).get("fired").getAsLong() == fired, "the paused rule skipped the pig's arrival");
+                        before[0] = fired;
+                        now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
+                        pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
                     } catch (RuntimeException e) {
                         cleanUp.run();
                         throw e;
                     }
-                    before[0] = fired;
-                    now(as(gm, p, "scope.resume", "{\"name\":\"game\"}"));
-                    pigs.add(h.spawn(Gt.PIG, 4, 2, 3));
                 })
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the build continued after resume"))
                 .thenExecute(() -> {

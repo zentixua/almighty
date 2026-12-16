@@ -61,9 +61,9 @@ public final class GmUndoGameTests {
      * the newest id, so the summons were looked up under the wrong tag).
      */
     private static long commandChange(GmServer gm, long mark) {
-        com.google.gson.JsonArray own = gm.journal().list(1, e -> e.get("id").getAsLong() > mark
+        com.google.gson.JsonArray own = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark
                 && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(GM.name()));
-        check(!own.isEmpty(), "the command opened a change");
+        check(own.size() == 1, "the command opened one change of its own: " + own);
         return own.get(0).getAsJsonObject().get("id").getAsLong();
     }
 

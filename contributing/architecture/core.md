@@ -59,12 +59,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   derived from mspt) (`/tick rate`; 50 ms at 20) for 10 s → GM budget a quarter until 10 s below, and, on a world deciding by
   effect, rules made below the owner pause and the bots they drive stop at once (`Rules.pauseForLag`, F9);
   `lag_guard` feed event (`Ticks.lagUpdate`; `tick_ms` is what the guard read; when on: `paused_rules`, `bots_stopped`, `gm_mobs`),
-  `lag_guard` in `status`. A start after a crash or a kill (#654) trips the guard at once (`LagGuard.trip`,
-  `Ticks.afterCrash`; the `lag_guard` event has `reason: after_crash`, the `start` event `after_crash: true`), so a
-  rule made below the owner does not bring back on `server/restart` the work that stopped the server: the previous run
-  crashed when the `server` stream's newest event is not `stop`, or a vanilla `crash-*-server.txt` was written between
-  its `start` and `stop` (`LagGuard.crashedBefore`; the watchdog's `System.exit` runs the shutdown hook, which may still
-  stop the server cleanly once a slow tick ends). Bots tick within their own budget (`bots.ms_per_tick`, a quarter
+  `lag_guard` in `status`. A start after a crash or a kill is a normal start: no automatic pause or shutdown (Artem,
+  07.12 and 20.12.2026: abusable, the owner sorts crashes out). Bots tick within their own budget (`bots.ms_per_tick`, a quarter
   while the guard holds) in turns (`bot/Turns`, #654): at most that budget plus one bot's tick per server tick
   (`TurnsTest`, `GmBotGameTests.botTicksStayWithinTheirBudget`). A GameTest server never feeds the guard its own tick
   time (no tick length to keep there; a slow CI runner read as lag paused other tests' rules, #682): its GameTests feed

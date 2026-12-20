@@ -168,19 +168,6 @@ public final class Ticks {
         guardChanged(d);
     }
 
-    /**
-     * A start after the server crashed or was killed ({@link LagGuard#crashedBefore}): the lag guard starts on, so a rule made
-     * below the owner that brings back heavy work on {@code server/restart} (100 bots, mob waves) is paused instead of
-     * stopping the server again, and GM work runs at its minimum until ticks stay healthy for {@code lag_hold_seconds}
-     * (#654: no crash loop). Server thread.
-     */
-    public void afterCrash() {
-        if (!lagGuard.trip()) return;
-        JsonObject d = new JsonObject();
-        d.addProperty("reason", "after_crash");
-        guardChanged(d);
-    }
-
     /** The guard changed: the {@code lag_guard} event (with {@code d}'s fields), paused rules, the log line. */
     private void guardChanged(JsonObject d) {
         var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
@@ -197,9 +184,9 @@ public final class Ticks {
             d.addProperty("gm_mobs", mobs);
         }
         gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag_guard", d));
-        LOG.info("Almighty: lag guard {} ({})", lagGuard.lagging()
+        LOG.info("Almighty: lag guard {} (tick {} ms, measured or average)", lagGuard.lagging()
                         ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
-                d.has("tick_ms") ? "tick " + d.get("tick_ms") + " ms, measured or average" : "the server crashed or was killed last time");
+                d.get("tick_ms"));
     }
 
     /** Ticks started per second over the last {@code window} nanoseconds (NaN before two ticks); any thread. */

@@ -84,9 +84,9 @@ Details: [How permissions work](../admin/permissions.md).
   summoned, settings and files it wrote, rules it made. What players changed since stays. What the journal does not
   record (an explosion's spread, a teleport) is marked as not undoable, and below the owner the riskiest of these
   need the owner's yes.
-- **Scopes** keep what belongs together: every rule, job, bot, area, button and mind a call makes joins the caller's
-  scope, so a whole game is listed, paused, stopped or undone at once. Work done for a player sits in a scope that
-  serves them, so their `/gm stop` stops exactly it.
+- **Scopes** keep what belongs together: every rule, job, bot, area, forced chunk, button and mind a call makes joins
+  the caller's scope, so a whole game is listed, paused, stopped or undone at once. Work done for a player sits in a
+  scope that serves them, so their `/gm stop` stops exactly it.
 - **The audit log** records every call with an effect and every refusal; `/almighty log` shows the latest.
 
 Details: [Audit, undo and the stop button](../admin/audit-and-undo.md).

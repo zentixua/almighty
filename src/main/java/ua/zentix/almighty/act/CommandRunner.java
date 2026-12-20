@@ -261,6 +261,15 @@ public final class CommandRunner {
                 results.add(started);
                 continue;
             }
+            // Hard-limits proposal: forceload add loads its chunks in the background first, never vanilla's synchronous way.
+            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(server.getCommands().getDispatcher(), asking, command);
+            if (box != null) {
+                if (!(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm)) {
+                    throw new IllegalArgumentException("denied: forceload add runs only through the game master's own forceload");
+                }
+                results.add(gm.forced().add(gm, box, command));
+                continue;
+            }
             Capture capture = new Capture();
             String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
             CommandSourceStack source = source(server, level, pos, capture, who);

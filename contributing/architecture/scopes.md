@@ -58,7 +58,8 @@ paused, stopped or undone as a whole. Package `scope/`.
   holder removes its artifacts in that tick: rules end (`Rules.removeIn`: listener gone, bots they drove stopped,
   `rule.off`; their open minute-change closes, `GmServer.closeRuleChanges(in)`), jobs cancel (`Jobs.cancelIn`; their
   changes close), bots leave (`Bots.removeIn`), programs on other bots end (`Bots.cancelProgramsIn`, keys released),
-  prepared areas release (`Areas.releaseIn`), buttons expire (`ChatActions.expireIn`); a removed mind's own tree
+  prepared areas release (`Areas.releaseIn`), chunks the GM forced are unforced (`ForcedChunks.releaseIn`, kind
+  `forced`; in memory, so after a restart vanilla still forces them but no scope holds them), buttons expire (`ChatActions.expireIn`); a removed mind's own tree
   (`mind:<name>`) stops too. What was changed stays until `scope undo`. The stop is told to `Scopes.Stopped`
   (a `stop` event on the `system` stream, one per stopped scope with `scope`, `person`, `by` and `removed`, from which the host interrupts the minds).
 - **The fence**: (1) a new call with effects whose acting scope is at or below a fenced scope is refused 409

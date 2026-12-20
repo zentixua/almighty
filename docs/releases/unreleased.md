@@ -18,3 +18,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   [fixed](../admin/performance.md); the `lag_margin_ms`, `lag_hold_seconds` and `lag_pauses_rules` defaults, the
   `lag_guard` event and the `lag_guard` field of `status` are removed: delete those keys from `policy.toml` if you set
   them, or the policy is refused as having unknown keys.
+- `area` `prepare` with `ttl_seconds` 0 holds the area until it is released or its scope stops. The `work.max_chunks`
+  ceiling now follows the server's heap (half of it at 512 KiB a chunk, at least 1500) instead of a fixed 4000, and
+  `bots.max` goes up to 10 000.

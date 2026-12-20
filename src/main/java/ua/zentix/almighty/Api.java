@@ -277,7 +277,8 @@ public final class Api {
         });
         m.put("area.prepare", a -> {
             int[] from = a.ints("from", 2), to = a.ints("to", 2);
-            int ttl = a.integer("ttl_seconds", 300, 1, 3600);
+            // 0 holds the area until it is released or its scope stops: work.max_chunks and max_areas_per_agent bound it.
+            int ttl = a.integer("ttl_seconds", 300, 0, 3600);
             int wait = a.integer("wait", 0, 0, MAX_WAIT);
             // The chunks it loads, full height: an agent_may zone must hold them, a deny zone must not meet them.
             net.minecraft.server.level.ServerLevel al = Dims.level(server, a);
@@ -289,7 +290,7 @@ public final class Api {
                 int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
                 if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
                     throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
-                            + " prepared areas: release some (area {action: \"release\", id}) or let them expire");
+                            + " prepared areas: release some (area {action: \"release\", id}); one with a time also frees itself when it runs out");
                 }
                 Areas.Lease lease = gm.areas().acquire(Dims.level(server, a), "area", from[0], from[1], to[0], to[1], ttl * 20L);
                 lease.owner("area #" + lease.id());
@@ -304,7 +305,7 @@ public final class Api {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
             return gm.onMain(() -> {
                 Areas.Lease lease = gm.areas().get(id);
-                if (lease == null) throw RpcException.notFound("No area #" + id + " (its time may have run out)");
+                if (lease == null) throw RpcException.notFound("No area #" + id + " (its time may have run out, or its scope stopped)");
                 // Only areas made with area.prepare (rights audit M7): a build's or a bot's lease ends with them, and
                 // releasing it under them would fail the build midway. Another agent's area needs undo.any.
                 if (lease.agent() == null) throw RpcException.conflict("#" + id + " is held by " + lease.ownerName() + ": it ends with it (cancel the job)");

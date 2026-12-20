@@ -27,9 +27,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The script accident guard (plan 4.11, E2.9) on the Groovy AST rather than the source text: calls known to crash or
- * freeze the server (chunk tickets, synchronous chunk loads, threads and deferred tasks handed to the game, event-bus
- * listeners, sleeping, file IO, JVM exit and processes) are read from the parse, so a comment or a string that names them is
+ * The script accident guard (plan 4.11, E2.9) on the Groovy AST rather than the source text, by one thread rule
+ * (hard-limits proposal, S1-S8): blocking work (sleeping, file IO, processes, tasks handed to an executor) is refused
+ * only where it holds the server thread, that is in a rule's script and inside {@code gm.sync}; a {@code script} call's
+ * own code runs on its own thread and may do it (the engine is the {@code code} kind, the owner's). What the game calls
+ * later or what races the world is refused everywhere: chunk tickets, synchronous chunk loads, event-bus listeners,
+ * threads and timers that outlive the script, JVM exit, the server's live region files, and game objects off the server
+ * thread. Read from the parse, so a comment or a string that names them is
  * not refused and a call is not hidden by spacing. Groovy's own {@code SecureASTCustomizer} checks receivers by
  * resolved class only, which a dynamic script rarely has (most receivers are untyped variables); this visitor matches
  * the names the parse gives at conversion, as the regexes did, which is what an accident guard needs (not security: a
@@ -37,18 +41,33 @@ import java.util.Set;
  * by {@link Scripts#compile} and, for the bridge's early 403, by {@link #check}.
  */
 public final class ScriptGuard extends CompilationCustomizer {
-    static final String TICKETS = "chunk tickets from a script crash the server: for a distant place use area.prepare";
-    static final String CHUNK = "getChunk loads a chunk synchronously (the server freezes): use getChunkNow, and area.prepare for a distant place";
-    static final String THREADS = "do not hand threads or deferred tasks to the game: react to events with rule.add";
-    static final String BUS = "no event bus listeners from a script: react to events with rule.add";
-    static final String SLEEP = "sleeping on the server thread freezes the game: wait between calls, and use every in a rule";
-    static final String EXIT = "no JVM exit or processes from the game";
+    static final String TICKETS = "chunk tickets from a script: a ticket type's comparator is called later outside every deadline,"
+            + " and setChunkForced or forceChunk load the chunk on the server thread; to keep chunks running send"
+            + " gm.command('forceload add <x> <z>') (the server loads them first), to hold them loaded use gm.call('area', [action: 'prepare', ...])";
+    static final String CHUNK = "getChunk loads a missing chunk on the server thread until it is generated (getChunk(x, z, false) is"
+            + " read the same way here): read with getChunkNow, and load a far place with gm.call('area', [action: 'prepare', ...])";
+    /** Server thread only: a task handed to an executor or a future from a rule or gm.sync runs outside the tick's deadline. */
+    static final String THREADS = "a task handed to an executor or a future here runs outside the tick's deadline (rules and gm.sync run on"
+            + " the server thread): repeat work with a rule's every, or do it in a script call's own code";
+    /** Everywhere: a thread or timer started by a script outlives it. */
+    static final String OUTLIVES = "a thread or timer started from a script outlives it: no deadline, pause, stop or undo reaches it;"
+            + " repeat work with a rule's every, or loop in a script call with gm.sleep";
+    static final String BUS = "an event-bus listener lives until restart, outside every budget, pause and stop: react to events with rule.add";
+    static final String SLEEP = "sleeping here holds the server thread (rules and gm.sync run on it): a script call's own code may sleep"
+            + " (gm.sleep), a rule repeats with every";
+    static final String EXIT = "System.exit and Runtime.exit or halt stop the server without saving: stop it with gm.command('stop'),"
+            + " which runs the restart wrapper";
+    static final String PROCESS = "a process here would be waited for on the server thread (rules and gm.sync run on it): start it from a"
+            + " script call's own code";
     /**
      * 06.12 session B2: region and NBT file reads held the server thread 13-27 s against a 10 s cap, since the deadline
-     * cannot stop a Java call; the world froze for everyone.
+     * cannot stop a Java call; the world froze for everyone. Server thread only.
      */
-    static final String IO = "file reads and writes on the server thread freeze the game past any deadline: read the world with view"
-            + " or blocks, files with the file tool, and do long work as a job or a rule";
+    static final String IO = "file reads and writes here hold the server thread past any deadline (rules and gm.sync run on it): do"
+            + " them in a script call's own code outside gm.sync, or use the file tool";
+    /** Everywhere: the server's IO worker owns the live region files. */
+    static final String REGION = "the server's IO worker owns the live region files: reading or writing them from a script races it and"
+            + " corrupts them; read the world with view or blocks";
 
     /**
      * P2 (06.12 review): a {@code script} call's code runs on its own thread, where touching a game object races the
@@ -62,9 +81,9 @@ public final class ScriptGuard extends CompilationCustomizer {
     /** Names that are refused wherever the parse names them (a class, a static member). */
     private static final Map<String, String> NAMES = Map.ofEntries(
             Map.entry("TicketType", TICKETS), Map.entry("Executors", THREADS), Map.entry("CompletableFuture", THREADS),
-            Map.entry("ProcessBuilder", EXIT), Map.entry("EVENT_BUS", BUS),
-            Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", IO),
-            Map.entry("RegionFileStorage", IO), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
+            Map.entry("ProcessBuilder", PROCESS), Map.entry("EVENT_BUS", BUS),
+            Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", REGION),
+            Map.entry("RegionFileStorage", REGION), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
             Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO),
             Map.entry("File", IO));
     /** Methods refused whatever they are called on. */
@@ -80,6 +99,8 @@ public final class ScriptGuard extends CompilationCustomizer {
     /** Methods refused on an explicit receiver (a task handed to an executor, a bus registration). */
     private static final Map<String, String> ON_RECEIVER = Map.of("execute", THREADS, "submit", THREADS, "schedule", THREADS, "register", BUS);
     private static final Set<String> NEW = Set.of("Thread", "Timer", "ProcessBuilder", "File");
+    /** Reasons that hold only on the server thread (a rule's script, a gm.sync block); the rest hold everywhere. */
+    private static final Set<String> SERVER_THREAD = Set.of(THREADS, SLEEP, PROCESS, IO);
 
     /** Whether the code runs on its own thread (a {@code script} call): game names only inside {@code gm.sync}. */
     private final boolean offThread;
@@ -96,7 +117,7 @@ public final class ScriptGuard extends CompilationCustomizer {
     @Override
     public void call(SourceUnit source, GeneratorContext context, ClassNode classNode) throws CompilationFailedException {
         Visitor v = new Visitor(source, offThread);
-        String imported = imports(source.getAST());
+        String imported = imports(source.getAST(), offThread);
         if (imported != null) v.deny(imported, classNode);
         v.visitClass(classNode);
         if (v.why != null) {
@@ -121,7 +142,7 @@ public final class ScriptGuard extends CompilationCustomizer {
             // CompilationFailedException among them: the real compile reports a syntax error.
             return null;
         }
-        String imported = imports(source.getAST());
+        String imported = imports(source.getAST(), offThread);
         if (imported != null) return imported;
         for (ClassNode c : unit.getAST().getClasses()) {
             Visitor v = new Visitor(source, offThread);
@@ -168,7 +189,7 @@ public final class ScriptGuard extends CompilationCustomizer {
      * Imports that hide a refused name (review of E2.9): any import of a refused class ({@link #NAMES}), and an alias or
      * a static import of {@link #HIDDEN} ({@code import static java.lang.Thread.sleep as nap}).
      */
-    private static String imports(org.codehaus.groovy.ast.ModuleNode module) {
+    private static String imports(org.codehaus.groovy.ast.ModuleNode module, boolean offThread) {
         if (module == null) return null;
         java.util.List<org.codehaus.groovy.ast.ImportNode> all = new java.util.ArrayList<>(module.getImports());
         all.addAll(module.getStaticImports().values());
@@ -176,10 +197,12 @@ public final class ScriptGuard extends CompilationCustomizer {
         for (org.codehaus.groovy.ast.ImportNode i : all) {
             if (i.getType() == null) continue;
             String type = i.getType().getNameWithoutPackage();
-            if (NAMES.containsKey(type)) return NAMES.get(type);
+            // A rule's script runs on the server thread: any refused class imported (an alias hides its uses). A script
+            // call's own code runs off it: only what is refused everywhere (a use inside gm.sync is read where it is).
+            if (NAMES.containsKey(type) && (!offThread || !SERVER_THREAD.contains(NAMES.get(type)))) return NAMES.get(type);
             boolean renamed = i.getAlias() != null && !i.getAlias().equals(i.isStatic() ? i.getFieldName() : type);
             if (HIDDEN.contains(type) && (i.isStatic() || i.isStar() || renamed)) {
-                return type.equals("Thread") ? SLEEP + "; nor start threads" : type.equals("Timer") ? THREADS : EXIT;
+                return type.equals("Thread") || type.equals("Timer") ? OUTLIVES : EXIT;
             }
         }
         return null;
@@ -227,7 +250,13 @@ public final class ScriptGuard extends CompilationCustomizer {
             return source;
         }
 
+        /** Whether this point of the code runs on the server thread: a rule's script, or inside a gm.sync block. */
+        private boolean serverThread() {
+            return !offThread || sync > 0;
+        }
+
         private void deny(String reason, ASTNode node) {
+            if (SERVER_THREAD.contains(reason) && !serverThread()) return;
             if (why == null) {
                 why = reason;
                 at = node;
@@ -252,15 +281,21 @@ public final class ScriptGuard extends CompilationCustomizer {
             Expression receiver = call.getObjectExpression();
             String on = name(receiver);
             if (method != null) {
+                // Groovy's String.execute() starts a process ("ls".execute()), not a task for an executor.
+                boolean process = method.equals("execute") && arguments(call.getArguments()) == 0
+                        && (receiver instanceof org.codehaus.groovy.ast.expr.ConstantExpression c && c.getValue() instanceof String
+                        || receiver instanceof org.codehaus.groovy.ast.expr.GStringExpression
+                        || receiver instanceof org.codehaus.groovy.ast.expr.ListExpression);
                 if (METHODS.containsKey(method)) deny(METHODS.get(method), call);
+                else if (process) deny(PROCESS, call);
                 else if (ON_RECEIVER.containsKey(method) && !call.isImplicitThis()) deny(ON_RECEIVER.get(method), call);
-                else if (method.startsWith("start") && "Thread".equals(on)) deny(THREADS, call);
+                else if (method.startsWith("start") && "Thread".equals(on)) deny(OUTLIVES, call);
                 else if (method.equals("sleep") && (call.isImplicitThis() || "Thread".equals(on) || "this".equals(on))) deny(SLEEP, call);
                 else if (method.equals("wait") && arguments(call.getArguments()) == 0) deny(SLEEP, call);
                 else if (method.equals("exit") && "System".equals(on)) deny(EXIT, call);
                 else if (Set.of("exec", "exit", "halt").contains(method)
                         && (receiver instanceof MethodCallExpression m && "getRuntime".equals(m.getMethodAsString()) || "Runtime".equals(on))) {
-                    deny(EXIT, call);
+                    deny(method.equals("exec") ? PROCESS : EXIT, call);
                 }
             }
             if (on != null && NAMES.containsKey(on)) deny(NAMES.get(on), call);
@@ -292,7 +327,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         public void visitConstructorCallExpression(ConstructorCallExpression call) {
             String type = call.getType().getNameWithoutPackage();
             game(call.getType(), call);
-            if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? EXIT : type.equals("File") ? IO : THREADS, call);
+            if (NEW.contains(type)) deny(type.equals("ProcessBuilder") ? PROCESS : type.equals("File") ? IO : OUTLIVES, call);
             else if (NAMES.containsKey(type)) deny(NAMES.get(type), call);
             super.visitConstructorCallExpression(call);
         }

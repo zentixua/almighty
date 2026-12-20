@@ -622,4 +622,20 @@ public final class GmScriptGameTests {
             throw new GameTestAssertException("cannot read " + p + ": " + e);
         }
     }
+
+    /**
+     * The thread rule (hard-limits proposal): a script call's own code runs on its own thread, so it may sleep, read and
+     * write files and start a process (the engine is the owner's code kind); the guard refuses those only in rules and
+     * inside gm.sync (DenyListTest.blockingWorkOffTheServerThread).
+     */
+    @GameTest(template = "floor", batch = "gm_script_blocking", timeoutTicks = 40_000)
+    public static void aScriptCallMayDoBlockingWork(GameTestHelper h) {
+        var f = script(h, "Thread.sleep(5); def t = File.createTempFile('almighty', '.txt'); t.text = 'written';"
+                + " def back = t.text; t.delete(); back", null, null);
+        h.succeedWhen(() -> {
+            pace(5);
+            JsonObject r = answer(f);
+            check(r.get("ok").getAsBoolean() && r.toString().contains("written"), "the script slept and used a file: " + r);
+        });
+    }
 }

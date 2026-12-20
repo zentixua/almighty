@@ -62,7 +62,7 @@ public final class GmSafetyGameTests {
         // the rule itself on every node).
         if (ua.zentix.almighty.world.UnsafeRegions.at(20480000) != null)
             check(refused(gm, "build", params("{\"ops\":[{\"op\":\"set\",\"pos\":[20480000,64,0],\"block\":\"stone\"}]}")).status() == 403, "plot build");
-        check(refused(gm, "script", params("{\"code\":\"Thread.sleep(50)\"}")).status() == 403, "sleep script");
+        check(refused(gm, "script", params("{\"code\":\"gm.sync { Thread.sleep(50) }\"}")).status() == 403, "sleep on the server thread");
         h.succeed();
     }
 

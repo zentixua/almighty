@@ -14,3 +14,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   [fixed](../admin/performance.md); the `lag_margin_ms`, `lag_hold_seconds` and `lag_pauses_rules` defaults, the
   `lag_guard` event and the `lag_guard` field of `status` are removed: delete those keys from `policy.toml` if you set
   them, or the policy is refused as having unknown keys.
+- A script call's own code may sleep, read and write files and start processes, since it runs on its own thread.
+  Rules and `gm.sync` blocks still may not: the server waits for them.

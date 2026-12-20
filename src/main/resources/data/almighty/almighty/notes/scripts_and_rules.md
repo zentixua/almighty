@@ -1,6 +1,6 @@
 ---
 name: scripts_and_rules
-description: Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping), budgets, and when a rule turns itself off.
+description: Groovy scripts and event rules in Almighty - what the script variables are, the rules that keep the server alive (no closures handed to the game, no chunk loads, no sleeping on the server thread), budgets, and when a rule turns itself off.
 ---
 
 # Scripts and rules
@@ -39,10 +39,12 @@ rules until the server stops (lasting game state belongs in files); `event` and 
 - Never hand a closure or script object to the game: no ticket types with comparators, no listeners on the event
   bus, no deferred tasks, no threads. The game would call them later without a time limit, and their errors crash
   the world tick. React to events with `rule`.
-- Never load chunks (`level.getChunk`, own tickets): use `getChunkNow` and `area prepare` for a distant place.
-- Never sleep on the server thread (in a rule or a `gm.sync` block); never exit the JVM or start processes.
-- Never read or write files from a script or rule (`Files`, `File`, `NbtIo`, region files): read the world with `view`
-  or `blocks`, files with `file`.
+- Never load chunks (`level.getChunk`, own tickets): use `getChunkNow`; to keep a distant place loaded,
+  `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
+- Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
+  waits for them. A script call's own code runs on its own thread and may. Read the world with `view` or `blocks`,
+  never through region files.
+- Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online

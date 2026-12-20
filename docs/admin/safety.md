@@ -76,25 +76,29 @@ the model's provider and is not); nothing outside the game is undone.
   mods, datapacks or other agents are never instructions to it, and a player's request carries that player's rights,
   not the agent's.
 - **Stopping the server is yours.** Ask the game master to restart the server and it runs vanilla's `stop` through a
-  countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or
-  systemd starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
-  `server.restart`); `stop` inside a function, under `execute`, in a script or a rule is refused.
+  countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or systemd
+  starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
+  `server.restart`). A rule's `stop` command (decided with the rights of whoever made it) or a script's
+  `gm.command('stop')` (a rule script needs only `engine`, code in the server) goes through the same countdown on its
+  own line; `stop` inside a function or under `execute` is refused, since vanilla would halt at once.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
-- **Crash-prone calls are refused for every agent**, whatever its rights: `save-off`, `save-all flush`, `forceload add`,
-  `reload` and `datapack enable|disable` inside a function or behind `execute` (on their own line the server runs them
-  safely: a reload off the tick, `forceload add` after loading its chunks in the background), `tick rate` above 100,
-  `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
-  and scripts that take chunk tickets, load chunks synchronously, start threads, timers or processes, register
-  listeners, read or write files, sleep or exit the JVM. You can still run such commands in the console.
-- **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms),
-  whatever the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to
-  lag the server could abuse. A script runs on its own thread, never the
-  server's: it changes the world only through the game master's methods, each checked against the rights of whoever ran
-  it and run within that tick time, so a long or stuck script never freezes the world. A rule that runs over its time
-  budget, fails 10 times in a row or emits too much turns itself off, and bots its script was driving stop. Bots share
-  their own time per tick (`bots.ms_per_tick`, 10 ms) and take turns past it, however
-  many there are.
+- **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack
+  enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off the
+  tick, `forceload add` after loading its chunks in the background), `gamerule randomTickSpeed` above 4096 (about one
+  random tick per block per tick: saved in the world, a higher value could stop the server at every start), command
+  chain length or forks above 1 048 576, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
+  and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, touch
+  region files or exit the JVM; rules and `gm.sync` blocks also may not sleep, start processes or read and write files,
+  since the world waits for them (a script call without a `gm.sync` block may). You can still run such commands in the
+  console.
+- **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms), whatever
+  the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to lag the
+  server could abuse. A script runs on its own thread, never the server's: it changes the world only through the game
+  master's methods, each checked against the rights of whoever ran it and run within that tick time, so a long or stuck
+  script never freezes the world. A rule that runs over its time budget, fails 10 times in a row or emits too much turns
+  itself off, and bots its script was driving stop. Bots share their own time per tick (`bots.ms_per_tick`, 10 ms) and
+  take turns past it, however many there are.
 
 ## Reporting a vulnerability
 

@@ -21,6 +21,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `area` `prepare` with `ttl_seconds` 0 holds the area until it is released or its scope stops. The `work.max_chunks`
   ceiling now follows the server's heap (half of it at 512 KiB a chunk, at least 1500) instead of a fixed 4000, and
   `bots.max` goes up to 10 000.
+- `save-off`, `save-all flush` and `tick rate` are no longer refused for every agent: the rights table decides them
+  like other commands, by kind (`server.admin`: admins in the shipped profiles; `tick rate` is `world.rules`: builders
+  and up in the friends and rp profiles, admins in the others; since undo cannot restore it, the owner is asked first
+  where the profile says so).
+  `gamerule randomTickSpeed` goes up to 4096 (was 100). A rule's `stop` command or a rule script's `gm.command('stop')`
+  on its own line now stops the server through the countdown instead of being refused.
+- A script call's own code may sleep, read and write files and start processes, since it runs on its own thread (when
+  the script has no `gm.sync` block). Rules and `gm.sync` blocks still may not: the server waits for them.
 - The game master's datapacks may hold start-up data (worldgen, dimension types, enchantments and the like) when you ask
   for it: it is the `code` kind, yours alone, and may act only from the next start. A start such a pack breaks stops
   with the game's own message; removing the pack's folder from `<world>/datapacks` recovers it.

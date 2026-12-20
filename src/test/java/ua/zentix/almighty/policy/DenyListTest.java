@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** One case per deny-list entry (AGENTS.md "Test invariants"), plus the near misses that must stay allowed. */
 class DenyListTest {
@@ -92,12 +93,70 @@ class DenyListTest {
     }
 
     /**
+     * The thread rule (hard-limits proposal): a script call's own code runs on its own thread, so blocking work is the
+     * owner's there (the engine is the code kind): sleep, files, processes, private futures. Inside gm.sync it runs on
+     * the server thread and is refused as in a rule.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Thread.sleep(50)", "sleep(10)", "lock.wait()", "Files.readAllBytes(p)", "new File('notes.txt').text", "p.eachLine { println it }",
+            "import java.nio.file.Files\nFiles.size(p)", "new ProcessBuilder('ls').start().waitFor()", "'ls'.execute().text",
+            "Runtime.getRuntime().exec('ls')", "CompletableFuture.supplyAsync { 1 }.get()", "import static java.lang.Thread.sleep\nsleep(5)"})
+    void blockingWorkOffTheServerThread(String code) {
+        assertNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
+        String inSync = "gm.sync { server -> " + code.replace("import java.nio.file.Files\n", "").replace("import static java.lang.Thread.sleep\n", "") + " }";
+        assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(inSync) + "}")), inSync);
+        assertNotNull(DenyList.script(code), "a rule's script: " + code);
+    }
+
+    /** What the game calls later or what races the world is refused for a script call's own code too. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "TicketType.create('x', null)", "x.addTicket(t)", "new Thread({ -> }).start()", "Thread.start { }", "new Timer()",
+            "bus.addListener(x)", "System.exit(0)", "Runtime.getRuntime().halt(1)", "new RegionFile(a, b, c, true)",
+            "Executors.newFixedThreadPool(2).submit { }", "new File('world/region/r.0.0.mca').bytes = b",
+            "Files.copy(backup, Paths.get('world', 'region', 'r.0.0.mca'))", "Files.list(p.resolve('entities/'))"})
+    void refusedOnEveryThread(String code) {
+        assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
+    }
+
+    /**
+     * Review of #728: a script call with a gm.sync block anywhere keeps the server thread's rules throughout, since a
+     * helper, an alias, a static import or a pointer to sync carries blocking work into the block where the parse
+     * cannot follow it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "def nap = { Thread.sleep(5000) }; gm.sync { s -> nap() }", "def read() { new File('x').text }; gm.sync { s -> read() }",
+            "def b = { new File('x').text }; gm.sync(b)", "def p = gm.&sync; p { s -> Thread.sleep(5) }",
+            "import java.nio.file.Files as F\ngm.sync { s -> F.write(p, b) }", "import java.io.File as Fl\ngm.sync { s -> new Fl('x').text }",
+            "import static java.nio.file.Files.readString\ngm.sync { s -> readString(p) }"})
+    void blockingWorkReachingASyncBlock(String code) {
+        assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
+    }
+
+    /** Words that only name a folder are no region file. */
+    @Test
+    void regionPathsAreFiles() {
+        assertNull(DenyList.reason("script", json("{\"code\":\"gm.call('view', [what: 'entities'])\"}")));
+        assertNull(DenyList.reason("script", json("{\"code\":\"def r = 'region'; r\"}")));
+    }
+
+    /** The refusal names the way: tickets name forceload add, exit names the restart wrapper, a process names a script call. */
+    @Test
+    void refusalsNameTheWay() {
+        assertTrue(DenyList.script("level.setChunkForced(0, 0, true)").contains("forceload add"));
+        assertTrue(DenyList.script("System.exit(0)").contains("gm.command('stop')"));
+        assertTrue(DenyList.script("'ls'.execute()").contains("script call"), "Groovy's String.execute is a process: " + DenyList.script("'ls'.execute()"));
+    }
+
+    /**
      * What the bridge thread decides without a server; commands, function lines and a bot's typed commands are read on
      * vanilla's parse on the server thread (GmSafetyGameTests.denyListReadsTheParse, deniedAndAllowedCommands).
      */
     @Test
     void bridgeCalls() {
-        assertNotNull(DenyList.reason("script", json("{\"code\":\"Thread.sleep(5)\"}")));
+        assertNotNull(DenyList.reason("script", json("{\"code\":\"gm.sync { Thread.sleep(5) }\"}")));
         assertNotNull(DenyList.reason("rule.add", json("{\"event\":\"x\",\"script\":\"level.getChunk(0,0)\"}")));
         assertNull(DenyList.reason("rule.add", json("{\"event\":\"x\"}")), "rule without a script");
         assertNotNull(DenyList.reason("build", json("{\"ops\":[{\"fill\":[[20480000,0,0],[20480001,1,1]],\"block\":\"stone\"}]}")));
@@ -106,7 +165,7 @@ class DenyListTest {
         assertNotNull(DenyList.reason("bot.spawn", json("{\"name\":\"b\",\"pos\":[0,64,-20000000]}")));
         assertNull(DenyList.reason("bot.spawn", json("{\"name\":\"b\",\"pos\":[0,64,0]}")));
         assertNull(DenyList.reason("status", new JsonObject()));
-        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("script", json("{\"code\":\"Thread.sleep(5)\"}")));
+        RpcException e = assertThrows(RpcException.class, () -> DenyList.check("script", json("{\"code\":\"System.exit(0)\"}")));
         assertEquals(403, e.status());
         assertEquals("denied", e.code());
     }

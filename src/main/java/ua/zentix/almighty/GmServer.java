@@ -191,7 +191,6 @@ public final class GmServer {
             // C5: each mind whose tree it was in reads a stop item, and its fence holds until the host confirms.
             minds.stopped(path, person, by, stopText(path, by, removed));
         });
-        // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
         this.reloads = new ua.zentix.almighty.act.Reloads(server, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("reload", r)));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));

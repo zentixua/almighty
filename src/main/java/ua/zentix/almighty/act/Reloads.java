@@ -24,7 +24,8 @@ import java.util.function.Consumer;
  * ({@code MinecraftServer.reloadResources} ends in {@code managedBlock} when called on that thread): 0.45–2.5 s without
  * mods, 9 s once on a modpack (spike Q2). Here the same vanilla reload is started from this class's own thread, so the
  * tick waits only for the server-side steps vanilla itself schedules on it (67–426 ms measured). Runs are one at a
- * time and coalesced: whatever arrives while one runs shares the next reload. Each run ends in a {@code reload} feed event: applied in how many ms, which packs.
+ * time and coalesced: whatever arrives while one runs shares the next reload. Each run ends in a {@code reload} feed
+ * event: applied in how many ms, which packs.
  *
  * <p>Prior art: vanilla's own reload, only started off the server thread; neither loader offers a reload that does not
  * hold the tick. Rules survive a reload (they hang on the loader's bus, which a reload leaves alone).

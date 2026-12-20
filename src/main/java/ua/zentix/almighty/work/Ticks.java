@@ -11,11 +11,12 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * The GM's share of each server tick: the tick budget ({@code work.ms_per_tick}) that queued world calls and jobs spend together, the queue of world calls from bridge threads ({@code GmServer.onMain}),
- * the pacing that waits out a call that ran past the tick length (BUG-329), the {@code lag} feed event, the measured
- * tick rate (status {@code tps}) and the jobs' clock. Nothing here reacts to lag: the budget is fixed (Artem, 07.12 and
- * 20.12.2026: an automatic slow-down or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work around it. Server thread, except
- * {@link #queue} and the jobs' clock.
+ * The GM's share of each server tick: the tick budget ({@code work.ms_per_tick}) that queued world calls and jobs spend
+ * together, the queue of world calls from bridge threads ({@code GmServer.onMain}), the pacing that waits out a call
+ * that ran past the tick length (BUG-329), the {@code lag} feed event, the measured tick rate (status {@code tps}) and
+ * the jobs' clock. Nothing here reacts to lag: the budget is fixed (Artem, 07.12 and 20.12.2026: an automatic slow-down
+ * or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work
+ * around it. Server thread, except {@link #queue} and the jobs' clock.
  */
 public final class Ticks {
     private static final Logger LOG = LogUtils.getLogger();

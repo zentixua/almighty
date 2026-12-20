@@ -54,7 +54,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `jobs` | `detail?` | Running jobs and the latest finished ones | `job` | `observe.world` |
 | `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept) | `job {id}` | `observe.world` |
 | `cancel` | `id` | The stopped job; what is done stays | `job {id, cancel: true}` | `build` |
-| `area.prepare` | `from`, `to` (`[x, z]`), `ttl_seconds?` (300, up to 3600), `wait?` (0) | The area and its state | `area {action: "prepare"}` | `area` |
+| `area.prepare` | `from`, `to` (`[x, z]`), `ttl_seconds?` (300, up to 3600; 0 until released, counting against `work.max_chunks`), `wait?` (0) | The area and its state | `area {action: "prepare"}` | `area` |
 | `area.release` | `id` | `released` | `area {action: "release"}` | `area` |
 | `areas` | none | Prepared areas | `area {action: "list"}` | `observe.world` |
 

@@ -174,6 +174,10 @@ class EffectTableTest {
                 "say", EffectTable.Recorded.NOTHING, "place", EffectTable.Recorded.PARTIAL);
         expected.forEach((path, how) -> assertEquals(how, vanilla.recorded(vanilla.lookup(List.of(path.split("\\.")))), path));
         assertEquals(EffectTable.Recorded.PARTIAL, vanilla.recorded(null), "an unclassified (mod) command");
+        // forceload add is journal, recorded by its safe path (world/ForcedChunks), not by the command record; the rest of
+        // forceload stays none.
+        assertEquals(EffectTable.Recorded.SETTINGS, vanilla.recorded(vanilla.lookup(List.of("forceload", "add"))));
+        assertEquals(EffectTable.Recorded.PARTIAL, vanilla.recorded(vanilla.lookup(List.of("forceload", "remove"))));
         // The block-entity edits name the block they edit, by each game version's argument name.
         assertEquals(List.of("targetPos|target", "targetPos|target"), vanilla.lookup(List.of("data", "merge", "block")).entry().box());
         assertEquals(List.of("begin", "end", "destination"), vanilla.lookup(List.of("clone")).entry().box());

@@ -143,6 +143,18 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                             + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                     out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
+                    // G99: start-up data (worldgen, dimension types …) acts only from the next start.
+                    com.google.gson.JsonArray later = new com.google.gson.JsonArray();
+                    if (com.google.gson.JsonParser.parseString(a.string("text")) instanceof JsonObject packText
+                            && packText.get("files") instanceof JsonObject packFiles) {
+                        for (String f : packFiles.keySet()) if (ua.zentix.almighty.packs.DataPacks.startUp(f)) later.add(f);
+                    }
+                    if (!later.isEmpty()) {
+                        out.add("at_next_start", later);
+                        out.addProperty("note", "start-up data (worldgen, dimension types and the like) may act only from the next start (on 1.21.1 their tags reload at once)"
+                                + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
+                                + " the pack's folder from <world>/datapacks recovers it");
+                    }
                     // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
                     JsonObject kinds = dataPacks.kinds(name);
                     if (kinds != null) out.add("classified", kinds);
@@ -150,6 +162,12 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 }
                 case "undo" -> {
                     if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
+                    // An earlier version is restored without its kinds decided again (a write's G91 check): below the
+                    // owner it could bring back what only the owner may hold (start-up data, the code kind), so only the
+                    // owner walks a pack back, as undo {change} does (walksBack).
+                    if (a.caller().agent() != null && !gate.rights(a.caller(), a.raw()).owner()) {
+                        throw new RpcException(403, "policy", "A datapack's earlier version is restored only by the owner: its kinds are not decided again");
+                    }
                     var r = store.undo(doc);
                     if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
                     if (r.reload() != null) throw new RpcException(500, "reload", r.reload());

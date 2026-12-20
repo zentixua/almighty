@@ -29,3 +29,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   on its own line now stops the server through the countdown instead of being refused.
 - A script call's own code may sleep, read and write files and start processes, since it runs on its own thread (when
   the script has no `gm.sync` block). Rules and `gm.sync` blocks still may not: the server waits for them.
+- The game master's datapacks may hold start-up data (worldgen, dimension types, enchantments and the like) when you ask
+  for it: it is the `code` kind, yours alone, and may act only from the next start. A start such a pack breaks stops
+  with the game's own message; removing the pack's folder from `<world>/datapacks` recovers it.

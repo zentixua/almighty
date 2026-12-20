@@ -10,9 +10,13 @@ resource packs to players, and restart the server with a countdown.
 ### Datapacks
 
 The game master writes a datapack as one file of the world's store, so every version is kept and a change can be undone.
-It holds what vanilla reloads while the server runs: functions, recipes, loot tables, advancements, predicates, item
-modifiers and tags. World generation and dimension types are refused (they would act only at the next start, where a
-broken one stops the server), and so are Almighty's own data and anything outside `data/`. The pack is written to
+It holds functions, recipes, loot tables, advancements, predicates, item modifiers and tags, which vanilla reloads while
+the server runs, and, when you ask for it, start-up data such as world generation, dimension types and enchantments:
+that is the `code` kind, yours alone, and it may act only from the next start of an enabled pack (on 1.21.1 tags of
+those registries reload at once). A start such a pack breaks stops with the game's own message: remove
+`<world>/datapacks/almighty-<name>/` and start again; Almighty writes the folder back from its file and leaves the pack
+disabled. Undo takes the pack away, not what the world saved while it was active (chunks of an added biome, an added
+dimension's region files). Almighty's own data and anything outside `data/` are refused. The pack is written to
 `<world>/datapacks/almighty-<name>/` and stays disabled until it is enabled with `datapack enable
 "file/almighty-<name>"`.
 

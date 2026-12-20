@@ -25,8 +25,8 @@ master pack. [`/almighty check pack <name>`](../reference/commands.md#almighty-c
 
 Vanilla's `reload` and `datapack enable|disable` hold the server for the whole reload, seconds on a modpack. Sent by the
 game master as a command of its own, they run off the tick instead: the game waits only for the steps vanilla must do on
-it. Reloads run one at a time, and several asked together share one. Rules keep working across a reload. Inside a function or behind `execute`, these commands
-are refused.
+it. Reloads run one at a time, and several asked together share one. Rules keep working across a reload. Inside a
+function or behind `execute`, these commands are refused.
 
 ### Resource packs
 

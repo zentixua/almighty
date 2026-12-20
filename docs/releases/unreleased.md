@@ -7,5 +7,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Changed
 
-- A start after a crash or a forced stop is a normal start again: the [lag guard](../admin/safety.md) no longer starts
-  on, and rules made below the owner run on `server/restart` as usual. Sorting out a crash is the owner's call.
+- A start after a crash or a forced stop is a normal start again: rules made below the owner run on `server/restart` as
+  usual. Sorting out a crash is the owner's call.
+- The lag guard is gone: Almighty no longer pauses rules, slows the game master or bots, or delays a reload while the
+  server lags, since anyone able to lag the server could switch it off that way. Its budgets are
+  [fixed](../admin/performance.md); the `lag_margin_ms`, `lag_hold_seconds` and `lag_pauses_rules` defaults, the
+  `lag_guard` event and the `lag_guard` field of `status` are removed.

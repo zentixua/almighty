@@ -33,7 +33,7 @@ final class ApiDetail {
     /** And for one job asked by id (the caller's own, or one it named): who made it. A list keeps whose each job is. */
     private static final List<String> JOB_OWNER = List.of("agent", "scope");
     /** The concise work summary: the caller's jobs and chunks, and the guards that change what its calls do. */
-    private static final List<String> WORK_BRIEF = List.of("jobs", "chunks_held", "lag_guard", "paused");
+    private static final List<String> WORK_BRIEF = List.of("jobs", "chunks_held", "paused");
     /** The concise rights: who the caller is and whose rights it carries; the list of what it may do is {@code rights}. */
     private static final List<String> RIGHTS_BRIEF = List.of("agent", "ceiling", "floor", "for", "mind", "dropped", "rows");
 

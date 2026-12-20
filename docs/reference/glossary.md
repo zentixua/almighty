@@ -39,7 +39,7 @@ word for each.
 | stop | `/gm stop`, `/almighty stop`: ends everything in a scope at once, and its fence refuses any further call in it. |
 | stream | The server's event log: what players said to the game master, chat, game and server events; kept `streams.days`. |
 | ticket | The handle of a player's message that an agent attaches to a call (`for`), so the call runs with that player's rights, never above the ceiling. |
-| tick budget | The time per server tick for the game master's world work (`work.ms_per_tick`, 3 ms); a quarter of it while the server lags. |
+| tick budget | The time per server tick for the game master's world work (`work.ms_per_tick`, 3 ms). |
 | undo | Reverting a change: only positions that still hold what it put there go back (`/gm undo`, `/almighty undo`). |
 | verified player | A player whose identity the server trusts (`identity` in `policy.toml`): by default a Mojang account on an online-mode server. |
 | worker | One parallel run on an agent's token, named by `X-Almighty-Worker`; call limits count per worker. |

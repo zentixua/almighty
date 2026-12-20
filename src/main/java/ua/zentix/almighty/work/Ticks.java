@@ -6,16 +6,15 @@ import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
-import ua.zentix.almighty.platform.Mc;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
- * The GM's share of each server tick: the tick budget ({@code work.ms_per_tick}, a quarter while the lag guard holds)
- * that queued world calls and jobs spend together, the queue of world calls from bridge threads ({@code GmServer.onMain}),
- * the pacing that waits out a call that ran past the tick length (BUG-329), the {@code lag} and {@code lag_guard} feed
- * events, and the jobs' clock. {@code GmServer} runs the tick's other work around it. Server thread, except
+ * The GM's share of each server tick: the tick budget ({@code work.ms_per_tick}) that queued world calls and jobs spend together, the queue of world calls from bridge threads ({@code GmServer.onMain}),
+ * the pacing that waits out a call that ran past the tick length (BUG-329), the {@code lag} feed event, the measured
+ * tick rate (status {@code tps}) and the jobs' clock. Nothing here reacts to lag: the budget is fixed (Artem, 07.12 and
+ * 20.12.2026: an automatic slow-down or pause on lag is abusable, a laggy server switching Almighty off). {@code GmServer} runs the tick's other work around it. Server thread, except
  * {@link #queue} and the jobs' clock.
  */
 public final class Ticks {
@@ -26,16 +25,15 @@ public final class Ticks {
     private long lastTick;
     /** World calls from bridge threads, run at tick end under the GM budget ({@link #runWorldCalls}). */
     private final Queue<Runnable> worldCalls = new ConcurrentLinkedQueue<>();
-    private final LagGuard lagGuard = new LagGuard();
-    /** Ticks started per second of wall time: status {@code tps} and the lag guard read it (06.12 session, B3). */
+    /** Ticks started per second of wall time: status {@code tps} reads it (06.12 session, B3). */
     private final TickRate rate = new TickRate();
     /** A drain of world calls is queued with the server's task queue (runs between ticks). */
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
-    /** This tick's GM budget, ns ({@code work.ms_per_tick}, a quarter while the lag guard holds). */
+    /** This tick's GM budget, ns ({@code work.ms_per_tick}). */
     public long budgetNanos() {
-        return budget();
+        return GmConfig.workNanosPerTick();
     }
     /** Server thread: waits out a world call that ran past the tick length (BUG-329). */
     private final Pacer pacer = new Pacer();
@@ -47,19 +45,11 @@ public final class Ticks {
     private final boolean paced;
     /** When this tick started (server thread): the server's own work in it ends where ours begins. */
     private long tickStartNanos;
-    /**
-     * Whether the server's measured tick time drives the lag guard: everywhere but a GameTest server. There ticks run
-     * back to back with no tick length to keep, and a loaded CI machine read as lag would pause the rules and cut the
-     * budget of every test running beside it (#682: a scope test's rule skipped its fires for 12 s on a slow runner).
-     * The guard itself is tested by feeding readings ({@link #lagUpdate}, {@code GmCapsGameTests.lagGuardPausesGmRules}).
-     */
-    private final boolean measuredLag;
 
     public Ticks(GmServer gm, MinecraftServer server) {
         this.gm = gm;
         this.server = server;
         this.paced = server.isDedicatedServer() && !(server instanceof net.minecraft.gametest.framework.GameTestServer);
-        this.measuredLag = !(server instanceof net.minecraft.gametest.framework.GameTestServer);
     }
 
     // ---- the jobs' clock ----
@@ -135,18 +125,9 @@ public final class Ticks {
         if (tickStartNanos != 0) pacer.own(Math.min(System.nanoTime() - tickStartNanos, 2 * server.tickRateManager().nanosecondsPerTick()));
     }
 
-    /**
-     * Tick end: the lag guard's reading, then world calls and jobs within one shared budget (the minimum while the lag
-     * guard holds).
-     */
+    /** Tick end: world calls and jobs within one shared budget. */
     public void runGmWork(Jobs jobs) {
-        // The measured rate too: time lost between ticks (main-thread tasks, chunk IO, other mods) is lag the average
-        // tick time never shows (06.12 session, B3).
-        if (measuredLag) {
-            double mspt = rate.guardMspt(server.getAverageTickTimeNanos() / 1e6, server.tickRateManager().tickrate(), TickRate.SHORT_NANOS, System.nanoTime());
-            lagUpdate(mspt, server.tickRateManager().millisecondsPerTick(), System.currentTimeMillis());
-        }
-        long budget = budget();
+        long budget = budgetNanos();
         runWorldCalls(Math.max(0, budget - usedThisTick), true);
         long jobsStart = System.nanoTime();
         jobs.tick(Math.max(0, budget - usedThisTick));
@@ -154,54 +135,9 @@ public final class Ticks {
         usedThisTick += System.nanoTime() - jobsStart;
     }
 
-    /**
-     * The lag guard's reading (plan 4.11) at the end of a tick. On a change: a {@code lag_guard} event; while on, rules
-     * made below the owner pause (F9), and the event names them with the live mobs the GM summoned, so the agent can
-     * tell who to ask. Server thread.
-     */
-    public void lagUpdate(double mspt, double targetMspt, long now) {
-        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
-        if (!lagGuard.update(mspt, targetMspt, now, defaults.lagMarginMs(), defaults.lagHoldSeconds() * 1000L)) return;
-        JsonObject d = new JsonObject();
-        // What the guard read: the average tick time, or the measured tick period while the server falls behind (B3).
-        d.addProperty("tick_ms", Math.round(mspt * 100) / 100.0);
-        guardChanged(d);
-    }
-
-    /** The guard changed: the {@code lag_guard} event (with {@code d}'s fields), paused rules, the log line. */
-    private void guardChanged(JsonObject d) {
-        var defaults = ua.zentix.almighty.policy.Policy.Defaults.live();
-        d.addProperty("on", lagGuard.lagging());
-        if (lagGuard.lagging() && defaults.lagPausesRules()) {
-            JsonObject paused = gm.rules().pauseForLag();
-            paused.entrySet().forEach(e -> d.add(e.getKey(), e.getValue()));
-            long mobs = 0;
-            for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
-                for (net.minecraft.world.entity.Entity e : level.getAllEntities()) {
-                    if (e instanceof net.minecraft.world.entity.Mob && Mc.tags(e).stream().anyMatch(t -> t.startsWith("almighty.c"))) mobs++;
-                }
-            }
-            d.addProperty("gm_mobs", mobs);
-        }
-        gm.streams().append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("lag_guard", d));
-        LOG.info("Almighty: lag guard {} (tick {} ms, measured or average)", lagGuard.lagging()
-                        ? "on: GM work at its minimum" + (defaults.lagPausesRules() ? ", rules made below the owner paused" : "") : "off",
-                d.get("tick_ms"));
-    }
-
     /** Ticks started per second over the last {@code window} nanoseconds (NaN before two ticks); any thread. */
     public double tps(long window) {
         return rate.tps(window, System.nanoTime());
-    }
-
-    /** Whether the lag guard holds GM work at its minimum. */
-    public boolean lagging() {
-        return lagGuard.lagging();
-    }
-
-    /** The GM budget per tick; a quarter of it while the lag guard holds, so builds and views slow down but go on. */
-    private long budget() {
-        return lagGuard.lagging() ? GmConfig.workNanosPerTick() / 4 : GmConfig.workNanosPerTick();
     }
 
     // ---- world calls ----
@@ -253,6 +189,6 @@ public final class Ticks {
     /** Between ticks: answer queued calls at once while this tick's budget lasts; the rest wait for tick end. */
     private void drainBetweenTicks() {
         drainQueued.set(false);
-        runWorldCalls(budget() - usedThisTick, false);
+        runWorldCalls(budgetNanos() - usedThisTick, false);
     }
 }

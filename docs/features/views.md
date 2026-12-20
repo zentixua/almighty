@@ -57,7 +57,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 ## Limits
 
 - Cost to the server: a picture is drawn in portions within the game master's share of each tick, shared with builds and
-  undos (a quarter of it while the server lags), and compressed off the server thread. Looking never changes the world
+  undos, and compressed off the server thread. Looking never changes the world
   and loads no chunk by itself.
 - Cost to the agent: a picture is scaled to about 512 pixels on its longer side; each one the agent reads takes room in
   its model's context. The game master can ask for the text alone (the map's legend, the eyes' description).

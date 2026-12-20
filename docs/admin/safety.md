@@ -87,13 +87,13 @@ the model's provider and is not); nothing outside the game is undone.
   teleporting at Sable ship plot coordinates, and scripts that take chunk tickets, load chunks synchronously, start
   threads, timers or processes, register listeners, read or write files, sleep or exit the JVM. You can still run such
   commands in the console.
-- **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms). When a
-  tick runs longer than the target tick length for 10 seconds (counting the time between ticks once the server falls
-  behind), game master work gets a quarter of it until the server recovers. A script runs on its own thread, never the
+- **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms),
+  whatever the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to
+  lag the server could abuse. A script runs on its own thread, never the
   server's: it changes the world only through the game master's methods, each checked against the rights of whoever ran
   it and run within that tick time, so a long or stuck script never freezes the world. A rule that runs over its time
   budget, fails 10 times in a row or emits too much turns itself off, and bots its script was driving stop. Bots share
-  their own time per tick (`bots.ms_per_tick`, 10 ms; a quarter while the server lags) and take turns past it, however
+  their own time per tick (`bots.ms_per_tick`, 10 ms) and take turns past it, however
   many there are.
 
 ## Reporting a vulnerability

@@ -108,7 +108,6 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
 | `max_rules` | `100` | Rules on the server at once |
-| `lag_pauses_rules` | `true` | While the server lags, rules made below the owner pause and the bots they drive stop |
 
 ## Limits
 

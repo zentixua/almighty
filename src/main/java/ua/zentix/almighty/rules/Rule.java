@@ -19,7 +19,7 @@ import java.util.Set;
 
 /**
  * One live rule of {@link Rules}: its subscription (a loader event), counters, budget and state. A fire checks, in
- * order: off, pauses (all, its agent, its scope, lag), the thread, {@code every}, expiry, the creator's rights (cached a
+ * order: off, pauses (all, its agent, its scope), the thread, {@code every}, expiry, the creator's rights (cached a
  * second), who may read a stream event, {@code when}; then runs {@code then} inside the rule's journal change. Fields
  * are server-thread only.
  */
@@ -106,8 +106,6 @@ final class Rule {
             }
             return Fired.SKIPPED;
         }
-        // Lagging (on a world deciding by effect): rules made below the owner wait until the server catches up (F9).
-        if (rules.lagging.getAsBoolean() && !ownerMade()) return Fired.SKIPPED;
         long tick = rules.server.getTickCount();
         if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
         if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {

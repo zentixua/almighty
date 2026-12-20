@@ -37,20 +37,16 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * @param directAsksPerAdmin      direct chat questions to one admin per {@code adminAskMinutes}
      * @param ownerAsksPerHour        the owner's one-line asks per decider per hour
      * @param digestMinutes           the admins' quiet digest line at most every so many minutes
-     * @param lagMarginMs             the lag guard trips this many ms above the target tick length (G3)
-     * @param lagHoldSeconds          how long the average stays past it before the guard changes
-     * @param lagPausesRules          whether rules made below the owner pause (and their bots stop) while it is on
      * @param normsMaxChars           the house norms' length, characters (they go beside every addressed events page)
      * @param maxFiles                files the game masters may keep in the world's tree ({@code <world>/almighty/files/})
      */
     public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
                            int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
-                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, double lagMarginMs, int lagHoldSeconds,
-                           boolean lagPausesRules, int normsMaxChars, int maxFiles) {
-        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 0, 10, true, 1000, 2000);
+                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, int normsMaxChars, int maxFiles) {
+        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 1000, 2000);
         public static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
                 "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
-                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes", "lag_margin_ms", "lag_hold_seconds", "lag_pauses_rules",
+                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes",
                 "norms_max_chars", "max_files");
 
         private static volatile Defaults live = DEFAULT;
@@ -71,8 +67,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     || conversationSeconds > old.conversationSeconds || adminAsksPerHour > old.adminAsksPerHour
                     || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
                     || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes
-                    // A lag guard that trips later or never pauses rules lets rules made below the owner run on.
-                    || lagMarginMs > old.lagMarginMs || lagHoldSeconds > old.lagHoldSeconds || (!lagPausesRules && old.lagPausesRules)
                     // Longer norms and more files: more of the agent's context and the world's disk (G56).
                     || normsMaxChars > old.normsMaxChars || maxFiles > old.maxFiles;
         }
@@ -561,9 +555,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     bounded(t.get("direct_asks_per_admin"), "defaults.direct_asks_per_admin", d.directAsksPerAdmin(), 0, 100, errors),
                     bounded(t.get("owner_asks_per_hour"), "defaults.owner_asks_per_hour", d.ownerAsksPerHour(), 0, 100, errors),
                     bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors),
-                    decimal(t.get("lag_margin_ms"), "defaults.lag_margin_ms", d.lagMarginMs(), 0, 1000, errors),
-                    bounded(t.get("lag_hold_seconds"), "defaults.lag_hold_seconds", d.lagHoldSeconds(), 1, 600, errors),
-                    flag(t.get("lag_pauses_rules"), "defaults.lag_pauses_rules", d.lagPausesRules(), errors),
                     bounded(t.get("norms_max_chars"), "defaults.norms_max_chars", d.normsMaxChars(), 100, 8000, errors),
                     bounded(t.get("max_files"), "defaults.max_files", d.maxFiles(), 1, 100_000, errors));
         } else if (df != null) {
@@ -600,14 +591,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             errors.add(key + ": a list of words such as [\"chaos\", \"хаос\"]");
         }
         return List.copyOf(out);
-    }
-
-    /** A true/false default; anything else is named in {@code errors} and the default kept. */
-    private static boolean flag(Object v, String key, boolean d, List<String> errors) {
-        if (v == null) return d;
-        if (v instanceof Boolean b) return b;
-        errors.add(key + ": true or false");
-        return d;
     }
 
     /** A whole number from {@code lo} to {@code hi}; absent: the default. */
@@ -844,11 +827,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # direct_asks_per_admin = 3
                 # owner_asks_per_hour = 6
                 # digest_minutes = 10
-                # The lag guard (GM work cut to a quarter while the average tick runs long): how far above the target
-                # tick length it trips (ms), how long it must last (s), and whether rules made below the owner pause.
-                # lag_margin_ms = 0
-                # lag_hold_seconds = 10
-                # lag_pauses_rules = true
                 # The house norms' length (characters) and the files the game masters may keep (<world>/almighty/files/).
                 # norms_max_chars = 1000
                 # max_files = 2000

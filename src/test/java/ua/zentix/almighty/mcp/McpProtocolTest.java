@@ -255,7 +255,7 @@ class McpProtocolTest {
     void resultsLeadWithAPlainSummary() {
         FakeBackend b = new FakeBackend();
         b.answer = JsonParser.parseString("{\"tps\": 19.8, \"mspt\": 12.4, \"players\": [\"Alex\", \"Steve\"], \"gm\": {\"jobs\": 1, "
-                + "\"chunks_held\": 9, \"lag_guard\": false}, \"connection\": {\"problems\": [\"x\"]}}");
+                + "\"chunks_held\": 9}, \"connection\": {\"problems\": [\"x\"]}}");
         Map<String, String> legacy = Map.of("mcp-protocol-version", "2025-06-18");
         JsonObject r = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"status\"}}", FULL, b)
                 .body().getAsJsonObject("result");

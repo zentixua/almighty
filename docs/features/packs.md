@@ -25,8 +25,7 @@ master pack. [`/almighty check pack <name>`](../reference/commands.md#almighty-c
 
 Vanilla's `reload` and `datapack enable|disable` hold the server for the whole reload, seconds on a modpack. Sent by the
 game master as a command of its own, they run off the tick instead: the game waits only for the steps vanilla must do on
-it. Reloads run one at a time, and several asked together share one. While the server lags, a reload waits for it to
-recover, 2 minutes at most. Rules keep working across a reload. Inside a function or behind `execute`, these commands
+it. Reloads run one at a time, and several asked together share one. Rules keep working across a reload. Inside a function or behind `execute`, these commands
 are refused.
 
 ### Resource packs
@@ -92,7 +91,6 @@ master.
 - A resource pack: at most 250 MB.
 - Pack downloads from the game port: 32 at once per address, 1,024 in all; a download with no progress for 30 seconds is
   closed.
-- A reload waits for a lagging server 2 minutes at most.
 
 See also: [Configuration](../reference/configuration.md) · [Safety and security](../admin/safety.md) ·
 [Hosting](../admin/hosting.md) · [Scripts and rules](scripts-and-rules.md)

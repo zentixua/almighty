@@ -29,7 +29,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Restart | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Restart | Threads for calls that wait for a job or a player's answer: one per worker waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
-| `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). When the server lags, the game master gets a quarter of it until the server recovers. |
+| `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). |
 | `work.build_max_blocks` | `2000000` | At once | Most block positions in one build. |
 | `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
@@ -58,7 +58,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `restart.exit_code` | `75` | At once | The exit code of a supervised stop (75 is restarted by systemd's `Restart=on-failure` and by loops that stop only on 0). |
 | `restart.countdown_seconds` | `10` | At once | Seconds of countdown in chat before the server stops. |
 | `bots.max` | `8` | At once | Most bots on the server at once. A bot costs the server as much as a player. |
-| `bots.ms_per_tick` | `10.0` | At once | Time per server tick for all bots together, in ms (1 to 40); a quarter while the server lags. Past it, bots take turns and some skip a tick, so all bots hold a tick at most that long plus one bot's tick. |
+| `bots.ms_per_tick` | `10.0` | At once | Time per server tick for all bots together, in ms (1 to 40). Past it, bots take turns and some skip a tick, so all bots hold a tick at most that long plus one bot's tick. |
 | `bots.marker` | `"[bot]"` | At once | Marker before a bot's name in the tab list and chat. Empty means the default: a bot shows unmarked only through the `bots.disguise` row, which players are told of. |
 | `voice.enabled` | `true` | At once | Voice to the game master for players whose client has Almighty. Needs the owner's ElevenLabs key ([Voice](../features/voice.md)); without a key voice is off. |
 | `voice.player_minutes_per_hour` | `60` | At once | Minutes of speech each player may send in any hour (0 to 600). |

@@ -502,7 +502,7 @@ public final class Bots {
             }
             online.add(bot);
         }
-        // #654: the bots' ticks share bots.ms_per_tick (a quarter while the lag guard holds) in turns, whatever they do.
+        // #654: the bots' ticks share bots.ms_per_tick in turns, whatever they do.
         // Wall time, not the jobs' clock: a GameTest holding that clock must not starve every other test's bots.
         java.util.function.ToLongFunction<Bot> cost = testCost;
         long[] extra = {0};
@@ -522,10 +522,9 @@ public final class Bots {
     /** Bot ticks in turns within the budget (#654). */
     private final Turns turns = new Turns();
 
-    /** The bots' time per tick: {@code bots.ms_per_tick}, a quarter while the lag guard holds GM work at its minimum. */
+    /** The bots' time per tick: {@code bots.ms_per_tick}, fixed (no slow-down on lag: Artem, 20.12.2026). */
     private long budgetNanos() {
-        long nanos = (long) (GmConfig.BOTS_MS_PER_TICK.get() * 1_000_000L);
-        return gm.ticks().lagging() ? nanos / 4 : nanos;
+        return (long) (GmConfig.BOTS_MS_PER_TICK.get() * 1_000_000L);
     }
 
     /** GameTest: extra nanoseconds a bot's tick counts as (a heavy bot without a heavy world); null when none. */

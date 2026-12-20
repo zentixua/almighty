@@ -41,7 +41,7 @@ head; `work.held`, whose head has no field, names its `kind` and `id`), the scop
 "rule chaos-autopilot in … off: 203.8 ms over 20 ticks", "job 38 in … failed: NullPointerException … (line 5)". Replies to calls and
 planned ends (`Rule.end`: limit, expiry, a stop someone asked for), `rule.error` and `rule.slow` carry no mark. A
 budget hold keeps the mind's deliveries waiting, so it stays on `system` and the status line. Not marked yet, each a known gap: a held job acting again (its `job` description shows it), a
-bot program the server ended, the lag guard pausing rules, and a bot the mind's own `command` kicked (read as the
+bot program the server ended, and a bot the mind's own `command` kicked (read as the
 server's). A listener's failure is logged and never reaches the source's bookkeeping. A new kind of unasked
 change only marks its event (game 07.12: a screen rule turned off for its budget, and its mind still said it ran).
 

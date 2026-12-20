@@ -147,7 +147,10 @@ world, is refused everywhere.
 
 `forceload add` as a command line (bridge `command`, `gm.command`, a rule's command) runs like `Reloads`: inside
 `CommandRunner.run`, after the gate's decision, so `Dispatch.invoke` stays the one choke point and scripts and rules act
-with their creator's rights.
+with their creator's rights. Every other way in keeps the deny row (a `function` call's lines, `execute … run
+function`, a pack function, a bot's typed `/forceload`): `DenyList`'s function and `bot.act` paths do not consult
+`Reloads.asked`, so dropping the row outright would let them run vanilla's synchronous way. The row stays and those
+paths name the command-line way, exactly as `RELOAD_WHY` does.
 
 1. **Box.** The chunks are the ones vanilla's parse resolves (both corners, `~`, `execute in` / `positioned`, the
    dimension) from `CommandWalk.read`. A box that cannot be resolved before it runs (macros) is refused with the way.
@@ -164,7 +167,8 @@ with their creator's rights.
 6. **Restart.** Forced chunks load at every start through tickets (asynchronously, already generated): steady ticking
    cost, which is lag the console fixes (`forceload remove all`), not a crash loop. So it is a right, not rule 2b.
 7. **Scope.** The box joins the request's scope; a scope stop unforces it (stop is the hard off). Needs Artem's word.
-8. **Tests.** A GameTest that the safe path never loads a chunk synchronously; one for undo of only newly forced chunks.
+8. **Tests.** A GameTest that the safe path never loads a chunk synchronously; one for undo of only newly forced chunks;
+   one that `forceload add` in a `function` call and a bot's chat is still refused with the command-line way.
 
 Alternative weighed: an `area` lease with `ticking: true` (Almighty's own ticket at a ticking level). Budgeted, scoped,
 undoable, not saved. Vanilla `forceload` wins on "prior art first": owners know it, `forceload query` shows it, and it

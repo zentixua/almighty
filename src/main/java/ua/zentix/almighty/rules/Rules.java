@@ -93,8 +93,6 @@ public final class Rules {
     java.util.function.LongSupplier clockMillis = System::currentTimeMillis;
     /** Whether an agent is paused (one agent, or all): its rules do not run meanwhile. */
     java.util.function.Predicate<String> agentPaused = agent -> false;
-    /** F9 (design 3.5): while the lag guard is on, rules made below the owner pause (the owner's own go on). */
-    java.util.function.BooleanSupplier lagging = () -> false;
     /** Whether a scope is paused ({@code scope pause}): its rules skip their fires meanwhile. */
     java.util.function.Predicate<String> scopePaused = s -> false;
     /** Told the server tick time each fire used, by its rule's scope. */
@@ -117,10 +115,6 @@ public final class Rules {
 
     public void agentPaused(java.util.function.Predicate<String> agentPaused) {
         this.agentPaused = agentPaused;
-    }
-
-    public void lagging(java.util.function.BooleanSupplier lagging) {
-        this.lagging = lagging;
     }
 
     public void scopes(java.util.function.Predicate<String> paused, java.util.function.ObjLongConsumer<String> spent) {
@@ -153,24 +147,6 @@ public final class Rules {
             return;
         }
         pending.add(e);
-    }
-
-    /**
-     * The lag guard turned on (F9): the rules made below the owner pause, and the bots they drive stop now, as at a
-     * rule's end (dead man's switch: an autopilot paused mid-flight would keep its keys held). Returns the paused
-     * rules' names (or ids) and the bots stopped. Server thread.
-     */
-    public JsonObject pauseForLag() {
-        JsonArray names = new JsonArray(), bots = new JsonArray();
-        for (Rule r : rules.values()) {
-            if (r.off != null || r.ownerMade()) continue;
-            names.add(r.label());
-            r.stopDriven("paused while the server lags").forEach(bots::add);
-        }
-        JsonObject out = new JsonObject();
-        out.add("paused_rules", names);
-        if (!bots.isEmpty()) out.add("bots_stopped", bots);
-        return out;
     }
 
     /**

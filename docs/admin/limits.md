@@ -74,8 +74,7 @@ live_scripts = 1        # scripts running at once below the owner: for one playe
 
 Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
 is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`
-do not count toward the live caps; the refusal says so. While the server lags (the lag guard), rules made below the
-owner pause, and the game master is told which.
+do not count toward the live caps; the refusal says so.
 
 ## Claims
 

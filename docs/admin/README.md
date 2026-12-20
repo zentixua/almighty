@@ -17,5 +17,5 @@ what it did, and where to host it. Read them in this order before you open the s
 | [Audit, undo and the stop button](audit-and-undo.md) | Seeing what the game master did, undoing it, pausing it |
 | [Back up and move a server](backups.md) | What to back up, which files are secret, restoring, moving to another machine |
 | [Hosting and remote access](hosting.md) | VPS, panels, tunnels, public HTTPS, several servers |
-| [Performance](performance.md) | The tick budget, the lag guard, the GM host's machine, measured figures |
+| [Performance](performance.md) | The tick budget, the GM host's machine, measured figures |
 | [Control what it costs](costs.md) | Model usage, API credits or a subscription, budgets, models, voice |

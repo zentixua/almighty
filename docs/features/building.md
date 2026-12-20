@@ -10,7 +10,7 @@ changes, and lets players and owners put it back.
 ### Build
 
 A build changes blocks in portions between ticks, within the game master's share of each tick (`work.ms_per_tick`, 3 ms
-by default; a quarter of it while the server lags), so the world keeps running however large the build is. It loads the
+by default), so the world keeps running however large the build is. It loads the
 chunks it needs by itself in the background: no player has to be there. A build whose chunks are not ready within 2
 minutes fails and says how many were ready. The game master can also prepare a distant place before it starts, so the
 build begins at once.

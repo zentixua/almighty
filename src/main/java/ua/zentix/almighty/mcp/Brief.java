@@ -53,7 +53,6 @@ final class Brief {
         JsonObject gm = object(s, "gm");
         if (gm != null) {
             out.append("; your work: jobs running ").append(num(gm, "jobs")).append(", chunks held ").append(num(gm, "chunks_held"));
-            if (gm.has("lag_guard") && gm.get("lag_guard").getAsBoolean()) out.append(", LAG GUARD ON (budget cut)");
             if (gm.has("paused")) out.append(", paused: ").append(gm.get("paused").isJsonPrimitive() ? gm.get("paused").getAsString() : gm.get("paused").toString());
         }
         JsonObject conn = object(s, "connection");

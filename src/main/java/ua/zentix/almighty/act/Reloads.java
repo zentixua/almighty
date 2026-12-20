@@ -16,7 +16,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -25,22 +24,19 @@ import java.util.function.Consumer;
  * ({@code MinecraftServer.reloadResources} ends in {@code managedBlock} when called on that thread): 0.45–2.5 s without
  * mods, 9 s once on a modpack (spike Q2). Here the same vanilla reload is started from this class's own thread, so the
  * tick waits only for the server-side steps vanilla itself schedules on it (67–426 ms measured). Runs are one at a
- * time and coalesced: whatever arrives while one runs shares the next reload; a reload waits while the lag guard is on
- * (at most {@link #LAG_WAIT_MS}). Each run ends in a {@code reload} feed event: applied in how many ms, which packs.
+ * time and coalesced: whatever arrives while one runs shares the next reload. Each run ends in a {@code reload} feed
+ * event: applied in how many ms, which packs.
  *
  * <p>Prior art: vanilla's own reload, only started off the server thread; neither loader offers a reload that does not
  * hold the tick. Rules survive a reload (they hang on the loader's bus, which a reload leaves alone).
  */
 public final class Reloads {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The longest a reload waits for the lag guard to clear before it runs anyway. */
-    static final long LAG_WAIT_MS = 120_000;
 
     /** One asked change: a pack to enable or disable, or null for a plain reload. */
     public record Change(String pack, boolean enable) {}
 
     private final MinecraftServer server;
-    private final BooleanSupplier lagging;
     private final Consumer<JsonObject> done;
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "Almighty reload");
@@ -51,9 +47,8 @@ public final class Reloads {
     private List<Change> next;
     private CompletableFuture<JsonObject> nextDone;
 
-    public Reloads(MinecraftServer server, BooleanSupplier lagging, Consumer<JsonObject> done) {
+    public Reloads(MinecraftServer server, Consumer<JsonObject> done) {
         this.server = server;
-        this.lagging = lagging;
         this.done = done;
     }
 
@@ -100,15 +95,6 @@ public final class Reloads {
     }
 
     private void run() {
-        long waitedUntil = System.currentTimeMillis() + LAG_WAIT_MS;
-        while (lagging.getAsBoolean() && System.currentTimeMillis() < waitedUntil) {
-            try {
-                Thread.sleep(500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
-            }
-        }
         List<Change> changes;
         CompletableFuture<JsonObject> future;
         synchronized (lock) {

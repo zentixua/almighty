@@ -48,15 +48,4 @@ public final class TickRate {
         if (n < 2 || span <= 0) return Double.NaN;
         return (n - 1) * 1e9 / span;
     }
-
-    /**
-     * What the lag guard reads ({@link LagGuard}, in tick milliseconds): the average tick time, or the measured tick
-     * period when the server runs more than 5 % short of its rate over {@code window} (time lost between ticks is lag
-     * too). A server a fraction of a tick behind (19.9 TPS, the count's own rounding) reads as its mspt.
-     */
-    public double guardMspt(double mspt, double rate, long window, long now) {
-        double tps = tps(window, now);
-        if (Double.isNaN(tps) || tps >= rate * 0.95) return mspt;
-        return Math.max(mspt, 1000.0 / Math.max(tps, 1e-3));
-    }
 }

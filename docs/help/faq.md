@@ -68,7 +68,7 @@ agent's builds, bots, rules with scripts and rules made below the owner
 
 ## Does it slow the server down?
 
-Game master work gets a fixed slice of each tick (3 ms by default) and a quarter of it while the server lags. A bot
+Game master work gets a fixed slice of each tick (3 ms by default), whether or not the server lags. A bot
 costs as much as a player; `bots.max` limits them (8 by default).
 
 ## Are bots real players?

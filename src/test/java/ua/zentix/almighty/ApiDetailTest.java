@@ -22,7 +22,7 @@ class ApiDetailTest {
     private static final JsonObject FULL = JsonParser.parseString("""
             {"seq": 9, "tick": 100, "tps": 20.0, "tps_60s": 19.9, "mspt": 3.1, "mspt_max": 9.0, "players": ["Alex"],
              "version": "1.21.1", "tick_rate": 20.0, "frozen": false, "levels": [{"dimension": "minecraft:overworld"}],
-             "gm": {"jobs": 1, "chunks_held": 2, "chunk_tickets": 0, "lag_guard": false, "journal": {"changes": 5}},
+             "gm": {"jobs": 1, "chunks_held": 2, "chunk_tickets": 0, "journal": {"changes": 5}},
              "connection": {"preset": "public", "problems": []},
              "rights": {"agent": "gm", "ceiling": "owner", "floor": "member", "allowed": ["almighty.build"]},
              "norms": {"set": true, "text": "Be kind."}, "profile": {"name": "survival-friends"},

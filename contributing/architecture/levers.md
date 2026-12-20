@@ -6,8 +6,7 @@ The levers that act on the server as a whole.
   for the whole reload (`reloadResources` ends in `managedBlock` there: 0.45–2.5 s bare, 9 s once on a modpack). A GM
   command line that is one of them (read from vanilla's parse, `Reloads.asked`) is run by `CommandRunner` through the
   wrapper instead: vanilla's reload started from its own thread (the tick waits only for the steps vanilla schedules on
-  it, 67–426 ms measured), one at a time, coalesced (what arrives while one runs shares the next), deferred while the
-  lag guard is on (2 minutes at most); the line answers `reload: started` and the run ends in a `reload` feed event
+  it, 67–426 ms measured), one at a time, coalesced (what arrives while one runs shares the next); the line answers `reload: started` and the run ends in a `reload` feed event
   (`ok`, `applied_ms`, `packs`, `errors`). Behind `execute … run` or in a function they would run vanilla's way, so
   `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
   (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `GmSafetyGameTests.deniedAndAllowedCommands`).

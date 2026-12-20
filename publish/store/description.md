@@ -62,7 +62,7 @@ how much of that it may do, for whom and where. Players install nothing.
   are told it is paused. `/almighty log` shows what they did and what was refused.
 - **Bots are marked:** `[bot]` before their names in the tab list and chat. Unless you allow it, a bot cannot take
   the name or skin of a player your server knows.
-- **No lag:** game master work gets 3 ms per tick, and a quarter of that while the server lags. Several agents
+- **No lag:** game master work gets a fixed 3 ms per tick. Several agents
   share that time equally, and limits on calls a minute and waiting jobs (below the owner also on bot time and
   script time) keep one agent from crowding out the rest. Commands known to crash or freeze a server are refused
   for every agent.
@@ -128,7 +128,7 @@ bridge between the app and your server.
 **Client or server?** Server. Players need nothing; installed on a client too, the jar adds voice to the game master. It starts on dedicated servers; for a single-player or LAN world, set
 `bridge.integrated = true` in `config/almighty-common.toml`.
 
-**How demanding is it?** Game master work is capped at 3 ms per tick and backs off while the server lags. Each bot
+**How demanding is it?** Game master work is capped at 3 ms per tick, whatever the server's load. Each bot
 costs about as much as a player.
 
 **How do I protect builds?** Set zones in `config/almighty/policy.toml`, or ask the game master to. With Open

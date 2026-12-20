@@ -57,8 +57,7 @@ again (a new click for `attack`/`use`).
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.
 - Bot connections are not in `ServerConnectionListener`, so nothing ticks them; `Bots.tick` (start of the mod's
-  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` (a quarter while
-  the lag guard holds) in turns (`Turns`, #654: 100 moving bots, each `chunkSource.move` scanning every tracked
+  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` in turns (`Turns`, #654: 100 moving bots, each `chunkSource.move` scanning every tracked
   entity, held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
   budget lasts, round robin, so a bot left out goes first next tick, like a player on a slow connection. Bots skip `ServerGamePacketListenerImpl.tick` (keepalive,
   idle kick, position reset to client coordinates with `absMoveTo`); vanilla `disconnect` still calls

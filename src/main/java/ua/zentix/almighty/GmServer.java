@@ -137,7 +137,7 @@ public final class GmServer {
     private final Audit audit;
     private Bridge bridge;
     private Mcp mcp;
-    /** The GM's share of each tick: its budget, queued world calls, the lag guard. */
+    /** The GM's share of each tick: its budget, queued world calls, the tick rate. */
     private final Ticks ticks;
     /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
     private final ua.zentix.almighty.act.Reloads reloads;
@@ -191,9 +191,7 @@ public final class GmServer {
             // C5: each mind whose tree it was in reads a stop item, and its fence holds until the host confirms.
             minds.stopped(path, person, by, stopText(path, by, removed));
         });
-        // F9: rules made below the owner pause under lag, unless the owner's default says they run on (G3).
-        rules.lagging(() -> ticks.lagging() && ua.zentix.almighty.policy.Policy.Defaults.live().lagPausesRules());
-        this.reloads = new ua.zentix.almighty.act.Reloads(server, ticks::lagging, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("reload", r)));
+        this.reloads = new ua.zentix.almighty.act.Reloads(server, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("reload", r)));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
                 (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
         this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),

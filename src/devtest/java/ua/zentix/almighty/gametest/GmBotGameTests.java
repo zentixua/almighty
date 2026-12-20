@@ -1366,7 +1366,7 @@ public final class GmBotGameTests {
      * #654 (100 moving bots held the server thread until the watchdog stopped it): bot ticks stay within
      * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. Each of
      * this test's four bots counts as 6 ms (a heavy bot without a heavy world; only these bots, so tests beside it keep
-     * their bots' pace): the 10 ms budget (2.5 ms while the lag guard holds) then lets at most two of them tick per server
+     * their bots' pace): the 10 ms budget then lets at most two of them tick per server
      * tick, and every one of them still gets its turns.
      */
     @GameTest(template = "floor", batch = "gm_bot_budget", timeoutTicks = 200, skyAccess = true)

@@ -12,7 +12,7 @@ Read the folder's README first; the overview is [harness.md](../../contributing/
 - Live measurement scores and the load gate's verdict: `python3 -m unittest discover -s tools/live/tests` (no server,
   no model). The gate's thresholds (`gate.py`) are a release promise: change them only with a reason in the PR.
 - The server decides addressing, rights and the deny list for every harness; a harness never re-implements them.
-- The host speaks only the host protocol (`host.*` on `/rpc`, C5) and reads no words: routing, scopes, files, the fence
+- The host speaks only the host protocol (`host.*` on `/rpc`) and reads no words: routing, scopes, files, the fence
   and the inbox are the mod's. A new host behaviour that needs a field changes the protocol on both sides; the fake
   bridge in `mcp/gm/host/test/fakes.ts` must speak what the mod speaks.
 - Never run a real model from tests: `npm test` uses the fake Claude Code (the host's stub, `src/stub.ts`). The load

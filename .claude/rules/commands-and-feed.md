@@ -16,7 +16,7 @@ Details: [feed-and-chat.md](../../contributing/architecture/feed-and-chat.md); m
 
 ## Pitfalls
 
-- One log: every event goes through `Streams.append(stream, source, fields)` (C3); never a second ring or a side list.
+- One log: every event goes through `Streams.append(stream, source, fields)`; never a second ring or a side list.
   `seq`, `time`, `stream` and `source` are the mod's own stamps (a caller's fields of those names are dropped); the
   source is who caused it (`Source.of(caller)`, `Source.player`, `Source.rule`), never a parameter.
 - `Streams.Reader.view` runs outside the streams' lock (only references are copied under it, `HOLD` at a time), once

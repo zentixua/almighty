@@ -242,6 +242,21 @@ public final class CommandRunner {
                                  boolean laneRecords, boolean records) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
+            // E6.1: a stop line of its own (a script's gm.command('stop'), a rule's command, decided before it got here as
+            // kind server.restart) runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit code.
+            if (DenyList.plainStop(command) && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                LOG.info("GM: /stop (through the restart wrapper)");
+                JsonObject stopping;
+                try {
+                    stopping = gm.stopServer();
+                } catch (RpcException e) {
+                    throw new IllegalArgumentException(e.getMessage());
+                }
+                stopping.addProperty("command", "stop");
+                stopping.addProperty("ok", true);
+                results.add(stopping);
+                continue;
+            }
             // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
             CommandSourceStack asking = source(server, level, pos, new Capture(), who);
             Reloads.Change change = Reloads.asked(server, asking, command);

@@ -41,16 +41,14 @@ public final class GmSafetyGameTests {
         throw new GameTestAssertException(method + " was not refused: " + params);
     }
 
-    /** {@code stop} beside another line, {@code save-off}, agent management and plot builds are refused before anything runs. */
+    /** {@code stop} beside another line or under {@code execute}, agent management and plot builds are refused before anything runs. */
     @GameTest(template = "floor", batch = "gm_safety")
     public static void denyListAtTheChokePoint(GameTestHelper h) {
         GmServer gm = gm(h);
-        for (String c : new String[]{"stop", "save-off", "execute as @a run stop", "execute run return run stop", "almighty revoke gm",
-                "tick rate 500"}) {
+        for (String c : new String[]{"stop", "execute as @a run stop", "execute run return run stop", "almighty revoke gm"}) {
             RpcException e = refused(gm, "command", params("{\"commands\":[\"say before\",\"%s\"]}", c));
             check(e.status() == 403 && e.code().equals("denied"), c + ": " + e.code());
         }
-        check(!h.getLevel().noSave, "save-off did not run");
         // A spelling vanilla does not parse never runs: not refused, and the world still saves.
         try {
             gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"minecraft:save-off\"]}"));
@@ -82,7 +80,7 @@ public final class GmSafetyGameTests {
                 "Sable ship plots", 20_000_000, "build", "bot", "command")));
         try {
             for (String c : new String[]{
-                    "stop", "/stop", "save-off", "save-all flush", "forceload add 0 0", "tick rate 101", "tick rate 1000.5",
+                    "stop", "/stop", "forceload add 0 0",
                     "execute as @a run stop", "execute run return run stop", "return run stop", "execute positioned 0 0 0 run forceload add 0 0",
                     "tp @s 20000000 64 0", "teleport @s 0 64 -20480000", "fill 20000000 0 0 20000010 5 10 stone",
                     "clone 0 0 0 1 1 1 20480000 0 0", "setblock 0 0 20000001 stone", "place feature minecraft:oak 20000000 70 0",
@@ -91,13 +89,17 @@ public final class GmSafetyGameTests {
                     "execute positioned 20000000 64 0 run tp @s ~ ~ ~",
                     "almighty revoke gm", "execute run almighty revoke gm", "gm hello",
                     // As vanilla trims a function line: control characters before the command too.
-                    "\u0001stop", " /save-off",
+                    "\u0001stop",
                     // E6.2: behind execute vanilla's reload would hold the tick; alone it runs off the tick (act/Reloads).
                     "reload", "execute as @p run reload", "execute run datapack enable \"file/x\"", "return run datapack disable \"file/x\""}) {
                 check(DenyList.command(dispatcher, source, c) != null, "not refused: " + c);
             }
             for (String c : new String[]{
                     "stopsound @a", "save-all", "save-on", "forceload remove 0 0", "forceload query 0 0", "tick rate 100", "tick rate 20",
+                    // Hard-limits proposal: no failure of the server behind these, so they are rights (server.admin,
+                    // world.rules): save-off only stops autosaving (stop still saves), save-all flush is one long write,
+                    // a tick rate is not saved and lengthens no single tick.
+                    "save-off", "save-all flush", " /save-off", "tick rate 101", "tick rate 10000",
                     "tick freeze", "tp @s 19999999 64 0", "say stop the server", "give @s stone 20000000", "time set 20000000",
                     "execute as @a run say hi", "say don't run stop", "tellraw @a \"run reload now\"", "datapack list",
                     "gamerule keepInventory true",
@@ -109,7 +111,7 @@ public final class GmSafetyGameTests {
             }
             // G98: the crash-sized settings, as this node spells them (1.21.1 camelCase, 26.x minecraft:snake_case).
             int read = 0;
-            for (String[] cap : new String[][]{{"randomTickSpeed", "random_tick_speed", "minecraft:random_tick_speed", "101", "30"},
+            for (String[] cap : new String[][]{{"randomTickSpeed", "random_tick_speed", "minecraft:random_tick_speed", "4097", "4096"},
                     {"maxCommandChainLength", "max_command_sequence_length", "minecraft:max_command_sequence_length", "2147483647", "65536"},
                     {"maxCommandForkCount", "max_command_forks", "minecraft:max_command_forks", "99999999", "65536"}}) {
                 for (int i = 0; i < 3; i++) {
@@ -143,8 +145,10 @@ public final class GmSafetyGameTests {
             }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"say hi\",\"reload\"]}")) != null, "reload in a function");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"sto\\\\\",\"p\"]}")) != null, "a continued line");
-            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":500}}")) != null, "a macro filled in");
-            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":20}}")) == null, "a safe macro");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$gamerule %s $(r)\"],\"args\":{\"r\":5000}}",
+                    Gt.RULES[1])) != null, "a macro filled in");
+            check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$gamerule %s $(r)\"],\"args\":{\"r\":20}}",
+                    Gt.RULES[1])) == null, "a safe macro");
             check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/stop\"}]}")) != null, "a bot's /stop");
             check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/reload\"}]}")) != null, "a bot's /reload");
             check(DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"stop\"}]}")) == null, "plain chat");
@@ -274,7 +278,7 @@ public final class GmSafetyGameTests {
     public static void scriptsMeetTheDenyList(GameTestHelper h) {
         GmServer gm = gm(h);
         // Built at run time, so the choke point's source check cannot see it: only the run-time check can refuse it.
-        var f = call(gm, "script", params("{\"code\":\"gm.command(['save', 'off'].join('-'))\"}"));
+        var f = call(gm, "script", params("{\"code\":\"gm.command(['execute', 'run', 'stop'].join(' '))\"}"));
         // The accident guard inside the compiler covers scripts that reach it without the bridge (rules loaded from a file).
         try {
             ua.zentix.almighty.script.Scripts.compile("guard", "level.getChunk(0, 0)", 100).close();
@@ -286,7 +290,6 @@ public final class GmSafetyGameTests {
             check(f.isDone(), "the script has not answered yet");
             JsonObject r = f.join().getAsJsonObject();
             check(!r.get("ok").getAsBoolean() && r.get("error").getAsString().contains("denied"), "run-time refusal: " + r);
-            check(!h.getLevel().noSave, "save-off did not run");
         });
     }
 
@@ -306,5 +309,66 @@ public final class GmSafetyGameTests {
         } catch (RpcException e) {
             throw new GameTestAssertException(method + ": " + e.getMessage());
         }
+    }
+
+    /**
+     * E6.1 widened (hard-limits proposal): a stop line of its own that reaches the command runner from a script or a rule
+     * goes to the restart wrapper, not to vanilla's immediate halt and not to the deny list. On a GameTest server the
+     * wrapper itself refuses ("only a dedicated server stops"), which is how the test sees the line arrived there.
+     */
+    @GameTest(template = "floor", batch = "gm_safety_stop")
+    public static void aStopLineFromAScriptOrRuleGoesToTheWrapper(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        try {
+            ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, java.util.List.of("stop"), false);
+            throw new GameTestAssertException("a stop line ran on a GameTest server");
+        } catch (IllegalArgumentException e) {
+            check(e.getMessage().contains("only a dedicated server"), "the restart wrapper answered: " + e.getMessage());
+        }
+        try {
+            ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, java.util.List.of("execute run stop"), false);
+            throw new GameTestAssertException("stop behind execute ran");
+        } catch (IllegalArgumentException e) {
+            check(e.getMessage().contains("denied") && e.getMessage().contains("own line"), "behind execute it is refused, naming the way: " + e.getMessage());
+        }
+        h.succeed();
+    }
+
+    /**
+     * The randomTickSpeed cap is the saturation point (DenyList.RULE_CAPS): at 4096 random ticks a section, about one per
+     * block per tick, the test world's loaded area keeps every tick far under the watchdog (60 s). Measured over 40 ticks
+     * and logged; the rule goes back after.
+     */
+    @GameTest(template = "floor", batch = "gm_safety_random_ticks", timeoutTicks = 400)
+    public static void randomTickSpeedAtTheCap(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        var source = server.createCommandSourceStack();
+        String rule = Gt.RULES[1];
+        int before;
+        long[] last = {0}, worst = {0};
+        int[] ticks = {0};
+        try {
+            before = server.getCommands().getDispatcher().execute("gamerule " + rule, source);
+            server.getCommands().getDispatcher().execute("gamerule " + rule + " 4096", source);
+        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            throw new GameTestAssertException(e.getMessage());
+        }
+        h.onEachTick(() -> {
+            long now = System.nanoTime();
+            if (last[0] != 0) worst[0] = Math.max(worst[0], now - last[0]);
+            last[0] = now;
+            ticks[0]++;
+        });
+        h.succeedWhen(() -> {
+            check(ticks[0] >= 40, "measuring: " + ticks[0] + " ticks");
+            try {
+                server.getCommands().getDispatcher().execute("gamerule " + rule + " " + before, source);
+            } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                throw new GameTestAssertException(e.getMessage());
+            }
+            long ms = worst[0] / 1_000_000;
+            org.slf4j.LoggerFactory.getLogger(GmSafetyGameTests.class).info("Almighty: randomTickSpeed 4096, the longest of 40 ticks: {} ms", ms);
+            check(ms < 10_000, "a tick at randomTickSpeed 4096 took " + ms + " ms");
+        });
     }
 }

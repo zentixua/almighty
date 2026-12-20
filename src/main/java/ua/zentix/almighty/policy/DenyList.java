@@ -30,8 +30,6 @@ import static ua.zentix.almighty.platform.JsonFields.strings;
  * time ({@link #command}), so commands that scripts and rules issue are covered too.
  */
 public final class DenyList {
-    public static final double TICK_RATE_MAX = 100;
-
     /** The methods whose commands are read on the parse ({@link #commands}, server thread). */
     public static final java.util.Set<String> COMMAND_METHODS = java.util.Set.of("command", "function", "bot.act");
 
@@ -50,11 +48,11 @@ public final class DenyList {
      * load may lift it, and each reason names the mod's own way around (the restart wrapper, area.prepare, Reloads).
      */
     private static final Map<List<String>, String> DENIED = Map.of(
-            List.of("save-off"), "stops or breaks the server; the owner can run it in the console",
-            List.of("save-all", "flush"), "stops or breaks the server; the owner can run it in the console",
-            // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code), only as a command call of
-            // its own: never in a function, under execute, from a script, a rule or a bot, where vanilla would halt at once.
-            List.of("stop"), "stop runs only as a command call of its own (commands: [\"stop\"]), through the restart wrapper",
+            // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code) as a line of its own: a command
+            // call of its own, a script's gm.command('stop'), a rule's command; in a function, under execute or from a bot
+            // vanilla would halt at once, without the countdown.
+            List.of("stop"), "stop here would halt the server at once, without the countdown: send it as its own line (commands: [\"stop\"],"
+                    + " gm.command('stop'), a rule's command); the server runs it through the restart wrapper",
             List.of("forceload", "add"), "forceload add loads chunks synchronously and for good: for a distant place use area.prepare",
             List.of("gm"), GM_WHY,
             List.of("almighty"), "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game",
@@ -63,20 +61,32 @@ public final class DenyList {
             List.of("datapack", "disable"), RELOAD_WHY);
 
     /**
-     * Numbers past which a setting freezes or crashes the server (G98), for every caller: random ticks per section and
-     * how far one function or fork may run (the watchdog stops a tick that never ends). Keyed by the game rule's name
-     * folded ({@link #rule}), so 1.21.1's randomTickSpeed and 26.x's minecraft:random_tick_speed are one entry; the
-     * value persists, so a crash would repeat at every start. The tick rate's cap is {@link #TICK_RATE_MAX}. Java, not
-     * data: crash limits of the game's own code, for every caller, which no datapack may raise.
+     * Game rules saved in the world whose value past a point would make a tick never end at every start (G98; hard-limits
+     * rule 3: a number stands only at the failure or saturation point, below it the value is the owner's {@code
+     * world.rules}). Keyed by the game rule's name folded ({@link #rule}), so 1.21.1's randomTickSpeed and 26.x's
+     * minecraft:random_tick_speed are one entry. Java, not data: limits of the game's own code, for every caller.
+     *
+     * <ul>
+     *   <li>randomTickSpeed 4096: the saturation point. Each tick every randomly ticking 16×16×16 section gets that many
+     *       random block ticks ({@code ServerLevel.tickChunk}), so 4096 is on average one per block per tick: above it
+     *       nothing grows faster, while every tick gets longer (measured: {@code GmSafetyGameTests.randomTickSpeedAtTheCap}).</li>
+     *   <li>maxCommandChainLength and maxCommandForkCount 1 048 576 (16× vanilla's 65 536): past it a recursive
+     *       function runs one tick for ever and the watchdog stops the server, at every start; a function that needs
+     *       more splits into several or uses {@code schedule}.</li>
+     * </ul>
      */
-    private record Cap(double max, String what) {}
+    private record Cap(double max, String what, String why) {}
 
+    private static final String RANDOM_WHY = "the value is saved with the world, and past one random tick per block per tick nothing"
+            + " grows faster while every tick gets longer at every start; values up to the cap are world.rules";
+    private static final String CHAIN_WHY = "the value is saved with the world, and past it a recursive function could hold one tick until"
+            + " the watchdog stops the server at every start: split the function or use schedule";
     private static final Map<String, Cap> RULE_CAPS = Map.of(
-            "randomtickspeed", new Cap(100, "randomTickSpeed"),
-            "maxcommandchainlength", new Cap(1_048_576, "maxCommandChainLength"),
-            "maxcommandsequencelength", new Cap(1_048_576, "maxCommandChainLength"),
-            "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount"),
-            "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount"));
+            "randomtickspeed", new Cap(4096, "randomTickSpeed", RANDOM_WHY),
+            "maxcommandchainlength", new Cap(1_048_576, "maxCommandChainLength", CHAIN_WHY),
+            "maxcommandsequencelength", new Cap(1_048_576, "maxCommandChainLength", CHAIN_WHY),
+            "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount", CHAIN_WHY),
+            "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount", CHAIN_WHY));
     /**
      * Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). Java, not
      * data: a crash guard for every caller as the lists above, and the coordinates it reads are these commands' own.
@@ -221,12 +231,9 @@ public final class DenyList {
             if (why != null && !(botGm && why == GM_WHY)) return shown + why;
         }
         String root = r.path.isEmpty() ? "" : r.path.get(0);
-        if (root.equals("tick") && r.path.size() > 1 && r.path.get(1).equals("rate") && r.number("rate") > TICK_RATE_MAX) {
-            return "/tick rate above " + (long) TICK_RATE_MAX + " freezes or crashes the server";
-        }
         if (root.equals("gamerule") && r.path.size() > 1) {
             Cap c = RULE_CAPS.get(rule(r.path.get(1)));
-            if (c != null && r.number("value") > c.max) return c.what + " above " + (long) c.max + " freezes or crashes the server";
+            if (c != null && r.number("value") > c.max) return c.what + " above " + (long) c.max + ": " + c.why;
         }
         if (FAR.contains(root)) {
             for (net.minecraft.world.phys.Vec3 at : r.places) {

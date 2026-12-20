@@ -33,7 +33,7 @@ word for each.
 | receipt | The line a player gets after a request with an effect, with `[Undo]`. |
 | role | Owner, admin, builder, member or guest; each holds everything below it. |
 | rule | Conditions on a game event and actions (cancel, say, deliver to a mind, write a file, run a command), with or without a script. |
-| scope | The tree of what each mind and agent runs (rules, jobs, bots, areas, other minds); a stop or undo of a scope covers all of it. |
+| scope | The tree of what each mind and agent runs (rules, jobs, bots, areas, forced chunks, other minds); a stop or undo of a scope covers all of it. |
 | script | Groovy code an agent runs on a thread of its own, acting through the game master's methods; the owner's, or approved by the owner by name. |
 | sign-in | How an agent app connects: the owner types the four-digit code from the app's browser page with `/almighty approve <code>`. |
 | stop | `/gm stop`, `/almighty stop`: ends everything in a scope at once, and its fence refuses any further call in it. |

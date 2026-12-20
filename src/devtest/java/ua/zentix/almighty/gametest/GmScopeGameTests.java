@@ -424,12 +424,12 @@ public final class GmScopeGameTests {
             for (int i = cx - 1; i <= cx + 3; i++) for (int j = cz - 1; j <= cz + 1; j++) level.getChunk(i, j);
             JsonElement ra = GmGameTests.now(as(gm, w, "command", "{\"commands\":[\"forceload add %d %d\"],\"scope\":\"%s\"}", x, z, a));
             JsonElement rb = GmGameTests.now(as(gm, w, "command", "{\"commands\":[\"forceload add %d %d\"],\"scope\":\"%s\"}", x + 32, z, b));
-            check(level.getForcedChunks().contains(ka) && level.getForcedChunks().contains(kb), "both forced at once (loaded): " + ra + " " + rb);
+            check(Mc.forcedChunks(level).contains(ka) && Mc.forcedChunks(level).contains(kb), "both forced at once (loaded): " + ra + " " + rb);
             JsonObject list = now(as(gm, w, "scopes", "{\"name\":\"agent:internal/scope-fl\"}"));
             check(list.toString().contains("forced"), "the list names the forced chunks: " + list);
             now(as(gm, w, "scope.stop", "{\"name\":\"%s\"}", a));
-            check(!level.getForcedChunks().contains(ka), "a's chunk is unforced in the stop's tick");
-            check(level.getForcedChunks().contains(kb), "b's chunk stays forced");
+            check(!Mc.forcedChunks(level).contains(ka), "a's chunk is unforced in the stop's tick");
+            check(Mc.forcedChunks(level).contains(kb), "b's chunk stays forced");
         } finally {
             level.setChunkForced(cx, cz, false);
             level.setChunkForced(cx + 2, cz, false);

@@ -58,8 +58,9 @@ public final class ForcedChunks {
 
     /** A box of chunks in one level, as {@code forceload add <from> [<to>]} names it. */
     public record Box(ServerLevel level, int minX, int minZ, int maxX, int maxZ, int[] blocks) {
-        public int chunks() {
-            return (maxX - minX + 1) * (maxZ - minZ + 1);
+        /** In long, as vanilla counts: a box 65 536 chunks wide would wrap an int to 0. */
+        public long chunks() {
+            return (long) (maxX - minX + 1) * (maxZ - minZ + 1);
         }
 
         String dim() {
@@ -115,7 +116,7 @@ public final class ForcedChunks {
         out.addProperty("command", text);
         int fresh = 0;
         boolean full = true;
-        var forcedNow = box.level().getForcedChunks();
+        var forcedNow = Mc.forcedChunks(box.level());
         for (int x = box.minX(); x <= box.maxX(); x++) {
             for (int z = box.minZ(); z <= box.maxZ(); z++) {
                 if (!forcedNow.contains(Mc.chunkKey(x, z))) fresh++;
@@ -151,8 +152,8 @@ public final class ForcedChunks {
         LOG.info("GM: /{} (loading its chunks first, job #{})", text, job.id());
         out.addProperty("ok", true);
         out.addProperty("job", job.id());
-        out.addProperty("loading", box.chunks());
-        lines.add("Loading " + box.chunks() + " chunks in the background first; job #" + job.id()
+        out.addProperty("loading", lease.chunks());
+        lines.add("Loading " + lease.chunks() + " chunks (the box and its ring of neighbours) in the background first; job #" + job.id()
                 + " forces them once they are loaded (job {id} says when).");
         out.add("output", lines);
         return out;
@@ -166,11 +167,12 @@ public final class ForcedChunks {
         ServerLevel level = box.level();
         String dim = box.dim();
         var change = ua.zentix.almighty.audit.Journal.current();
+        prune(level);
         int n = 0;
         for (int x = box.minX(); x <= box.maxX(); x++) {
             for (int z = box.minZ(); z <= box.maxZ(); z++) {
                 long key = Mc.chunkKey(x, z);
-                if (level.getForcedChunks().contains(key)) continue;
+                if (Mc.forcedChunks(level).contains(key)) continue;
                 level.setChunkForced(x, z, true);
                 n++;
                 forced.computeIfAbsent(dim, d -> new Long2ObjectOpenHashMap<>()).put(key, scope);
@@ -179,6 +181,19 @@ public final class ForcedChunks {
             }
         }
         return n;
+    }
+
+    /**
+     * Drop the entries of chunks no longer forced (someone ran {@code forceload remove}): they are no longer the GM's, so
+     * a later force of the same chunk by someone else is never unforced by a scope stop. Run at every force, list and
+     * stop; what stays open is an unforce and a re-force by someone else between two of those, which then reads as the
+     * GM's. Cost: one set lookup per entry.
+     */
+    private void prune(ServerLevel level) {
+        var m = forced.get(Dims.id(level));
+        if (m == null) return;
+        var now = Mc.forcedChunks(level);
+        m.long2ObjectEntrySet().removeIf(e -> !now.contains(e.getLongKey()));
     }
 
     /** The journal's kind of one forced chunk ({@code Globals}). */
@@ -192,7 +207,7 @@ public final class ForcedChunks {
         if (p.length != 4) return "";
         for (ServerLevel l : server.getAllLevels()) {
             if (Dims.id(l).equals(p[1])) {
-                return l.getForcedChunks().contains(Mc.chunkKey(Integer.parseInt(p[2]), Integer.parseInt(p[3]))) ? "forced" : "free";
+                return Mc.forcedChunks(l).contains(Mc.chunkKey(Integer.parseInt(p[2]), Integer.parseInt(p[3]))) ? "forced" : "free";
             }
         }
         return "";
@@ -210,10 +225,11 @@ public final class ForcedChunks {
     public Map<String, String> scoped(net.minecraft.server.MinecraftServer server) {
         Map<String, String> out = new LinkedHashMap<>();
         for (ServerLevel l : server.getAllLevels()) {
+            prune(l);
             var m = forced.get(Dims.id(l));
             if (m == null) continue;
             for (var e : m.long2ObjectEntrySet()) {
-                if (e.getValue() == null || !l.getForcedChunks().contains(e.getLongKey())) continue;
+                if (e.getValue() == null) continue;
                 out.put(Dims.id(l) + " " + Mc.keyX(e.getLongKey()) + " " + Mc.keyZ(e.getLongKey()), e.getValue());
             }
         }
@@ -224,6 +240,7 @@ public final class ForcedChunks {
     public List<String> releaseIn(net.minecraft.server.MinecraftServer server, Predicate<String> in) {
         List<String> ids = new ArrayList<>();
         for (ServerLevel l : server.getAllLevels()) {
+            prune(l);
             var m = forced.get(Dims.id(l));
             if (m == null) continue;
             for (var it = m.long2ObjectEntrySet().fastIterator(); it.hasNext(); ) {
@@ -231,7 +248,6 @@ public final class ForcedChunks {
                 if (e.getValue() == null || !in.test(e.getValue())) continue;
                 long key = e.getLongKey();
                 it.remove();
-                if (!l.getForcedChunks().contains(key)) continue;
                 // Unforcing only drops the ticket: vanilla loads nothing for it.
                 l.setChunkForced(Mc.keyX(key), Mc.keyZ(key), false);
                 ids.add(Dims.id(l) + " " + Mc.keyX(key) + " " + Mc.keyZ(key));
@@ -240,7 +256,11 @@ public final class ForcedChunks {
         return ids;
     }
 
-    /** Waits for a forceload box to load in the background, then forces it in one step ({@link #force}). */
+    /**
+     * Waits for a forceload box to load in the background, then forces it in one step ({@link #force}). No {@code needs()}
+     * re-check: the right is a kind decided by effect when the call ran (world.rules), not a node a job can re-ask; the
+     * wait is bounded ({@value #WAIT_TICKS} ticks), a pause freezes it ({@code effects}) and a scope stop cancels it.
+     */
     static final class ForceloadJob extends Job {
         private final ForcedChunks owner;
         private final Box box;

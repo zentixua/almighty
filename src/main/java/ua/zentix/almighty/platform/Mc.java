@@ -593,6 +593,15 @@ public final class Mc {
 
     // Chunk positions (26.x: a record with packed longs).
 
+    /** The chunks a level force-loads ({@code /forceload}): 26.x renamed the accessor. */
+    public static it.unimi.dsi.fastutil.longs.LongSet forcedChunks(net.minecraft.server.level.ServerLevel level) {
+        //? if >=26.1 {
+        /*return level.getForceLoadedChunks();
+        *///?} else {
+        return level.getForcedChunks();
+        //?}
+    }
+
     /** A chunk key's x ({@link #chunkKey}: x in the low 32 bits, z in the high, on every node). */
     public static int keyX(long key) {
         return (int) key;

@@ -345,7 +345,7 @@ public final class GmUndoKindGameTests {
                     .get(5, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
             JsonObject line = r.get(0).getAsJsonObject();
             check(line.get("ok").getAsBoolean() && line.has("job"), "a job loads the box first: " + r);
-            check(!level.getForcedChunks().contains(Mc.chunkKey(cx, cz)), "forced before it loaded");
+            check(!Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "forced before it loaded");
             check(level.getChunkSource().getChunkNow(cx, cz) == null, "the call loaded the chunk on the server thread");
             long job = line.get("job").getAsLong();
             long change = gm.jobs().changeOf(job);
@@ -357,7 +357,7 @@ public final class GmUndoKindGameTests {
                 var j = gm.jobs().get(job);
                 check(j != null && j.state() == ua.zentix.almighty.work.Job.State.DONE, "the job forced the box: " + (j == null ? null : j.describe()));
                 if (undone.compareAndSet(false, true)) {
-                    check(level.getForcedChunks().contains(Mc.chunkKey(cx, cz)), "forced once loaded");
+                    check(Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "forced once loaded");
                     try {
                         JsonObject u = gm.undo().revert(change, null, new JsonObject(), 0).get(5, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
                         check(u.toString().contains("forceload"), "the undo names the forced chunk: " + u);
@@ -365,8 +365,8 @@ public final class GmUndoKindGameTests {
                         throw new GameTestAssertException("undo: " + e);
                     }
                 }
-                check(!level.getForcedChunks().contains(Mc.chunkKey(cx, cz)), "the undo unforced the chunk this call forced");
-                check(level.getForcedChunks().contains(Mc.chunkKey(cx + 1, cz)), "the chunk someone else forced stays forced");
+                check(!Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "the undo unforced the chunk this call forced");
+                check(Mc.forcedChunks(level).contains(Mc.chunkKey(cx + 1, cz)), "the chunk someone else forced stays forced");
                 level.setChunkForced(cx + 1, cz, false);
             });
         } catch (RuntimeException | Error e) {

@@ -40,7 +40,14 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   before it runs (403 `owner_only`, read from the parse: `ScriptGuard.syncs`), and `ScriptCalls.sync` refuses again at
   run time. Outside `sync` a game class (the imported ones, any `net.minecraft.`/`com.mojang.` name) is refused at
   compile time and by the deny list (`ScriptGuard` with `offThread`, best effort: Groovy is dynamic, and a script
-  needs `engine` anyway, which is the owner's by default and equals access to the host). A sync block past its cap by
+  needs `engine` anyway, which is the owner's by default and equals access to the host). The guard bans by thread
+  (hard-limits proposal, 20.12.2026): sleeping, processes and file access block whoever runs them, so they are refused
+  on the server thread only (a rule's script, a `gm.sync` block) and allowed on a script call's own thread (only in a
+  script call with no `gm.sync` anywhere: a helper closure, an alias or a pointer to `sync` would carry the work into
+  the block where the parse cannot follow it, review of #728); what
+  outlives the call or breaks the world on any thread (threads, timers, executors, listeners, tickets, region files by
+  class or by a path naming one, JVM exit) is
+  refused everywhere, and each refusal names the way (`gm.command('forceload add ...')`, `gm.command('stop')`). A sync block past its cap by
   50 ms (a Java call the deadline cannot stop) says `script_overrun` on `server` with `ms`, `cap_ms`, `job`, `by`.
 - A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free

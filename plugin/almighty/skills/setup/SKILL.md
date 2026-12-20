@@ -44,5 +44,6 @@ The owner changes the norms with one sentence at any time (the character says ho
   `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a node such as `web`). From the
   owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
   your own initiative it waits for the owner's click. Harm to others, the world's rules, server administration and
-  code are never lifted this way. Profiles and norms are never
+  code are lifted only in the owner's copy of the world's profile (`profiles/<name>.toml` with `file`, that role's
+  `kinds`): propose it, the owner applies it. Profiles and norms are never
 rights by themselves: the server's answers stay the rights.

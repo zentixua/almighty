@@ -136,13 +136,7 @@ public final class DataPacks {
             if (seg[1].equals("almighty") || seg.length > 2 && seg[2].equals("almighty")) {
                 return path + ": a game master's pack never writes Almighty's own data (its tags, effect tables, rights, notes)";
             }
-            // G99: only what vanilla's /reload loads live. Registries read once at start (worldgen, dimension types,
-            // enchantments, damage types …) would take effect only at the next start, where a bad or narrower one
-            // stops the server or cuts off world data that no undo reaches.
-            if (seg.length < 4 || !LIVE.contains(seg[2]) || seg[2].equals("tags") && (seg.length < 5 || !LIVE_TAGS.contains(seg[3]))) {
-                return path + ": a game master's pack holds only what reloads live (" + String.join(", ", new java.util.TreeSet<>(LIVE))
-                        + "); worldgen and other start-up data are the owner's own datapack";
-            }
+            if (seg.length < 4) return path + ": a file under data/<namespace>/<folder>/";
             if (!(f.getValue().isJsonPrimitive() && f.getValue().getAsJsonPrimitive().isString())) return path + ": the file's text";
             // G125: a function's lines meet the deny list as a function call's do, for every writer, the owner too: a
             // pack's stop, forceload or crash-sized game rule would run at every start, where no undo reaches.
@@ -160,6 +154,17 @@ public final class DataPacks {
         }
         if (bytes > MAX_BYTES) return "a pack holds at most 1 MB of text";
         return null;
+    }
+
+    /**
+     * Whether {@code path} (data/<ns>/<folder>/…) is start-up data: registries vanilla reads only at start (worldgen,
+     * dimension types, enchantments, damage types …) and their tags. A pack may hold it (hard-limits proposal G99): it
+     * acts at the next start, and {@link PackKinds} reads it as kind {@code code}, the owner's, since a bad one stops
+     * that start (vanilla's own message; removing the pack folder recovers).
+     */
+    public static boolean startUp(String path) {
+        String[] seg = path.split("/");
+        return seg.length >= 4 && (!LIVE.contains(seg[2]) || seg[2].equals("tags") && (seg.length < 5 || !LIVE_TAGS.contains(seg[3])));
     }
 
     /** Folders under data/<namespace>/ that vanilla's reload replaces while the server runs (G99). */

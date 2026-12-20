@@ -41,7 +41,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.policy.approve` | owner | Allow the game master's own changes to the policy and roles |
 | `almighty.packs` | admin | Put resource packs on players (a player may decline an optional one) |
 | `almighty.packs.required` | owner | Put required resource packs on players (declining one disconnects them) |
-| `almighty.packs.write` | owner | Write the game master's datapacks (their functions run on the server at level 2) |
+| `almighty.packs.write` | owner | Write the game master's datapacks (their functions run on the server at level 2; start-up data such as worldgen acts from the next start) |
 | `almighty.file.policy` | owner | Ask for `policy.toml` changes (one that grants still waits for the owner) |
 | `almighty.file.world` | owner | Choose the world's profile (one that grants still needs the owner's click) |
 | `almighty.file.norms` | owner | Write the house norms |

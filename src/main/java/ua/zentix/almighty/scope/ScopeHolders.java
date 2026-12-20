@@ -9,7 +9,7 @@ import java.util.function.Predicate;
 
 /**
  * Which artifacts a scope holds, read from the stamps they carry: rules (their creator's scope), jobs, bots and their
- * programs, prepared areas, chat buttons, and minds (the scope each was opened in). Each holder lists them and removes
+ * programs, prepared areas, chunks the GM forced, chat buttons, and minds (the scope each was opened in). Each holder lists them and removes
  * them on a stop. Server thread.
  */
 public final class ScopeHolders {
@@ -26,6 +26,8 @@ public final class ScopeHolders {
         scopes.hold(Scopes.Kind.BOT, holder(() -> gm.bots().scoped(false), (in, why) -> gm.bots().removeIn(in, why)));
         scopes.hold(Scopes.Kind.PROGRAM, holder(() -> gm.bots().scoped(true), (in, why) -> gm.bots().cancelProgramsIn(in, why)));
         scopes.hold(Scopes.Kind.AREA, holder(() -> gm.areas().scoped(), (in, why) -> gm.areas().releaseIn(in)));
+        // Chunks the GM forced (forceload add): a stop unforces them.
+        scopes.hold(Scopes.Kind.FORCED, holder(() -> gm.forced().scoped(gm.server()), (in, why) -> gm.forced().releaseIn(gm.server(), in)));
         scopes.hold(Scopes.Kind.BUTTON, holder(ChatActions::scoped, (in, why) -> ChatActions.expireIn(in)));
         // A mind is an item of the scope it was opened in: stopping that scope closes it (and Scopes stops its own tree).
         scopes.hold(Scopes.Kind.MIND, holder(() -> gm.minds().scoped(), (in, why) -> gm.minds().closeIn(in, why)));

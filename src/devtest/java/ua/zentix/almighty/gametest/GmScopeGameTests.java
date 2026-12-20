@@ -405,4 +405,35 @@ public final class GmScopeGameTests {
         }
         throw new GameTestAssertException("no /gm event");
     }
+
+    /**
+     * A chunk the GM forced (forceload add, world/ForcedChunks) joins the scope of the call that forced it: the scope's
+     * list names it, and stopping the scope unforces it in that tick, while a sibling scope's forced chunk stays.
+     * Loaded first by the test, so the call forces at once.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_forceload", timeoutTicks = 200)
+    public static void stopUnforcesTheScopesChunks(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller w = Caller.INTERNAL;
+        String a = "agent:internal/scope-fl/a", b = "agent:internal/scope-fl/b";
+        var level = h.getLevel();
+        int x = 1_400_000, z = 1_400_000 + (int) (System.nanoTime() & 0xFFF) * 64;
+        int cx = x >> 4, cz = z >> 4;
+        long ka = Mc.chunkKey(cx, cz), kb = Mc.chunkKey(cx + 2, cz);
+        try {
+            for (int i = cx - 1; i <= cx + 3; i++) for (int j = cz - 1; j <= cz + 1; j++) level.getChunk(i, j);
+            JsonElement ra = GmGameTests.now(as(gm, w, "command", "{\"commands\":[\"forceload add %d %d\"],\"scope\":\"%s\"}", x, z, a));
+            JsonElement rb = GmGameTests.now(as(gm, w, "command", "{\"commands\":[\"forceload add %d %d\"],\"scope\":\"%s\"}", x + 32, z, b));
+            check(level.getForcedChunks().contains(ka) && level.getForcedChunks().contains(kb), "both forced at once (loaded): " + ra + " " + rb);
+            JsonObject list = now(as(gm, w, "scopes", "{\"name\":\"agent:internal/scope-fl\"}"));
+            check(list.toString().contains("forced"), "the list names the forced chunks: " + list);
+            now(as(gm, w, "scope.stop", "{\"name\":\"%s\"}", a));
+            check(!level.getForcedChunks().contains(ka), "a's chunk is unforced in the stop's tick");
+            check(level.getForcedChunks().contains(kb), "b's chunk stays forced");
+        } finally {
+            level.setChunkForced(cx, cz, false);
+            level.setChunkForced(cx + 2, cz, false);
+        }
+        h.succeed();
+    }
 }

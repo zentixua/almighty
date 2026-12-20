@@ -593,6 +593,16 @@ public final class Mc {
 
     // Chunk positions (26.x: a record with packed longs).
 
+    /** A chunk key's x ({@link #chunkKey}: x in the low 32 bits, z in the high, on every node). */
+    public static int keyX(long key) {
+        return (int) key;
+    }
+
+    /** A chunk key's z ({@link #chunkKey}). */
+    public static int keyZ(long key) {
+        return (int) (key >>> 32);
+    }
+
     public static long chunkKey(int x, int z) {
         //? if >=26.1 {
         /*return ChunkPos.pack(x, z);

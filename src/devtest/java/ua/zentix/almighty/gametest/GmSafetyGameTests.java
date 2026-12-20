@@ -142,6 +142,16 @@ public final class GmSafetyGameTests {
                         "any other shape is read on the parse: " + other);
             }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"say hi\",\"reload\"]}")) != null, "reload in a function");
+            // forceload add: its own command line loads the box first (world/ForcedChunks); anywhere else vanilla's way
+            // would load on the server thread, so it is refused there and the reason names the command-line way.
+            check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"forceload add 0 0 16 16\"]}")) == null,
+                    "a forceload add line goes to the safe path");
+            for (String why : new String[]{
+                    DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"execute positioned 0 0 0 run forceload add 0 0\"]}")),
+                    DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"forceload add 0 0\"]}")),
+                    DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/forceload add 0 0\"}]}"))}) {
+                check(why != null && why.contains("own line of a command call"), "refused, naming the command-line way: " + why);
+            }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"sto\\\\\",\"p\"]}")) != null, "a continued line");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":500}}")) != null, "a macro filled in");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$tick rate $(r)\"],\"args\":{\"r\":20}}")) == null, "a safe macro");

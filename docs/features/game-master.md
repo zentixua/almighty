@@ -16,7 +16,7 @@ their first line. A mind can open another mind for a role that must think on its
 host of a raid), and a game everyone joins gets a mind that owns it.
 
 A mind's rights are those of whoever opened it, never more than the person it serves may do. Everything it makes
-(rules, jobs, bots, areas, buttons, other minds) joins its scope, so one stop or undo covers a whole game
+(rules, jobs, bots, areas, forced chunks, buttons, other minds) joins its scope, so one stop or undo covers a whole game
 ([Games and scopes](games.md)). Nothing is lost when the host restarts: the server hands every line not yet answered
 back to it.
 

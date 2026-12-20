@@ -27,3 +27,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   where the profile says so).
   `gamerule randomTickSpeed` goes up to 4096 (was 100). A rule's `stop` command or a rule script's `gm.command('stop')`
   on its own line now stops the server through the countdown instead of being refused.
+- A script call's own code may sleep, read and write files and start processes, since it runs on its own thread (when
+  the script has no `gm.sync` block). Rules and `gm.sync` blocks still may not: the server waits for them.

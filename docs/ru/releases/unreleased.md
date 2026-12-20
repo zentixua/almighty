@@ -18,3 +18,7 @@
   [постоянны](../admin/performance.md); настройки `lag_margin_ms`, `lag_hold_seconds` и `lag_pauses_rules`, событие
   `lag_guard` и поле `lag_guard` в `status` удалены: если вы задавали эти ключи, удалите их из `policy.toml`, иначе
   политика будет отклонена из-за неизвестных ключей.
+- `save-off`, `save-all flush` и `tick rate` больше не отклоняются для любого агента: это права, как у других команд
+  (`server.admin`, `world.rules`), по умолчанию владельца. `gamerule randomTickSpeed` можно поднять до 4096 (было 100).
+  `gm.command('stop')` из скрипта или команда `stop` правила отдельной строкой теперь останавливают сервер через
+  обратный отсчёт.

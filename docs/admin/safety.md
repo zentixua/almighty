@@ -78,13 +78,16 @@ the model's provider and is not); nothing outside the game is undone.
 - **Stopping the server is yours.** Ask the game master to restart the server and it runs vanilla's `stop` through a
   countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or
   systemd starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
-  `server.restart`); `stop` inside a function, under `execute`, in a script or a rule is refused.
+  `server.restart`). A script's `gm.command('stop')` or a rule's `stop` command, on its own line, goes through the same
+  countdown with the rights of whoever made it; `stop` inside a function or under `execute` is refused, since vanilla
+  would halt at once.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
-- **Crash-prone calls are refused for every agent**, whatever its rights: `save-off`, `save-all flush`, `forceload add`,
-  `reload` and `datapack enable|disable` inside a function or behind `execute` (on their own line the server runs them
-  safely: a reload off the tick, `forceload add` after loading its chunks in the background), `tick rate` above 100,
-  `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
+- **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack
+  enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off the
+  tick, `forceload add` after loading its chunks in the background), `gamerule randomTickSpeed` above 4096 (about one
+  random tick per block per tick: saved in the world, a higher value could stop the server at every start), command
+  chain length or forks above 1 048 576, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
   and scripts that take chunk tickets, load chunks synchronously, start threads, timers or processes, register
   listeners, read or write files, sleep or exit the JVM. You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms),

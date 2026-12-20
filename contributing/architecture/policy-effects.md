@@ -144,15 +144,19 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   command never runs and is not refused (`minecraft:save-off`; but any spelling of the bare word `stop`, `STOP` too, is
   refused rather than left to fail, E6.1), and words that only mention a command (`say
   stop the server`) pass. Lines are read as vanilla reads them: one leading `/` dropped, and trimmed as a function
-  line is (control characters too). Refused by their literals (`DenyList.DENIED`): `stop` (but as its own command
-  call, E6.1), `save-off`, `save-all flush`, `forceload add` (but a plain line of a command call, which `world/ForcedChunks` runs
+  line is (control characters too). Refused by their literals (`DenyList.DENIED`): `stop` (but as its own line
+  of a command call, a script's `gm.command` or a rule's command, which `CommandRunner` hands to the restart wrapper,
+  E6.1 and the hard-limits proposal), `forceload add` (but a plain line of a command call, which `world/ForcedChunks` runs
   the safe way: the box leased through `Areas`, forced in one step once full, recorded per chunk as a journal global
   `forceload <dim> <x> <z>` that undo unforces while still forced, each chunk joined to the call's scope, a stop
   unforcing it; `GmUndoKindGameTests.forceloadLoadsFirstAndUndoRemovesOnlyItsOwn`, `GmScopeGameTests.stopUnforcesTheScopesChunks`), `gm` (a GM bot's own `/gm` chat is allowed), `almighty
   …` (agents and policy are the owner's), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
-  call, which `act/Reloads` runs off the tick); numbers that freeze the server (G98: `tick rate` > 100, the game
-  rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's
-  `minecraft:random_tick_speed` are one entry: random ticks > 100, chain length and forks > 1 048 576); far commands
+  call, which `act/Reloads` runs off the tick); numbers saved in the world that would stop it at every start
+  (G98: the game rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's
+  `minecraft:random_tick_speed` are one entry: random ticks > 4096, the saturation point,
+  `GmSafetyGameTests.randomTickSpeedAtTheCap`; chain length and forks > 1 048 576). `save-off`, `save-all flush` and
+  `tick rate` are rows of the rights table (`server.admin`, `world.rules`), not bans: no failure of the server stands
+  behind them (#724); far commands
   (their coordinates where `execute positioned` moved them), builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set
   at start from `Compat.unsafeRegions`: Sable's plots, |x| or |z| ≥ 20 000 000, `compat/sable/SablePlots`, only while
   Sable is installed; E2.9), bot chat commands; script accident guard (tickets, `getChunk`, threads and deferred tasks,

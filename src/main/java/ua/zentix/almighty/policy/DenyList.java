@@ -42,6 +42,9 @@ public final class DenyList {
      */
     private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
             + " its own line of a command call: the server runs it off the tick";
+    /** Vanilla's forceload add loads each newly forced chunk on the server thread; as its own command line it does not. */
+    private static final String FORCELOAD_WHY = "forceload add here would load each newly forced chunk on the server thread: send it as its own"
+            + " line of a command call (commands, gm.command, a rule's command); the server loads the chunks in the background, then forces them";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**
@@ -55,7 +58,7 @@ public final class DenyList {
             // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code), only as a command call of
             // its own: never in a function, under execute, from a script, a rule or a bot, where vanilla would halt at once.
             List.of("stop"), "stop runs only as a command call of its own (commands: [\"stop\"]), through the restart wrapper",
-            List.of("forceload", "add"), "forceload add loads chunks synchronously and for good: for a distant place use area.prepare",
+            List.of("forceload", "add"), FORCELOAD_WHY,
             List.of("gm"), GM_WHY,
             List.of("almighty"), "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game",
             List.of("reload"), RELOAD_WHY,
@@ -151,6 +154,8 @@ public final class DenyList {
                     // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
                     // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
                     if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    // A forceload add line loads its box in the background first (world/ForcedChunks).
+                    if (ua.zentix.almighty.world.ForcedChunks.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
                     String why = command(dispatcher, source, c, false);
                     if (why != null) return why;
                 }

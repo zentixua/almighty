@@ -324,4 +324,55 @@ public final class GmUndoKindGameTests {
                     "one restored, one kept: " + again);
         });
     }
+
+    /**
+     * forceload add, the safe way (world/ForcedChunks): sent as its own command line it loads nothing on the server
+     * thread (the chunk is neither forced nor full when the call returns), a job forces the box once it loaded in the
+     * background, and an undo unforces only what this call newly forced: a chunk someone else forced before stays.
+     */
+    @UndoCase(kind = "world.rules", command = "forceload add 0 0")
+    @GameTest(template = "floor", batch = "gm_undo_kind_forceload", timeoutTicks = 2400)
+    public static void forceloadLoadsFirstAndUndoRemovesOnlyItsOwn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        // Far from every test and player: nothing has loaded these chunks.
+        int x = 1_200_000, z = 1_200_000 + (int) (System.nanoTime() & 0xFFF) * 16;
+        int cx = x >> 4, cz = z >> 4;
+        level.setChunkForced(cx + 1, cz, true);
+        try {
+            check(level.getChunkSource().getChunkNow(cx, cz) == null, "the chunk was loaded before the call");
+            JsonArray r = GmGameTests.call(h, "command", params("{\"commands\":[\"forceload add %d %d %d %d\"]}", x, z, x + 16, z))
+                    .get(5, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
+            JsonObject line = r.get(0).getAsJsonObject();
+            check(line.get("ok").getAsBoolean() && line.has("job"), "a job loads the box first: " + r);
+            check(!Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "forced before it loaded");
+            check(level.getChunkSource().getChunkNow(cx, cz) == null, "the call loaded the chunk on the server thread");
+            long job = line.get("job").getAsLong();
+            long change = gm.jobs().changeOf(job);
+            check(change > 0, "the job writes into the call's change");
+            // Background loading cannot keep up with GameTest ticks (tests.md): the test loads the box and its ring itself.
+            for (int i = cx - 1; i <= cx + 2; i++) for (int j = cz - 1; j <= cz + 1; j++) level.getChunk(i, j);
+            java.util.concurrent.atomic.AtomicBoolean undone = new java.util.concurrent.atomic.AtomicBoolean();
+            h.succeedWhen(() -> {
+                var j = gm.jobs().get(job);
+                check(j != null && j.state() == ua.zentix.almighty.work.Job.State.DONE, "the job forced the box: " + (j == null ? null : j.describe()));
+                if (undone.compareAndSet(false, true)) {
+                    check(Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "forced once loaded");
+                    try {
+                        JsonObject u = gm.undo().revert(change, null, new JsonObject(), 0).get(5, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+                        check(u.toString().contains("forceload"), "the undo names the forced chunk: " + u);
+                    } catch (Exception e) {
+                        throw new GameTestAssertException("undo: " + e);
+                    }
+                }
+                check(!Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "the undo unforced the chunk this call forced");
+                check(Mc.forcedChunks(level).contains(Mc.chunkKey(cx + 1, cz)), "the chunk someone else forced stays forced");
+                level.setChunkForced(cx + 1, cz, false);
+            });
+        } catch (RuntimeException | Error e) {
+            level.setChunkForced(cx, cz, false);
+            level.setChunkForced(cx + 1, cz, false);
+            throw e;
+        }
+    }
 }

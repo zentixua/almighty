@@ -7,6 +7,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Changed
 
+- The game master can keep a far place running: `forceload add` sent as its own command line loads its chunks in the
+  background first, then forces them, without a stall. It needs `world.rules` (yours by default); undo unforces only
+  the chunks that call forced, and stopping the call's scope unforces them too. Inside a function or behind `execute`
+  it is still refused, and the reason names this way.
 - A start after a crash or a forced stop is a normal start again: rules made below the owner run on `server/restart` as
   usual. Sorting out a crash is the owner's call.
 - The lag guard is gone: Almighty no longer pauses rules, slows the game master or bots, or delays a reload while the

@@ -58,6 +58,7 @@
     "fill.replace.destroy": {"kind": "blocks", "undoable": "none", "box": ["from", "to"]},
     "fillbiome": {"kind": "blocks", "undoable": "none", "box": ["from", "to"]},
     "forceload": {"kind": "world.rules", "undoable": "none", "lane": false},
+    "forceload.add": {"kind": "world.rules", "undoable": "journal", "lane": false},
     "forceload.query": "read",
     "function": "mods",
     "gamemode": {"self": "self.state", "others": "others.harm", "none": "self.state", "undoable": "none"},

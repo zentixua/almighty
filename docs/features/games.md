@@ -10,11 +10,11 @@ Players join with a button and leave with one command.
 
 ### Scopes
 
-Every rule, job, bot, prepared area, chat button, mind and change a call makes joins the caller's current scope. A
-game opens its own scope when it is planned, so one stop ends all of it in one tick (rules end, jobs cancel, bots
-leave, areas are released, buttons expire, its minds close) and one undo takes its changes back. A scope may carry a
-budget for the minds working in it. Work done for one player sits in a scope that serves them, which is what their
-`/gm stop` stops.
+Every rule, job, bot, prepared area, forced chunk, chat button, mind and change a call makes joins the caller's current
+scope. A game opens its own scope when it is planned, so one stop ends all of it in one tick (rules end, jobs cancel,
+bots leave, areas are released, forced chunks are unforced, buttons expire, its minds close) and one undo takes its
+changes back. A scope may carry a budget for the minds working in it. Work done for one player sits in a scope that
+serves them, which is what their `/gm stop` stops.
 
 ### Composing a mode
 

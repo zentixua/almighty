@@ -98,7 +98,9 @@ public final class Globals {
                     : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
                     // G17: a team or boss bar a line added is undone by removing it while it still exists.
                     : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
-                    : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length())) : "";
+                    : kind.startsWith("bossbar ") ? bossbar(server, kind.substring("bossbar ".length()))
+                    // A chunk the GM forced (world/ForcedChunks): undone by unforcing it while it is still forced.
+                    : kind.startsWith("forceload ") ? ForcedChunks.fingerprint(server, kind) : "";
         };
     }
 
@@ -135,6 +137,7 @@ public final class Globals {
     public static boolean restore(MinecraftServer server, Recorded g) {
         JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, restoring(server, g));
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
+        if (g.kind().startsWith("forceload ") && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.forced().forget(g.kind());
         return true;
     }
 

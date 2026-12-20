@@ -277,7 +277,8 @@ public final class Api {
         });
         m.put("area.prepare", a -> {
             int[] from = a.ints("from", 2), to = a.ints("to", 2);
-            int ttl = a.integer("ttl_seconds", 300, 1, 3600);
+            // 0 holds the area until it is released or its scope stops: work.max_chunks and max_areas_per_agent bound it.
+            int ttl = a.integer("ttl_seconds", 300, 0, 3600);
             int wait = a.integer("wait", 0, 0, MAX_WAIT);
             // The chunks it loads, full height: an agent_may zone must hold them, a deny zone must not meet them.
             net.minecraft.server.level.ServerLevel al = Dims.level(server, a);

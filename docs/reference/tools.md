@@ -166,7 +166,7 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 | `action` | string | one of `prepare`, `release`, `list`; default `"list"` |
 | `start` | array | prepare: corner [x, z] |
 | `end` | array | prepare: opposite corner [x, z] |
-| `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour) |
+| `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them or stop their scope |
 | `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready |
 | `id` | integer | release: the area's id |
 | `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |

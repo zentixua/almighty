@@ -668,9 +668,9 @@
      "ttl_seconds": {
       "type": "integer",
       "default": 300,
-      "minimum": 1,
+      "minimum": 0,
       "maximum": 3600,
-      "description": "prepare: how long to hold the chunks (up to an hour)"
+      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them or stop their scope"
      },
      "wait": {
       "type": "integer",

@@ -32,6 +32,15 @@ public final class GmConfig {
     public static final Setting<Double> WORK_MS_PER_TICK;
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
+    /**
+     * Bytes one loaded chunk is taken to cost: an upper estimate, not a measurement. A chunk of 24 sections holds per
+     * section a block palette (at most 8 KiB packed), biomes and two 2 KiB light arrays, plus heightmaps, block entities
+     * and entities: about 300 KiB for dense terrain, so 512 KiB leaves room.
+     */
+    static final long CHUNK_BYTES = 512L * 1024;
+    /** The work.max_chunks ceiling: half the heap (hard-limits proposal F4: a fixed ceiling is wrong both ways, too
+     * low for a large heap and an OutOfMemoryError for a small one). */
+    static final int CHUNK_CEILING = (int) Math.max(9, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
     public static final Setting<Integer> LAG_MS;
     public static final Setting<Integer> AUDIT_DAYS;
     public static final Setting<Integer> JOURNAL_MAX_DAYS;
@@ -87,8 +96,8 @@ public final class GmConfig {
         b.section("work");
         WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms.");
         BUILD_MAX_BLOCKS = b.integer("build_max_blocks", 2_000_000, 1, 16_000_000, "Maximum number of block positions in one build.");
-        MAX_CHUNKS = b.integer("max_chunks", 1500, 9, 4000, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
-                        "the ring of neighbouring chunks).");
+        MAX_CHUNKS = b.integer("max_chunks", Math.min(1500, CHUNK_CEILING), 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
+                        "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk.");
         JOBS_PER_WORKER = b.integer("jobs_per_worker", 32, 1, 65_536, "Jobs (builds, undos, image views) one worker of an agent may have waiting or running; more are",
                         "answered 429 until some finish.");
         JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");
@@ -155,7 +164,7 @@ public final class GmConfig {
                         "Velocity or BungeeCord, a Minecraft-only tunnel, a CDN): a base URL serving <world>/almighty/packs/<sha1>.zip, for",
                         "example \"https://packs.example.org/\". Empty: the game port.");
         b.section("bots");
-        BOTS_MAX = b.integer("max", 8, 0, 100, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
+        BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");
         BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.Bots.visibleMarker(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
                         "is the bots.disguise row in the rights table, shown to the players it concerns (G60).");

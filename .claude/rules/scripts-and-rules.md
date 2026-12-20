@@ -48,5 +48,5 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   change, never written to `rules.json`.
 - A `Rules` copy (tests) keeps its clock state in `rules.state.json` beside its store: give it its own folder, not
   `<world>/almighty/`, and `stop()` it (it unlistens from the streams).
-- A rule's `file` action never writes `rights/grants/` (WP8: a rule writing as the server could forge consent):
+- A rule's `file` action never writes `rights/grants/` (a rule writing as the server could forge consent):
   checked on the given path at add and on the filled path at each fire.

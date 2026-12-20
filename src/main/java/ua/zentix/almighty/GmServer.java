@@ -62,6 +62,8 @@ public final class GmServer {
     /** The threads {@code script} calls run on, off the server thread (P2, 06.12 review). */
     private final ua.zentix.almighty.script.ScriptWorkers scriptWorkers;
     private final Areas areas;
+    /** The GM's forced chunks ({@code forceload add} the safe way). */
+    private final ua.zentix.almighty.world.ForcedChunks forced = new ua.zentix.almighty.world.ForcedChunks();
     /** Shared by all rules until server shutdown (their {@code state} variable); server thread only. */
     private final Map<String, Object> state = new LinkedHashMap<>();
     private final Rules rules;
@@ -1159,6 +1161,10 @@ public final class GmServer {
 
     public Areas areas() {
         return areas;
+    }
+
+    public ua.zentix.almighty.world.ForcedChunks forced() {
+        return forced;
     }
 
     /** Work held for lost rights (06.12 P1): rules and builds whose principal no longer holds what they need. */

@@ -36,7 +36,7 @@ import java.util.function.Predicate;
 public final class Scopes {
     /** What can join a scope. */
     public enum Kind {
-        RULE, JOB, BOT, PROGRAM, AREA, BUTTON, MIND;
+        RULE, JOB, BOT, PROGRAM, AREA, FORCED, BUTTON, MIND;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);

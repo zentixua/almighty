@@ -180,7 +180,8 @@ class CeilingsTest {
             Map.entry("policy/Confirmations.PER_REQUESTER", "a guard: questions one player waits on at once (refused 429, said, beyond it)"),
             Map.entry("rules/Rules.EMITS_PER_SECOND", TICK + " (events rules emit per second)"),
             Map.entry("voice/Voice.MINTING_PER_PLAYER", "a guard: voice tokens one player is minted at once"),
-            Map.entry("world/Areas.RELEASE_PER_TICK", TICK + " (chunk tickets released per tick)"));
+            Map.entry("world/Areas.RELEASE_PER_TICK", TICK + " (chunk tickets released per tick)"),
+            Map.entry("world/ForcedChunks.MAX_PER_COMMAND", GAME + " (vanilla's forceload add limit per command)"));
 
     private static final Pattern DECLARATION = Pattern.compile("static\\s+final\\s+(?:int|long)\\s+([^;]+);");
     private static final Pattern NAME = Pattern.compile("(?:^|,)\\s*([A-Z][A-Z0-9_]*)\\s*=");

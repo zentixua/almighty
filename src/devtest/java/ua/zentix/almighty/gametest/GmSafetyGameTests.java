@@ -144,6 +144,16 @@ public final class GmSafetyGameTests {
                         "any other shape is read on the parse: " + other);
             }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"say hi\",\"reload\"]}")) != null, "reload in a function");
+            // forceload add: its own command line loads the box first (world/ForcedChunks); anywhere else vanilla's way
+            // would load on the server thread, so it is refused there and the reason names the command-line way.
+            check(DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"forceload add 0 0 16 16\"]}")) == null,
+                    "a forceload add line goes to the safe path");
+            for (String why : new String[]{
+                    DenyList.commandsReason(dispatcher, source, "command", params("{\"commands\":[\"execute positioned 0 0 0 run forceload add 0 0\"]}")),
+                    DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"forceload add 0 0\"]}")),
+                    DenyList.commandsReason(dispatcher, source, "bot.act", params("{\"name\":\"b\",\"actions\":[{\"chat\":\"/forceload add 0 0\"}]}"))}) {
+                check(why != null && why.contains("own line of a command call"), "refused, naming the command-line way: " + why);
+            }
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"sto\\\\\",\"p\"]}")) != null, "a continued line");
             check(DenyList.commandsReason(dispatcher, source, "function", params("{\"lines\":[\"$gamerule %s $(r)\"],\"args\":{\"r\":5000}}",
                     Gt.RULES[1])) != null, "a macro filled in");
@@ -370,5 +380,24 @@ public final class GmSafetyGameTests {
             org.slf4j.LoggerFactory.getLogger(GmSafetyGameTests.class).info("Almighty: randomTickSpeed 4096, the longest of 40 ticks: {} ms", ms);
             check(ms < 10_000, "a tick at randomTickSpeed 4096 took " + ms + " ms");
         });
+    }
+
+    /**
+     * forceload add on its safe path keeps vanilla's own refusals and checks them before any loop or lease: more than 256
+     * chunks (counted in long, so a box 65 536 chunks wide never wraps to 0) and a column outside the world.
+     */
+    @GameTest(template = "floor", batch = "gm_safety_forceload_bounds")
+    public static void forceloadKeepsVanillasBounds(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        for (String[] c : new String[][]{{"forceload add 0 0 1048575 1048575", "at most 256"}, {"forceload add 0 0 4096 0", "at most 256"},
+                {"forceload add 0 0 1048575 0", "at most 256"}}) {
+            try {
+                ua.zentix.almighty.act.CommandRunner.run(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, java.util.List.of(c[0]), false);
+                throw new GameTestAssertException("ran: " + c[0]);
+            } catch (IllegalArgumentException e) {
+                check(e.getMessage().contains(c[1]), c[0] + ": " + e.getMessage());
+            }
+        }
+        h.succeed();
     }
 }

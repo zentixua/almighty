@@ -40,12 +40,15 @@ public final class DenyList {
      */
     private static final String RELOAD_WHY = "reload and datapack enable|disable hold the server for the whole reload this way; send each as"
             + " its own line of a command call: the server runs it off the tick";
+    /** Vanilla's forceload add loads each newly forced chunk on the server thread; as its own command line it does not. */
+    private static final String FORCELOAD_WHY = "forceload add here would load each newly forced chunk on the server thread: send it as its own"
+            + " line of a command call (commands, gm.command, a rule's command); the server loads the chunks in the background, then forces them";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**
      * Commands refused by the literals they start with (the command that finally runs, aliases resolved). Java, not
      * data: the deny list holds for every caller, the owner included, so nothing a datapack or the owner's effect tables
-     * load may lift it, and each reason names the mod's own way around (the restart wrapper, area.prepare, Reloads).
+     * load may lift it, and each reason names the mod's own way around (the restart wrapper, the forceload safe path, Reloads).
      */
     private static final Map<List<String>, String> DENIED = Map.of(
             // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code) as a line of its own: a command
@@ -53,7 +56,7 @@ public final class DenyList {
             // vanilla would halt at once, without the countdown.
             List.of("stop"), "stop here would halt the server at once, without the countdown: send it as its own line (commands: [\"stop\"],"
                     + " gm.command('stop'), a rule's command); the server runs it through the restart wrapper",
-            List.of("forceload", "add"), "forceload add loads chunks synchronously and for good: for a distant place use area.prepare",
+            List.of("forceload", "add"), FORCELOAD_WHY,
             List.of("gm"), GM_WHY,
             List.of("almighty"), "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game",
             List.of("reload"), RELOAD_WHY,
@@ -161,6 +164,8 @@ public final class DenyList {
                     // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
                     // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
                     if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    // A forceload add line loads its box in the background first (world/ForcedChunks).
+                    if (ua.zentix.almighty.world.ForcedChunks.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
                     String why = command(dispatcher, source, c, false);
                     if (why != null) return why;
                 }

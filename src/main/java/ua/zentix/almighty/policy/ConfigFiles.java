@@ -143,6 +143,18 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                             + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                     out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
+                    // G99: start-up data (worldgen, dimension types …) acts only from the next start.
+                    com.google.gson.JsonArray later = new com.google.gson.JsonArray();
+                    if (com.google.gson.JsonParser.parseString(a.string("text")) instanceof JsonObject packText
+                            && packText.get("files") instanceof JsonObject packFiles) {
+                        for (String f : packFiles.keySet()) if (ua.zentix.almighty.packs.DataPacks.startUp(f)) later.add(f);
+                    }
+                    if (!later.isEmpty()) {
+                        out.add("at_next_start", later);
+                        out.addProperty("note", "start-up data (worldgen, dimension types and the like) takes effect at the next start"
+                                + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
+                                + " the pack's folder from <world>/datapacks recovers it");
+                    }
                     // E6.4: the kinds of what it defines, so lifting the pack row later has kinds to decide.
                     JsonObject kinds = dataPacks.kinds(name);
                     if (kinds != null) out.add("classified", kinds);

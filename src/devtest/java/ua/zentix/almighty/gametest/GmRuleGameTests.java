@@ -225,12 +225,22 @@ public final class GmRuleGameTests {
             fenced.addProperty("text", "{\"files\":{\"data/almighty/tags/block/never_build.json\":\"{\\\"replace\\\":true,\\\"values\\\":[]}\"}}");
             RpcException fence = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
             check(fence.status() == 400 && fence.getMessage().contains("never writes Almighty's own data"), "the fence: " + fence.getMessage());
-            // G99: start-up data (a dimension type, a worldgen tag) would act only at the next start: refused for everyone.
+            // G99: start-up data (a dimension type, a worldgen tag) is the owner's code, written now and acting from the
+            // next start (docs/admin/safety.md); the pack's answer says so.
+            JsonObject startUp = new JsonObject();
+            startUp.addProperty("action", "write");
+            startUp.addProperty("path", "datapacks/e63startup");
             for (String path : new String[] {"data/minecraft/dimension_type/overworld.json", "data/minecraft/tags/worldgen/biome/is_ocean.json"}) {
-                fenced.addProperty("text", "{\"files\":{\"" + path + "\":\"{}\"}}");
-                RpcException startUp = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
-                check(startUp.status() == 400 && startUp.getMessage().contains("reloads live"), "start-up data: " + startUp.getMessage());
+                startUp.addProperty("text", "{\"files\":{\"" + path + "\":\"{}\"}}");
+                JsonObject later = gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", startUp).join().getAsJsonObject();
+                check(later.toString().contains("at_next_start") && later.get("at_next_start").toString().contains(path)
+                        && later.get("classified").toString().contains("\"code\""), "start-up data: " + later);
             }
+            JsonObject gone = new JsonObject();
+            gone.addProperty("action", "write");
+            gone.addProperty("path", "datapacks/e63startup");
+            gone.addProperty("text", "");
+            gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", gone).join();
             // G125: a function line the deny list refuses (stop, forceload, a crash-sized game rule) is refused in a pack too,
             // whoever writes it.
             for (String line : new String[] {"stop", "forceload add 0 0", "gamerule " + Gt.RULES[1] + " 100000"}) {

@@ -64,6 +64,8 @@ public final class PackKinds {
             if (seg.length < 4) continue;
             Set<String> kinds = new LinkedHashSet<>();
             String folder = seg[2];
+            // Start-up data acts at the next start, where a bad one stops it: the owner's code (G99).
+            if (DataPacks.startUp(path)) kinds.add("code");
             if (folder.equals("recipe") || folder.equals("recipes")) {
                 recipe(server, text, kinds);
             } else if (folder.equals("loot_table") || folder.equals("loot_tables") || folder.equals("item_modifier") || folder.equals("item_modifiers")) {

@@ -820,8 +820,10 @@ public final class GmGameTests {
     private static void ticketsHeldAndReleased(GameTestHelper h, GmServer gm, ServerLevel level) {
         BlockPos c = h.absolutePos(new BlockPos(24, 0, 24));
         int x0 = c.getX() & ~15, z0 = c.getZ() & ~15;
-        JsonObject area = result(call(h, "area.prepare", params("{\"from\":[%d,%d],\"to\":[%d,%d]}", x0, z0, x0 + 15, z0 + 15)));
+        // ttl_seconds 0: held until released (tools.json area ttl_seconds), so the answer has no expiry.
+        JsonObject area = result(call(h, "area.prepare", params("{\"from\":[%d,%d],\"to\":[%d,%d],\"ttl_seconds\":0}", x0, z0, x0 + 15, z0 + 15)));
         check(area.get("chunks").getAsInt() == 9 && GmTickets.count(level) == 9, "one-chunk area: " + area + ", tickets " + GmTickets.count(level));
+        check(!area.has("expires_in_ticks"), "an area held until released expires: " + area);
         result(call(h, "area.release", params("{\"id\":%d}", area.get("id").getAsLong())));
         check(GmTickets.count(level) == 9, "tickets removed before queued release");
         CompletableFuture<JsonElement> tooBig = call(h, "area.prepare", params("{\"from\":[0,0],\"to\":[%d,%d]}", 16 * 60, 16 * 60));

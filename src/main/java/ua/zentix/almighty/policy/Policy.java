@@ -303,6 +303,15 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         return r != null && r.ceiling != null ? r.ceiling : defaultCeiling(agent);
     }
 
+    /**
+     * Whether the owner set this agent's floor in the policy ({@code [agents.<name>] floor}) rather than the preset
+     * giving it: the owner's own word that what the agent does unasked is theirs (EffectDecisions' owner's line).
+     */
+    public boolean floorSet(String agent) {
+        AgentRules r = agents.get(agent);
+        return r != null && r.floor != null;
+    }
+
     /** The trust floor: the rights of the least-trusted player whose text can reach the agent, never above its ceiling. */
     public Role floor(String agent) {
         Role ceiling = ceiling(agent);

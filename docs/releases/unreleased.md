@@ -18,3 +18,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   [fixed](../admin/performance.md); the `lag_margin_ms`, `lag_hold_seconds` and `lag_pauses_rules` defaults, the
   `lag_guard` event and the `lag_guard` field of `status` are removed: delete those keys from `policy.toml` if you set
   them, or the policy is refused as having unknown keys.
+- Game rules, server administration and code commands run only on a person's request, never on the game master's
+  own initiative, even at an owner floor the preset gives it. To let your own app run them unasked, write
+  `floor = "owner"` under its `[agents.<name>]`.

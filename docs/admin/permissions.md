@@ -90,7 +90,10 @@ floor = "builder"
 
 - **ceiling** is the most an agent may ever do, whoever asks. Unlisted agents have `admin`; the default agent `gm`
   has `owner` in the template.
-- **floor** is what it may do unasked. Without it the preset decides; it is never above the ceiling.
+- **floor** is what it may do unasked. Without it the preset decides; it is never above the ceiling. Game rules,
+  server administration and code (the kinds `world.rules`, `server.admin`, `code`) run only on a person's request,
+  never on the agent's own initiative, even at an owner floor the preset gives; `floor = "owner"` written here is your
+  word that the app speaks for you, and it keeps them.
 - **profile** (`full` or `compact`) and **images** (`true` or `false`) are that agent's MCP defaults: `compact` gives
   5 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
   connection address override them.

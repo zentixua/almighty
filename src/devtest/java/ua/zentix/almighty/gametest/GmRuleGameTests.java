@@ -133,7 +133,9 @@ public final class GmRuleGameTests {
                 + "\"then\":[" + Gt.EMIT + "],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
         breaks(h, at, p);
         check(emits(gm, after) == 1, "the rule fires before the reload");
-        JsonObject started = call(gm, "command", "{\"commands\":[\"datapack enable \\\"file/almighty-e62\\\"\"]}").getAsJsonArray().get(0).getAsJsonObject();
+        // The owner's own call: datapack enable is server.admin, which the GM unasked never runs (EffectDecisions.ownersLine).
+        JsonObject started = gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "command",
+                params("{\"commands\":[\"datapack enable \\\"file/almighty-e62\\\"\"]}")).get(1, TimeUnit.SECONDS).getAsJsonArray().get(0).getAsJsonObject();
         check(started.get("ok").getAsBoolean() && started.get("reload").getAsString().equals("started"), "answered at once, off the tick: " + started);
         int[] stage = {0};
         h.succeedWhen(() -> {
@@ -143,7 +145,8 @@ public final class GmRuleGameTests {
                     check(hasFunction(server, "e62:hello"), "the pack's function after the reload");
                     breaks(h, at, p);
                     check(emits(gm, after) >= 2, "the rule fired across the reload");
-                    call(gm, "command", "{\"commands\":[\"datapack disable \\\"file/almighty-e62\\\"\"]}");
+                    gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "command",
+                            params("{\"commands\":[\"datapack disable \\\"file/almighty-e62\\\"\"]}")).get(1, TimeUnit.SECONDS);
                     stage[0] = 1;
                     throw new GameTestAssertException("disabling");
                 }

@@ -31,7 +31,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). |
 | `work.build_max_blocks` | `2000000` | At once | Most block positions in one build. |
-| `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk; with less than about 1.5 GB of heap the default is that ceiling. |
+| `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk, and never below 1500. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | At once | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.gm_messages` | `120` | At once | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |

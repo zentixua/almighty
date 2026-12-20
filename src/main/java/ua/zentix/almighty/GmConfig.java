@@ -38,9 +38,9 @@ public final class GmConfig {
      * and entities: about 300 KiB for dense terrain, so 512 KiB leaves room.
      */
     static final long CHUNK_BYTES = 512L * 1024;
-    /** The work.max_chunks ceiling: half the heap (hard-limits proposal F4: a fixed ceiling is wrong both ways, too
-     * low for a large heap and an OutOfMemoryError for a small one). */
-    static final int CHUNK_CEILING = (int) Math.max(9, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
+    /** The work.max_chunks ceiling: half the heap (hard-limits proposal F4: a fixed 4000 was too low for a large heap),
+     * never below the default 1500, which every heap a server runs on already holds. */
+    static final int CHUNK_CEILING = (int) Math.max(1500, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
     public static final Setting<Integer> LAG_MS;
     public static final Setting<Integer> AUDIT_DAYS;
     public static final Setting<Integer> JOURNAL_MAX_DAYS;
@@ -96,8 +96,8 @@ public final class GmConfig {
         b.section("work");
         WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms.");
         BUILD_MAX_BLOCKS = b.integer("build_max_blocks", 2_000_000, 1, 16_000_000, "Maximum number of block positions in one build.");
-        MAX_CHUNKS = b.integer("max_chunks", Math.min(1500, CHUNK_CEILING), 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
-                        "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk.");
+        MAX_CHUNKS = b.integer("max_chunks", 1500, 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
+                        "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk (never below 1500).");
         JOBS_PER_WORKER = b.integer("jobs_per_worker", 32, 1, 65_536, "Jobs (builds, undos, image views) one worker of an agent may have waiting or running; more are",
                         "answered 429 until some finish.");
         JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");

@@ -153,7 +153,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   …` (agents and policy are the owner's), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
   call, which `act/Reloads` runs off the tick); numbers saved in the world that would stop it at every start
   (G98: the game rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's
-  `minecraft:random_tick_speed` are one entry: random ticks > 4096, the saturation point,
+  `minecraft:random_tick_speed` are one entry: random ticks > 4096, about one per block per tick,
   `GmSafetyGameTests.randomTickSpeedAtTheCap`; chain length and forks > 1 048 576). `save-off`, `save-all flush` and
   `tick rate` are rows of the rights table (`server.admin`, `world.rules`), not bans: no failure of the server stands
   behind them (#724); far commands

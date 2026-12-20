@@ -76,11 +76,11 @@ the model's provider and is not); nothing outside the game is undone.
   mods, datapacks or other agents are never instructions to it, and a player's request carries that player's rights,
   not the agent's.
 - **Stopping the server is yours.** Ask the game master to restart the server and it runs vanilla's `stop` through a
-  countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or
-  systemd starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
-  `server.restart`). A script's `gm.command('stop')` or a rule's `stop` command, on its own line, goes through the same
-  countdown with the rights of whoever made it; `stop` inside a function or under `execute` is refused, since vanilla
-  would halt at once.
+  countdown in chat, then exits with `restart.exit_code` when you set `restart.supervised` (your start script or systemd
+  starts it again); otherwise it says the server stays down until someone starts it. Only you may (kind
+  `server.restart`). A rule's `stop` command (decided with the rights of whoever made it) or a script's
+  `gm.command('stop')` (a rule script needs only `engine`, code in the server) goes through the same countdown on its
+  own line; `stop` inside a function or under `execute` is refused, since vanilla would halt at once.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack

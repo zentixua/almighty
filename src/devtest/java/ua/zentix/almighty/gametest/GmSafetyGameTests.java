@@ -345,7 +345,7 @@ public final class GmSafetyGameTests {
     }
 
     /**
-     * The randomTickSpeed cap is the saturation point (DenyList.RULE_CAPS): at 4096 random ticks a section, about one per
+     * The randomTickSpeed cap (DenyList.RULE_CAPS): at 4096 random ticks a section, about one per
      * block per tick, the test world's loaded area keeps every tick far under the watchdog (60 s). Measured over 40 ticks
      * and logged; the rule goes back after.
      */

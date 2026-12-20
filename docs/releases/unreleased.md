@@ -18,6 +18,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   [fixed](../admin/performance.md); the `lag_margin_ms`, `lag_hold_seconds` and `lag_pauses_rules` defaults, the
   `lag_guard` event and the `lag_guard` field of `status` are removed: delete those keys from `policy.toml` if you set
   them, or the policy is refused as having unknown keys.
-- `save-off`, `save-all flush` and `tick rate` are no longer refused for every agent: they are rights like other
-  commands (`server.admin`, `world.rules`), the owner's by default. `gamerule randomTickSpeed` goes up to 4096 (was 100).
-  A script's `gm.command('stop')` or a rule's `stop` command on its own line now stops the server through the countdown.
+- `save-off`, `save-all flush` and `tick rate` are no longer refused for every agent: the rights table decides them
+  like other commands, by kind (`server.admin`: admins in the shipped profiles; `tick rate` is `world.rules`: builders
+  and up in the friends and rp profiles, admins in the others; since undo cannot restore it, the owner is asked first
+  where the profile says so).
+  `gamerule randomTickSpeed` goes up to 4096 (was 100). A rule's `stop` command or a rule script's `gm.command('stop')`
+  on its own line now stops the server through the countdown instead of being refused.

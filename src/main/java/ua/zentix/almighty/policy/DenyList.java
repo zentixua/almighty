@@ -70,9 +70,11 @@ public final class DenyList {
      * minecraft:random_tick_speed are one entry. Java, not data: limits of the game's own code, for every caller.
      *
      * <ul>
-     *   <li>randomTickSpeed 4096: the saturation point. Each tick every randomly ticking 16×16×16 section gets that many
-     *       random block ticks ({@code ServerLevel.tickChunk}), so 4096 is on average one per block per tick: above it
-     *       nothing grows faster, while every tick gets longer (measured: {@code GmSafetyGameTests.randomTickSpeedAtTheCap}).</li>
+     *   <li>randomTickSpeed 4096: about one random tick per block per tick. Each tick every randomly ticking 16×16×16
+     *       section gets that many random block ticks ({@code ServerLevel.tickChunk}), so a tick costs about ticking
+     *       sections × the value; past one per block, ticks only get longer, and the value is saved with the world. The
+     *       GameTest world's tick at 4096 is measured ({@code GmSafetyGameTests.randomTickSpeedAtTheCap}); a populated
+     *       server's cost scales with its loaded sections, which undo of the rule restores.</li>
      *   <li>maxCommandChainLength and maxCommandForkCount 1 048 576 (16× vanilla's 65 536): past it a recursive
      *       function runs one tick for ever and the watchdog stops the server, at every start; a function that needs
      *       more splits into several or uses {@code schedule}.</li>
@@ -80,8 +82,8 @@ public final class DenyList {
      */
     private record Cap(double max, String what, String why) {}
 
-    private static final String RANDOM_WHY = "the value is saved with the world, and past one random tick per block per tick nothing"
-            + " grows faster while every tick gets longer at every start; values up to the cap are world.rules";
+    private static final String RANDOM_WHY = "the value is saved with the world, and past about one random tick per block per tick"
+            + " each tick only gets longer, at every start; values up to the cap are the world.rules kind";
     private static final String CHAIN_WHY = "the value is saved with the world, and past it a recursive function could hold one tick until"
             + " the watchdog stops the server at every start: split the function or use schedule";
     private static final Map<String, Cap> RULE_CAPS = Map.of(

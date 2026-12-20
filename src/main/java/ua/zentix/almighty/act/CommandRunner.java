@@ -242,8 +242,9 @@ public final class CommandRunner {
                                  boolean laneRecords, boolean records) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
-            // E6.1: a stop line of its own (a script's gm.command('stop'), a rule's command, decided before it got here as
-            // kind server.restart) runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit code.
+            // E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit
+            // code. A rule's command was decided as kind server.restart before it got here (decideRule below the owner);
+            // a rule script's gm.command comes straight from ScriptApi, whose only gate is engine (code in the server).
             if (DenyList.plainStop(command) && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
                 LOG.info("GM: /stop (through the restart wrapper)");
                 JsonObject stopping;

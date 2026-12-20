@@ -226,7 +226,7 @@ public final class GmRuleGameTests {
             RpcException fence = assertRefused(() -> gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", fenced).join());
             check(fence.status() == 400 && fence.getMessage().contains("never writes Almighty's own data"), "the fence: " + fence.getMessage());
             // G99: start-up data (a dimension type, a worldgen tag) is the owner's code, written now and acting from the
-            // next start (docs/admin/safety.md); the pack's answer says so.
+            // next start (docs/features/packs.md); the pack's answer says so.
             JsonObject startUp = new JsonObject();
             startUp.addProperty("action", "write");
             startUp.addProperty("path", "datapacks/e63startup");

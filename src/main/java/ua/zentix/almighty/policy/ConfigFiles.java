@@ -151,7 +151,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     }
                     if (!later.isEmpty()) {
                         out.add("at_next_start", later);
-                        out.addProperty("note", "start-up data (worldgen, dimension types and the like) takes effect at the next start"
+                        out.addProperty("note", "start-up data (worldgen, dimension types and the like) may act only from the next start (on 1.21.1 their tags reload at once)"
                                 + " of an enabled pack (restart); a start it breaks stops with the game's message, and removing"
                                 + " the pack's folder from <world>/datapacks recovers it");
                     }
@@ -162,6 +162,12 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 }
                 case "undo" -> {
                     if (!may(a, Node.PACKS_WRITE)) throw new RpcException(403, "policy", "Datapacks are walked back only when the owner asks");
+                    // An earlier version is restored without its kinds decided again (a write's G91 check): below the
+                    // owner it could bring back what only the owner may hold (start-up data, the code kind), so only the
+                    // owner walks a pack back, as undo {change} does (walksBack).
+                    if (a.caller().agent() != null && !gate.rights(a.caller(), a.raw()).owner()) {
+                        throw new RpcException(403, "policy", "A datapack's earlier version is restored only by the owner: its kinds are not decided again");
+                    }
                     var r = store.undo(doc);
                     if (r == null) throw RpcException.notFound("No earlier " + path + " saved");
                     if (r.reload() != null) throw new RpcException(500, "reload", r.reload());

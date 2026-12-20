@@ -34,7 +34,7 @@ The levers that act on the server as a whole.
   classifier tag, the base, notes; `data/<ns>/almighty/…`: effect tables, rights, profiles) and anything outside
   `data/`. Start-up data (G99, `DataPacks.startUp`: anything outside `DataPacks.LIVE`, the functions, recipes, loot
   tables, advancements, predicates, item modifiers and tags of static registries that vanilla's reload replaces live)
-  is allowed and acts from the next start of an enabled pack; `PackKinds` reads it as kind `code` (never granted below
+  is allowed and may act only from the next start of an enabled pack (on 1.21.1, tags of the data-driven registries reload live); `PackKinds` reads it as kind `code` (never granted below
   the owner), and the write's answer lists it under `at_next_start` with how to recover from a start it breaks
   (vanilla stops with its own message; removing the pack folder recovers). Hard-limits proposal G99: it was refused for
   the owner too, a result with no agent way. Enabling is the reload lever's `datapack enable "file/almighty-<name>"`; a pack written but not enabled is put on the

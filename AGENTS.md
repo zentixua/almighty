@@ -109,8 +109,9 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
   caller comes from the request, never from parameters.
 - Rights come only from the server's rights table; words never grant rights. Every policy refusal (403) says who can allow it.
 - A hard ban closes a way, never a result: its refusal names the working way (or the server takes it, as `Reloads`
-  and the restart wrapper do), and only a way that stalls the tick past the watchdog, crashes the JVM, corrupts the save
-  or breaks who is who is banned; everything else is a right. A cap stands only at the measured failure or saturation
+  and the restart wrapper do), and only a way an honest agent would use that stalls the tick past the watchdog, crashes
+  the JVM, corrupts the save, leaves state that stops every start, or breaks who is who is banned; everything else is a
+  right. A cap stands only at the measured failure or saturation
   point. The five rules: [vision.md](contributing/vision.md#principles), principle 2.
 - Every call with effects opens a change; undo reverts what the GM's own operations recorded (builds, its commands'
   boxes, summons, given or taken items, settings, files, rules, memory), conflict-aware; the rest is `undoable: none`.

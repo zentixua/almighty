@@ -46,8 +46,9 @@ should do.
    composition of the existing ones can express a need; a guarded form of an existing primitive (safety, budget,
    undo) only when it names the error it prevents. No two primitives overlap in what they can express.
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
-   in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
-   does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.
+   in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server's
+   process and save (it does not crash, stall past the watchdog or corrupt the world), and who is who (the caller, the
+   rights table, the owner's stop and undo of what the GM's own operations changed).
    A hard limit follows five rules:
    1. **A ban closes a way, never a result.** Every hard refusal names a working way to the same result, or the server
       takes that way itself (as `Reloads` does for `reload` and the restart wrapper for `stop`). A refusal with no way
@@ -61,7 +62,7 @@ should do.
    4. **Unattended work gets brakes, not bans:** a budget, errors and counters, turning itself off with an event.
    5. **The reason is the mechanism.** A refusal says what the game will do, the way, and who can allow it. The GM does
       not forecast what it has not read or measured; it calls a refusal without a way a gap in Almighty, not a danger,
-      and it does an expensive request of the owner and names the cost in numbers.
+      and when the owner asks for something expensive, it does it and names the cost in numbers.
 
    A new hard ban is accepted with four things: the path in vanilla's code, a test or a measurement, why an honest
    agent would hit it, and the way its refusal names.

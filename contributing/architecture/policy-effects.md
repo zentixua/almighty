@@ -145,7 +145,10 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   refused rather than left to fail, E6.1), and words that only mention a command (`say
   stop the server`) pass. Lines are read as vanilla reads them: one leading `/` dropped, and trimmed as a function
   line is (control characters too). Refused by their literals (`DenyList.DENIED`): `stop` (but as its own command
-  call, E6.1), `save-off`, `save-all flush`, `forceload add`, `gm` (a GM bot's own `/gm` chat is allowed), `almighty
+  call, E6.1), `save-off`, `save-all flush`, `forceload add` (but a plain line of a command call, which `world/ForcedChunks` runs
+  the safe way: the box leased through `Areas`, forced in one step once full, recorded per chunk as a journal global
+  `forceload <dim> <x> <z>` that undo unforces while still forced, each chunk joined to the call's scope, a stop
+  unforcing it; `GmUndoKindGameTests.forceloadLoadsFirstAndUndoRemovesOnlyItsOwn`, `GmScopeGameTests.stopUnforcesTheScopesChunks`), `gm` (a GM bot's own `/gm` chat is allowed), `almighty
   …` (agents and policy are the owner's), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
   call, which `act/Reloads` runs off the tick); numbers that freeze the server (G98: `tick rate` > 100, the game
   rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's

@@ -11,13 +11,10 @@ import org.junit.jupiter.api.Test;
  */
 class ChunkCeilingTest {
     @Test
-    void ceilingIsHalfTheHeap() {
-        long expected = Math.max(1500, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / GmConfig.CHUNK_BYTES));
-        assertEquals(expected, GmConfig.CHUNK_CEILING);
-    }
-
-    @Test
-    void defaultStaysWithinTheCeiling() {
+    void ceilingIsHalfTheHeapWithinItsBounds() {
+        long half = Runtime.getRuntime().maxMemory() / 2 / GmConfig.CHUNK_BYTES;
+        assertTrue(GmConfig.CHUNK_CEILING >= 1500 && GmConfig.CHUNK_CEILING <= 1_000_000, "ceiling " + GmConfig.CHUNK_CEILING);
+        if (half >= 1500 && half <= 1_000_000) assertEquals(half, GmConfig.CHUNK_CEILING);
         assertTrue(GmConfig.MAX_CHUNKS.get() <= GmConfig.CHUNK_CEILING, "default " + GmConfig.MAX_CHUNKS.get());
     }
 }

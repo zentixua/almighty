@@ -670,7 +670,7 @@
       "default": 300,
       "minimum": 0,
       "maximum": 3600,
-      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them or stop their scope"
+      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile"
      },
      "wait": {
       "type": "integer",

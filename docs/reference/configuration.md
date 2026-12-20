@@ -31,7 +31,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). |
 | `work.build_max_blocks` | `2000000` | At once | Most block positions in one build. |
-| `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk, and never below 1500. |
+| `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk, and never below 1500; a value above that is replaced by the default. A large value adds that many chunk tickets at once when a big area is prepared. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | At once | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.gm_messages` | `120` | At once | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
@@ -57,7 +57,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `restart.supervised` | `false` | At once | Whether something starts the server again after it stops (a start script that loops, a systemd unit with `Restart=`, a Docker restart policy, a panel). The server cannot see that itself. `true`: your stop through the game master ends with `restart.exit_code`, so the supervisor starts it again. `false`: it stops as `stop` does, and the game master tells you it stays down. |
 | `restart.exit_code` | `75` | At once | The exit code of a supervised stop (75 is restarted by systemd's `Restart=on-failure` and by loops that stop only on 0). |
 | `restart.countdown_seconds` | `10` | At once | Seconds of countdown in chat before the server stops. |
-| `bots.max` | `8` | At once | Most bots on the server at once (up to 10 000). A bot costs the server as much as a player; `bots.ms_per_tick` bounds their time per tick. |
+| `bots.max` | `8` | At once | Most bots on the server at once (up to 10 000). A bot costs the server as much as a player: `bots.ms_per_tick` bounds only the bots' own actions, while the chunks around each bot load and tick as a player's do. |
 | `bots.ms_per_tick` | `10.0` | At once | Time per server tick for all bots together, in ms (1 to 40). Past it, bots take turns and some skip a tick, so all bots hold a tick at most that long plus one bot's tick. |
 | `bots.marker` | `"[bot]"` | At once | Marker before a bot's name in the tab list and chat. Empty means the default: a bot shows unmarked only through the `bots.disguise` row, which players are told of. |
 | `voice.enabled` | `true` | At once | Voice to the game master for players whose client has Almighty. Needs the owner's ElevenLabs key ([Voice](../features/voice.md)); without a key voice is off. |

@@ -61,7 +61,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 | Key | Default | Meaning |
 |---|---|---|
-| `bots.max` | `8` | Most bots on the server at once (0 to 100) |
+| `bots.max` | `8` | Most bots on the server at once (0 to 10 000) |
 | `bots.marker` | `"[bot]"` | The marker before a bot's name in the tab list and chat; empty means `[bot]` |
 | `bots.ms_per_tick` | `10.0` | Time per server tick for all bots together, in ms (1 to 40) |
 

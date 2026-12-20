@@ -1156,6 +1156,14 @@ public final class GmDecideGameTests {
                 added = r;
             }
             check(added != null && added.getMessage().contains("owner's own request"), "a rule the GM adds unasked: " + (added == null ? "added" : added.getMessage()));
+            // Code meets the same line: a script runs as below the owner (no gm.sync), a rule gets no script.
+            RpcException synced = refusedCall(gm, GM, "script", params("{\"code\":\"gm.sync { s -> 1 }\"}"));
+            check(synced != null && synced.status() == 403 && synced.getMessage().contains("gm.sync is the owner's"),
+                    "the GM's unasked script with gm.sync: " + (synced == null ? "ran" : synced.getMessage()));
+            RpcException scripted = refusedCall(gm, GM, "rule.add", params("{\"on\":\"tick\",\"name\":\"owners-line-s\","
+                    + "\"every\":100,\"script\":\"1\",\"ttl_hours\":0.1}"));
+            check(scripted != null && scripted.status() == 403 && scripted.getMessage().contains("is code"),
+                    "a rule with a script the GM adds unasked: " + (scripted == null ? "added" : scripted.getMessage()));
             check(refusedAs(gm, Caller.INTERNAL, set) == null, "the owner's own call runs it");
             gm.policies().set(Policy.parse("preset = \"private\"\n[agents.gm]\nfloor = \"owner\""));
             check(refusedAs(gm, GM, set) == null, "an agent whose floor the owner set runs it");
@@ -1166,14 +1174,24 @@ public final class GmDecideGameTests {
             } catch (RuntimeException | RpcException ignored) {
                 // Not added: nothing to remove.
             }
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"owners-line-s\"}")).join();
+            } catch (RuntimeException | RpcException ignored) {
+                // Not added: nothing to remove.
+            }
         }
         h.succeed();
     }
 
     /** The refusal {@code caller}'s command call met (a question too), or null when it ran. */
     private static RpcException refusedAs(GmServer gm, Caller caller, JsonObject p) {
+        return refusedCall(gm, caller, "command", p);
+    }
+
+    /** The refusal {@code caller}'s call of {@code method} met (a question too), or null when it ran. */
+    private static RpcException refusedCall(GmServer gm, Caller caller, String method, JsonObject p) {
         try {
-            gm.dispatch().invoke(caller, "command", p).join();
+            gm.dispatch().invoke(caller, method, p).join();
             return null;
         } catch (java.util.concurrent.CompletionException e) {
             if (e.getCause() instanceof RpcException r) return r;

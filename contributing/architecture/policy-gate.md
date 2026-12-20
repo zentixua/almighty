@@ -15,7 +15,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and
-  `ownersLineOfRule` for rules at the owner's level, hard-limits proposal; an explicit `floor = "owner"` keeps them,
+  `ownersLineOfRule` for rules at the owner's level; code: `script` runs below the owner and `rule.add` refuses a
+  script, `EffectDecisions.unaskedOwner`; asked means the ticket and every `with` carry a ticket, `asked`; the floor
+  checked is the subject's, `floorSet(r.agent())`; hard-limits proposal; an explicit `floor = "owner"` keeps them,
   `GmDecideGameTests.theOwnersKindsActOnlyOnAPersonsRequest`); `for: <ticket>` → that player's rights, capped
   by the ceiling (a ticket only narrows); a mind's call → every person whose words or request its current work
   carries, at once (`Gate.acting`, `RightsTable.Subject.also`: allowed only what all of them may; P1,

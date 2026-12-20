@@ -315,9 +315,9 @@ public final class EffectDecisions {
      * request ({@code for} a person's ticket, a rule its creator asked for), the console, and an agent whose floor the
      * owner set to owner in the policy (their own word that the app speaks for them) keep them.
      */
-    private void ownersLine(java.util.UUID person, String agent, ua.zentix.almighty.policy.Role role,
+    private void ownersLine(boolean asked, String agent, ua.zentix.almighty.policy.Role role,
                             java.util.List<ua.zentix.almighty.policy.effect.Effect> list) throws RpcException {
-        if (person != null || agent == null || role != ua.zentix.almighty.policy.Role.OWNER
+        if (asked || agent == null || role != ua.zentix.almighty.policy.Role.OWNER
                 || gm.policies().current().floorSet(agent)) return;
         for (var e : list) {
             String k = OWNERS_LINE.contains(e.kind()) ? e.kind()
@@ -331,6 +331,31 @@ public final class EffectDecisions {
     }
 
     /**
+     * A person asked for this call: a ticket, and every voice riding with it carries one too (a mixed mind turn whose
+     * other part is nobody's words, a rule's note or an unknown author, is not the owner's request; the same test as the
+     * owner's own ask below).
+     */
+    public static boolean asked(Gate.Rights r) {
+        return r.ticket() != null && r.with().stream().allMatch(w -> w.ticket() != null);
+    }
+
+    /**
+     * An agent at the owner's level on its own initiative: no person's request ({@link #asked}) and a floor the preset
+     * gave, not the owner's own {@code floor = "owner"}. Such a call meets the owner's line: the owner's kinds by effect,
+     * and code (a script runs as below the owner, a rule gets no script).
+     */
+    public boolean unaskedOwner(Gate.Rights r) {
+        return r.agent() != null && r.owner() && !asked(r) && !gm.policies().current().floorSet(r.agent());
+    }
+
+    /** The owner's line for code: {@code what} (a rule with a script) is refused to an unasked agent at the owner's level. */
+    public static RpcException codeRefused(String what, String agent) {
+        return new RpcException(403, "policy", what + " is code, which acts only on the owner's own request, never on the"
+                + " agent's initiative: the owner asks (/gm, or the call's for with their ticket), or sets floor = \"owner\""
+                + " under [agents." + agent + "] in policy.toml to make this app speak for them");
+    }
+
+    /**
      * The owner's line for a rule at the owner's level (decided by effect only below it, {@link #decideRule}): a rule the
      * agent made unasked runs the owner's kinds as its own initiative, so they are refused at add time and at each fire.
      * Server thread.
@@ -339,7 +364,7 @@ public final class EffectDecisions {
                                  net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
         if (c.player() != null || c.agent() == null || gm.policies().current().floorSet(c.agent())) return;
         var source = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, ua.zentix.almighty.act.CommandRunner.As.GM);
-        ownersLine(null, c.agent(), ua.zentix.almighty.policy.Role.OWNER, gm.effects().read(source, java.util.List.of(command), null));
+        ownersLine(false, c.agent(), ua.zentix.almighty.policy.Role.OWNER, gm.effects().read(source, java.util.List.of(command), null));
     }
 
     /** The server tick of the last decision by effect (GameTest: decided and run in the same task). */
@@ -392,7 +417,7 @@ public final class EffectDecisions {
         var read = gm.effects().read(source, commands, requester);
         // WP8: what it does to people who granted it to this caller is decided as their own act (their self kind).
         var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent(), r.mind());
-        ownersLine(r.ticket() == null ? null : r.ticket().player(), r.agent(), role, list);
+        ownersLine(asked(r), r.agent(), role, list);
         // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());

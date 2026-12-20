@@ -71,6 +71,12 @@ public final class GmRuleGameTests {
         return f.get(1, TimeUnit.SECONDS);
     }
 
+    /** A call as the owner's own (the console): a rule with a script is code, which the GM unasked never adds. */
+    private static JsonElement callOwner(GmServer gm, String method, String json) throws Exception {
+        CompletableFuture<JsonElement> f = gm.dispatch().invoke(Caller.INTERNAL, method, params(json));
+        return f.get(1, TimeUnit.SECONDS);
+    }
+
     private static RpcException refused(GmServer gm, String method, String json) {
         try {
             call(gm, method, json);
@@ -451,7 +457,7 @@ public final class GmRuleGameTests {
             spec.addProperty("script", String.format(Locale.ROOT,
                     "gm.command('setblock %d %d %d minecraft:gold_block'); event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState(), 3)",
                     mark.getX(), mark.getY(), mark.getZ(), own.getX(), own.getY(), own.getZ()));
-            call(gm, "rule.add", spec.toString());
+            callOwner(gm, "rule.add", spec.toString());
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(own).is(Blocks.DIAMOND_BLOCK), "the rule's script wrote");
             // The recording cost per fire (E3.5's PR figure): entering and leaving a change around an empty fire.
@@ -501,7 +507,7 @@ public final class GmRuleGameTests {
             spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
             spec.addProperty("script", String.format(Locale.ROOT,
                     "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ()));
-            JsonObject added = call(gm, "rule.add", spec.toString()).getAsJsonObject();
+            JsonObject added = callOwner(gm, "rule.add", spec.toString()).getAsJsonObject();
             check(added.toString().contains("script"), "a script rule with when is accepted: " + added);
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).isAir(), "the condition does not hold: the script did not run");
@@ -574,7 +580,7 @@ public final class GmRuleGameTests {
     public static void aRulePastItsBudgetTurnsOff(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         long after = gm.streams().last();
-        call(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"over-budget\",\"budget_ms\":0.1,"
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"over-budget\",\"budget_ms\":0.1,"
                 + "\"script\":\"long t = System.nanoTime(); while (System.nanoTime() - t < 5_000_000L) {}\"}");
         h.startSequence()
                 .thenWaitUntil(() -> check("off".equals(state(gm, "over-budget")), "still on: " + state(gm, "over-budget")))

@@ -21,6 +21,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `area` `prepare` with `ttl_seconds` 0 holds the area until it is released or its scope stops. The `work.max_chunks`
   ceiling now follows the server's heap (half of it at 512 KiB a chunk, at least 1500) instead of a fixed 4000, and
   `bots.max` goes up to 10 000.
-- Game rules, server administration and code commands run only on a person's request, never on the game master's
-  own initiative, even at an owner floor the preset gives it. To let your own app run them unasked, write
-  `floor = "owner"` under its `[agents.<name>]`.
+- Game rules, server administration and code run only on a person's request, never on the game master's own
+  initiative, even at an owner floor the preset gives it: unasked, its scripts run without `gm.sync` and it makes no
+  rule with a script. To let your own app do this unasked, write `floor = "owner"` under its `[agents.<name>]`.

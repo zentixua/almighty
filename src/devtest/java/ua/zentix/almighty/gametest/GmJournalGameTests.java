@@ -159,7 +159,7 @@ public final class GmJournalGameTests {
     public static void scriptWritesAreRecorded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5)), q = h.absolutePos(new BlockPos(6, 2, 5)), s = h.absolutePos(new BlockPos(7, 2, 5));
-        var f = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
+        var f = gm.dispatch().invoke(Caller.INTERNAL, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:gold_block'); "
                         + "gm.call('command', [commands: ['setblock %d %d %d minecraft:stone']]); "
                         + "gm.sync { server -> server.overworld().setBlockAndUpdate(new BlockPos(%d, %d, %d), Blocks.DIAMOND_BLOCK.defaultBlockState()) }; 1\"}",
                 q.getX(), q.getY(), q.getZ(), s.getX(), s.getY(), s.getZ(), p.getX(), p.getY(), p.getZ()));
@@ -177,7 +177,7 @@ public final class GmJournalGameTests {
                         "both calls' writes are in the script's one change, which says why it is partial: " + d);
                 undone[0] = id;
                 try {
-                    gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+                    gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d,\"wait\":0}", id));
                 } catch (ua.zentix.almighty.bridge.RpcException e) {
                     throw new GameTestAssertException("undo: " + e.getMessage());
                 }

@@ -125,7 +125,7 @@ the tick, with its creator's rights as they are when it fires.
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
 | `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
-| `server/restart` | The server's start, with `down_since`; after a crash or a kill it says `after_crash`, and with `lag_pauses_rules` rules made below the owner miss it ([Safety](../admin/safety.md)) |
+| `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
 | `clock:every 180s` (`s`, `m`, `h`, `d`) | Repeatedly |

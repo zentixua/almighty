@@ -14,6 +14,10 @@ Check, in this order:
    `Dispatch.invoke` as the one choke point, the caller from the request, never from parameters, rights only from the
    rights table, every policy refusal saying who can allow it, journal and undo.
 2. A blown tick budget: work on the server thread without a bound, per-tick costs not stated.
+   A new or widened hard ban (a deny-list row, a script-guard name, a fixed cap) blocks unless the PR shows all four:
+   the path in vanilla's code that fails, a test or measurement, why an honest agent would hit it, and the working way
+   its refusal names (vision principle 2, rules 1-5). A refusal that names no way, or a cap below the measured failure
+   or saturation point, blocks too.
 3. The engineering standards: prior art first (vanilla, the loader, an established library) with own code naming its
    reason; real parsers, not regexes over text; one mechanism per job; a general mechanism widened instead of a special
    case; nothing legacy kept.

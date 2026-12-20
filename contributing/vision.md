@@ -1,6 +1,7 @@
 # Almighty product vision
 
-Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026; wording updated for the session architecture
+Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026; principle 2's rules for hard limits added on
+20.12.2026 (the hard-limits proposal, #725); wording updated for the session architecture
 (six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged. It replaces the 25-item checklist of 30.11.2026, which is kept in
 [archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
 as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
@@ -47,6 +48,23 @@ should do.
 2. **No hard-wired bans.** Every limit (bot labels, others' property, explosions, lag tolerance, restarts) is a default
    in the rights table, and the owner lifts it in words or in the config. Only two things are hard-wired: the server
    does not crash or corrupt the world, and the owner can always stop the GM and undo what its own operations changed.
+   A hard limit follows five rules:
+   1. **A ban closes a way, never a result.** Every hard refusal names a working way to the same result, or the server
+      takes that way itself (as `Reloads` does for `reload` and the restart wrapper for `stop`). A refusal with no way
+      is a bug of Almighty.
+   2. **Only process and identity are hard.** A way is banned outright only when an honest agent would really use it
+      and it holds a tick past the watchdog, crashes the JVM or corrupts the save; leaves state in the save that stops
+      every start; or breaks who is who (the caller, the rights table, the owner's stop and undo). Lag, cost, harm to
+      players, loss since the last save and admin actions are rights with defaults.
+   3. **A number stands only at the point of failure or saturation**, with the code or the measurement beside it.
+      Below it, the value is a right.
+   4. **Unattended work gets brakes, not bans:** a budget, errors and counters, turning itself off with an event.
+   5. **The reason is the mechanism.** A refusal says what the game will do, the way, and who can allow it. The GM does
+      not forecast what it has not read or measured; it calls a refusal without a way a gap in Almighty, not a danger,
+      and it does an expensive request of the owner and names the cost in numbers.
+
+   A new hard ban is accepted with four things: the path in vanilla's code, a test or a measurement, why an honest
+   agent would hit it, and the way its refusal names.
 3. **Rights come from who speaks.** The code verifies identity; nobody grants more than they hold; the GM never widens
    its own rights or anyone else's. What the code cannot verify counts as a guest.
 4. **Within rights, at once.** Rights are granted once, up front. Above them, the GM says in one line who can allow it

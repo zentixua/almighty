@@ -42,8 +42,8 @@ rules until the server stops (lasting game state belongs in files); `event` and 
 - Never load chunks (`level.getChunk`, own tickets): use `getChunkNow`; to keep a distant place loaded,
   `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
-  waits for them. A script call's own code runs on its own thread and may. Read the world with `view` or `blocks`,
-  never through region files.
+  waits for them. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
+  block. Read the world with `view` or `blocks`, never through region files.
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the

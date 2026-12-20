@@ -101,10 +101,10 @@ class DenyListTest {
     @ValueSource(strings = {
             "Thread.sleep(50)", "sleep(10)", "lock.wait()", "Files.readAllBytes(p)", "new File('notes.txt').text", "p.eachLine { println it }",
             "import java.nio.file.Files\nFiles.size(p)", "new ProcessBuilder('ls').start().waitFor()", "'ls'.execute().text",
-            "Runtime.getRuntime().exec('ls')", "CompletableFuture.supplyAsync { 1 }.get()", "Executors.newFixedThreadPool(2)"})
+            "Runtime.getRuntime().exec('ls')", "CompletableFuture.supplyAsync { 1 }.get()", "import static java.lang.Thread.sleep\nsleep(5)"})
     void blockingWorkOffTheServerThread(String code) {
         assertNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
-        String inSync = "gm.sync { server -> " + code.replace("import java.nio.file.Files\n", "") + " }";
+        String inSync = "gm.sync { server -> " + code.replace("import java.nio.file.Files\n", "").replace("import static java.lang.Thread.sleep\n", "") + " }";
         assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(inSync) + "}")), inSync);
         assertNotNull(DenyList.script(code), "a rule's script: " + code);
     }
@@ -113,9 +113,33 @@ class DenyListTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "TicketType.create('x', null)", "x.addTicket(t)", "new Thread({ -> }).start()", "Thread.start { }", "new Timer()",
-            "bus.addListener(x)", "System.exit(0)", "Runtime.getRuntime().halt(1)", "new RegionFile(a, b, c, true)"})
+            "bus.addListener(x)", "System.exit(0)", "Runtime.getRuntime().halt(1)", "new RegionFile(a, b, c, true)",
+            "Executors.newFixedThreadPool(2).submit { }", "new File('world/region/r.0.0.mca').bytes = b",
+            "Files.copy(backup, Paths.get('world', 'region', 'r.0.0.mca'))", "Files.list(p.resolve('entities/'))"})
     void refusedOnEveryThread(String code) {
         assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
+    }
+
+    /**
+     * Review of #728: a script call with a gm.sync block anywhere keeps the server thread's rules throughout, since a
+     * helper, an alias, a static import or a pointer to sync carries blocking work into the block where the parse
+     * cannot follow it.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "def nap = { Thread.sleep(5000) }; gm.sync { s -> nap() }", "def read() { new File('x').text }; gm.sync { s -> read() }",
+            "def b = { new File('x').text }; gm.sync(b)", "def p = gm.&sync; p { s -> Thread.sleep(5) }",
+            "import java.nio.file.Files as F\ngm.sync { s -> F.write(p, b) }", "import java.io.File as Fl\ngm.sync { s -> new Fl('x').text }",
+            "import static java.nio.file.Files.readString\ngm.sync { s -> readString(p) }"})
+    void blockingWorkReachingASyncBlock(String code) {
+        assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
+    }
+
+    /** Words that only name a folder are no region file. */
+    @Test
+    void regionPathsAreFiles() {
+        assertNull(DenyList.reason("script", json("{\"code\":\"gm.call('view', [what: 'entities'])\"}")));
+        assertNull(DenyList.reason("script", json("{\"code\":\"def r = 'region'; r\"}")));
     }
 
     /** The refusal names the way: tickets name forceload add, exit names the restart wrapper, a process names a script call. */

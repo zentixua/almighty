@@ -87,7 +87,8 @@ the model's provider and is not); nothing outside the game is undone.
   `gamerule randomTickSpeed` above 100, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
   and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, touch
   region files or exit the JVM; rules and `gm.sync` blocks also may not sleep, start processes or read and write files,
-  since the world waits for them (a script call's own thread may). You can still run such commands in the console.
+  since the world waits for them (a script call without a `gm.sync` block may). You can still run such commands in the
+  console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms),
   whatever the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to
   lag the server could abuse. A script runs on its own thread, never the

@@ -113,11 +113,18 @@ public final class GmMindGameTests {
         long[] cancelled = {0};
         try {
             gm.minds().open(opening(name, List.of()));
-            GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
-            GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
-            GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
-            cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
-            GmGameTests.now(as(gm, mind, "cancel", "{\"id\":%d}", cancelled[0]));
+            // A rule with a script is code: unasked only for an agent whose floor the owner set (the owner's line).
+            ua.zentix.almighty.policy.Policy before = gm.policies().current();
+            try {
+                gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
+                GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
+                cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
+                GmGameTests.now(as(gm, mind, "cancel", "{\"id\":%d}", cancelled[0]));
+            } finally {
+                gm.policies().set(before);
+            }
         } catch (Exception | AssertionError e) {
             close(gm, name);
             throw e;

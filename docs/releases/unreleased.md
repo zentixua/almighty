@@ -32,3 +32,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master's datapacks may hold start-up data (worldgen, dimension types, enchantments and the like) when you ask
   for it: it is the `code` kind, yours alone, and may act only from the next start. A start such a pack breaks stops
   with the game's own message; removing the pack's folder from `<world>/datapacks` recovers it.
+- Game rules, server administration and code run only on a person's request, never on the game master's own
+  initiative, even at an owner floor the preset gives it: unasked, its scripts run without `gm.sync` and it makes no
+  rule with a script. To let your own app do this unasked, write `floor = "owner"` under its `[agents.<name>]`.

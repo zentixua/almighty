@@ -373,6 +373,11 @@ public final class Api {
             // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
             a.raw().remove("file");
             Rules.Spec spec = Rules.parse(a, creator, owner, System.currentTimeMillis());
+            // The owner's line (hard limits): an agent at the owner's level unasked makes no rule with a script.
+            if (owner && spec.decl().scripts() && a.caller().agent() != null
+                    && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
+                throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
+            }
             if (!owner) {
                 // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
                 // grant (their join, policy/Grants.LINES) reaches the creator's scope or mind, which also covers where
@@ -424,7 +429,10 @@ public final class Api {
             ua.zentix.almighty.rules.Declarative.Creator mine = creator;
             boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
-            if (!owner) for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
+            if (!owner || creator.player() == null && creator.agent() != null) {
+                for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            }
             return gm.onMain(() -> {
                 // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
@@ -520,7 +528,10 @@ public final class Api {
         // Game objects (gm.sync) are the owner's: an owner's call, the console, or a script the owner approved. Below the
         // owner an approved script's sync blocks hold the tick for at most the owner's default (policy.toml [defaults]
         // script_ms_below_owner, E2.8).
-        boolean ownerCall = a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
+        // The owner's line (hard limits): an agent at the owner's level unasked runs its code as below the owner (no
+        // gm.sync, its calls decided as every call is), since what it read could be anyone's words.
+        ua.zentix.almighty.policy.Gate.Rights scriptRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
+        boolean ownerCall = scriptRights == null || scriptRights.owner() && !gm.effectDecisions().unaskedOwner(scriptRights);
         int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
         boolean capped = named && !ownerCall && syncMs > belowOwner;
         if (capped) syncMs = belowOwner;

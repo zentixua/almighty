@@ -791,7 +791,8 @@ public final class GmHistoryUndoGameTests {
         f.add(asGm(gm, "{\"history\":" + box(log.lo, log.hi) + as));
         h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
             long id = done(f.getLast()).get("change").getAsLong();
-            check(gm.journal().latestFor(admin.getUUID()).get("id").getAsLong() == id, "their latest change");
+            JsonObject latest = gm.journal().latestFor(admin.getUUID());
+            check(latest != null && latest.get("id").getAsLong() == id, "their latest change: " + latest);
             f.add(asGm(gm, "{\"change\":" + id + as));
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
             check(level.getBlockState(p).isAir() && log.standing() == 1, "undone: " + f.getLast().join());

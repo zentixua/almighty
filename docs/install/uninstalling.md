@@ -21,8 +21,9 @@ Undo needs the mod: once the jar is gone, nothing the game master built can be u
 2. Stop the GM host. Under systemd:
 
    ```sh
-   systemctl disable --now almighty-gm-host almighty-gm-host-update.timer
-   rm /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
+   systemctl disable --now almighty-gm-host
+   systemctl disable --now almighty-gm-host-update.timer    # if you enabled the update timer
+   rm -r /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
    ```
 
 3. Remove the server from each agent app (for example `claude mcp remove almighty`, `codex mcp remove almighty`), and

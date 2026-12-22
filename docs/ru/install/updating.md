@@ -59,14 +59,10 @@ npm install --prefix . --ignore-scripts ./almighty-gm-host-<версия>.tgz
 cd /etc/systemd/system
 sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
   -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
-grep -n '^[^#]*/srv/almighty/' almighty-gm-host*.service /etc/almighty/host.toml
-systemctl daemon-reload
-systemctl start almighty-gm-host almighty-gm-host-update.timer
+grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.toml
 ```
 
-Строка `sed` меняет только пути, поэтому ваши правки в юнитах сохранятся. Строка `grep` не должна ничего вывести: всё,
-что она выводит, ещё называет старую папку, поэтому сначала исправьте или удалите это (`plugin_dir` в `host.toml`
-удалите). Если таймера обновления у вас нет, уберите из этих строк оба его юнита.
+Если таймера обновления у вас нет, уберите из этих строк оба его юнита.
 
 Когда `/almighty minds` в консоли сервера пишет `host connected`, удалите старую папку: `rm -r /srv/almighty` (сначала
 посмотрите, нет ли там чего-то вашего). Хосту, который вы запускаете сами, нужны только новый пакет и его `host.toml`:

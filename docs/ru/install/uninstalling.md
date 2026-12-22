@@ -21,8 +21,9 @@
 2. Остановите хост ведущего. Под systemd:
 
    ```sh
-   systemctl disable --now almighty-gm-host almighty-gm-host-update.timer
-   rm /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
+   systemctl disable --now almighty-gm-host
+   systemctl disable --now almighty-gm-host-update.timer    # если включали таймер обновления
+   rm -r /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
    ```
 
 3. Уберите сервер из каждого приложения-агента (например, `claude mcp remove almighty`, `codex mcp remove almighty`)

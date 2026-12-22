@@ -58,13 +58,9 @@ npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
 cd /etc/systemd/system
 sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
   -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
-grep -n '^[^#]*/srv/almighty/' almighty-gm-host*.service /etc/almighty/host.toml
-systemctl daemon-reload
-systemctl start almighty-gm-host almighty-gm-host-update.timer
+grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.toml
 ```
 
-The `sed` line changes only the paths, so your own edits to the units stay. The `grep` line should print nothing: what
-it prints still names the old folder, so correct or delete it before going on (`plugin_dir` in `host.toml`: delete it).
 Without the update timer, leave its two units out of these lines.
 
 When `/almighty minds` in the server console says `host connected`, delete the old folder: `rm -r /srv/almighty` (look

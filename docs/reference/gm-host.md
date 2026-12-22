@@ -15,7 +15,7 @@ Run it in the folder the host was installed into (in a clone: `node dist/src/mai
 `--config` names the settings file (TOML, or the same keys in a `.json` file); without it, `ALMIGHTY_HOST_CONFIG` or
 the defaults below. `--check` checks the bridge, the host protocol, the base instruction, the plugin, a test box and
 the credential, names anything missing with its fix, and exits without a model call. On Windows and
-macOS, which have no boxes, it says so instead of checking one.
+macOS, which have no boxes, it says so and only names the credential.
 
 ## `host.toml`
 

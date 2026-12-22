@@ -30,7 +30,8 @@ npm downloads about 210 MB, mostly Claude Code itself. No package needs an insta
 use any new folder and download the file with the browser or `curl.exe`; where PowerShell refuses to run scripts, type
 `npm.cmd` and `npx.cmd`.
 
-To try the host without installing it, one command downloads and runs it (settings below):
+To try the host without installing it, one command downloads and runs it. Its `host.toml` needs only
+`url` and `token_file` ([example](https://github.com/zentixua/almighty/blob/main/mcp/gm/host/host.example.toml)):
 
 ```sh
 npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz --config host.toml
@@ -91,8 +92,8 @@ pays](../admin/costs.md#choose-how-to-pay-for-the-model).
    npx almighty-gm-host --config host.toml --check
    ```
 
-   It checks the bridge, the host protocol, the base instruction, the plugin, a test box (Linux) and the credential,
-   and names anything missing with its fix.
+   It checks the bridge, the host protocol, the base instruction, the plugin, a test box and, for boxes, the
+   credential, and names anything missing with its fix. Without boxes it only says which credential would be used.
 4. Start it: `npx almighty-gm-host --config host.toml`.
 
 ## Run it as a service

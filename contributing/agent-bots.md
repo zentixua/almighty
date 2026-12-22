@@ -19,6 +19,26 @@ again (a new click for `attack`/`use`).
   cell, which passes over a snow layer or ladder; and the line of sight: a point in an empty cell, behind a block placed
   a click earlier or on a face turned away sent the click on to whatever was behind. Motion, several clicks in one tick
   and reach were not causes. A use with nothing at all in reach is still made (`missed`): throwing and shooting need it.
+- Walking (`Walk`, #740): `walk_to` on foot is driven by `engine/`, the walking core of Baritone (LGPL-3.0). Each tick it
+  says where to look and which keys to hold; `Controls` holds them, so it moves as a client does.
+  - Source: `scripts/sync_baritone.py <checkout>` writes the vendored files from the pinned commit (`--check` compares);
+    never edit those by hand. Files that say "Written for Almighty" replace upstream's client parts (`PathingBehavior`,
+    `BlockStateInterface`, `IPlayerContext`...). One 1.21.1-form tree serves every node: name changes are plain renames in
+    `stonecutter.gradle`, the few real differences conditions the script writes.
+  - Chunks: every block read goes through `getChunkNow` (`EngineSourceTest` has no exemption; `ChunkLoads` sees it at run
+    time). The search runs on one low-priority thread for all bots over a copy of 121 columns, taken 24 a tick; the start
+    is computed after the copy. Unloaded ground is unknown, so a far goal is walked in parts.
+  - Start-up: the first bot's spawn loads the engine's classes and block tables on that thread (`Warm`), else the first
+    walk costs tens of ms of one tick.
+  - Keys are compared with `controls.held()`, not with what the step pressed: a paused scope lifts them all.
+  - Water: a path starts at the surface, so a sunken bot holds jump first; not rising for 40 ticks is a roof.
+  - Doors: the only click is on a block with the `open` property under the crosshair. The first refused one ends the step
+    with the refusal (`Bot.takeRefusal`).
+  - Modded blocks: vanilla's `isPathfindable` lets anything but a full cube pass, so a shape higher than 0.6 counts as solid
+    (`BlockStateInterface.tall`), ladders and scaffolding aside.
+  - Stuck: the executor's own time limit starts anew when the body slips back a step, so `PathingBehavior` also counts
+    ticks without a further step along the path.
+  - Riding keeps the straight walk (`Steps.WalkTo`): the engine knows a body on foot.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides
   `v / 0.09` and `v / 0.4` further; a key goes up when that covers the rest. One tick of a key carries it 0.54 blocks

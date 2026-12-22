@@ -150,6 +150,7 @@ public final class Bots {
                         check(spec, caller);
                         // A stop of its scope while the bot was on its way: it never logs in.
                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
+                        ua.zentix.almighty.engine.behavior.PathingBehavior.warm();
                         place(bot, spec);
                         bot.spawner = by;
                         bot.scope = scope;
@@ -769,7 +770,7 @@ public final class Bots {
     void refused(Bot bot, String act, String why, java.util.UUID requester) {
         java.util.List<String> who = ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, requester);
         String plain = ua.zentix.almighty.policy.OwnerAsks.plain(why, who);
-        bot.refused(act + ": " + plain);
+        bot.refused(act, plain);
         if (requester == null) return;
         long now = System.currentTimeMillis();
         Long last = toldRefused.get(bot.name());

@@ -103,6 +103,7 @@ public final class Bot {
     long loginTick;
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
+    private String refusal;
     private int chatAcks, deadTicks;
     /** Its ticks run so far: bots take turns within the tick budget, so this can lag the server's ticks (#654). */
     private long ticks;
@@ -586,8 +587,17 @@ public final class Bot {
         }
     }
 
+    /** Why the last act was refused, and forget it: read right after the click that asked ({@link Walk}). */
+    String takeRefusal() {
+        String why = refusal;
+        refusal = null;
+        return why;
+    }
+
     /** A world act the rights refused (E2.12): cancelled at its event, told in the inbox as the server's own line. */
-    void refused(String text) {
+    void refused(String act, String why) {
+        refusal = why;
+        String text = act + ": " + why;
         // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
         if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
                 && text.equals(inbox.peekLast().get("text").getAsString())) return;

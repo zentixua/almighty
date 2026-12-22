@@ -22,7 +22,8 @@
 
    ```sh
    systemctl disable --now almighty-gm-host
-   rm /etc/systemd/system/almighty-gm-host.service && systemctl daemon-reload
+   systemctl disable --now almighty-gm-host-update.timer    # если включали таймер обновления
+   rm -r /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
    ```
 
 3. Уберите сервер из каждого приложения-агента (например, `claude mcp remove almighty`, `codex mcp remove almighty`)
@@ -50,7 +51,8 @@
 ## Отзовите ключи
 
 - Доступ к модели, которым пользовался хост ведущего: удалите ключ в [Claude Console](https://platform.claude.com) или
-  отзовите токен подписки и удалите `/etc/almighty/host.env`, `host.toml`, папку хоста и его `state_dir`.
+  отзовите токен подписки и удалите `/etc/almighty/host.env`, `host.toml`, папку хоста
+  (`/srv/almighty-gm-host`) и его `state_dir` (`/var/lib/almighty-gm-host`).
 - Ключ голоса: `/almighty voice key clear` в консоли сервера, пока мод ещё стоит (или удалите
   `config/almighty/voice.key`), затем удалите ключ в своём аккаунте ElevenLabs.
 

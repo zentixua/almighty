@@ -15,15 +15,15 @@ Wants=network-online.target
 DynamicUser=yes
 StateDirectory=almighty-gm-host
 Environment=HOME=%S/almighty-gm-host ALMIGHTY_HOST_STATE_DIR=%S/almighty-gm-host
-# The checkout of this repository, built (`npm ci && npm run build` in mcp/gm/host); read-only is enough.
-WorkingDirectory=/srv/almighty/mcp/gm/host
+# The folder the package was installed into (docs/install/gm-host.md); read-only is enough.
+WorkingDirectory=/srv/almighty-gm-host
 # The host agent's token, read by systemd as root and handed over read-only: the server's directory stays out of reach.
 LoadCredential=token:/srv/minecraft/config/almighty/token
 Environment=ALMIGHTY_TOKEN_FILE=%d/token
 # Model credentials: ANTHROPIC_API_KEY=… (API credits) or CLAUDE_CODE_OAUTH_TOKEN=… from `claude setup-token` (a Claude
 # subscription). systemd reads this file as root; keep it mode 600.
 EnvironmentFile=-/etc/almighty/host.env
-ExecStart=/usr/bin/node /srv/almighty/mcp/gm/host/dist/src/main.js --config /etc/almighty/host.toml
+ExecStart=/usr/bin/node /srv/almighty-gm-host/node_modules/almighty-gm-host/dist/src/main.js --config /etc/almighty/host.toml
 # SIGTERM: every mind's process ends; the mod redelivers what was not acked at the next start.
 KillSignal=SIGTERM
 TimeoutStopSec=30

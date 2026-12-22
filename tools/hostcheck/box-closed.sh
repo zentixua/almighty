@@ -20,7 +20,7 @@
 # folder: the box's lists are the host's, while what is compared is what this user sees outside. What this user cannot
 # read outside is reported as nothing to compare, never as PASS.
 #
-# Which code: --host-dir (default ~/almighty/mcp/gm/host, else /srv/almighty/mcp/gm/host), the installed host. The
+# Which code: --host-dir (default /srv/almighty-gm-host/node_modules/almighty-gm-host, else ~/almighty/mcp/gm/host), the host. The
 # closed box ships in #662; to check it before installing, --from-git REF clones zentixua/almighty at REF into the
 # temp folder and builds the host there (npm ci; needs network), leaving the installed host untouched.
 #
@@ -97,10 +97,10 @@ if [ -n "$FROM_GIT" ]; then
   export npm_config_cache=$SCRATCH/npm npm_config_logs_dir=$SCRATCH/npm-logs npm_config_update_notifier=false
   (cd "$HOST_DIR" && npm ci --silent --no-audit --no-fund >/dev/null && npm run -s build) || { echo "FAIL the host did not build"; exit 1; }
 elif [ -z "$HOST_DIR" ]; then
-  for d in "$HOME/almighty/mcp/gm/host" /srv/almighty/mcp/gm/host; do [ -d "$d/dist" ] && { HOST_DIR=$d; break; }; done
+  for d in /srv/almighty-gm-host/node_modules/almighty-gm-host "$HOME/almighty/mcp/gm/host"; do [ -d "$d/dist" ] && { HOST_DIR=$d; break; }; done
 fi
 if [ -z "$HOST_DIR" ] || [ ! -f "$HOST_DIR/dist/src/box.js" ]; then
-  echo "FAIL no built host (dist/src/box.js) at '${HOST_DIR:-~/almighty/mcp/gm/host or /srv/almighty/mcp/gm/host}': pass --host-dir"
+  echo "FAIL no built host (dist/src/box.js) at '${HOST_DIR:-/srv/almighty-gm-host/node_modules/almighty-gm-host or ~/almighty/mcp/gm/host}': pass --host-dir"
   exit 1
 fi
 

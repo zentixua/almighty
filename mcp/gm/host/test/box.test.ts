@@ -16,7 +16,10 @@ import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { modelAuth, Relay, resetAt, type Usage } from '../src/relay.js';
 
-test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', () => {
+/** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
+const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
+
+test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', BOX, () => {
   const d = mindDirs('/state', 'alex');
   const s = buildSpec({ dirs: d, stateDir: '/state', relayPort: 4100, web: { open: false, domains: [] }, command: 'claude',
     args: ['-p'], env: { PATH: '/usr/bin' }, denyRead: ['/srv/minecraft', '~/servers'], readOnly: ['/opt/host/node_modules'], home: '/home/mc' });
@@ -105,7 +108,7 @@ test('a box reads only what it is given: / is closed, the program roots re-opene
   }
 });
 
-test('no box reads the host\'s secrets or the server it serves, wherever they live; the probe checks this same list', () => {
+test('no box reads the host\'s secrets or the server it serves, wherever they live; the probe checks this same list', BOX, () => {
   const cfg = { ...defaults(), token_file: '/srv/minecraft/config/almighty/token', workspace: { ...defaults().workspace, deny_read: ['/opt/keys'] } };
   const deny = boxDenyRead(cfg, ['/run/credentials/h/token', '/etc/almighty/host.toml']);
   for (const p of ['/srv/minecraft', '/run/credentials/h/token', '/etc/almighty/host.toml', '/opt/keys']) assert.ok(deny.includes(p), p);
@@ -269,6 +272,10 @@ test('over the memory cap the largest work process is chosen, never Claude Code 
   assert.equal(overMemory(procs.slice(0, 3), 100), undefined, 'nothing of the mind\'s own to end');
   assert.equal(overMemory([...procs.slice(0, 3), { pid: 6, comm: 'claude', rssKb: 5_000_000 }], 1024)?.pid, 6,
     'a process that only names itself claude is the mind\'s work');
+});
+
+test('a mind\'s folder counts what it holds on disk (the disk cap)',
+  { skip: process.platform === 'win32' && 'a box\'s cap, no boxes on Windows; a truncated file there is not sparse' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-disk-'));
   fs.mkdirSync(path.join(dir, 'a'));
   fs.writeFileSync(path.join(dir, 'a', 'f'), Buffer.alloc(10_000, 1));

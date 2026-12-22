@@ -13,6 +13,52 @@ Built separately and left out here: all of #690 and the click-aim half of #689 (
   ticks`.
 - Nothing new to install, set or allow. No new step, setting or right.
 
+## Rules for the build (from the critic, all accepted)
+
+**Passed by the critic**; the findings with their evidence are in [CRITIC.md](CRITIC.md), its tests and changed files in
+[spikes/bots/critic](spikes/bots/critic). "Shown to work" means it ran there on 1.21.1-neoforge. Each rule comes with its
+GameTest, in the engine PR.
+
+1. **First, the form that ships.** The committed source is the 1.21.1 form: `sync.py` writes it, with `//?` conditions
+   where a rename is not plain (tool tags, `setSelectedSlot`, fluids and `meltsInto` on 26.4) and `Mc` for the world's
+   height. The spike built five generated trees instead, so put the files under `src/main` and build and test **every
+   node, 26.4.1 included, before writing the rest**. `sync.py` moves to `scripts/`, the upstream commit pinned in it.
+   26.4.1 needs five changed lines in `MovementHelper.java`; with them it compiled (run), its GameTests did not run.
+2. **Pause.** Compare wanted keys with `bot.controls.held()`, not with a private set: after a scope pause the spike's bot
+   stood still for 40 ticks and more. Test: pause, resume, moving within 10 ticks.
+3. **Water.** Starting at the bottom of open water works (142 ticks, full health). Under a roof the spike held jump until
+   the bot drowned: when it has not risen for 40 ticks, end with `under water with no way up` (shown to work). Tests: a
+   16 deep open tank; a flooded room, ended within 100 ticks. The engine has no paths under water: promise none.
+4. **Portals.** Add `NETHER_PORTAL` to `blocksToAvoid` (`END_PORTAL` is there; check `END_GATEWAY`), and end the step with
+   a reason when the bot's dimension changes.
+5. **A refused door.** Stop at the first refusal and answer with its reason and the door's position; the spike clicked
+   156 times. Test with a real claim or zone: at most 2 clicks. No search round it in this update. Docs: only doors a
+   hand opens count, and the bot closes none behind it.
+6. **Modded blocks.** In `canWalkThroughBlockState`, before the last `isPathfindable`, answer NO for a collision shape
+   higher than 0.6 (`EmptyBlockGetter`, exceptions caught), except ladder and scaffolding. Keep the scan of all vanilla
+   states as a GameTest.
+7. **Warm-up and copy, both (about 40 lines).** On the path worker, once, at the first bot's spawn after the server has
+   started: `Class.forName` over the engine's classes, then `canWalkOnBlockState` over all states (168 ms off-thread).
+   Copy 24 of the 121 columns a tick, then compute the start block, then search. The first copy fell from 35.8 ms to at
+   most 0.37 ms a tick (run). A new bot's first ticks still cost up to 30 ms CPU, 10 of it the engine's.
+8. **`within` below 1** (the default is 0.6): a last straight press **with sneak held**, giving up after 60 ticks with
+   `reached: false` and `distance_left`. Ended 0.01-0.09 blocks off (run). Tests: `within` 0.1 on four goals, one on a
+   one-block pillar, one in a block's corner; one goal inside a wall's collision box, `reached: false`.
+9. **Nether GameTest.** `getLevel(Level.NETHER)` works in GameTest and `bot.spawn` takes `dimension` (run on 1.21.1; check
+   on 26.x). A carved room with a ceiling, a lava strip with a gap, magma, fire, soul sand and a portal sheet with a
+   gap: arrives, full health, same dimension, 0 loads in the engine. Add one `[x, z]` goal: it must not need the roof.
+10. **Unit test:** no engine source reads `Level` directly, without the exemption `sync.py` has for files naming "bsi".
+
+Decided here, each the smaller choice:
+
+- `sprint` stays false by default, as today.
+- **Riding** (a horse, a boat): the straight `WalkTo` stays for a riding bot, as today; the engine is for walking.
+- `[x, z]` in flight keeps the present height. A `follow` that ends by `max_ticks` near its target answers `reached: true`.
+- The tool text says that the default `max_ticks` (1200) is enough for about 150 blocks.
+- Following copies often (about one search a second): measure it, and copy a smaller radius when the target is near.
+- `Wrong Y coordinate` and `Path ends within loaded chunks` are logged at debug.
+- `AGENTS.md` gets the exception in the same PR: vendored LGPL source, because upstream has no server artifact.
+
 ## Current code (read)
 
 - `bot/Steps.java:169-173`: `[x, y, z]` is accepted and y is thrown away. `:523` `WalkTo`: faces the target, holds
@@ -77,7 +123,8 @@ different directions, 1100 ticks (55 s) at most:
 - Today's straight walk, first run: 1 of 1 `stuck` after 53 blocks; 8 bots: 7 `stuck`, 1 already stood at its goal.
 - Engine, final driver: 13 walks by up to 8 bots: 2 arrived, 11 ran out of time on the way, none gave
   up (14 lost paths were searched anew).
-  Several goals took two such walks (the next run continued from there), so **400 blocks can need over 55 s**.
+  400 blocks need at least 71 s even at a full sprint: the time limit ended them, not the engine. They covered about
+  150-280 blocks (read from the log by the critic).
 - An earlier driver gave up in open water (`lost the path 6 times`, 6 walks). Cause: a floating body bobs over
   a cell border, and the path started in the air above it. The driver now starts at the top water cell, surfaces first
   when under water, and counts lost paths only without progress. The build must keep these three rules.
@@ -97,13 +144,12 @@ Same server, final driver, from `python3 bots-sum.py` over `-Dengine.probe=true`
 | Search on the worker, average / worst (not server thread) | 68 / 146 | 33 / 69 | 27 / 69 |
 | Ticks over the 10 ms budget | 1 bot is never cut | 3 of 1100 | 10 of 1100 |
 
-- So a walking bot costs about 0.45 ms per tick, of which the engine is 0.1-0.15 ms once warm. The default budget
+- So a walking bot costs about 0.45 ms per tick among several (0.95 alone), of which the engine is 0.1-0.15 ms once warm. The default budget
   holds 8 walking bots with two thirds left on average.
-- The 1-bot worst case is the first engine tick in the JVM (class loading): CPU time equals wall time there. The other
-  peaks have little CPU time, so the thread was waiting (GC pauses up to 136 ms were logged in the run before, or the
-  shared CPU).
+- The 1-bot worst case is the first engine tick in the JVM (class loading). The 66.9 ms tick lies in the same seconds as a
+  logged 52 ms collector pause, with 3.3 ms of engine CPU at most (critic, from `gc.log`).
 - The budget cannot cut inside a copy or one bot's tick. The worst copy seen in any run was 26.7 ms, at 25 ms CPU:
-  a first search. A copy happens once per segment, about every 15-20 s per bot.
+  a first search. A copy happens once per segment, about every 15-20 s per bot; when following, about once a second.
 - 26.3-fabric, production server, previous driver: 8 bots 4.25 ms per tick on average, engine 0.11 ms, 41 of 1100
   ticks over budget, search 23 ms average, 69 worst.
 
@@ -176,11 +222,11 @@ only at rest. It flies straight: an obstacle ends in `stuck`, as today. The engi
 
 ## What changes where
 
-- `bot/Steps.java`: parse `walk_to` as `[x, z]`, `[x, y, z]` or a `Target`; delete the straight `WalkTo` code (from
-  line 517). The file is over 500 lines, so the new code gets its own files.
+- `bot/Steps.java`: parse `walk_to` as `[x, z]`, `[x, y, z]` or a `Target`; the straight `WalkTo` (from line 517) stays
+  for riding bots only. The file is over 500 lines, so the new code gets its own files.
 - New `bot/Walk.java` (on foot, from the spike's `PathWalk.java`), `bot/FlyTo.java`, `engine/**`.
 - The step picks by `abilities.flying`. `within` stays: from 1 up it is the radius of the goal; below 1 the engine
-  brings the bot into the block and a last straight press centres it (**not spiked**). `[x, z]` takes any height.
+  brings the bot into the block and a last straight press centres it (rule 8). `[x, z]` takes any height.
 - Whole-number coordinates mean the block's centre, as in the other steps. Today `walk_to` reads them as a corner.
 - `max_ticks` keeps 1200 by default and 12,000 at most. With a height
   given, `distance_left` counts it; the rest of the result stays.
@@ -209,15 +255,14 @@ Own code about 700 lines (S-M); the vendored core 10,000 lines makes the diff la
 
 **Merge order.** The #690 and click-aim work also edits `Steps.java` (parser and its error text), perhaps
 `Controls.use`,
-`tools.json`, notes `bots.md` and `docs/reference/tools.md`. Merge it first; ours replaces only the `walk_to` branch.
+`tools.json`, notes `bots.md` and `docs/reference/tools.md`. Merge it (#751) first; ours replaces only the `walk_to` branch.
+Then #747 (26.4.1): the engine must build there too.
 
 Risks:
 
 - 10,000 foreign lines to carry. Held down by the script, one commit for all nodes and the tests above.
-- One tick can still exceed the budget by a copy or a cold first use; measured worst 27 ms.
-- Modded blocks: the engine judges by collision shape and class; odd shapes may be seen as impassable or free (assumed).
-- A bot deep under water had `no way found` with the earlier driver. Surfacing first is in the final one, but no run hit
-  that case again.
+- One tick can still exceed the budget by a cold first use: up to 30 ms CPU, more when a GC pause falls into it.
+- Modded blocks: rule 6 covers low shapes; a real modpack was not run.
 
 ## Needs Artem's word
 
@@ -226,8 +271,8 @@ Risks:
 
 ## Not proven
 
-- Memory of a copy (about 1,100 sections per search) was not measured; nor was the cause of the waiting peaks.
-- Not run: Artem's modpack, a real player's client watching the bot, more than 8 bots, the Nether or the End, following
+- Memory of a copy (about 1,100 sections per search) was not measured.
+- Not run: Artem's modpack, a real player's client watching the bot, more than 8 bots, the End, 26.x in the Nether, following
   a human, walks on the production 26.1.2 and 26.3-neoforge servers.
 - 26.3-fabric's production server ran the driver before the water fixes; its GameTests ran the final one.
 

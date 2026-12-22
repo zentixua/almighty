@@ -15,6 +15,12 @@ import { spawn as spawnTerminal } from 'node-pty';
 import type { Delivery } from '../src/protocol.js';
 import { FakeBridge, waitFor } from './fakes.js';
 
+// node-pty 1.1.0 publishes its macOS helper without the executable bit, and its install script sets it only on a copy
+// built on the machine: without this every terminal there fails with "posix_spawnp failed".
+if (process.platform === 'darwin') {
+  fs.chmodSync(path.join(import.meta.dirname, '..', '..', 'node_modules', 'node-pty', 'prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+}
+
 const NPM = process.env.npm_execpath ?? '';
 const packs = path.resolve(process.env.ALMIGHTY_PACKED ?? path.join(import.meta.dirname, '..', '..', 'pack'));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-packed-')));

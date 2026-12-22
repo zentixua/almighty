@@ -90,7 +90,8 @@ is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
 `stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick
 as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
-`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server).
+`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server; `npm run pack && npm run test:packed` runs
+the npm package an owner gets, installed into an empty folder).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:

@@ -53,10 +53,10 @@ public final class ScriptJob extends Job {
     private final AtomicBoolean changeReleased = new AtomicBoolean();
 
     /**
-     * {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
+     * {@code owner}: whether {@code gm.sync} may now touch game objects; {@code syncMs}: the cap of each sync block;
      * {@code timeoutSeconds}: a stop after this long (0: none).
      */
-    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, boolean owner, long syncMs, int timeoutSeconds) {
+    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, java.util.function.BooleanSupplier owner, long syncMs, int timeoutSeconds) {
         super("script");
         this.gm = gm;
         this.compiled = compiled;

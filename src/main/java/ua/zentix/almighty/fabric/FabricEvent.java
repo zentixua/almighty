@@ -18,7 +18,9 @@ import java.util.Map;
  * One call of a Fabric callback as a rule sees it: the callback's name, its arguments by name ({@code arguments};
  * parameter names when compiled in, otherwise the argument type's name; also top-level fields and script properties),
  * and shortcuts {@code server}, {@code player}, {@code level}, {@code pos}, {@code entity} for the first argument of
- * each kind (the server also from the level or entity). Its getters are its event properties.
+ * each kind (the server also from the level or entity), and under NeoForge's names {@code source}, a damage source, and
+ * {@code itemStack}, what the player holds in the hand the callback names: one rule reads the same on both loaders (#745).
+ * Its getters are its event properties.
  */
 public final class FabricEvent {
     private final String callback;
@@ -30,6 +32,8 @@ public final class FabricEvent {
     private BlockPos pos;
     private Entity entity;
     private Entity placeEntity;
+    private net.minecraft.world.damagesource.DamageSource source;
+    private net.minecraft.world.InteractionHand hand;
     private boolean canceled;
 
     FabricEvent(String callback, Method method, Object[] args) {
@@ -46,6 +50,8 @@ public final class FabricEvent {
             else if (a instanceof Entity e && entity == null) entity = e;
             if (a instanceof Level l && level == null) level = l;
             if (a instanceof BlockPos b && pos == null) pos = b;
+            if (a instanceof net.minecraft.world.damagesource.DamageSource s && source == null) source = s;
+            if (a instanceof net.minecraft.world.InteractionHand h && hand == null) hand = h;
             if (a instanceof BlockHitResult hit && pos == null) pos = hit.getBlockPos();
             if (a instanceof Entity e && placeEntity == null && placing(params[i].getType())) placeEntity = e;
             if (a instanceof net.minecraft.world.phys.EntityHitResult hit && placeEntity == null) placeEntity = hit.getEntity();
@@ -102,8 +108,19 @@ public final class FabricEvent {
         return pos;
     }
 
+    /** The entity it is about; the player themself where the callback has no other (as NeoForge's player events). */
     public Entity getEntity() {
-        return entity;
+        return entity != null ? entity : player;
+    }
+
+    /** The damage's source, or the callback's own argument of that name. */
+    public Object getSource() {
+        return arguments.containsKey("source") || source == null ? arguments.get("source") : source;
+    }
+
+    /** What the player acts with in a callback that names the hand, or the callback's own argument of that name. */
+    public Object getItemStack() {
+        return arguments.containsKey("itemStack") ? arguments.get("itemStack") : hand != null && player != null ? player.getItemInHand(hand) : null;
     }
 
     public boolean isCanceled() {

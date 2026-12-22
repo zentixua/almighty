@@ -279,6 +279,14 @@ public final class Json {
         out.addProperty("item", BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
         out.addProperty("count", s.getCount());
         if (s.has(net.minecraft.core.component.DataComponents.CUSTOM_NAME)) out.addProperty("name", s.getHoverName().getString());
+        // What the item was marked with (#745): a rule tells its own item from any other by it; a name is anyone's to copy.
+        var marked = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+        if (marked != null && !marked.isEmpty()) {
+            Tag tag = marked.copyTag();
+            // On every event a rule listens to: a large one is copied but not written out, and named by its size.
+            out.add("data", tag.sizeInBytes() > 4 * MAX_TEXT ? new com.google.gson.JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
+                    : net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
+        }
         return out;
     }
 
@@ -287,6 +295,8 @@ public final class Json {
         out.add("type", from(d.typeHolder(), 1));
         if (d.getEntity() != null) out.add("by", entity(d.getEntity()));
         if (d.getDirectEntity() != null && d.getDirectEntity() != d.getEntity()) out.add("direct", entity(d.getDirectEntity()));
+        ItemStack weapon = d.getWeaponItem();
+        if (weapon != null && !weapon.isEmpty()) out.add("weapon", stack(weapon));
         return out;
     }
 

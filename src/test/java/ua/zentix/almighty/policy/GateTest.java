@@ -91,6 +91,32 @@ class GateTest {
                 "everyone is never a reply, whatever the requester is named");
     }
 
+    /** #745: a script's calls hold what its asker holds at each of them, within the agent's ceiling, and nobody else's. */
+    @Test
+    void aScriptsCallsHoldTheAskersPresentRights() throws Exception {
+        UUID asker = UUID.randomUUID();
+        var role = new java.util.concurrent.atomic.AtomicReference<>(Role.ADMIN);
+        String friends = "preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"%s\"";
+        Gate.Holder live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
+        Gate g = new Gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
+        Gate low = new Gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
+        Caller script = gm.withAsked(new Caller.Asked(asker, "Olga"));
+        JsonObject pack = json("{\"action\":\"add\"}");
+        g.check(script, "pack", pack);
+        assertThrows(RpcException.class, () -> low.check(script, "pack", pack), "the agent's ceiling holds in a script");
+        role.set(Role.MEMBER);
+        assertEquals("policy", assertThrows(RpcException.class, () -> g.check(script, "pack", pack), "demoted while it runs").code());
+        // As a call that waited for a yes runs again (Confirmations.run).
+        assertThrows(RpcException.class, () -> g.check(script.withRequester(null), "pack", pack), "demoted while it waited");
+        // Another person's live ticket, learned or remembered, is not the script's to use.
+        String other = Tickets.newId();
+        tickets.mint(other, admin, "Ada", "gm", 1, true);
+        g.check(gm, "pack", json("{\"action\":\"add\",\"for\":\"" + other + "\"}"));
+        assertEquals("for", assertThrows(RpcException.class, () -> g.check(script, "pack",
+                json("{\"action\":\"add\",\"for\":\"" + other + "\"}"))).code());
+        assertEquals(asker, script.withWorker("w").withScope("s").withMind(null).withRequester(null).asked().player(), "kept by every copy");
+    }
+
     @Test
     void ticketsUseTheRequestersRightsCappedByTheCeiling() throws Exception {
         Gate g = gate("preset = \"private\"");

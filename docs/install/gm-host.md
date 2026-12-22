@@ -61,10 +61,18 @@ EOF
 sudo systemctl reload apparmor
 ```
 
-Where the `bwrap-userns-restrict` profile is loaded, unload it (`apparmor_parser -R
-/etc/apparmor.d/bwrap-userns-restrict`). On other systems that forbid user namespaces: `sysctl -w
-kernel.unprivileged_userns_clone=1`. Without root: `apt-get download bubblewrap socat ripgrep`, then `dpkg -x <file>.deb
-~/.local/pkg` for each and link `~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin`.
+If the file `/etc/apparmor.d/bwrap-userns-restrict` exists, turn that profile off as well. It has the same name, `bwrap`,
+so it can take the place of the one above, and no box starts under it:
+
+```sh
+sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+sudo systemctl reload apparmor
+```
+
+On other systems that forbid user namespaces: `sysctl -w kernel.unprivileged_userns_clone=1`. Without root: `apt-get
+download bubblewrap socat ripgrep`, then `dpkg -x <file>.deb ~/.local/pkg` for each and link
+`~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin`.
 
 Without boxes, as on Windows and macOS, the host says so when it starts and names the reason, and minds keep the bridge:
 they see, build and run rules and bots in the game, without a shell, files or web pages of their own. (`isolation =

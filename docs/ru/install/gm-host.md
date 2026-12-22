@@ -64,10 +64,18 @@ EOF
 sudo systemctl reload apparmor
 ```
 
-Где загружен профиль `bwrap-userns-restrict`, выгрузите его (`apparmor_parser -R
-/etc/apparmor.d/bwrap-userns-restrict`). В других системах, где пространства имён пользователей запрещены: `sysctl -w
-kernel.unprivileged_userns_clone=1`. Без root: `apt-get download bubblewrap socat ripgrep`, затем `dpkg -x <файл>.deb
-~/.local/pkg` для каждого и ссылки из `~/.local/pkg/usr/bin/{bwrap,socat,rg}` в `~/.local/bin`.
+Если есть файл `/etc/apparmor.d/bwrap-userns-restrict`, отключите и этот профиль. У него то же имя, `bwrap`, поэтому он
+может занять место профиля выше, а с ним не запустится ни одна коробка:
+
+```sh
+sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/
+sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict
+sudo systemctl reload apparmor
+```
+
+В других системах, где пространства имён пользователей запрещены: `sysctl -w kernel.unprivileged_userns_clone=1`. Без
+root: `apt-get download bubblewrap socat ripgrep`, затем `dpkg -x <файл>.deb ~/.local/pkg` для каждого и ссылки из
+`~/.local/pkg/usr/bin/{bwrap,socat,rg}` в `~/.local/bin`.
 
 Без коробок, как на Windows и macOS, хост говорит об этом при запуске и называет причину, а разумам остаётся мост: они
 видят мир, строят, запускают правила и ботов, но без своей командной строки, файлов и веб-страниц. (`isolation =

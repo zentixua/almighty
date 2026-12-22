@@ -286,7 +286,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     // Ubuntu 24.04 and later strip capabilities from unprivileged user namespaces (AppArmor), which bubblewrap and the
     // runtime's seccomp helper need: that is the admin's to lift.
     const apparmor = /setgroups|capability-restricted|Operation not permitted/.test(err)
-      ? ' (under systemd: a unit with ProtectKernelTunables, ProtectKernelLogs or ProtectHostname stops boxes; Ubuntu 24.04+: if the bwrap-userns-restrict AppArmor profile is loaded, the admin unloads it; or run the host on another machine)' : '';
+      ? ' (under systemd: a unit with ProtectKernelTunables, ProtectKernelLogs or ProtectHostname stops boxes; Ubuntu 24.04+: if the bwrap-userns-restrict AppArmor profile is there, the admin turns it off, see "Boxes" on the page Install the GM host; or run the host on another machine)' : '';
     if (!step(code === 0 && !!res.relay, 'a canary box starts',
       `the box did not start (${code === null ? 'timed out' : `exit ${code}`}): ${tail}${apparmor}; a box reads only the program roots of / and`
       + ' its own folders: a folder its programs need elsewhere goes in [workspace] read_only')) return done();

@@ -99,12 +99,12 @@ jobs:
       - name: Box prerequisites
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
-          sed -n "/^sudo tee .*apparmor.d.bwrap/,/^sudo systemctl reload apparmor/p" docs/install/gm-host.md > "$RUNNER_TEMP/bwrap.sh"
-          grep -q 'profile bwrap' "$RUNNER_TEMP/bwrap.sh" && bash -e "$RUNNER_TEMP/bwrap.sh"
+          sed -n -e '/^sudo tee .*apparmor.d.bwrap/,/^sudo systemctl reload/p' \
+            -e '/^sudo ln .*bwrap-userns-restrict/,/^sudo systemctl reload/p' docs/install/gm-host.md > "$RUNNER_TEMP/bwrap.sh"
+          test "$(grep -c '^sudo systemctl reload' "$RUNNER_TEMP/bwrap.sh")" = 2
+          bash -ex "$RUNNER_TEMP/bwrap.sh"
           sysctl kernel.apparmor_restrict_unprivileged_userns
-          # Ubuntu's AppArmor also ships bwrap-userns-restrict, which strips capabilities from namespaces made inside a
-          # bwrap box (the sandbox runtime's seccomp helper makes one): unload it, as the host README tells an admin.
-          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true; fi
+          bwrap --unshare-user --ro-bind / / true
           ls /etc/apparmor.d | grep -i -E 'bwrap|userns|unpriv' || true
 
       - name: GM host (mcp/gm/host)

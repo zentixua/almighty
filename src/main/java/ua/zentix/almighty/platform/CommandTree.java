@@ -60,6 +60,14 @@ public final class CommandTree {
         //?}
     }
 
+    /**
+     * An argument node of one of our commands. Brigadier's own builder, which {@code Commands.argument} is up to 26.3:
+     * from 26.4 Fabric API refuses a Brigadier type there, and {@link #register} gives it its serializable twin.
+     */
+    public static <T> com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, T> argument(String name, ArgumentType<T> type) {
+        return com.mojang.brigadier.builder.RequiredArgumentBuilder.argument(name, type);
+    }
+
     /** Registers one of our commands (its nodes' requirements: {@link #level}, {@link #asks} or none). */
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher, LiteralArgumentBuilder<CommandSourceStack> root) {
         //? if >=26.4 {

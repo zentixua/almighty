@@ -36,14 +36,14 @@ public final class SignInCommand {
         root.then(Commands.literal("approve").requires(ua.zentix.almighty.platform.CommandTree.level(4)).executes(c -> waiting(c.getSource()))
                 // Approving mints an agent (admin ceiling by default): the owner's, as `agent add` (rights audit m8).
                 // A server with no owners yet: the level-4 operator who approves becomes its first owner (setup in one step).
-                .then(Commands.argument("code", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
+                .then(ua.zentix.almighty.platform.CommandTree.argument("code", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                         .executes(c -> approve(c, null, false, null))
-                        .then(Commands.argument("name", StringArgumentType.word()).executes(c -> approve(c, StringArgumentType.getString(c, "name"), false, null))
+                        .then(ua.zentix.almighty.platform.CommandTree.argument("name", StringArgumentType.word()).executes(c -> approve(c, StringArgumentType.getString(c, "name"), false, null))
                                 // An app with the owner's rights: only an owner (or the console) grants it (plan 4.4).
                                 .then(Commands.literal("owner").requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                                         .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true, null))
                                         // From the console: the player who owns this app becomes an owner too.
-                                        .then(Commands.argument("player", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::console))
+                                        .then(ua.zentix.almighty.platform.CommandTree.argument("player", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::console))
                                                 .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true,
                                                         StringArgumentType.getString(c, "player"))))))));
         root.then(Commands.literal("connect").requires(ua.zentix.almighty.platform.CommandTree.level(4)).executes(c -> connect(c.getSource())));

@@ -62,7 +62,7 @@ public final class GmScriptGameTests {
      * wait out 50 ms (an idle 26.x test server ran 40 000 ticks in about a second), so a tick timeout alone cannot hold
      * a wait of seconds. The script's own thread runs meanwhile; only the test's ticks slow down.
      */
-    private static void pace(int ms) {
+    static void pace(int ms) {
         try {
             Thread.sleep(ms);
         } catch (InterruptedException e) {

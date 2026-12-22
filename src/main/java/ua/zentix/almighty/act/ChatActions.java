@@ -342,7 +342,7 @@ public final class ChatActions {
     /** {@code /almighty act <id>}: every player may type it; the server checks the button is theirs. */
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
-        root.then(Commands.literal("act").then(Commands.argument("id", StringArgumentType.word())
+        root.then(Commands.literal("act").then(ua.zentix.almighty.platform.CommandTree.argument("id", StringArgumentType.word())
                 .executes(c -> act(c.getSource(), StringArgumentType.getString(c, "id")))));
         ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
     }

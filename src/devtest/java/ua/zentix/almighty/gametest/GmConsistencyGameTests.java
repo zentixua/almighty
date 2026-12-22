@@ -409,10 +409,10 @@ public final class GmConsistencyGameTests {
         ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
         String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
-        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestseason").then(net.minecraft.commands.Commands
+        var server = h.getLevel().getServer();
+        Gt.command(server, net.minecraft.commands.Commands.literal("gmtestseason").then(ua.zentix.almighty.platform.CommandTree
                 .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
-        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestpaint").then(net.minecraft.commands.Commands
+        Gt.command(server, net.minecraft.commands.Commands.literal("gmtestpaint").then(ua.zentix.almighty.platform.CommandTree
                 .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                     c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
                             Blocks.GOLD_BLOCK.defaultBlockState());

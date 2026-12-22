@@ -25,6 +25,20 @@ import net.minecraft.world.entity.vehicle.Boat;
 final class Gt {
     private Gt() {}
 
+    /** A test mod's command on a running server (26.4: the server's own parse tree and the copy the mod reads). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static void command(MinecraftServer server, com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> root) {
+        //? if >=26.4 {
+        /*var built = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+        ua.zentix.almighty.platform.CommandTree.register(built, root);
+        com.mojang.brigadier.tree.CommandNode node = built.getRoot().getChild(root.getLiteral());
+        ua.zentix.almighty.platform.CommandTree.of(server).getRoot().addChild(node);
+        ((ua.zentix.almighty.mixin.CommandBoxAccess) server.getCommands().parseBox()).almighty$dispatcher().getRoot().addChild(node);
+        *///?} else {
+        server.getCommands().getDispatcher().register(root);
+        //?}
+    }
+
     /** Entity types the tests spawn: an oak boat (26.x: one entity type per wood); 26.3 keeps the constants in EntityTypes. */
     //? if >=26.3 {
     /*static final EntityType<Boat> BOAT = net.minecraft.world.entity.EntityTypes.OAK_BOAT;

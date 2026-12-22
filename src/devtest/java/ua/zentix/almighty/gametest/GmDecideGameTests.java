@@ -295,8 +295,8 @@ public final class GmDecideGameTests {
     public static void modCommandNotRaised(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).register(Commands.literal("zzdecidetestadmin")
-                .requires(s -> Mc.has(s, 2)).executes(c -> 1));
+        Gt.command(h.getLevel().getServer(), Commands.literal("zzdecidetestadmin")
+                .requires(ua.zentix.almighty.platform.CommandTree.level(2)).executes(c -> 1));
         ServerPlayer alex = player(h, "dc-alex7", UUID.randomUUID());
         try {
             byEffect(h, gm, "survival-friends", UUID.randomUUID());

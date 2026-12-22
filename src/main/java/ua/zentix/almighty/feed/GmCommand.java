@@ -73,7 +73,7 @@ public final class GmCommand {
         // tries only the literal once its word matches), so the controls are the whole text, suggested on tab.
         ua.zentix.almighty.platform.CommandTree.register(dispatcher, Commands.literal(NAME)
                 .executes(c -> menu(c.getSource()))
-                .then(Commands.argument("text", StringArgumentType.greedyString())
+                .then(ua.zentix.almighty.platform.CommandTree.argument("text", StringArgumentType.greedyString())
                         .suggests((c, b) -> Mc.suggest(CONTROLS, b))
                         .executes(c -> send(c.getSource(), StringArgumentType.getString(c, "text")))));
     }

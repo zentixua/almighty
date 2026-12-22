@@ -341,8 +341,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_mod")
     public static void unknownModCommandIsMods(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
-        dispatcher.register(Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
+        Gt.command(h.getLevel().getServer(), Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex7", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestmod status");
@@ -357,8 +356,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_greedy")
     public static void greedyStringHasUnknownTargets(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
-        dispatcher.register(Commands.literal("almightytestnuke").then(Commands.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
+        Gt.command(h.getLevel().getServer(), Commands.literal("almightytestnuke").then(ua.zentix.almighty.platform.CommandTree.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex8", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestnuke at fx-bob somewhere");

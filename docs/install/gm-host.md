@@ -18,9 +18,10 @@ mod](server.md) first). What minds are and how lines reach them: [Game master mo
    ```
 
    It downloads about 210 MB the first time. Where PowerShell refuses to run scripts, type `npx.cmd` instead of `npx`.
-3. Answer two questions: a Claude API key ([create one](https://platform.claude.com/settings/keys)) and the most
-   dollars the game master may spend in an hour (5 suggested). The host saves the answers for your user only, in
-   `.almighty-gm-host` in your home folder, and starts.
+3. Answer two questions: what pays for the model and the most dollars the game master may spend in an hour (5
+   suggested). For the first, give a Claude API key ([create one](https://platform.claude.com/settings/keys)), or press
+   Enter to use Claude Code's own sign-in on this machine, such as a subscription ([Credentials](#credentials)). The
+   host saves the answers for your user only, in `.almighty-gm-host` in your home folder, and starts.
 4. When it says `connected to the server`, it works: write `/gm hello` in the game, and the game master answers in
    chat. `/almighty minds` in the server console says `host connected`.
 
@@ -81,14 +82,15 @@ to the machine.)
 
 ## Credentials
 
-The first run asks for an API key. If you leave it empty, it names the sign-in Claude Code found on this machine and
-uses that, without boxes. A credential already in the environment is used and not asked for, and not
-saved either: set it for every start.
+You choose what pays. The first run takes an API key; if you press Enter instead, it names the sign-in Claude Code
+found on this machine (`claude auth login`) and uses that, without boxes. For boxes on a subscription, set
+`CLAUDE_CODE_OAUTH_TOKEN` (below) before you start the host. A credential already in the environment is used and not
+asked for, and not saved either: set it for every start.
 
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as. In Claude
 Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway token (`ANTHROPIC_AUTH_TOKEN`), an API key
 (`ANTHROPIC_API_KEY`, Claude Console credits), a subscription token (`CLAUDE_CODE_OAUTH_TOKEN` from
-`claude setup-token`), then that user's `claude login`. Boxed minds need one the host can add for them:
+`claude setup-token`), then that user's `claude auth login`. Boxed minds need one the host can add for them:
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (no box ever holds it). The host's first log
 line says which one applies, never the secret. Which to choose: [Who
 pays](../admin/costs.md#choose-how-to-pay-for-the-model).
@@ -110,7 +112,7 @@ root:
 
 2. In `/etc/almighty/host.toml` set `budget_usd_per_hour` ([every key](../reference/gm-host.md)). Put the credential in
    `/etc/almighty/host.env` (`ANTHROPIC_API_KEY=…` or `CLAUDE_CODE_OAUTH_TOKEN=…`), mode 600; the unit has no
-   `claude login` of its own.
+   `claude auth login` of its own.
 3. In `/etc/systemd/system/almighty-gm-host.service` check `LoadCredential` (the server's `config/almighty/token`),
    `InaccessiblePaths` (the server's folder), `CPUAffinity` (cores the server does not use) and the memory limits.
 4. Stop a host you started by hand (one host per server), then run

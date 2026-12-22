@@ -187,5 +187,5 @@ export function envCredential(env: NodeJS.ProcessEnv = process.env): string | un
 
 /** Which credential Claude Code will use. */
 export function authMode(env: NodeJS.ProcessEnv = process.env): string {
-  return envCredential(env) ?? 'the login of this user (claude login), if there is one';
+  return envCredential(env) ?? 'the login of this user (claude auth login), if there is one';
 }

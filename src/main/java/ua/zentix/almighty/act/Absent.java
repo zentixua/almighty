@@ -99,13 +99,16 @@ public final class Absent {
             if (!seen.add(n)) continue;
             List<String> at = new ArrayList<>(path);
             at.add(n.getName());
-            if (mayUse(n, source)) denied(n, source, at, seen, out);
+            if (answersYes(n, source)) denied(n, source, at, seen, out);
             else out.add(at);
         }
     }
 
-    /** A mod's requirement may ask a permission plugin that cannot answer (Ledger's does): what throws has not said yes. */
-    private static boolean mayUse(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
+    /**
+     * A mod's requirement that fails is a no: thrown on, it would break off the player's leaving before vanilla has saved
+     * them (Ledger's asks a permission plugin, which may not fit this NeoForge version).
+     */
+    private static boolean answersYes(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
         try {
             return CommandTree.mayUse(node, source);
         } catch (RuntimeException | LinkageError e) {

@@ -13,8 +13,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Added
 
-- One command starts the GM host: run in the server's folder, it finds the server, asks for an API key and the most
-  dollars an hour, and starts; later runs ask nothing ([Install the GM host](../install/gm-host.md)).
+- One command starts the GM host: run in the server's folder, it finds the server, asks what pays for the model (an API
+  key or Claude Code's own sign-in) and the most dollars an hour, and starts; later runs ask nothing ([Install the GM
+  host](../install/gm-host.md)).
 - `/almighty minds` prints that command while no host is connected.
 - **Minecraft 26.4.1 on Fabric and NeoForge**, beside 1.21.1, 26.1.2 and 26.3: Fabric Loader 0.20.1 or newer with
   Fabric API 0.170.0 or newer, or NeoForge 26.4.1.5-beta or newer; Java 25. NeoForge for 26.4.1 is itself a beta: its

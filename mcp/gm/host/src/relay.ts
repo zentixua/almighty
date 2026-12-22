@@ -23,7 +23,7 @@ export interface ModelAuth {
   mode: string;
 }
 
-/** The credential the host can inject, or undefined when it has none (a cloud provider, or only `claude login`). */
+/** The credential the host can inject, or undefined when it has none (a cloud provider, or only `claude auth login`). */
 export function modelAuth(env: NodeJS.ProcessEnv = process.env): ModelAuth | undefined {
   const upstream = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
   if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return undefined;

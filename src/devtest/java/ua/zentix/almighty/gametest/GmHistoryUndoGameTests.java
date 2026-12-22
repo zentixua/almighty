@@ -906,7 +906,11 @@ public final class GmHistoryUndoGameTests {
             Journal.Change change = gm.journal().begin("internal", "undo", null);
             changes.add(change);
             WorldHistory.Query q = new WorldHistory.Query(Dims.id(level), p, p, Instant.now().minusSeconds(600), Instant.now(), null, null);
-            f.add(Journal.with(change, () -> turns.rollback(Caller.INTERNAL, new JsonObject(), q, 50)));
+            try {
+                f.add(Journal.with(change, () -> turns.rollback(Caller.INTERNAL, new JsonObject(), q, 50)));
+            } catch (RpcException e) {
+                f.add(CompletableFuture.failedFuture(e));
+            }
         };
         ask.accept(a);
         h.startSequence().thenWaitUntil(() -> check(one.takes == 1, "the first is marking")).thenExecute(() -> ask.accept(b)).thenIdle(5).thenExecute(() -> {

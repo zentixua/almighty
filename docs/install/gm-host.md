@@ -20,8 +20,8 @@ mod](server.md) first). What minds are and how lines reach them: [Game master mo
    It downloads about 210 MB the first time. Where PowerShell refuses to run scripts, type `npx.cmd` instead of `npx`.
 3. Answer two questions: what pays for the model and the most dollars the game master may spend in an hour (5
    suggested). For the first, give a Claude API key ([create one](https://platform.claude.com/settings/keys)), or press
-   Enter to use Claude Code's own sign-in on this machine, such as a subscription ([Credentials](#credentials)). The host saves the answers for your user only, in
-   `.almighty-gm-host` in your home folder, and starts.
+   Enter to use Claude Code's own sign-in on this machine, such as a subscription ([Credentials](#credentials)). The
+   host saves the answers for your user only, in `.almighty-gm-host` in your home folder, and starts.
 4. When it says `connected to the server`, it works: write `/gm hello` in the game, and the game master answers in
    chat. `/almighty minds` in the server console says `host connected`.
 
@@ -82,10 +82,10 @@ to the machine.)
 
 ## Credentials
 
-You choose what pays. The first run takes an API key; if you press Enter instead, it names the sign-in Claude Code found
-on this machine (`claude login`) and uses that, without boxes. For boxes on a subscription, set
-`CLAUDE_CODE_OAUTH_TOKEN` (below) before you start the host. A credential already in the environment is used and not asked for, and not
-saved either: set it for every start.
+You choose what pays. The first run takes an API key; if you press Enter instead, it names the sign-in Claude Code
+found on this machine (`claude login`) and uses that, without boxes. For boxes on a subscription, set
+`CLAUDE_CODE_OAUTH_TOKEN` (below) before you start the host. A credential already in the environment is used and not
+asked for, and not saved either: set it for every start.
 
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as. In Claude
 Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway token (`ANTHROPIC_AUTH_TOKEN`), an API key

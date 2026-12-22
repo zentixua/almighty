@@ -18,8 +18,8 @@ Quiet players and an empty server cost no model usage: a mind works only when so
 
 ## Choose how to pay for the model
 
-The GM host's [first run](../install/gm-host.md#start-it-with-one-command) asks for an API key or takes Claude
-Code's own sign-in. Its minds are Claude Code processes and sign in as Claude Code does for the user the host runs as:
+The GM host's [first run](../install/gm-host.md#start-it-with-one-command) asks for an API key or takes Claude Code's
+own sign-in. Its minds are Claude Code processes and sign in as Claude Code does for the user the host runs as:
 
 | Pay with | Do this |
 |---|---|

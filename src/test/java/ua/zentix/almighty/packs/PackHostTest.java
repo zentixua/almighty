@@ -90,8 +90,12 @@ class PackHostTest {
         JsonObject bad = new JsonObject();
         bad.addProperty("../x", "y");
         assertThrows(RpcException.class, () -> Packs.zip(bad));
-        JsonObject noMeta = new JsonObject();
-        noMeta.addProperty("a.txt", "x");
-        assertThrows(RpcException.class, () -> Packs.checkZip(Packs.zip(noMeta)));
+        // A zip made elsewhere needs its own pack.mcmeta (files get the running version's: GmPacksGameTests).
+        var out = new java.io.ByteArrayOutputStream();
+        try (var z = new java.util.zip.ZipOutputStream(out)) {
+            z.putNextEntry(new java.util.zip.ZipEntry("a.txt"));
+            z.closeEntry();
+        }
+        assertThrows(RpcException.class, () -> Packs.checkZip(out.toByteArray()));
     }
 }

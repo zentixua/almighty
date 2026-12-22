@@ -92,9 +92,18 @@ public final class GmPacksGameTests {
             gm.dispatch().invoke(GM, "pack", params("{\"action\":\"remove\",\"name\":\"e66-all\"}")).join();
             check(last(packs.sentTo(bob.getUUID())).equals("pop " + all) && last(packs.sentTo(ann.getUUID())).equals("pop " + all), "remove pops it");
 
-            // Not a pack: no pack.mcmeta.
-            RpcException bad = refusal(gm, params("{\"action\":\"add\",\"name\":\"e66-bad\",\"files\":{\"a.txt\":\"x\"},\"players\":\"all\"}"));
+            // Files without pack.mcmeta get the running version's; a zip made elsewhere must have its own.
+            gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-meta\",\"files\":{\"a.txt\":\"x\"},\"players\":\"all\"}")).join();
+            JsonObject held = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"read\",\"name\":\"e66-meta\"}")).join().getAsJsonObject().getAsJsonObject("files");
+            JsonObject meta = com.google.gson.JsonParser.parseString(held.get("pack.mcmeta").getAsString()).getAsJsonObject().getAsJsonObject("pack");
+            check(meta.get("pack_format").getAsInt() >= 34 && held.get("a.txt").getAsString().equals("x"), "the pack's files, with a pack.mcmeta: " + held);
+            RpcException bad = refusal(gm, params("{\"action\":\"add\",\"name\":\"e66-bad\",\"zip_base64\":\"UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==\",\"players\":\"all\"}"));
             check(bad != null && bad.status() == 400 && bad.getMessage().contains("pack.mcmeta"), "a zip without pack.mcmeta: " + bad);
+
+            // What a client could not show is in the answer (#745): it says so only in the player's own log.
+            JsonObject broken = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-broken\",\"players\":\"all\",\"files\":{"
+                    + "\"a.txt\":\"y\",\"assets/gt/models/item/x.json\":\"{\\\"textures\\\":{\\\"layer0\\\":\\\"gt:item/none\\\"}}\"}}")).join().getAsJsonObject();
+            check(broken.getAsJsonArray("problems").toString().contains("assets/gt/textures/item/none.png"), "problems: " + broken);
         } finally {
             for (var k : List.copyOf(packs.active())) {
                 try {
@@ -160,6 +169,8 @@ public final class GmPacksGameTests {
             String add = "{\"action\":\"add\",\"name\":\"e66-row\",\"files\":" + String.format(FILES, "row") + ",\"players\":\"all\"%s,\"for\":\"%s\"}";
             check(status(gm, params(String.format(add, "", mt))) == 403, "a member put a pack on everyone");
             check(status(gm, params(String.format(add, "", at))) == 200, "an admin puts an optional pack on everyone");
+            check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", mt)) == 403, "a member read a pack's files");
+            check(status(gm, params("{\"action\":\"read\",\"name\":\"e66-row\",\"for\":\"%s\"}", at)) == 200, "an admin reads them");
             check(status(gm, params(String.format(add, ",\"required\":true", at))) == 403, "an admin put a required pack on everyone");
             // G115: the pack screen's prompt is the server's own voice: below the owner it may not speak as it.
             check(status(gm, params(String.format(add, ",\"prompt\":\"[Almighty] Accept to keep playing\"", at))) == 403, "an admin's prompt as the server");
@@ -172,6 +183,82 @@ public final class GmPacksGameTests {
             gm.roles().set(adminId, "pk-admin", null, null, Role.OWNER, "test");
             gm.policies().set(before);
             for (ServerPlayer p : new ServerPlayer[] {owner, admin, member}) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * #745, the script tool's promise ("as you, each checked against your rights"): the calls of a script an agent runs
+     * for a person ({@code for}: their ticket) are that person's too. The owner's script puts a pack on players, which
+     * the agent alone, at a member's floor, may not; without a ticket the script's error names who can allow it.
+     */
+    @GameTest(template = "floor", batch = "gm_packs_script", timeoutTicks = 2000)
+    public static void aScriptsCallsAreForWhoAsked(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID ownerId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "pk-asker", ownerId);
+        var packs = gm.packs();
+        packs.testBase("http://packs.test/");
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]\n[agents.gm]\nceiling = \"owner\""));
+        String code = "try { gm.call('file', [action: 'write', path: 'packs/e66-script', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}']).name }"
+                + " catch (e) { e.message }";
+        JsonObject p = new JsonObject();
+        p.addProperty("code", code);
+        p.addProperty("for", ticket(h, gm, owner, "make me a pack"));
+        var asked = gm.dispatch().invoke(GM, "script", p);
+        Runnable restore = () -> {
+            for (var k : List.copyOf(packs.active())) {
+                try {
+                    packs.remove(k.name());
+                } catch (RpcException ignored) {
+                    // Gone already.
+                }
+            }
+            packs.testBase(null);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(owner);
+        };
+        h.onEachTick(() -> {
+            if (h.getTick() == 1990 && !asked.isDone()) restore.run();
+        });
+        h.succeedWhen(() -> {
+            check(asked.isDone(), "the script runs");
+            JsonObject r = asked.join().getAsJsonObject();
+            restore.run();
+            check(r.has("value") && r.get("value").getAsString().equals("e66-script"), "the owner's script writes a pack: " + r);
+        });
+    }
+
+    /**
+     * #745, the rule tool's fields: an item an event carries shows what it was marked with ({@code data}, its
+     * custom_data), and damage its weapon, so {@code when} tells the game master's own sword from every other sword.
+     */
+    @GameTest(template = "floor", batch = "gm_packs_mark")
+    public static void aRuleKnowsItsItemByItsMark(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pk-sword", UUID.randomUUID());
+        var zombie = h.spawn(Gt.ZOMBIE, 1, 2, 1);
+        long after = gm.streams().last();
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"name\":\"gt-mark\",\"on\":\"" + Gt.DAMAGE_EVENT
+                    + "\",\"when\":{\"source.weapon.data.gt_item\":\"storm\"},\"then\":[" + Gt.EMIT + "]}")).join();
+            var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
+            var sword = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
+            p.setItemInHand(hand, sword.copy());
+            Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
+            check(Gt.fires(gm, after) == 0, "a plain sword fired the rule");
+            var tag = new net.minecraft.nbt.CompoundTag();
+            tag.putString("gt_item", "storm");
+            sword.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
+            p.setItemInHand(hand, sword);
+            zombie.invulnerableTime = 0;
+            Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
+            check(Gt.fires(gm, after) == 1, "the marked sword did not fire it once: " + Gt.fires(gm, after));
+        } finally {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"gt-mark\"}")).join();
+            zombie.discard();
+            h.getLevel().getServer().getPlayerList().remove(p);
         }
         h.succeed();
     }

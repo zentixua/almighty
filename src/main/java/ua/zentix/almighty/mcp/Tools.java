@@ -516,7 +516,7 @@ public final class Tools {
      * <ul>
      * <li>{@code packs/<name>}: a resource pack sent to players ({@code pack}); write the text
      * {@code {"files": {path: text or {"base64": ..}} | "zip_base64": .., "players"?: "all" or names, "required"?,
-     * "prompt"?}}, an empty text removes it; read and list show the packs.</li>
+     * "prompt"?}}, an empty text removes it; read shows its files, list the packs.</li>
      * <li>{@code rights/roles/<player>}: a player's role ({@code role}); write {@code {"role", "duration"? | "until"?}},
      * an empty text clears it. As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
      * <li>{@code rights/lifts/<kind>}: a time-bound lift of an effect kind or method node for a role and up
@@ -531,6 +531,9 @@ public final class Tools {
         String lever = path.startsWith(PACKS) || path.equals("packs") ? PACKS : path.startsWith(ROLES) ? ROLES : path.startsWith(LIFTS) ? LIFTS : null;
         if (lever == null) return null;
         String name = path.length() > lever.length() ? path.substring(lever.length()) : "";
+        if (lever.equals(PACKS) && action.equals("read") && !name.isEmpty()) {
+            return call("pack", "action", new com.google.gson.JsonPrimitive("read"), "name", new com.google.gson.JsonPrimitive(name));
+        }
         if (lever.equals(PACKS) && (action.equals("list") || action.equals("read"))) return call("pack", "action", new com.google.gson.JsonPrimitive("list"));
         if (!action.equals("write")) {
             throw new ToolError("file: " + lever + " is written only (" + (lever.equals(PACKS) ? "read and list show the packs; " : "")

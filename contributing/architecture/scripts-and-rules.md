@@ -5,7 +5,7 @@ Groovy scripts and event rules.
 - `script/`: Groovy scripts (`Scripts`: compilation with a deadline, execution; `ScriptGuard`, the accident guard on the
   parse), a `script` call's runtime (`ScriptJob`, `ScriptWorkers`, its `gm` variable `ScriptCalls`), rules' `gm` variable
   (`ScriptApi`, also a `gm.sync` block's second argument), values ↔ JSON (`Json`: position `[x, y, z]`, block string as
-  in `/setblock`, NBT as SNBT, event via its `getX()`). `Json.from` bounds what the GM reads (a script's value, events:
+  in `/setblock`, NBT as SNBT, event via its `getX()`; an item stack as `item`, `count`, `name` and `data`, its custom_data, and a damage source with its `weapon`, so `when` tells a marked item). `Json.from` bounds what the GM reads (a script's value, events:
   4000 characters, 1000 items, 8 levels); `Json.exact` converts what a call is given (`gm.call` arguments, a `gm.sync`
   block's value, a bot program) whole, and refuses only past 64 levels (a cycle). Game 08.12: arguments went through
   the bounded path, and a settings text, two files and a 1 001-op build were cut while the calls answered success.
@@ -25,7 +25,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`ships`,
   `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
-  `status`, `code`, `details`), and the method touches the world on the server thread through `GmServer.onMain`, whose
+  `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`: their
+  ticket goes with every call, #745: without it an owner's script wrote files at the unasked floor), and the method touches the world on the server thread through `GmServer.onMain`, whose
   queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no

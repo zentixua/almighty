@@ -292,8 +292,67 @@ public final class Packs {
             out.addProperty("warning", "nothing hosts packs on this server (not a dedicated server, or the game port could not be hooked): "
                     + "set packs.public_url to where the owner serves config's packs folder");
         }
+        List<String> problems = PackCheck.problems(PackCheck.files(zip), others(name),
+                ua.zentix.almighty.platform.Platform.get()::isModLoaded, DataPacks.Formats.itemDefinitions());
+        if (!problems.isEmpty()) {
+            JsonArray list = new JsonArray();
+            problems.forEach(list::add);
+            out.add("problems", list);
+        }
         out.addProperty("undo", "undo {change} of this call pops it again");
         return out;
+    }
+
+    /** The paths in every active pack but {@code name}, by pack. */
+    private Map<String, Set<String>> others(String name) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (Pack p : active) {
+            if (p.name().equals(name)) continue;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(dir.resolve(p.sha1() + ".zip").toFile())) {
+                out.put(p.name(), z.stream().map(ZipEntry::getName).collect(java.util.stream.Collectors.toSet()));
+            } catch (IOException e) {
+                LOG.warn("Almighty packs: {} is not read ({})", p.name(), e.getMessage());
+            }
+        }
+        return out;
+    }
+
+    /** The most of one file {@code read} returns; a larger one shows its size. */
+    static final int MAX_READ_BACK = 256 << 10;
+
+    /**
+     * {@code pack {action: "read"}}: an active pack as {@link #add} takes it ({@code files}: text, or {@code {base64}}), so
+     * whoever adds to a pack another conversation made starts from what is in it. A file past {@value #MAX_READ_BACK}
+     * bytes shows only its size.
+     */
+    public JsonObject read(String name) throws RpcException {
+        Pack p = active.stream().filter(k -> k.name().equals(name)).findFirst().orElseThrow(() -> RpcException.notFound("No active pack " + name));
+        JsonObject files = new JsonObject();
+        try {
+            Map<String, byte[]> held = PackCheck.files(Files.readAllBytes(dir.resolve(p.sha1() + ".zip")));
+            if (held == null) throw RpcException.conflict(name + " is over " + (PackCheck.MAX_READ >> 20) + " MB unpacked: too large to read back");
+            for (var e : held.entrySet()) {
+                byte[] b = e.getValue();
+                if (b == null || b.length > MAX_READ_BACK) {
+                    files.add(e.getKey(), one("bytes", new com.google.gson.JsonPrimitive(b == null ? "over " + PackCheck.MAX_FILE : String.valueOf(b.length))));
+                } else if (e.getKey().endsWith(".json") || e.getKey().endsWith(".mcmeta") || e.getKey().endsWith(".txt")) {
+                    files.addProperty(e.getKey(), new String(b, StandardCharsets.UTF_8));
+                } else {
+                    files.add(e.getKey(), one("base64", new com.google.gson.JsonPrimitive(java.util.Base64.getEncoder().encodeToString(b))));
+                }
+            }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "The pack could not be read: " + e.getMessage());
+        }
+        JsonObject out = describe(p);
+        out.add("files", files);
+        return out;
+    }
+
+    private static JsonObject one(String key, JsonElement value) {
+        JsonObject o = new JsonObject();
+        o.add(key, value);
+        return o;
     }
 
     /** {@code pack {action: "remove"}}: the pack is no longer active (its file stays: an undo may push it again). */
@@ -395,9 +454,11 @@ public final class Packs {
 
     /**
      * A pack built from files ({@code path → text}, or {@code {base64}} for images and sounds): entries in name order
-     * with no timestamps, so the same files make the same SHA-1.
+     * with no timestamps, so the same files make the same SHA-1. Without {@code pack.mcmeta} it gets the running
+     * version's, as a GM datapack does: the format number is the server's to know.
      */
     public static byte[] zip(JsonObject files) throws RpcException {
+        if (files.isEmpty()) throw RpcException.badRequest("files: at least one, path → text or {base64}");
         Map<String, byte[]> entries = new TreeMap<>();
         for (Map.Entry<String, JsonElement> e : files.entrySet()) {
             String path = e.getKey();
@@ -416,6 +477,7 @@ public final class Packs {
             } else throw RpcException.badRequest("files: " + path + ": text, or {base64}");
             entries.put(path, bytes);
         }
+        if (!entries.containsKey("pack.mcmeta")) entries.put("pack.mcmeta", DataPacks.Formats.resourceMeta().getBytes(StandardCharsets.UTF_8));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             for (Map.Entry<String, byte[]> e : entries.entrySet()) {

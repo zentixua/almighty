@@ -103,6 +103,12 @@ final class Gt {
     *///?} else
     static final String GUARD_EVENT = JOIN_EVENT;
 
+    /** A living thing took damage, with its {@code source}. */
+    //? if fabric {
+    /*static final String DAMAGE_EVENT = "ServerLivingEntityEvents.AFTER_DAMAGE";
+    *///?} else
+    static final String DAMAGE_EVENT = "LivingDamageEvent.Post";
+
     /** Spawn a zombie at a relative position under a guard rule on {@link #GUARD_EVENT}; fail unless the guard held. */
     static void guarded(GameTestHelper h, int x, int y, int z) {
         //? if fabric {

@@ -46,7 +46,7 @@ class ScriptThreadsTest {
      */
     @Test
     void aMissingMethodNamesTheCallForm() throws Exception {
-        ScriptCalls calls = new ScriptCalls(null, Caller.INTERNAL, null, false, 50, e -> { });
+        ScriptCalls calls = new ScriptCalls(null, Caller.INTERNAL, null, null, false, 50, e -> { });
         ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("ships", new Object[0]));
         assertTrue(e.getMessage().contains("gm.call('ships')") && e.getMessage().contains("gm.sync"), e.getMessage());
         try (Scripts.Compiled code = Scripts.compile("test", "gm.ships().collect { it.name() }", 50, true)) {
@@ -72,7 +72,7 @@ class ScriptThreadsTest {
     void aStopReachesASpinningScript() throws Exception {
         ScriptWorkers workers = new ScriptWorkers(() -> 1, d -> { });
         try (Scripts.Compiled spin = Scripts.compile("test", "long n = 0; while (true) { n++ }", 50, true)) {
-            ScriptJob job = new ScriptJob(null, spin, Map.of(), Caller.INTERNAL, false, 50, 0);
+            ScriptJob job = new ScriptJob(null, spin, Map.of(), Caller.INTERNAL, null, false, 50, 0);
             Scripts.Result[] result = {null};
             CountDownLatch done = new CountDownLatch(1);
             assertTrue(workers.start(job, () -> {
@@ -93,7 +93,7 @@ class ScriptThreadsTest {
         ScriptWorkers workers = new ScriptWorkers(() -> 1, told::add, now::get);
         CountDownLatch release = new CountDownLatch(1);
         try (Scripts.Compiled code = Scripts.compile("test", "1", 50, true)) {
-            ScriptJob job = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, false, 50, 0);
+            ScriptJob job = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, null, false, 50, 0);
             // A Java call that ignores interrupts: what no stop can end.
             assertTrue(workers.start(job, () -> {
                 while (true) {
@@ -104,7 +104,7 @@ class ScriptThreadsTest {
                     }
                 }
             }));
-            ScriptJob second = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, false, 50, 0);
+            ScriptJob second = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, null, false, 50, 0);
             assertFalse(workers.start(second, () -> { }), "one slot, taken");
             workers.stop(job.worker);
             now.addAndGet((ScriptWorkers.ABANDON_MS - 1) * 1_000_000L);

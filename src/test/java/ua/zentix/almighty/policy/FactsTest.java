@@ -233,7 +233,7 @@ class FactsTest {
         assertEquals("run the owner's script nuke", Facts.english(Facts.of("script", JsonParser.parseString("{\"name\":\"nuke\"}").getAsJsonObject(), null, null)));
         assertEquals("run code on the server", Facts.english(Facts.of("script", JsonParser.parseString("{\"code\":\"1\"}").getAsJsonObject(), null, null)));
         assertEquals("add a rule that reacts to BlockEvent", Facts.english(Facts.of("rule.add",
-                JsonParser.parseString("{\"event\":\"BlockEvent\"}").getAsJsonObject(), null, null)));
+                JsonParser.parseString("{\"on\":\"BlockEvent\"}").getAsJsonObject(), null, null)));
         assertEquals("use notes", Facts.english(Facts.of("notes", new JsonObject(), null, null)));
     }
 

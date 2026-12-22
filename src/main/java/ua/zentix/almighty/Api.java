@@ -93,7 +93,8 @@ public final class Api {
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method)
                 || (method.equals("file") && !java.util.Set.of("write", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
-                || (method.equals("pack") && "list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action")));
+                || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
+                || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
     }
 
     /** Methods without effects on the world, whatever their parameters. */
@@ -153,7 +154,7 @@ public final class Api {
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         ApiCommands.register(gm, m);
         // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
-        // remove {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
+        // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
         m.put("pack", a -> pack(gm, a));
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
@@ -559,10 +560,12 @@ public final class Api {
         if (named) vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
         ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL : a.caller();
         boolean sync = named || ownerCall;
+        // An approved script's calls are the owner's (INTERNAL): they carry nobody's ticket.
+        String ticket = named ? null : a.string("for", null);
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, ticket, sync, cap, timeoutS), wait);
         } catch (RuntimeException e) {
             compiled.close();
             throw e;
@@ -630,7 +633,7 @@ public final class Api {
     /**
      * {@code pack} (E6.6): {@code add} stores a pack (a zip in {@code zip_base64}, or {@code files}: path → text or
      * {@code {base64}}) and makes it active for {@code players} ({@code "all"}, or names of online players; absent: the
-     * requester alone), {@code remove} ends one, {@code list} shows them. The names are resolved on the server thread;
+     * requester alone), {@code remove} ends one, {@code list} shows them, {@code read} one with its files. The names are resolved on the server thread;
      * the document write runs on the calling thread, inside the call's change (E4.3), so its undo pops or pushes back.
      */
     static CompletableFuture<JsonElement> pack(GmServer gm, Args a) throws RpcException {
@@ -639,6 +642,9 @@ public final class Api {
         switch (action) {
             case "list" -> {
                 return CompletableFuture.<JsonElement>completedFuture(packs.list());
+            }
+            case "read" -> {
+                return CompletableFuture.<JsonElement>completedFuture(packs.read(a.string("name")));
             }
             case "remove" -> {
                 return CompletableFuture.<JsonElement>completedFuture(packs.remove(a.string("name")));
@@ -708,7 +714,7 @@ public final class Api {
                 }
                 return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, ids, required, prompt));
             }
-            default -> throw RpcException.badRequest("action: add, remove or list");
+            default -> throw RpcException.badRequest("action: add, remove, read or list");
         }
     }
 

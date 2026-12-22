@@ -53,17 +53,17 @@ public final class ScriptJob extends Job {
     private final AtomicBoolean changeReleased = new AtomicBoolean();
 
     /**
-     * {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
+     * {@code ticket}: the script call's own {@code for}, which its calls carry; {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
      * {@code timeoutSeconds}: a stop after this long (0: none).
      */
-    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, boolean owner, long syncMs, int timeoutSeconds) {
+    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, String ticket, boolean owner, long syncMs, int timeoutSeconds) {
         super("script");
         this.gm = gm;
         this.compiled = compiled;
         this.vars = vars;
         this.calls = calls;
         this.timeoutNanos = timeoutSeconds * 1_000_000_000L;
-        this.api = new ScriptCalls(gm, calls, this, owner, syncMs, data -> {
+        this.api = new ScriptCalls(gm, calls, ticket, this, owner, syncMs, data -> {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());

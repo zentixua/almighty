@@ -13,7 +13,8 @@ answers the mark. The three meet in one name.
 - **Look and sound**: `file {action: "write", path: "packs/items"}`, with `players: "all"` so that everyone sees the item, not
   only who asked. Keep every item in this one pack: each write replaces it, and each player's game reloads its resources
   once per write. To add an item, `read` the pack and write it back with the new files. `problems` in the answer names what
-  players' games would not show; they say it nowhere else.
+  players' games would not show; they say it nowhere else. Who declines the pack has a working item that looks like its
+  base (1.21.1) or a purple-black cube (26.x).
 - **Picture**: 16x16 PNG with transparency, drawn as rows of letters in a script. **Sound**: an event in
   `assets/gm/sounds.json` made of vanilla sounds with another `pitch` and `volume` needs no sound file; your own must be Ogg
   Vorbis.
@@ -21,7 +22,7 @@ answers the mark. The three meet in one name.
   `{item, count, name, data}`, `data` being its `custom_data`; damage shows the `weapon`. A name is no mark: an anvil
   copies it.
 
-## By version
+## By version (`status {detail: ["world"]}` names it)
 
 | | 26.x | 1.21.1 |
 |---|---|---|
@@ -31,7 +32,8 @@ answers the mark. The three meet in one name.
 
 ## Example: a lightning sword
 
-One script (the owner's), so one undo. Below the owner, send its three calls yourself, the PNG as `base64`.
+One script, so one undo. By default scripts and a marked item are the owner's to allow; without scripts send the three
+calls yourself, the PNG as `base64`.
 
 ```groovy
 def art = ['..............YW', '.............YWY', '............YWY.', '...........CWY..', '..........CWC...', '.........YWC....',
@@ -51,9 +53,9 @@ def json = { new com.google.gson.Gson().toJson(it) }
 def files = [
   'assets/gm/textures/item/lightning_sword.png': [base64: png.toByteArray().encodeBase64().toString()],
   'assets/gm/models/item/lightning_sword.json': json([parent: 'item/handheld', textures: [layer0: 'gm:item/lightning_sword']]),
-  'assets/gm/sounds.json': json(['lightning_sword.strike': [sounds: [[name: 'item/trident/thunder1', pitch: 1.6, volume: 0.8]]]])]
+  'assets/gm/sounds.json': json(['lightning_sword.strike': [subtitle: 'Lightning sword strikes', sounds: [[name: 'item/trident/thunder1', pitch: 1.6, volume: 0.8]]]])]
 def give
-if (gm.call('status').version.startsWith('1.21')) {
+if (gm.call('status', [detail: ['world']]).version.startsWith('1.21')) {
   files['assets/minecraft/models/item/diamond_sword.json'] = json([parent: 'item/handheld', textures: [layer0: 'item/diamond_sword'],
     overrides: [[predicate: [custom_model_data: 1], model: 'gm:item/lightning_sword']]])
   give = '''diamond_sword[custom_name='{"text":"Lightning Sword","italic":false}',custom_model_data=1,custom_data={gm_item:"lightning_sword"}]'''
@@ -79,5 +81,6 @@ def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: 'LivingD
 - Events: a hit is `LivingDamageEvent.Post` on NeoForge, `ServerLivingEntityEvents.AFTER_DAMAGE` on Fabric; a right click is
   `PlayerInteractEvent.RightClickItem` or `UseItemCallback.EVENT`.
 
-Taking it back: `build {undo_change: n}` of the script's change removes the pack, the rule and the unused item. An item that
-was used since is no longer the one you gave and stays: `clear Alex *[custom_data~{gm_item:"lightning_sword"}]`.
+Taking it back: `build {undo_change: n}` of the script's change removes the rule, the unused item and, when nothing was
+added to the pack since, the pack. A used item counts as changed and stays (`kept.player_parts`):
+`clear @a *[custom_data~{gm_item:"lightning_sword"}]`, which reaches only those online.

@@ -113,12 +113,14 @@ public final class FabricEvent {
         return entity != null ? entity : player;
     }
 
-    public net.minecraft.world.damagesource.DamageSource getSource() {
-        return source;
+    /** The damage's source, or the callback's own argument of that name. */
+    public Object getSource() {
+        return arguments.containsKey("source") || source == null ? arguments.get("source") : source;
     }
 
-    public net.minecraft.world.item.ItemStack getItemStack() {
-        return hand != null && player != null ? player.getItemInHand(hand) : null;
+    /** What the player acts with in a callback that names the hand, or the callback's own argument of that name. */
+    public Object getItemStack() {
+        return arguments.containsKey("itemStack") ? arguments.get("itemStack") : hand != null && player != null ? player.getItemInHand(hand) : null;
     }
 
     public boolean isCanceled() {

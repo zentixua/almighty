@@ -50,22 +50,20 @@ public final class ScriptJob extends Job {
     private long syncMaxNanos;
     /** The script's own hold on its change, released once when its thread ends or is abandoned. */
     private Journal.Change change;
-    private final String ticket;
     private final AtomicBoolean changeReleased = new AtomicBoolean();
 
     /**
-     * {@code ticket}: the ticket its calls carry, held while it runs ({@code Tickets.hold}); {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
+     * {@code owner}: whether {@code gm.sync} may touch game objects; {@code syncMs}: the cap of each sync block;
      * {@code timeoutSeconds}: a stop after this long (0: none).
      */
-    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, String ticket, boolean owner, long syncMs, int timeoutSeconds) {
+    public ScriptJob(GmServer gm, Scripts.Compiled compiled, Map<String, Object> vars, Caller calls, boolean owner, long syncMs, int timeoutSeconds) {
         super("script");
         this.gm = gm;
         this.compiled = compiled;
         this.vars = vars;
         this.calls = calls;
-        this.ticket = ticket;
         this.timeoutNanos = timeoutSeconds * 1_000_000_000L;
-        this.api = new ScriptCalls(gm, calls, ticket, this, owner, syncMs, data -> {
+        this.api = new ScriptCalls(gm, calls, this, owner, syncMs, data -> {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());
@@ -141,7 +139,6 @@ public final class ScriptJob extends Job {
             if (e instanceof VirtualMachineError v && !(v instanceof StackOverflowError)) throw e;
         } finally {
             compiled.close();
-            if (ticket != null) gm.tickets().release(ticket);
             gm.server().execute(this::releaseChange);
         }
     }
@@ -210,17 +207,13 @@ public final class ScriptJob extends Job {
 
     /** Its thread did not stop in time ({@link ScriptWorkers#tick}): its change closes now. Server thread. */
     void abandoned() {
-        if (ticket != null) gm.tickets().release(ticket);
         releaseChange();
     }
 
     @Override
     protected void release() {
         // Any end: a cancel or scope stop tells a still-running script to stop (it ends at its next check or call).
-        if (worker == null) {
-            compiled.close();
-            if (ticket != null) gm.tickets().release(ticket);
-        }
+        if (worker == null) compiled.close();
         else if (result == null) stopWorker();
     }
 

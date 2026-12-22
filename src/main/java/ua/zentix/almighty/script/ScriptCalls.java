@@ -76,13 +76,10 @@ public final class ScriptCalls {
     private final boolean owner;
     private final long syncMs;
     private final Consumer<JsonElement> emit;
-    /** The ticket the {@code script} call carried (an agent's {@code for}), or null; a mind acts as its turn's people, never on one. */
-    private final String ticket;
 
-    ScriptCalls(GmServer gm, Caller caller, String ticket, ScriptJob job, boolean owner, long syncMs, Consumer<JsonElement> emit) {
+    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, boolean owner, long syncMs, Consumer<JsonElement> emit) {
         this.gm = gm;
         this.caller = caller;
-        this.ticket = caller.mind() == null ? ticket : null;
         this.job = job;
         this.owner = owner;
         this.syncMs = syncMs;
@@ -124,8 +121,6 @@ public final class ScriptCalls {
             }
             if (method.equals("script")) throw new CallError(SCRIPT_REFUSED);
         }
-        // The person the script runs for is the person its calls run for: the gate reads rights from each call's own ticket.
-        if (ticket != null && !args.has("for")) args.addProperty("for", ticket);
         job.called();
         if (method.equals(name) && !gm.dispatch().has(name)) {
             // Neither a tool nor a method (rule.list): the tools it may have meant.

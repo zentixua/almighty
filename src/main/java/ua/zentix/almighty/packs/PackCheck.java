@@ -49,17 +49,13 @@ final class PackCheck {
 
     /** A pack's files by path, the content null for a file past {@value #MAX_FILE} bytes; null for a pack past {@value #MAX_READ}. */
     static Map<String, byte[]> files(byte[] zip) {
-        return files(zip, MAX_FILE);
-    }
-
-    static Map<String, byte[]> files(byte[] zip, int maxFile) {
         Map<String, byte[]> out = new TreeMap<>();
         long left = MAX_READ;
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
                 if (e.isDirectory()) continue;
-                byte[] bytes = in.readNBytes(maxFile + 1);
-                boolean large = bytes.length > maxFile;
+                byte[] bytes = in.readNBytes(MAX_FILE + 1);
+                boolean large = bytes.length > MAX_FILE;
                 left -= bytes.length;
                 // The rest of a large file inflates to nowhere, within what is left.
                 if (large) for (byte[] sink = new byte[8192]; left > 0; ) {

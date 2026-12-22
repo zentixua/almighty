@@ -126,7 +126,7 @@ class CeilingsTest {
             Map.entry("packs/Packs.MAX_LANG", INPUT + " (one pack's lang text)"),
             Map.entry("packs/Packs.MAX_PACKS", HEAP + " (resource packs kept)"),
             Map.entry("packs/Packs.MAX_PROMPT", GAME + " (a pack prompt's length)"),
-            Map.entry("packs/Packs.MAX_READ_BACK", OUTPUT + " (one pack file read back)"),
+            Map.entry("packs/Packs.MAX_READ_BACK", OUTPUT + " (the text of a pack read back)"),
             Map.entry("policy/CommandWalk.MAX_FORKS", TICK + " (execute forks one command is read across)"),
             Map.entry("policy/ComponentCheck.MAX_DEPTH", INPUT + " (a text component's nesting)"),
             Map.entry("policy/Grants.MAX_MS", "consent bound: a person's grant ends within 30 days, so one old click never stands unrenewed"),

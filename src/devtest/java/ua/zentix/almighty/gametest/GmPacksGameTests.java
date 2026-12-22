@@ -107,6 +107,12 @@ public final class GmPacksGameTests {
             held = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"read\",\"name\":\"e66-meta\"}")).join().getAsJsonObject().getAsJsonObject("files");
             check(kept.get("for").getAsString().equals("all") && held.keySet().equals(java.util.Set.of("pack.mcmeta", "b.png", "c.txt", "d.txt"))
                     && held.getAsJsonObject("b.png").get("bytes").getAsString().equals("40000"), "added to the pack: " + kept + held);
+            // Its prompt goes with an empty one, and a required pack is said to stay so.
+            kept = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-meta\",\"keep\":true,\"required\":true,\"prompt\":\"Look\",\"files\":{\"c.txt\":\"x\"}}")).join().getAsJsonObject();
+            check(kept.get("prompt").getAsString().equals("Look") && kept.get("required").getAsBoolean(), "a prompt: " + kept);
+            check(status(gm, params("{\"action\":\"add\",\"name\":\"e66-meta\",\"keep\":true,\"files\":{\"c.txt\":\"x\"}}")) == 400, "required is said again");
+            kept = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-meta\",\"keep\":true,\"required\":false,\"prompt\":\"\",\"files\":{\"c.txt\":null}}")).join().getAsJsonObject();
+            check(!kept.has("prompt") && !kept.get("required").getAsBoolean(), "neither: " + kept);
             // A zip made by a common tool names its folders too: the next pack is still written.
             var folders = new java.io.ByteArrayOutputStream();
             try (var z = new java.util.zip.ZipOutputStream(folders)) {
@@ -209,7 +215,8 @@ public final class GmPacksGameTests {
     /**
      * #745, the script tool's promise ("as you, each checked against your rights"): the calls of a script an agent runs
      * for a person ({@code for}: their ticket) are that person's too. The owner's script puts a pack on players, which
-     * the agent alone, at a member's floor, may not.
+     * the agent alone, at a member's floor, may not; it goes on for them once the line's ticket ended, and with what they
+     * may do now, not what they could when they asked.
      */
     @GameTest(template = "floor", batch = "gm_packs_script", timeoutTicks = 2000)
     public static void aScriptsCallsAreForWhoAsked(GameTestHelper h) throws Exception {
@@ -267,6 +274,11 @@ public final class GmPacksGameTests {
             restore.run();
             com.google.gson.JsonArray out = r.getAsJsonArray("value");
             String last = out.get(out.size() - 1).getAsString();
+            // Its calls carry no ticket: nothing in the audit to act as the person with, and one receipt, the script's own.
+            var rows = gm.audit().recent(50, e -> e.get("method").getAsString().equals("pack") && e.has("requester")
+                    && e.get("requester").getAsString().equals(ownerId.toString()));
+            check(!rows.isEmpty(), "the script's calls are recorded as the asker's");
+            for (JsonElement e : rows) check(!e.getAsJsonObject().has("ticket") && !e.toString().contains("\\\"for\\\""), "a ticket in the audit: " + e);
             check(out.size() > 2 && last.contains("403") && last.contains("almighty.packs"), "refused with their present rights: " + r);
         });
     }

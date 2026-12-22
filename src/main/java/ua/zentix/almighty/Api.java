@@ -558,27 +558,22 @@ public final class Api {
         vars.put("args", args);
         // An approved script is the owner's code: its calls run with the owner's rights, and requester says who asked.
         if (named) vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
-        ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL : a.caller();
+        // An approved script's calls are the owner's (INTERNAL), a mind's its turn's people's; any other's are for whom
+        // it was asked for, with the rights they hold at each call.
+        ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL
+                : a.caller().withAsked(a.caller().mind() != null ? null : asked(gm, a));
         boolean sync = named || ownerCall;
-        // An approved script's calls are the owner's (INTERNAL): they carry nobody's ticket.
-        // Any other's are for whom it was asked for, on a ticket of its own that lives as long as the script.
-        String line = named || a.caller().mind() != null ? null : a.string("for", null);
-        String ticket = line == null ? null : gm.tickets().hold(line, a.caller().name());
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, ticket, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
         } catch (RuntimeException e) {
             compiled.close();
-            gm.tickets().release(ticket);
             throw e;
         }
         // Not admitted (too many jobs): the job never ran, so its classes unload here.
         out = out.whenComplete((v, e) -> {
-            if (e != null) {
-                compiled.close();
-                gm.tickets().release(ticket);
-            }
+            if (e != null) compiled.close();
         });
         if (!capped) return out;
         return out.thenApply(v -> {
@@ -587,6 +582,19 @@ public final class Api {
             marked.addProperty("sync_ms", belowOwner);
             return marked;
         });
+    }
+
+    /** Whom an agent's script is for: the person of its ticket, or of the request an approval runs again; null: unasked. */
+    private static ua.zentix.almighty.bridge.Caller.Asked asked(GmServer gm, Args a) throws RpcException {
+        var again = ua.zentix.almighty.policy.Confirmations.running();
+        if (again != null) {
+            // Its ticket may have ended while it waited; whoever approved it lent this call their rights, not its script.
+            return again.requester == null ? null : new ua.zentix.almighty.bridge.Caller.Asked(again.requester, again.requesterName);
+        }
+        String line = a.string("for", null);
+        if (line == null) return null;
+        var t = gm.tickets().check(line, a.caller().name());
+        return new ua.zentix.almighty.bridge.Caller.Asked(t.player(), t.name());
     }
 
     /**
@@ -684,11 +692,7 @@ public final class Api {
                                 "Not added: the pack's language files redefine the server's own lines (almighty.* keys): prompts, facts and notices");
                     }
                 }
-                var had = into == null ? null : packs.active(name);
-                if (had != null && had.required() && !a.has("required")) {
-                    throw RpcException.badRequest(name + " is a required pack: say required, true (it stays so) or false");
-                }
-                boolean required = a.bool("required", false);
+                Boolean required = a.has("required") ? a.bool("required", false) : null;
                 String prompt = a.string("prompt", null);
                 // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
                 // (the marker, a GM's name as a speaker), as say may not.
@@ -698,20 +702,15 @@ public final class Api {
                 if (forged != null) throw new RpcException(403, "policy", "prompt: " + forged);
                 JsonElement who = a.raw().get("players");
                 java.util.List<String> names;
-                if (had != null && (who == null || who.isJsonNull())) {
-                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, had.players(), required, prompt));
-                } else if (who == null || who.isJsonNull()) {
-                    java.util.UUID requester = a.caller().requester();
-                    if (requester == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
-                    var only = java.util.Set.of(requester);
-                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, only, required, prompt));
+                if (who == null || who.isJsonNull()) {
+                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, null, a.caller().requester(), required, prompt));
                 } else if ("all".equals(ua.zentix.almighty.platform.JsonFields.string(who))) {
                     names = java.util.List.of();
                 } else {
                     names = a.strings("players");
                     if (names.isEmpty()) throw RpcException.badRequest("players: \"all\" or at least one name");
                 }
-                if (names.isEmpty()) return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, java.util.Set.of(), required, prompt));
+                if (names.isEmpty()) return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, java.util.Set.of(), null, required, prompt));
                 java.util.List<String> wanted = names;
                 java.util.Set<java.util.UUID> ids;
                 try {
@@ -731,7 +730,7 @@ public final class Api {
                 } catch (InterruptedException | java.util.concurrent.TimeoutException e) {
                     throw new RpcException(504, "timeout", "The server did not answer in time");
                 }
-                return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, ids, required, prompt));
+                return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, ids, null, required, prompt));
             }
             default -> throw RpcException.badRequest("action: add, remove, read or list");
         }

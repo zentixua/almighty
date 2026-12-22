@@ -261,25 +261,29 @@ public final class Packs {
      * (empty: everyone), replacing a pack of the same name. A document write: recorded in the call's change. Adds and
      * removes run one at a time (two workers at once would each write a list without the other's pack). {@code into}, when
      * given, are files put into the pack of that name (null: taken out) in place of writing {@code zip}: a second item
-     * joins the first without its pictures and sounds passing through whoever writes.
+     * joins the first without its pictures and sounds passing through whoever writes. {@code players} null: whoever has the
+     * pack added to, else {@code asker} alone.
      */
-    public synchronized JsonObject add(String name, byte[] zip, Map<String, byte[]> into, Set<UUID> players, boolean required, String prompt) throws RpcException {
+    public synchronized JsonObject add(String name, byte[] zip, Map<String, byte[]> into, Set<UUID> players, UUID asker, Boolean must, String prompt) throws RpcException {
         if (!NAME.matcher(name).matches()) throw RpcException.badRequest("name: 1-40 lowercase letters, digits, - and _");
-        if (prompt != null) {
+        Pack had = into == null ? null : active(name);
+        if (had != null && had.required() && must == null) {
+            throw RpcException.badRequest(name + " is a required pack: say required, true (it stays so) or false");
+        }
+        boolean required = must != null && must;
+        if (players == null) {
+            if (had == null && asker == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
+            players = had != null ? had.players() : Set.of(asker);
+        }
+        if (prompt == null) prompt = had == null ? null : had.prompt();
+        else {
             prompt = prompt.strip();
             if (prompt.length() > MAX_PROMPT || prompt.indexOf('§') >= 0 || prompt.codePoints().anyMatch(Character::isISOControl)) {
                 throw RpcException.badRequest("prompt: plain text, at most " + MAX_PROMPT + " characters");
             }
             if (prompt.isEmpty()) prompt = null;
         }
-        Pack had = into == null ? null : active(name);
-        if (had != null) {
-            Map<String, byte[]> all = held(had, PackCheck.MAX_READ);
-            if (all == null) throw RpcException.conflict(name + " is over " + (PackCheck.MAX_READ >> 20) + " MB unpacked: too large to add to; use a pack of its own for this");
-            all.putAll(into);
-            zip = zip(all);
-            if (prompt == null) prompt = had.prompt();
-        }
+        if (had != null) zip = with(had, into);
         checkZip(zip);
         // Before anything is written: it only advises, and must not fail a write that is done.
         Set<UUID> audience = Set.copyOf(players);
@@ -327,12 +331,31 @@ public final class Packs {
         return a.isEmpty() || b.isEmpty() || !java.util.Collections.disjoint(a, b);
     }
 
-    private Map<String, byte[]> held(Pack p, int maxFile) throws RpcException {
-        try {
-            return PackCheck.files(Files.readAllBytes(dir.resolve(p.sha1() + ".zip")), maxFile);
+    private Path file(Pack p) {
+        return dir.resolve(p.sha1() + ".zip");
+    }
+
+    /** The pack's zip with {@code into} put in (null: taken out), entry by entry: a large pack is never unpacked whole. */
+    private byte[] with(Pack p, Map<String, byte[]> into) throws RpcException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (java.util.zip.ZipFile old = new java.util.zip.ZipFile(file(p).toFile()); ZipOutputStream z = new ZipOutputStream(out)) {
+            Set<String> names = new java.util.TreeSet<>(into.keySet());
+            old.stream().filter(e -> !e.isDirectory()).forEach(e -> names.add(e.getName()));
+            for (String name : names) {
+                if (into.containsKey(name) && into.get(name) == null) continue;
+                ZipEntry e = new ZipEntry(name);
+                e.setTime(0);
+                z.putNextEntry(e);
+                if (into.containsKey(name)) z.write(into.get(name));
+                else try (var in = old.getInputStream(old.getEntry(name))) {
+                    in.transferTo(z);
+                }
+                z.closeEntry();
+            }
         } catch (IOException e) {
-            throw new RpcException(500, "io", "The pack could not be read: " + e.getMessage());
+            throw new RpcException(500, "io", "The pack could not be added to: " + e.getMessage());
         }
+        return out.toByteArray();
     }
 
     /** The files in the active packs but {@code name} that {@code which} takes, by pack. */
@@ -340,7 +363,7 @@ public final class Packs {
         Map<String, Set<String>> out = new LinkedHashMap<>();
         for (Pack p : active) {
             if (p.name().equals(name) || !which.test(p)) continue;
-            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(dir.resolve(p.sha1() + ".zip").toFile())) {
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(file(p).toFile())) {
                 out.put(p.name(), z.stream().filter(e -> !e.isDirectory()).map(ZipEntry::getName).collect(java.util.stream.Collectors.toSet()));
             } catch (IOException e) {
                 LOG.warn("Almighty packs: {} is not read ({})", p.name(), e.getMessage());
@@ -359,19 +382,24 @@ public final class Packs {
     public JsonObject read(String name) throws RpcException {
         Pack p = active(name);
         if (p == null) throw RpcException.notFound("No active pack " + name);
-        Map<String, byte[]> held = held(p, PackCheck.MAX_FILE);
-        if (held == null) throw RpcException.conflict(name + " is over " + (PackCheck.MAX_READ >> 20) + " MB unpacked: too large to read back");
         JsonObject files = new JsonObject();
         int left = MAX_READ_BACK;
-        for (var e : held.entrySet()) {
-            byte[] b = e.getValue();
-            boolean text = e.getKey().endsWith(".json") || e.getKey().endsWith(".mcmeta") || e.getKey().endsWith(".txt");
-            if (text && b != null && b.length <= left) {
-                left -= b.length;
-                files.addProperty(e.getKey(), new String(b, StandardCharsets.UTF_8));
-            } else {
-                files.add(e.getKey(), one("bytes", new com.google.gson.JsonPrimitive(b == null ? "over " + PackCheck.MAX_FILE : String.valueOf(b.length))));
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(file(p).toFile())) {
+            for (ZipEntry e : z.stream().filter(e -> !e.isDirectory()).sorted(java.util.Comparator.comparing(ZipEntry::getName)).toList()) {
+                String path = e.getName();
+                byte[] text = null;
+                if ((path.endsWith(".json") || path.endsWith(".mcmeta") || path.endsWith(".txt")) && e.getSize() <= left) {
+                    try (var in = z.getInputStream(e)) {
+                        text = in.readNBytes(left + 1);   // the size is the zip's own word
+                    }
+                }
+                if (text != null && text.length <= left) {
+                    left -= text.length;
+                    files.addProperty(path, new String(text, StandardCharsets.UTF_8));
+                } else files.add(path, one("bytes", new com.google.gson.JsonPrimitive(e.getSize())));
             }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "The pack could not be read: " + e.getMessage());
         }
         JsonObject out = describe(p);
         out.add("files", files);

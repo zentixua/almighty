@@ -26,8 +26,9 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
   `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`, #745:
-  without it an owner's script wrote files at the unasked floor; the calls carry a ticket of the script's own, `Tickets.hold`,
-  so they stay that person's past the line's ten minutes, their role read at each call), and the method touches the world on the server thread through `GmServer.onMain`, whose
+  without it an owner's script wrote files at the unasked floor; the person is on the calls' `Caller.asked`, not a ticket in their
+  parameters: nothing to reuse, no second receipt; it lasts as long as the script, their role and the ceiling read at each
+  call, and a `for` in such a call is refused), and the method touches the world on the server thread through `GmServer.onMain`, whose
   queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no

@@ -28,8 +28,10 @@ fabric-permissions-api, which LuckPerms provides. An unverified player stays a g
   type, and a request runs as the player's own command).
 
 The game master's [bots](../features/bots.md) are LuckPerms users too: LuckPerms loads a bot's data when it joins, so
-the default group, `/lp user <bot>` and denials apply to it like to a player. A bot has its own UUID, so grants given to
-a player of the same name do not reach it.
+the default group, `/lp user <bot>` and denials apply to it like to a player. A bot has its own UUID, so grants a player
+already has do not reach a bot of the same name. But LuckPerms keeps one UUID per name: once such a bot has joined,
+`/lp user <name>` means the bot until the player joins again. Do not name bots after players, or give the player's UUID
+in the command.
 
 ## NeoForge 1.21.1
 

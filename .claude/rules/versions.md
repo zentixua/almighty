@@ -63,5 +63,5 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; login connection events never fire for test players, and for bots only
-  `QUERY_START`, from `fabric/BotLogin`). A rule's `FabricEvent` has `server`/`player`/`level`/`pos`/`entity`, the callback's arguments as fields and script
+  `INIT`, `QUERY_START` and, when the login fails, `DISCONNECT`, from `fabric/BotLogin`). A rule's `FabricEvent` has `server`/`player`/`level`/`pos`/`entity`, the callback's arguments as fields and script
   properties, `event.canceled = true`, and resolves fully qualified names (`<owner class>.<FIELD>`).

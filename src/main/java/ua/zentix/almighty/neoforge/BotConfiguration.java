@@ -25,14 +25,14 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * Left out for the same reason: NeoForge's own tasks, which agree with a client on what the bot's connection already has
  * ({@code NetworkRegistry.configureMockConnection}). Another mod's task that asks the client something and waits for the
- * answer cannot be told from one still loading, so all such tasks together get {@link #ANSWER_MS}, then the login goes on
- * without them. A task that sent nothing is waited for (the login's deadline is {@code Bots}'). Server thread, except
+ * answer cannot be told from one still loading, so all such tasks together get {@link #ANSWER_MS} (each at least
+ * {@link #ANSWER_MIN_MS}), then the login goes on without them. A task that sent nothing is waited for (the login's deadline is {@code Bots}'). Server thread, except
  * where a method says otherwise.
  */
 final class BotConfiguration extends ServerConfigurationPacketListenerImpl {
     private static final Logger LOG = LogUtils.getLogger();
     /** How long a bot's login waits in all for tasks that sent the client something: no client is there to answer. */
-    private static final long ANSWER_MS = 1000;
+    private static final long ANSWER_MS = 1000, ANSWER_MIN_MS = 200;
 
     private final Queue<ConfigurationTask> tasks = new ArrayDeque<>();
     private final CompletableFuture<Void> done = new CompletableFuture<>();
@@ -65,7 +65,10 @@ final class BotConfiguration extends ServerConfigurationPacketListenerImpl {
             current = task;
             askedAt = null;
             try {
-                task.start(this::send);
+                task.start(packet -> {
+                    connection.send(packet);
+                    onMain(() -> asked(task));
+                });
             } catch (Exception e) {
                 done.completeExceptionally(e);
             }
@@ -94,15 +97,20 @@ final class BotConfiguration extends ServerConfigurationPacketListenerImpl {
     public void send(Packet<?> packet, net.minecraft.network.PacketSendListener listener) {
     //?}
         connection.send(packet, listener);
-        if (server.isSameThread()) asked();
-        else server.execute(this::asked);
+        // Past the consumer its task was given: the running one's, as far as anyone can tell.
+        onMain(() -> asked(current));
     }
 
-    private void asked() {
-        ConfigurationTask task = current;
-        if (task == null || askedAt != null) return;
+    private void onMain(Runnable step) {
+        if (server.isSameThread()) step.run();
+        else server.execute(step);
+    }
+
+    /** {@code task} sent the client something; one given up already may still do so while another runs. */
+    private void asked(ConfigurationTask task) {
+        if (task == null || task != current || askedAt != null) return;
         askedAt = System.nanoTime();
-        CompletableFuture.delayedExecutor(Math.max(0, patience), TimeUnit.NANOSECONDS, server).execute(() -> {
+        CompletableFuture.delayedExecutor(Math.max(TimeUnit.MILLISECONDS.toNanos(ANSWER_MIN_MS), patience), TimeUnit.NANOSECONDS, server).execute(() -> {
             if (current != task) return;
             LOG.debug("Bot login: went on without {}, which waits for a client's answer", task.type().id());
             finishCurrentTask(task.type());

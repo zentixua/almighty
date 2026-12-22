@@ -340,8 +340,10 @@ final class Gt {
                 @Override
                 public void start(java.util.function.Consumer<net.minecraft.network.protocol.Packet<?>> send) {
                     if (work == ASKS_CLIENT) send.accept(new net.minecraft.network.protocol.common.ClientboundPingPacket(760));
-                    work.on(ua.zentix.almighty.platform.Mc.id(profile), e.getListener()::disconnect)
-                            .whenComplete((ok, x) -> e.getListener().finishCurrentTask(type));
+                    var pending = work.on(ua.zentix.almighty.platform.Mc.id(profile), e.getListener()::disconnect);
+                    // A task has no way to fail but to throw as it starts.
+                    if (pending.isCompletedExceptionally()) pending.join();
+                    pending.whenComplete((ok, x) -> e.getListener().finishCurrentTask(type));
                 }
 
                 @Override

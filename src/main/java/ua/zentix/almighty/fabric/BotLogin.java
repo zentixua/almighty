@@ -63,7 +63,7 @@ final class BotLogin {
             return done;
         }
         // Any Future, not only one that calls back: waited for on a thread that costs nothing. One may add another.
-        Thread.ofVirtual().name("almighty-bot-login").start(() -> {
+        Thread waiting = Thread.ofVirtual().name("almighty-bot-login").start(() -> {
             try {
                 for (Future<?> f; (f = waits.poll()) != null; ) f.get();
                 done.complete(null);
@@ -73,6 +73,8 @@ final class BotLogin {
                 done.completeExceptionally(e);
             }
         });
+        // Also when the login was given up meanwhile (Bots cancels it): the thread does not wait for a mod that never ends.
+        done.whenComplete((ok, e) -> waiting.interrupt());
         return done;
     }
 

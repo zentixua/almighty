@@ -99,6 +99,8 @@ public final class Bot {
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
     String meter;
     long meteredTicks;
+    /** The server's tick at which its login began. */
+    long loginTick;
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
     private int chatAcks, deadTicks;
@@ -437,9 +439,8 @@ public final class Bot {
     void closed() {
         if (leftReason == null && connection.getDisconnectionDetails() != null) leftReason = connection.getDisconnectionDetails().reason().getString();
         cancelAll("the bot left the server");
-        if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && !listener.player.hasDisconnected()) {
-            connection.handleDisconnection();
-        }
+        if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && listener.player.hasDisconnected()) return;
+        connection.handleDisconnection();
     }
 
     long tickNow() {

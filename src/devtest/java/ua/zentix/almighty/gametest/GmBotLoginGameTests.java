@@ -5,12 +5,17 @@ import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bots;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicReference;
@@ -36,6 +41,12 @@ public final class GmBotLoginGameTests {
 
     private static boolean listed(GameTestHelper h, String name) {
         return h.getLevel().getServer().getPlayerList().getPlayerByName(name) != null || gm(h).bots().find(name) != null;
+    }
+
+    /** For {@code thenWaitUntil}: a login takes real time, while GameTest may run thousands of ticks in it, so each look waits 5 ms. */
+    private static void finished(CompletableFuture<JsonElement> spawn) {
+        java.util.concurrent.locks.LockSupport.parkNanos(5_000_000);
+        check(spawn.isDone(), "the spawn is still running");
     }
 
     /** The spawn succeeded and the bot is a player on the server; fails the test with the spawn's error otherwise. */
@@ -70,7 +81,7 @@ public final class GmBotLoginGameTests {
      * A listener on the loader's pre-login step gets the bot's name and UUID before the bot is a player, and the bot
      * joins only once the work it attached is done, on another thread and without the server thread waiting for it.
      */
-    @GameTest(template = "floor", batch = "gm_bot_pre_login", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_bot_pre_login", timeoutTicks = 2000)
     public static void aBotJoinsOnceItsPreLoginWorkIsDone(GameTestHelper h) {
         String name = "GmTestPreLogin";
         CompletableFuture<Void> work = new CompletableFuture<>();
@@ -88,7 +99,7 @@ public final class GmBotLoginGameTests {
                     check(!spawn.isDone() && !listed(h, name), "the bot joined before its data was loaded");
                     Thread.ofVirtual().start(() -> work.complete(null));
                 })
-                .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
+                .thenWaitUntil(() -> finished(spawn))
                 .thenExecute(() -> {
                     try {
                         joined(h, name, spawn);
@@ -100,7 +111,7 @@ public final class GmBotLoginGameTests {
     }
 
     /** A mod that disconnects the bot there, and never finishes its work, fails the spawn with its reason; the name stays free. */
-    @GameTest(template = "floor", batch = "gm_bot_pre_login_refused", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_bot_pre_login_refused", timeoutTicks = 2000)
     public static void aRefusalAtPreLoginFailsTheSpawn(GameTestHelper h) {
         String name = "GmTestRefused";
         Gt.PRE_LOGIN.put(name, (id, refuse) -> {
@@ -111,7 +122,7 @@ public final class GmBotLoginGameTests {
         CompletableFuture<JsonElement> spawn = spawn(h, name);
         AtomicReference<CompletableFuture<JsonElement>> again = new AtomicReference<>();
         h.startSequence()
-                .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
+                .thenWaitUntil(() -> finished(spawn))
                 .thenExecute(() -> {
                     RpcException e = refusal(spawn);
                     check(e.status() == 409 && e.getMessage().contains("no data for you"), "refusal: " + e.getMessage());
@@ -119,7 +130,7 @@ public final class GmBotLoginGameTests {
                     Gt.PRE_LOGIN.remove(name);
                     again.set(spawn(h, name));
                 })
-                .thenWaitUntil(() -> check(again.get().isDone(), "the second spawn is still running"))
+                .thenWaitUntil(() -> finished(again.get()))
                 .thenExecute(() -> {
                     try {
                         joined(h, name, again.get());
@@ -130,15 +141,89 @@ public final class GmBotLoginGameTests {
                 .thenSucceed();
     }
 
+    /** A mod whose work fails (its database is down) fails the spawn, which names what failed. */
+    @GameTest(template = "floor", batch = "gm_bot_pre_login_failed", timeoutTicks = 2000)
+    public static void aModFailingAtPreLoginFailsTheSpawn(GameTestHelper h) {
+        String name = "GmTestFailed";
+        Gt.PRE_LOGIN.put(name, (id, refuse) -> CompletableFuture.failedFuture(new IllegalStateException("database down")));
+        Gt.listenToLogins();
+        CompletableFuture<JsonElement> spawn = spawn(h, name);
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn))
+                .thenExecute(() -> {
+                    try {
+                        RpcException e = refusal(spawn);
+                        check(e.status() == 503 && e.getMessage().contains("database down"), "failure: " + e.getMessage());
+                        check(!listed(h, name), "a bot whose login failed is on the server");
+                    } finally {
+                        leave(h, name);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** While a login runs, the same bot is not spawned twice, and a player who joins with its name keeps it. */
+    @GameTest(template = "floor", batch = "gm_bot_pre_login_name", timeoutTicks = 2000)
+    public static void aNameIsTakenOnceDuringALogin(GameTestHelper h) {
+        String name = "GmTestTwice";
+        CompletableFuture<Void> work = new CompletableFuture<>();
+        Gt.PRE_LOGIN.put(name, (id, refuse) -> work);
+        Gt.listenToLogins();
+        CompletableFuture<JsonElement> spawn = spawn(h, name), second = spawn(h, name);
+        RpcException twice = refusal(second);
+        check(twice.status() == 409 && twice.getMessage().contains("already joining"), "the second spawn: " + twice.getMessage());
+        ServerPlayer player = GmGameTests.player(h, name, UUID.randomUUID());
+        work.complete(null);
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn))
+                .thenExecute(() -> {
+                    try {
+                        RpcException e = refusal(spawn);
+                        check(e.status() == 409 && e.getMessage().contains("is online"), "refusal: " + e.getMessage());
+                        check(gm(h).bots().find(name) == null && !player.hasDisconnected(), "the player lost their name to the bot");
+                    } finally {
+                        leave(h, name);
+                        h.getLevel().getServer().getPlayerList().remove(player);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** A stop of the scope that spawned it reaches a bot still in its login: it never joins. */
+    @GameTest(template = "floor", batch = "gm_bot_pre_login_stop", timeoutTicks = 2000)
+    public static void aStopReachesABotStillLoggingIn(GameTestHelper h) throws Exception {
+        String name = "GmTestStopped";
+        CompletableFuture<Void> work = new CompletableFuture<>();
+        Gt.PRE_LOGIN.put(name, (id, refuse) -> work);
+        Gt.listenToLogins();
+        Caller agent = new Caller(Agents.of(Map.of("login-a", "a".repeat(32), "gm", "g".repeat(32))).get("login-a"), "test");
+        GmGameTests.now(gm(h).dispatch().invoke(agent, "scope.open", params("{\"name\":\"late\"}")));
+        CompletableFuture<JsonElement> spawn = gm(h).dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"%s\"}", name));
+        check(!spawn.isDone(), "the login did not wait for the mod");
+        GmGameTests.now(gm(h).dispatch().invoke(agent, "scope.stop", params("{\"name\":\"late\"}")));
+        work.complete(null);
+        h.startSequence()
+                .thenWaitUntil(() -> finished(spawn))
+                .thenExecute(() -> {
+                    try {
+                        RpcException e = refusal(spawn);
+                        check(!listed(h, name), "a bot joined after the stop of its scope (" + e.getMessage() + ")");
+                    } finally {
+                        leave(h, name);
+                    }
+                })
+                .thenSucceed();
+    }
+
     /** A mod that disconnects the bot as it joins fails the spawn with its reason and leaves no player behind on the list. */
-    @GameTest(template = "floor", batch = "gm_bot_join_refused", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_bot_join_refused", timeoutTicks = 2000)
     public static void aRefusalAtJoinLeavesNoGhost(GameTestHelper h) {
         String name = "GmTestJoinNo";
         Gt.JOIN_REFUSAL.put(name, "not today");
         Gt.listenToLogins();
         CompletableFuture<JsonElement> spawn = spawn(h, name);
         h.startSequence()
-                .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
+                .thenWaitUntil(() -> finished(spawn))
                 .thenExecute(() -> {
                     try {
                         RpcException e = refusal(spawn);
@@ -153,7 +238,7 @@ public final class GmBotLoginGameTests {
 
     //? if neoforge {
     /** A task that asks the client something, which a bot never answers, holds the login about a second, not for good. */
-    @GameTest(template = "floor", batch = "gm_bot_client_question", timeoutTicks = 12000)
+    @GameTest(template = "floor", batch = "gm_bot_client_question", timeoutTicks = 2000)
     public static void aQuestionToTheClientDoesNotHoldABot(GameTestHelper h) {
         String name = "GmTestAsked";
         Gt.PRE_LOGIN.put(name, Gt.ASKS_CLIENT);
@@ -161,7 +246,7 @@ public final class GmBotLoginGameTests {
         CompletableFuture<JsonElement> spawn = spawn(h, name);
         check(!spawn.isDone(), "the task was not waited for at all");
         h.startSequence()
-                .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
+                .thenWaitUntil(() -> finished(spawn))
                 .thenExecute(() -> {
                     try {
                         joined(h, name, spawn);

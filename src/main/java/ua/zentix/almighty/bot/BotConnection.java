@@ -14,6 +14,9 @@ import java.util.concurrent.CompletableFuture;
  */
 final class BotConnection extends Connection {
     private final CompletableFuture<Component> ended = new CompletableFuture<>();
+    private volatile boolean closing;
+    /** Server thread. */
+    private boolean handled;
 
     BotConnection() {
         super(PacketFlow.SERVERBOUND);
@@ -26,9 +29,22 @@ final class BotConnection extends Connection {
 
     @Override
     public void disconnect(DisconnectionDetails details) {
-        // Closing the channel calls this again ("end of stream") with the channel closed already: the first reason counts.
-        boolean open = isConnected();
+        // Closing the channel calls this again ("end of stream") from within: the first reason counts. A channel closed
+        // without this call ends here too, with that reason.
+        if (closing) {
+            super.disconnect(details);
+            return;
+        }
+        closing = true;
         super.disconnect(details);
-        if (open) ended.complete(details.reason());
+        ended.complete(details.reason());
+    }
+
+    /** Once: the listener of whichever phase the bot was in hears of its end, from the mod that refused it or from {@link Bot}. */
+    @Override
+    public void handleDisconnection() {
+        if (handled || isConnected()) return;
+        handled = true;
+        super.handleDisconnection();
     }
 }

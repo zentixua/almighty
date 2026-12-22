@@ -20,7 +20,11 @@ import java.util.function.Consumer;
 final class NeoForgeEvents implements GameEvents {
     @Override
     public String command(Object event) {
+        //? if >=26.4 {
+        /*return event instanceof net.neoforged.neoforge.event.CommandEvent c ? c.getParseResults().commandString() : null;
+        *///?} else {
         return event instanceof net.neoforged.neoforge.event.CommandEvent c ? c.getParseResults().getReader().getString() : null;
+        //?}
     }
 
     private final IEventBus bus = NeoForge.EVENT_BUS;

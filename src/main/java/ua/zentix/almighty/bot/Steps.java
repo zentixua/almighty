@@ -167,12 +167,18 @@ final class Steps {
             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
         }
         if (a.has("walk_to")) {
-            JsonArray to = a.array("walk_to");
-            if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z] or [x, y, z]");
-            double[] v = numbers(a, "walk_to", to.size());
+            boolean follow = a.bool("follow", false);
             boolean sprint = a.bool("sprint", false);
-            double within = a.number("within", 0.6, 0.1, 8);
             int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
+            JsonElement goal = a.raw().get("walk_to");
+            if (goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
+                return new Walk(new Target(null, null, goal.getAsString()), follow, sprint, a.number("within", 2, 1, 8), maxTicks);
+            }
+            if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
+            JsonArray to = a.array("walk_to");
+            if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name or an entity's UUID");
+            double[] v = numbers(a, "walk_to", to.size());
+            double within = a.number("within", 0.6, 0.1, 8);
             // Decided as the step starts: in creative flight, on foot, else (riding) straight.
             return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v, sprint, within, maxTicks).orOnFoot(new Walk(v, sprint, within, maxTicks)));
         }
@@ -243,12 +249,11 @@ final class Steps {
         Entity find(ServerPlayer p) {
             Entity target = null;
             UUID id = ua.zentix.almighty.platform.Uuids.parse(entity);
-            if (id != null) {
-                target = Mc.level(p).getEntity(id);
-            } else {
-                ServerPlayer named = Mc.playerByName(Mc.server(p), entity);
-                if (named != null && named.level() == p.level()) target = named;
-            }
+            ServerPlayer player = id == null ? Mc.playerByName(Mc.server(p), entity) : Mc.server(p).getPlayerList().getPlayer(id);
+            if (player != null && player.level() != p.level()) throw new Failed(entity + " is in another dimension");
+            if (player != null) target = player;
+            else if (id == null) throw new Failed("no player \"" + entity + "\" is online");
+            else target = Mc.level(p).getEntity(id);
             if (target == null) throw new Failed("no entity \"" + entity + "\" in the bot's dimension");
             return target;
         }

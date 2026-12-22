@@ -71,12 +71,13 @@ The unit tests and GameTests behind the promises in the other architecture pages
   refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a second spawn, a
   player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
   LuckPerms itself is not in the run: checked on real servers (#762).
-- Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave (stairs,
-  water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a pause, a claimed door, exact points, real
-  distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs, and a goal
-  2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and
-  that no chunk was loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in
-  `farGoalLoadsNothing`). `EngineSourceTest`: no engine source reads the level directly or names a client class.
+- Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
+  (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a whirlpool, a ledge, following,
+  catching someone who never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points,
+  real distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs,
+  and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
+  loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
+  `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; `pick` in creative and survival, and decided exactly as `give`. It logs its hit

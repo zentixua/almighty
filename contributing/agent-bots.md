@@ -31,13 +31,24 @@ again (a new click for `attack`/`use`).
   - Start-up: the first bot's spawn loads the engine's classes and block tables on that thread (`Warm`), else the first
     walk costs tens of ms of one tick.
   - Keys are compared with `controls.held()`, not with what the step pressed: a paused scope lifts them all.
-  - Water: a path starts at the surface, so a sunken bot holds jump first; not rising for 40 ticks is a roof.
+  - Water: a path starts at the surface, so a sunken bot holds jump first; not rising for 40 ticks is a roof. Under a ledge,
+    or in the bubble column over magma that drags down faster than a swimmer rises, it first swims to the nearest open water
+    within 4 blocks.
   - Doors: the only click is on a block with the `open` property under the crosshair. The first refused one ends the step
     with the refusal (`Bot.takeRefusal`).
   - Modded blocks: vanilla's `isPathfindable` lets anything but a full cube pass, so a shape higher than 0.6 counts as solid
     (`BlockStateInterface.tall`), ladders and scaffolding aside.
   - Stuck: the executor's own time limit starts anew when the body slips back a step, so `PathingBehavior` also counts
     ticks without a further step along the path.
+  - Following (`walk_to` with a name): a new way is searched for when they are a third of the distance (2 blocks at
+    least) from where the present one leads, at most once a second, or every 8 ticks when it is about to end. The copy
+    and the search go on while the old way is walked, and the new one is taken where `PathExecutor` says the body is
+    safe; standing still for each search never caught a walking player. For someone on the move the goal is the cell
+    they will be in 15 ticks on, and the walk ends as soon as the bot is within `within` of them, wherever the way
+    leads. Within 24 blocks the copy is 25 columns; a way that leaves it is searched for again with all 121. Losing
+    paths 8 blocks apart does not add up to being stuck. Beside a swimmer jump stays held: a body without a key sinks
+    and drowns. Within 1.5 blocks of them it steps back, up a block if need be: a body where they must land from a jump
+    pushed the leader back down until it gave up.
   - Riding keeps the straight walk (`Steps.WalkTo`): the engine knows a body on foot.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides

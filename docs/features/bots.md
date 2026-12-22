@@ -9,9 +9,13 @@ player without a client, so the game and other mods treat it as an ordinary play
 
 A bot joins like a player and acts only through what a player's client has: keys, mouse, hotbar, inventory and menus,
 signs, chat and commands with its own permissions. With that it walks and sprints to a place, jumps, mines and fights,
-places and uses blocks and items, opens chests and other menus, writes signs, drops items, and respawns after death (by
-default). Mods see a player, so their events, advancements and permissions work for it as for anyone. A mod's own keys
-and buttons that send the mod's packets work too.
+walks up to a player and follows them, places and uses blocks and items, opens chests and other menus, writes signs,
+drops items, and respawns after death (by default). Mods see a player, so their events, advancements and permissions
+work for it as for anyone. A mod's own keys and buttons that send the mod's packets work too.
+
+A bot in creative flies when told to. Sent to a place in flight, it goes there in a straight line and stops where it was
+told, height included, at most about 0.3 blocks off. Something in the way stops it, and the game master is told so: a
+flying bot does not look for a way round.
 
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.
@@ -70,6 +74,7 @@ To let others disguise bots, lower the row in your own `config/almighty/rights/`
 ## How to use it
 
 - "Spawn a bot called Guide at spawn and have it walk new players to the village."
+- "Have Guide come with me while I look for a place to build."
 - "Have a bot fly the plane around the island."
 - "Remove the bots."
 
@@ -99,6 +104,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - A bot on foot looks about 80 blocks ahead at a time, only over ground the server has loaded, and searches again as it
   walks. It does not swim under water, dig or build to get through, and does not look for another way round a door it may
   not open.
+- A bot follows or walks up to someone on foot only, and only in the same dimension. Someone who flies or dives it
+  follows from below or from the surface.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
 

@@ -28,6 +28,13 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
   `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
   ground that is not loaded yet it walks towards the goal and searches again from there.
+- `{"walk_to": "Steve"}` (a player's name or an entity's UUID) walks to them wherever they go meanwhile and ends
+  within 2 blocks (`within`: 1 to 8). `"follow": true` stays with them until `max_ticks`: `reached` is true if it is
+  near them then, so send the step again to go on. Without `sprint` it falls behind a player who keeps walking. It
+  ends early with the reason when they leave or change dimension, when a door stays shut, or when five tries, 2
+  seconds apart, find no way from one place. Someone in the air or under water is met on the ground or the surface: a
+  follower waits there, a plain `walk_to` ends with `right below them` or `right above them`. On foot only: a bot that
+  flies or rides is refused.
 - Riding, `walk_to` goes straight and ends in `stuck` at something in the way: choose the points yourself.
 - `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
   `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the

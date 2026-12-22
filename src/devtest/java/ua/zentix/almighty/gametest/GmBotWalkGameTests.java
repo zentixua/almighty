@@ -12,6 +12,7 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -190,6 +191,217 @@ public final class GmBotWalkGameTests {
         walk(h, "course", bot, "{\"hold\":\"sneak\"}," + steps + "," + to(h, 45, 2, 9, run) + "," + to(h, 28, 8, 10, run) + "," + to(h, 10, 2, 10, run), GmBotWalkGameTests::arrived);
     }
 
+    /**
+     * {@code follow}: after someone round the wall, over the hill and into the house, beside them until {@code max_ticks};
+     * and one {@code walk_to} them without it ends once they are reached, though they walked on meanwhile.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_follow", timeoutTicks = 6000, skyAccess = true)
+    public static void followsAndCatchesUp(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 15, 2, 4, 15, 4, 16);
+        hill(h);
+        house(h, Blocks.OAK_DOOR, 42, 6);
+        Bot lead = spawn(h, "GmWalkLead", 12.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkFriend", 8.5, 2, 10.5, "survival"), late = spawn(h, "GmWalkLate", 8.5, 2, 14.5, "survival");
+        act(h, "GmWalkLead", "{\"wait\":10}," + to(h, 20, 2, 10, "") + "," + to(h, 28, 8, 10, "") + "," + to(h, 45, 2, 9, "") + ",{\"wait\":600}");
+        CompletableFuture<JsonElement> met = act(h, "GmWalkLate", "{\"walk_to\":\"GmWalkLead\",\"sprint\":true}");
+        double[] most = {0};
+        int[] ticks = {0};
+        h.onEachTick(() -> {
+            if (ticks[0]++ > 60 && lead.online() && friend.online()) most[0] = Math.max(most[0], lead.player().distanceTo(friend.player()));
+        });
+        walk(h, "follow", friend, "{\"walk_to\":\"GmWalkLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":700}", r -> {
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() == 700, "stays until max_ticks: " + r);
+            LOG.info("Almighty #740 follow: farthest behind {}", most[0]);
+            check(most[0] < 12, "keeps up: " + most[0]);
+            Vec3 door = h.absoluteVec(new Vec3(42, 2, 6));
+            check(lead.player().getX() > door.x && friend.player().getX() > door.x - 2, "both came to the house: " + lead.player().position() + ", " + friend.player().position());
+            JsonArray caught = results(met, late);
+            arrived(caught);
+            check(last(caught).get("ticks").getAsInt() < 600, "ends when it is there: " + caught);
+            leave(h, "GmWalkLate");
+            leave(h, "GmWalkLead");
+        });
+    }
+
+    /**
+     * Behind someone who walks 130 blocks without a stop: a sprinting bot catches up, and one that follows stays close and
+     * on the move. Ticks take 4 ms here, or a search of some milliseconds would last dozens of them.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_chase", timeoutTicks = 6000, skyAccess = true)
+    public static void afterSomeoneWhoNeverStops(GameTestHelper h) {
+        box(h, Blocks.AIR, 64, 0, 0, 66, 14, 64);
+        Bot lead = spawn(h, "GmWalkAhead", 20.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkBehind", 8.5, 2, 10.5, "survival"), late = spawn(h, "GmWalkCatch", 8.5, 2, 14.5, "survival");
+        CompletableFuture<JsonElement> way = act(h, "GmWalkAhead", "{\"wait\":10},{\"walk_to\":[" + h.absolutePos(new BlockPos(150, 2, 10)).getX() + "," + h.absolutePos(new BlockPos(150, 2, 10)).getZ() + "]}");
+        CompletableFuture<JsonElement> met = act(h, "GmWalkCatch", "{\"walk_to\":\"GmWalkAhead\",\"sprint\":true}");
+        int[] n = {0, 0, 0, 0};
+        double[] most = {0};
+        Vec3[] was = {null};
+        h.onEachTick(() -> {
+            if (!lead.online() || !friend.online() || way.isDone()) return;
+            try {
+                Thread.sleep(4);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            if (met.isDone() && n[3] == 0) n[3] = n[0];
+            Vec3 at = friend.player().position();
+            if (++n[0] > 200) {
+                n[1]++;
+                most[0] = Math.max(most[0], at.distanceTo(lead.player().position()));
+                if (at.distanceTo(was[0]) < 0.05) n[2]++;
+            }
+            was[0] = at;
+        });
+        walk(h, "chase", friend, "{\"walk_to\":\"GmWalkAhead\",\"follow\":true,\"sprint\":true,\"max_ticks\":900}", r -> {
+            LOG.info("Almighty #740 chase: {} ticks, caught after {}, then at most {} behind, still in {} of {}; the other: {}", n[0], n[3], most[0], n[2], n[1], met.isDone() ? met.join() : late.player().position());
+            arrived(r);
+            arrived(results(way, lead));
+            arrived(results(met, late));
+            check(n[3] > 0 && n[1] > 200, "caught while they walked: " + n[3] + " of " + n[0]);
+            check(most[0] < 8, "stays close: " + most[0]);
+            leave(h, "GmWalkCatch");
+            leave(h, "GmWalkAhead");
+        });
+    }
+
+    /** A follower does not hold up whom it follows: in a passage one wide it stands where they must land, and steps back. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_way", timeoutTicks = 3000, skyAccess = true)
+    public static void makesWay(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 10, 2, 9, 44, 8, 11);
+        box(h, Blocks.AIR, 11, 2, 10, 44, 8, 10);
+        for (int i = 0; i < 3; i++) box(h, Blocks.STONE_BRICKS, 16 + 3 * i, 2, 10, 44, 2 + i, 10);
+        Bot lead = spawn(h, "GmWalkFirst", 14.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkBefore", 16.6, 3, 10.5, "survival");
+        act(h, "GmWalkBefore", "{\"walk_to\":\"GmWalkFirst\",\"follow\":true,\"max_ticks\":3000}");
+        int[] dbg = {0}; Vec3 o0 = h.absoluteVec(Vec3.ZERO);
+        h.onEachTick(() -> { if (lead.online() && friend.online() && dbg[0]++ < 420 && dbg[0] % 6 == 0) { Vec3 a = lead.player().position().subtract(o0), b = friend.player().position().subtract(o0); LOG.info(String.format(Locale.ROOT, "DBG %d lead %.2f %.2f friend %.2f %.2f %s yaw %.0f %s lead %s", dbg[0], a.x, a.y, b.x, b.y, friend.player().onGround(), friend.player().getYRot(), "", "")); } });
+        walk(h, "way", lead, "{\"wait\":30}," + to(h, 36, 5, 10, ""), r -> {
+            leave(h, "GmWalkBefore");
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() < 300, "not held up: " + r);
+        });
+    }
+
+    /** Beside someone who swims, in shallow and in deep water, it stays afloat; a diver is met at the surface. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_swim", timeoutTicks = 6000, skyAccess = true)
+    public static void staysAfloatBesideASwimmer(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 46, 9, 24);
+        box(h, Blocks.WATER, 16, 8, 6, 26, 9, 22);
+        box(h, Blocks.WATER, 32, 3, 6, 42, 9, 22);
+        Bot shallow = spawn(h, "GmWalkSwim1", 22.5, 9, 14.5, "survival"), deep = spawn(h, "GmWalkSwim2", 38.5, 9, 14.5, "survival"), diver = spawn(h, "GmWalkDiver", 38.5, 3, 20.5, "creative");
+        for (String name : List.of("GmWalkSwim1", "GmWalkSwim2")) act(h, name, "{\"hold\":\"jump\"}");
+        String steps = "{\"wait\":20},{\"walk_to\":\"GmWalkSwim1\",\"follow\":true,\"max_ticks\":700},{\"walk_to\":\"GmWalkSwim2\",\"follow\":true,\"max_ticks\":700},{\"walk_to\":\"GmWalkDiver\"}";
+        walk(h, "swim", spawn(h, "GmWalkSwim", 13.5, 10, 14.5, "survival"), steps, r -> {
+            for (int i = 1; i <= 2; i++) check(r.get(i).getAsJsonObject().get("reached").getAsBoolean(), "with the swimmer: " + r);
+            ended(r, "right above them");
+            check(shallow.online() && deep.online() && diver.online(), "all there");
+            for (String name : List.of("GmWalkSwim1", "GmWalkSwim2", "GmWalkDiver")) leave(h, name);
+        });
+    }
+
+    /**
+     * "Bot, follow me" from a second player: a bot spawned for one person walks after another one the same agent talks to
+     * (#577: driving is not owning), and may still be removed only by whom it is for; another agent does not send it anywhere.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
+    public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        var before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        peaceful(h);
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
+        ServerPlayer ann = GmGameTests.player(h, "walk-ann", java.util.UUID.randomUUID()), ben = GmGameTests.player(h, "walk-ben", java.util.UUID.randomUUID());
+        Vec3 at = h.absoluteVec(new Vec3(30.5, 2, 10.5)), away = h.absoluteVec(new Vec3(5.5, 2, 20.5));
+        ben.teleportTo(at.x, at.y, at.z);
+        ann.teleportTo(away.x, away.y, away.z);
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        String forAnn = GmDecideGameTests.ticket(h, gm, ann, "a bot please"), forBen = GmDecideGameTests.ticket(h, gm, ben, "bot, follow me");
+        var agents = Agents.of(Map.of("gm", "g".repeat(32), "gm-other", "o".repeat(32)));
+        Caller agent = new Caller(agents.get("gm"), "test"), other = new Caller(agents.get("gm-other"), "test");
+        var spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"for\":\"%s\",\"name\":\"GmWalkAnns\",\"pos\":%s,\"gamemode\":\"survival\"}", forAnn, pos(h.absoluteVec(new Vec3(8.5, 2, 10.5)))));
+        String follow = "\"name\":\"GmWalkAnns\",\"actions\":[{\"walk_to\":\"walk-ben\",\"follow\":true,\"max_ticks\":400}],\"wait\":50}";
+        List<CompletableFuture<JsonElement>> run = new ArrayList<>();
+        h.startSequence().thenWaitUntil(() -> check(spawned.isDone(), "spawned")).thenExecute(() -> {
+            now(spawned);
+            check(ann.getUUID().equals(gm.bots().find("GmWalkAnns").spawnedFor), "the bot is Ann's");
+            try {
+                run.add(gm.dispatch().invoke(agent, "bot.act", params("{\"for\":\"" + forBen + "\"," + follow)));
+                check(refusal(gm.dispatch().invoke(other, "bot.act", params("{" + follow))).contains("bots.admin"), "another agent's bot");
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                check(e.getMessage().contains("bots.admin"), "another agent's bot: " + e.getMessage());
+            }
+        }).thenWaitUntil(() -> results(run.get(0), gm.bots().find("GmWalkAnns"))).thenExecute(() -> {
+            try {
+                arrived(results(run.get(0), gm.bots().find("GmWalkAnns")));
+                check(gm.bots().find("GmWalkAnns").player().distanceTo(ben) < 5, "with Ben");
+                var e = GmDecideGameTests.refused(gm, "bot.remove", params("{\"for\":\"%s\",\"name\":\"GmWalkAnns\"}", forBen));
+                check(e.getMessage().contains("undo.any"), "still Ann's: " + e.getMessage());
+            } finally {
+                gm.policies().set(before);
+                leave(h, "GmWalkAnns");
+                for (ServerPlayer p : List.of(ann, ben)) server.getPlayerList().remove(p);
+            }
+        }).thenSucceed();
+    }
+
+    private static String refusal(CompletableFuture<JsonElement> f) {
+        try {
+            return "answered: " + f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            return String.valueOf(e.getCause().getMessage());
+        }
+    }
+
+    /** Whoever is followed may leave the dimension or the server: the step ends with that. A creature is named by its UUID. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_gone", timeoutTicks = 40000, skyAccess = true)
+    public static void theyLeave(GameTestHelper h) {
+        ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+        for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
+        Bot bot = spawn(h, "GmWalkStays", 10.5, 2, 10.5, "survival");
+        spawn(h, "GmWalkGoes", 20.5, 2, 10.5, "creative");
+        var stand = h.spawn(Gt.ARMOR_STAND, new BlockPos(14, 2, 14));
+        String follow = "{\"walk_to\":\"GmWalkGoes\",\"follow\":true,\"max_ticks\":12000}";
+        CompletableFuture<JsonElement> first = act(h, "GmWalkStays", "{\"walk_to\":\"" + stand.getStringUUID() + "\"}," + follow);
+        List<CompletableFuture<JsonElement>> second = new ArrayList<>();
+        var seq = h.startSequence().thenIdle(200).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkGoes 0 200 0\"]}"))))
+                .thenWaitUntil(() -> results(first, bot)).thenExecute(() -> {
+                    JsonArray r = results(first, bot);
+                    check(r.get(0).getAsJsonObject().get("reached").getAsBoolean(), "at the armor stand: " + r);
+                    ended(r, "another dimension");
+                    leave(h, "GmWalkGoes");
+                    spawn(h, "GmWalkGoes", 20.5, 2, 10.5, "creative");
+                    second.add(act(h, "GmWalkStays", follow));
+                }).thenIdle(100).thenExecute(() -> leave(h, "GmWalkGoes"))
+                .thenWaitUntil(() -> results(second.get(0), bot)).thenExecute(() -> {
+                    JsonArray r = results(second.get(0), bot);
+                    leave(h, "GmWalkStays");
+                    ended(r, "is online");
+                });
+        seq.thenSucceed();
+    }
+
+    /** Someone who is not there, the bot itself, someone in the air, someone behind walls: each ends with its reason. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_whom", timeoutTicks = 4000, skyAccess = true)
+    public static void sayWhyNobodyIsReached(GameTestHelper h) {
+        Bot flier = spawn(h, "GmWalkFlier", 30.5, 9, 10.5, "creative"), inside = spawn(h, "GmWalkInside", 20.5, 2, 20.5, "survival");
+        box(h, Blocks.STONE_BRICKS, 19, 2, 19, 21, 5, 21);
+        box(h, Blocks.AIR, 20, 2, 20, 20, 4, 20);
+        flier.player().getAbilities().flying = true;
+        Bot bot = spawn(h, "GmWalkWhom", 10.5, 2, 10.5, "survival");
+        String steps = "{\"walk_to\":\"GmNobody\"},{\"walk_to\":\"GmWalkWhom\"},{\"walk_to\":\"GmWalkFlier\"},{\"walk_to\":\"GmWalkInside\"},"
+                + "{\"walk_to\":\"GmWalkInside\",\"follow\":true,\"max_ticks\":2000}";
+        walk(h, "whom", bot, steps, r -> {
+            String[] why = {"is online", "the bot itself", "right below them", "no way found", "no way found"};
+            for (int i = 0; i < why.length; i++) {
+                JsonObject step = r.get(i).getAsJsonObject();
+                check(!step.get("reached").getAsBoolean() && step.get("reason").getAsString().contains(why[i]), why[i] + ": " + r);
+            }
+            check(inside.online(), "still inside");
+            check(!r.get(0).getAsJsonObject().has("distance_left"), "no distance to nobody");
+            leave(h, "GmWalkInside");
+            leave(h, "GmWalkFlier");
+        });
+    }
+
     /** A bent tunnel two high, stairs, a channel of water three wide and two deep, and a ladder down. */
     @GameTest(template = "floor", batch = "gm_bot_walk_cave", timeoutTicks = 4000, skyAccess = true)
     public static void stairsWaterAndALadder(GameTestHelper h) {
@@ -250,6 +462,27 @@ public final class GmBotWalkGameTests {
             box(h, Blocks.AIR, 12, 2, 4, 26, 18, 18);
             arrived(r);
         });
+    }
+
+    /** Magma on the floor of a lake pulls a swimmer down faster than it rises: it swims out sideways. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_pulled", timeoutTicks = 4000, skyAccess = true)
+    public static void outOfAWhirlpool(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
+        box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
+        for (int x = 19; x <= 21; x++) for (int z = 13; z <= 15; z++) h.setBlock(new BlockPos(x, 3, z), Blocks.MAGMA_BLOCK);
+        for (int x = 19; x <= 21; x++) for (int z = 13; z <= 15; z++) for (int y = 4; y <= 13; y++) {
+            h.setBlock(new BlockPos(x, y, z), Blocks.BUBBLE_COLUMN.defaultBlockState().setValue(net.minecraft.world.level.block.BubbleColumnBlock.DRAG_DOWN, true));
+        }
+        walk(h, "whirlpool", spawn(h, "GmWalkPulled", 20.5, 11, 14.5, "survival"), to(h, 14, 14, 14, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /** From under a ledge the bot comes up beside it. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_ledge", timeoutTicks = 4000, skyAccess = true)
+    public static void fromUnderALedge(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
+        box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
+        box(h, Blocks.STONE, 27, 11, 6, 32, 11, 22);
+        walk(h, "ledge", spawn(h, "GmWalkLedge", 28.5, 9, 14.5, "survival"), "{\"wait\":5}," + to(h, 14, 14, 14, ""), GmBotWalkGameTests::arrived);
     }
 
     /** Under a roof there is no way up, and no paths under water: said while the bot still has air. */
@@ -380,9 +613,9 @@ public final class GmBotWalkGameTests {
         AtomicInteger first = new AtomicInteger(), dropped = new AtomicInteger(), last = new AtomicInteger();
         Baritone[] engines = {new Baritone(bot::player), new Baritone(bot::player), new Baritone(bot::player)};
         h.startSequence().thenWaitUntil(() -> check(bot.player().onGround(), "stands")).thenExecute(() -> {
-            engines[0].getPathingBehavior().setGoal(new Asked(first, free));
-            engines[1].getPathingBehavior().setGoal(new Asked(dropped, null));
-            engines[2].getPathingBehavior().setGoal(new Asked(last, null));
+            engines[0].getPathingBehavior().setGoal(new Asked(first, free), false);
+            engines[1].getPathingBehavior().setGoal(new Asked(dropped, null), false);
+            engines[2].getPathingBehavior().setGoal(new Asked(last, null), false);
             for (Baritone engine : engines) {
                 int ticks = 0;
                 while (engine.getPathingBehavior().searches() == 0 && ticks < 200) {
@@ -583,7 +816,7 @@ public final class GmBotWalkGameTests {
                 public double heuristic(int x, int y, int z) {
                     return 0;
                 }
-            });
+            }, false);
             engine.getPathingBehavior().tick();
             leave(h, "GmWalkCtl");
             check(ChunkLoads.inEngine() > 0, "the detector sees a load made on purpose");

@@ -59,6 +59,13 @@ export interface Workspace {
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
+/** The plugin: inside the installed package (pack.mjs puts it there), else the checkout's plugin/almighty. */
+function pluginDir(): string {
+  const root = path.resolve(HERE, '..', '..');   // dist/src/config.js → the package
+  const own = path.join(root, 'plugin', 'almighty');
+  return fs.existsSync(own) ? own : path.resolve(root, '..', '..', '..', 'plugin', 'almighty');
+}
+
 export function defaults(): Config {
   return {
     url: 'http://127.0.0.1:25650',
@@ -67,8 +74,7 @@ export function defaults(): Config {
     max_live: 8,
     budget_usd_per_hour: 0,
     effort: 'low',
-    // dist/src/config.js → the repository's plugin/almighty
-    plugin_dir: path.resolve(HERE, '..', '..', '..', '..', '..', 'plugin', 'almighty'),
+    plugin_dir: pluginDir(),
     time_zone: '',
     worker: 'host',
     poll_wait_s: 25,

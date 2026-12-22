@@ -61,9 +61,12 @@ async function main() {
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
     const b = await boxes();
+    // Without Linux there is nothing to repair here, and the host works without boxes: said, not failed.
+    const boxless = cfg.isolation === 'box' && process.platform !== 'linux';
     if (cfg.isolation === 'none') console.log('     isolation = "none": no boxes; minds holding engine get the full toolset unboxed');
-    for (const s of b.steps) say(s.ok, `box: ${s.what}${s.ok ? '' : ` (fix: ${s.fix})`}`);
-    if (cfg.isolation === 'box' && !/[/\\]config[/\\]almighty[/\\][^/\\]+$/.test(cfg.token_file) && !cfg.workspace.deny_read.length)
+    if (boxless) console.log(`     no boxes: ${b.reason}; minds keep the bridge only`);
+    else for (const s of b.steps) say(s.ok, `box: ${s.what}${s.ok ? '' : ` (fix: ${s.fix})`}`);
+    if (cfg.isolation === 'box' && !boxless && !/[/\\]config[/\\]almighty[/\\][^/\\]+$/.test(cfg.token_file) && !cfg.workspace.deny_read.length)
       console.log('     note: the server\'s folder is not known (the token is not read from its config/almighty/): name it ' +
         'in [workspace] deny_read so no box can read it');
     process.exitCode = ok ? 0 : 1;

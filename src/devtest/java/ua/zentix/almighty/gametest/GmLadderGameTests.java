@@ -471,11 +471,11 @@ public final class GmLadderGameTests {
                     + "deny = [\"bots\"]"));
             check(refused(gm, "bot.spawn", params("{\"name\":\"zonebot\"}")).getMessage().contains("Zone spawn"), "no pos: checked at spawn");
             // An operator (level 4) who is not an owner cannot make owners or agent tokens; the console can.
-            var almighty = h.getLevel().getServer().getCommands().getDispatcher().getRoot().getChild("almighty");
+            var almighty = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).getRoot().getChild("almighty");
             var op = Mc.withLevel(builder.createCommandSourceStack(), 4);
             for (String sub : new String[]{"owner", "agent", "revoke"}) {
-                check(!almighty.getChild(sub).canUse(op), "an operator who is not an owner: /almighty " + sub);
-                check(almighty.getChild(sub).canUse(h.getLevel().getServer().createCommandSourceStack()), "the console: /almighty " + sub);
+                check(!ua.zentix.almighty.platform.CommandTree.mayUse(almighty.getChild(sub), op), "an operator who is not an owner: /almighty " + sub);
+                check(ua.zentix.almighty.platform.CommandTree.mayUse(almighty.getChild(sub), h.getLevel().getServer().createCommandSourceStack()), "the console: /almighty " + sub);
             }
         } finally {
             gm.roles().set(id, "ladder-builder", null, null, Role.OWNER, "test");

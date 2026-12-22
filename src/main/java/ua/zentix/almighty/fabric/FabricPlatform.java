@@ -157,7 +157,11 @@ final class FabricPlatform implements Platform {
 
     @Override
     public CommonListenerCookie cookie(GameProfile profile, ClientInformation info) {
+        //? if >=26.4 {
+        /*return new CommonListenerCookie(profile, 0, info, false, new net.minecraft.server.network.ClientDebugInfo());
+        *///?} else {
         return new CommonListenerCookie(profile, 0, info, false);
+        //?}
     }
 
     /** Fabric has no "player data loaded" event: mods' player data (attachments) loads with the player's own data. */

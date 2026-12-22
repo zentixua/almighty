@@ -2,7 +2,7 @@
 
 ![Almighty: an AI game master for your server](https://raw.githubusercontent.com/zentixua/almighty/v1.0.0-alpha.4/publish/brand/store/curseforge-header-1600x400.png)
 
-An AI game master for your Minecraft server. Minecraft 1.21.1, 26.1.2 and 26.3, on NeoForge and Fabric.
+An AI game master for your Minecraft server. Minecraft 1.21.1, 26.1.2, 26.3 and 26.4.1, on NeoForge and Fabric.
 
 Almighty connects an AI agent, such as Claude Code or Codex, to your server. The agent becomes the game master: it
 sees the world, talks to players, builds, runs events and plays alongside you with its own bot players. You decide
@@ -111,14 +111,16 @@ models all work. For a server on a VPS or a hosting panel, see
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ or Fabric Loader 0.20.1+ with Fabric API 0.167.0+ · Java 25**
 
+**Minecraft 26.4.1 · Fabric Loader 0.20.1+ with Fabric API 0.170.0+ · Java 25**
+
 Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice to the game master. No other mods are required (on Fabric, only Fabric API). Immersive
-Aircraft (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims, FTB Chunks (1.21.1, 26.1.2), protection mods
+Aircraft (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims (up to 26.3), FTB Chunks (1.21.1, 26.1.2), protection mods
 that use the Common Protection API (Fabric) and LuckPerms are optional; their support loads only when they are
 installed.
 
 ## FAQ
 
-**NeoForge or Fabric?** Both, from 26.1.2. Minecraft 1.21.1 is NeoForge only.
+**NeoForge or Fabric?** Both on 26.1.2 and 26.3. Minecraft 1.21.1 is NeoForge only, 26.4.1 Fabric only.
 
 **Does it include an AI?** No. You bring the AI app, with its own subscription or a local model. The mod is the
 bridge between the app and your server.
@@ -164,7 +166,7 @@ Made by ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/v1.0.
 
 # Almighty: ИИ-ведущий
 
-Всемогущий ИИ для вашего сервера Minecraft. Minecraft 1.21.1, 26.1.2 и 26.3, на NeoForge и Fabric.
+Всемогущий ИИ для вашего сервера Minecraft. Minecraft 1.21.1, 26.1.2, 26.3 и 26.4.1, на NeoForge и Fabric.
 
 Almighty подключает к серверу ИИ-агента, например Claude Code или Codex. Агент становится ведущим: видит мир,
 говорит с игроками, строит, устраивает события и играет рядом с вами своими ботами. Что из этого ему можно, для кого
@@ -272,14 +274,16 @@ Almighty — это управление вашим сервером со сто
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ или Fabric Loader 0.20.1+ с Fabric API 0.167.0+ · Java 25**
 
+**Minecraft 26.4.1 · Fabric Loader 0.20.1+ с Fabric API 0.170.0+ · Java 25**
+
 Almighty работает на сервере; игроки заходят обычным клиентом. Тот же jar в клиенте необязателен и добавляет голос для ведущего. Другие моды не нужны (на Fabric — только Fabric API). Immersive Aircraft
-(1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims, FTB Chunks (1.21.1, 26.1.2), моды защиты, которые
+(1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims (до 26.3), FTB Chunks (1.21.1, 26.1.2), моды защиты, которые
 используют Common Protection API (Fabric), и LuckPerms необязательны; их поддержка загружается, только если они
 установлены.
 
 ## Вопросы
 
-**NeoForge или Fabric?** Оба, начиная с 26.1.2. Minecraft 1.21.1 — только NeoForge.
+**NeoForge или Fabric?** Оба на 26.1.2 и 26.3. Minecraft 1.21.1 — только NeoForge, 26.4.1 — только Fabric.
 
 **Внутри есть ИИ?** Нет. ИИ-приложение приносите вы, со своей подпиской или локальной моделью. Мод — мост между
 приложением и вашим сервером.

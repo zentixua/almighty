@@ -29,6 +29,7 @@ import ua.zentix.almighty.gametest.GmInboxGameTests;
 import ua.zentix.almighty.gametest.GmJournalGameTests;
 import ua.zentix.almighty.gametest.GmDocumentsGameTests;
 import ua.zentix.almighty.gametest.GmLadderGameTests;
+import ua.zentix.almighty.gametest.GmOwnerCommandGameTests;
 import ua.zentix.almighty.gametest.GmLimitsGameTests;
 import ua.zentix.almighty.gametest.GmEffectsGameTests;
 import ua.zentix.almighty.gametest.GmDecideGameTests;
@@ -81,7 +82,7 @@ public final class GmTestRegistry {
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
-            GmReferenceGameTests.class);
+            GmReferenceGameTests.class, GmOwnerCommandGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.
     public record Entry(Identifier id, Method method, GameTest test, String namespace) {

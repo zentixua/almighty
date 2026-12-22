@@ -48,7 +48,11 @@ public final class AlmightyFabricClient implements ClientModInitializer {
         KeyMappingHelper.registerKeyMapping(AlmightyClient.TALK);
         HudElementRegistry.attachElementAfter(VanillaHudElements.OVERLAY_MESSAGE,
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "status_line"),
+                //? if >=26.4 {
+                /*graphics -> {
+                *///?} else {
                 (graphics, delta) -> {
+                //?}
                     if (!ClientMc.hudHidden()) StatusLine.render(graphics, Minecraft.getInstance().font);
                 });
         ClientTickEvents.END_CLIENT_TICK.register(client -> AlmightyClient.tick());

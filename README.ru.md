@@ -5,7 +5,7 @@
 <h1 align="center">Almighty</h1>
 
 <p align="center"><b>Всемогущий ИИ для вашего сервера Minecraft.</b><br>
-Minecraft 1.21.1 (NeoForge), 26.1.2 и 26.3 (NeoForge и Fabric). Только сервер.</p>
+Minecraft 1.21.1 (NeoForge), 26.1.2 и 26.3 (NeoForge и Fabric), 26.4.1 (Fabric). Только сервер.</p>
 
 <p align="center">
 <a href="https://github.com/zentixua/almighty/releases"><img alt="Последний выпуск"
@@ -75,6 +75,7 @@ Almighty даёт вашему серверу Minecraft ИИ-ведущего, �
 | 26.1.2 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 или новее | 25 | `almighty-<версия>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 или новее | 25 | `almighty-<версия>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 или новее | 25 | `almighty-<версия>+26.3-fabric.jar` |
+| 26.4.1 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.170.0 или новее | 25 | `almighty-<версия>+26.4.1-fabric.jar` |
 <!-- /generated -->
 
 Игроки заходят с обычным клиентом; тот же jar в клиенте добавляет [голос](docs/ru/players/voice.md). Разумам ведущего

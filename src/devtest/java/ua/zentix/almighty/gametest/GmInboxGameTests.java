@@ -98,6 +98,7 @@ public final class GmInboxGameTests {
             ua.zentix.almighty.bridge.Agents agents = ua.zentix.almighty.bridge.Agents.of(
                     java.util.Map.of("gm", "g".repeat(32), "claude-code", "c".repeat(32)));
             ua.zentix.almighty.feed.Inbox inbox = new ua.zentix.almighty.feed.Inbox(h.getLevel().getServer(), gm.streams(), gm.tickets(), () -> agents);
+            Gt.answered(verified);
             check(!inbox.handsOver("gm", "claude-code", verified), "nobody runs: players still go to gm");
             agents.get("claude-code").seen("127.0.0.1");
             check(inbox.handsOver("gm", "claude-code", verified), "a verified member's kept message follows the owner's app");

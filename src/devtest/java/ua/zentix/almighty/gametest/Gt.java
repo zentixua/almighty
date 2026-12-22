@@ -120,6 +120,15 @@ final class Gt {
     *///?} else
     static final String GUARD_EVENT = JOIN_EVENT;
 
+    /**
+     * Wait until the rights of a player who was never online can be read: where a permission API is installed (Ledger
+     * brings one on Fabric), their first call is refused until it has answered in the background (#693).
+     */
+    static void answered(java.util.UUID player) throws InterruptedException {
+        for (int i = 0; i < 500 && !ua.zentix.almighty.policy.Nodes.known(player); i++) Thread.sleep(10);
+        if (!ua.zentix.almighty.policy.Nodes.known(player)) throw new IllegalStateException("the permission API never answered for " + player);
+    }
+
     /** A living thing took damage, with its {@code source}. */
     //? if fabric {
     /*static final String DAMAGE_EVENT = "ServerLivingEntityEvents.AFTER_DAMAGE";

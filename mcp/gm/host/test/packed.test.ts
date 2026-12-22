@@ -1,7 +1,8 @@
 // The host as an owner gets it: the packed npm package (pack.mjs) installed into an empty folder outside the checkout,
 // then run against the fake bridge. `npm run pack && npm run test:packed`; not part of `npm test` (it downloads the
 // Agent SDK). ALMIGHTY_PACKED names another folder with the .tgz. No model: `--check`, minds on the stub, and a first
-// run in a real terminal (node-pty) that is given no line to answer.
+// run in a real terminal (node-pty) that is given no line to answer. The script ends with --test-force-exit: on Windows
+// node-pty holds its handles after the program in it has ended.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -113,10 +114,16 @@ function inTerminal(cwd: string, home: string, ...args: string[]) {
   const t = spawnTerminal(process.execPath, [path.join(installed, 'dist', 'src', 'main.js'), ...args], { cwd, env: mine, cols: 250, rows: 60 });
   let raw = '';
   t.onData(d => { raw += d; });
-  const over = new Promise<number>(r => t.onExit(e => r(e.exitCode)));
+  let code: number | undefined;
+  t.onExit(e => { code = e.exitCode; });
   const text = () => stripVTControlCharacters(raw);
-  const sees = (what: string) => waitFor(() => text().includes(what), what, 60_000).catch(e => { t.kill(); throw new Error(`${e.message}; the terminal: ${text()}`); });
-  return { type: (s: string) => t.write(s), text, sees, over };
+  const until = (done: () => boolean, what: string) => waitFor(done, what, 30_000)
+    .catch(e => { t.kill(); throw new Error(`${e.message}; the terminal: ${text()}`); });
+  return {
+    type: (keys: string) => t.write(keys), text,
+    sees: (what: string) => until(() => text().includes(what), what),
+    over: async () => { await until(() => code !== undefined, 'its end'); return code; },
+  };
 }
 
 test('one command in the server\'s folder: two questions, then connected; again: no question; elsewhere: it stops', async t => {
@@ -134,7 +141,7 @@ test('one command in the server\'s folder: two questions, then connected; again:
   first.type('\r');
   await first.sees('connected to the server');
   first.type('\x03');
-  await first.over;
+  await first.over();
   t.diagnostic(first.text());
   assert.doesNotMatch(first.text(), /made-up|host-token/, 'nothing secret on the screen');
   const saved = path.join(home, '.almighty-gm-host');
@@ -145,13 +152,13 @@ test('one command in the server\'s folder: two questions, then connected; again:
   assert.doesNotMatch(second.text(), /Claude API key|Most dollars/);
   assert.match(second.text(), /ANTHROPIC_API_KEY/, 'with the saved key');
   second.type('\x03');
-  await second.over;
+  await second.over();
 
   const other = path.join(tmp, 'other');
   fs.cpSync(server, other, { recursive: true });
   const before = connects();
   const third = inTerminal(other, home);
-  assert.equal(await third.over, 1);
+  assert.equal(await third.over(), 1);
   const said = third.text().replace(/\s+/g, '');
   for (const s of [server, other, 'Nothing was started', '--config']) assert.ok(said.includes(s.replace(/\s+/g, '')), `${s}: ${third.text()}`);
   assert.equal(connects(), before, 'and nothing was started');

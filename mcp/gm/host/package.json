@@ -23,7 +23,7 @@
     "start": "node dist/src/main.js",
     "test": "tsc -p tsconfig.json && node --test dist/test/config.test.js dist/test/setup.test.js dist/test/host.test.js dist/test/stub.test.js dist/test/leftovers.test.js dist/test/no-model.test.js dist/test/box.test.js dist/test/subscopes.test.js",
     "pack": "node pack.mjs",
-    "test:packed": "node --test dist/test/packed.test.js"
+    "test:packed": "node --test --test-force-exit dist/test/packed.test.js"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.352",

@@ -242,6 +242,7 @@ public final class GmPacksGameTests {
         h.onEachTick(() -> {
             if (h.getTick() == 1990 && !asked.isDone()) restore.run();
         });
+        Policy noOwner = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"");
         int[] step = {0};
         h.succeedWhen(() -> {
             if (step[0] == 0) {
@@ -258,7 +259,7 @@ public final class GmPacksGameTests {
             if (step[0] == 1) {
                 check(packs.active("e66-script") != null, "it writes one after its line's ticket ended");
                 // They are an owner no more: from here it may do what they may now, and no more.
-                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
+                gm.policies().set(noOwner);
                 step[0] = 2;
             }
             check(asked.isDone(), "the script ends");
@@ -296,6 +297,7 @@ public final class GmPacksGameTests {
         var run = gm.dispatch().invoke(GM, "script", params("{\"name\":\"e66-approved\",\"for\":\"" + at + "\"}"));
         Runnable restore = () -> {
             gm.files().approve("e66-approved", false);
+            gm.roles().set(id, "pk-approved", null, null, Role.OWNER, "test");
             try {
                 java.nio.file.Files.deleteIfExists(file);
                 if (packs.active("e66-approved") != null) packs.remove("e66-approved");

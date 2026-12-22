@@ -64,6 +64,11 @@ public final class PathingBehavior {
     private static final int COLUMNS = 24;
     /** Lost paths, or paths walked to their end, in a row without coming nearer. */
     private static final int LOST = 6, NO_NEARER = 8;
+    /**
+     * Ticks without a further step along the path: the way is not as the search took it. The executor's own time limit
+     * starts anew whenever the body slips back a step, so a body pressed against something could stay there for ever.
+     */
+    private static final int STALLED = 100;
     /** How much the engine's estimate of the way left (in ticks of walking) must fall to count as nearer: about 4 blocks. */
     private static final double NEARER = 20;
     /** Ticks under water without rising: there is a roof. */
@@ -77,7 +82,7 @@ public final class PathingBehavior {
     private AStarPathFinder search;
     private Future<PathCalculationResult> result;
     private PathExecutor current;
-    private int lost, noNearer, sunkTicks, searches;
+    private int lost, noNearer, sunkTicks, searches, furthest, stalled;
     private double nearest = Double.MAX_VALUE, highest = Double.NEGATIVE_INFINITY;
 
     public PathingBehavior(Baritone baritone) {
@@ -162,18 +167,24 @@ public final class PathingBehavior {
     private String walk() {
         context = new CalculationContext(baritone, false);
         current.onTick();
-        if (!current.failed() && !current.finished()) return null;
+        if (current.getPosition() > furthest) {
+            furthest = current.getPosition();
+            stalled = 0;
+        } else stalled++;
+        boolean stuck = stalled > STALLED;
+        if (!current.failed() && !current.finished() && !stuck) return null;
         // Losing a path is normal; losing it again and again without coming nearer is being stuck.
         double left = goal.heuristic(ctx.playerFeet());
         if (left < nearest - NEARER) {
             nearest = left;
             lost = noNearer = 0;
         }
-        boolean failed = current.failed();
+        boolean failed = current.failed() || stuck;
         current = null;
         baritone.getInputOverrideHandler().clearAllKeys();
         if (goal.isInGoal(ctx.playerFeet())) return null;
-        if (failed && ++lost >= LOST) return "lost the path " + LOST + " times";
+        // Standing still that long counts for two.
+        if (failed && (lost += stuck ? 2 : 1) >= LOST) return "stuck: it keeps losing the path here";
         if (!failed && ++noNearer >= NO_NEARER) return "no way found";
         return null;
     }
@@ -224,6 +235,7 @@ public final class PathingBehavior {
         Helper.LOG.debug("Search {}: {}", done.getType(), path);
         if (path == null || path.length() < 2) return "no way found";
         current = new PathExecutor(this, path);
+        furthest = stalled = 0;
         return null;
     }
 }

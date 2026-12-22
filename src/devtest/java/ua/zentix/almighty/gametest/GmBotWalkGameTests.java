@@ -19,6 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.NetherPortalBlock;
 import net.minecraft.world.level.block.ScaffoldingBlock;
@@ -89,12 +90,27 @@ public final class GmBotWalkGameTests {
     }
 
     private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        h.getLevel().getServer().setDifficulty(Difficulty.PEACEFUL, true); // Slimes of the flat world hunt bots.
+        peaceful(h);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
         check(bot != null && bot.online(), "bot is missing from the list");
         return bot;
+    }
+
+    private static Difficulty before;
+
+    /** Slimes of the flat world hunt bots; {@link #leave} puts the difficulty back for the tests that need mobs. */
+    private static void peaceful(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        if (before == null) before = server.getWorldData().getDifficulty();
+        server.setDifficulty(Difficulty.PEACEFUL, true);
+    }
+
+    private static void leave(GameTestHelper h, String name) {
+        now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
+        if (before != null) h.getLevel().getServer().setDifficulty(before, true);
+        before = null;
     }
 
     private static String pos(Vec3 v) {
@@ -147,7 +163,7 @@ public final class GmBotWalkGameTests {
             try {
                 then.accept(r);
             } finally {
-                now(call(h, "bot.remove", params("{\"name\":\"%s\"}", bot.name())));
+                leave(h, bot.name());
             }
             check(low[0] >= 20, "nothing hurts it: " + low[0]);
             ChunkLoads.none();
@@ -180,9 +196,11 @@ public final class GmBotWalkGameTests {
             box(h, Blocks.AIR, 21 + i, 2 + i, 18, 21 + i, 5 + i, 18);
             h.setBlock(new BlockPos(21 + i, 2 + i, 18), Blocks.COBBLESTONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST));
         }
-        box(h, Blocks.AIR, 25, 6, 18, 40, 7, 18);
+        box(h, Blocks.AIR, 25, 6, 18, 39, 7, 18);
         box(h, Blocks.WATER, 29, 4, 18, 31, 5, 18);
         for (int y = 2; y <= 9; y++) h.setBlock(new BlockPos(41, y, 18), Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST));
+        // The tunnel's mouth; the two rungs before it lose their wall and drop.
+        box(h, Blocks.AIR, 40, 6, 18, 40, 7, 18);
         walk(h, "cave", spawn(h, "GmWalkCave", 10.5, 2, 10.5, "survival"), to(h, 38, 6, 18, "") + "," + to(h, 50, 2, 18, ""), GmBotWalkGameTests::arrived);
     }
 
@@ -206,6 +224,17 @@ public final class GmBotWalkGameTests {
                 check(!o.get("reached").getAsBoolean() && o.get("reason").getAsString().equals("no way found"), "goal " + i + ": " + r);
             }
         });
+    }
+
+    /** Something the engine takes for free but the body does not pass (rungs with no wall behind them): said, not tried for ever. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_stuck", timeoutTicks = 4000, skyAccess = true)
+    public static void stuckSaysSo(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 8, 24, 6, 12);
+        box(h, Blocks.AIR, 21, 2, 9, 23, 4, 11);
+        box(h, Blocks.AIR, 20, 2, 10, 20, 3, 10);
+        for (int y = 2; y <= 3; y++) h.getLevel().setBlock(h.absolutePos(new BlockPos(20, y, 10)),
+                Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        walk(h, "stuck", spawn(h, "GmWalkStuck", 10.5, 2, 10.5, "survival"), to(h, 22, 2, 10, ""), r -> ended(r, "stuck"));
     }
 
     /** From the bottom of water 16 deep the bot rises first, before its air is short. */
@@ -233,7 +262,7 @@ public final class GmBotWalkGameTests {
     /** A paused scope lifts the keys; the walk goes on once it is resumed. */
     @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
     public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
-        h.getLevel().getServer().setDifficulty(Difficulty.PEACEFUL, true);
+        peaceful(h);
         Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
         invoke(h, who, "scope.open", "{\"name\":\"walk\"}");
         invoke(h, who, "bot.spawn", params("{\"name\":\"GmWalkPause\",\"pos\":%s,\"gamemode\":\"survival\"}", pos(h.absoluteVec(new Vec3(5.5, 2, 10.5)))).toString());
@@ -269,7 +298,7 @@ public final class GmBotWalkGameTests {
     @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
         house(h, Blocks.OAK_DOOR, 42, 6);
-        h.getLevel().getServer().setDifficulty(Difficulty.PEACEFUL, true);
+        peaceful(h);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
         Claims.Source claim = new Claims.Source() {
@@ -308,19 +337,23 @@ public final class GmBotWalkGameTests {
         }).thenWaitUntil(() -> results(again.get(0), bot)).thenExecute(() -> {
             gm(h).policies().set(before);
             JsonArray r = results(again.get(0), bot);
-            now(call(h, "bot.remove", params("{\"name\":\"GmWalkDoor\"}")));
+            leave(h, "GmWalkDoor");
             arrived(r);
         });
         seq.thenSucceed();
     }
 
-    /** What the engine walks through is no higher than a step, whatever its class says; ladders and scaffolding are climbed. */
+    /**
+     * What the engine walks through is no higher than a step, whatever its class says; ladders and scaffolding are
+     * climbed, doors and gates that a hand opens are opened.
+     */
     @GameTest(template = "floor", batch = "gm_bot_walk_shapes", timeoutTicks = 100)
     public static void nothingSolidCountsAsFree(GameTestHelper h) {
         Map<String, Double> bad = new TreeMap<>();
         for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
             if (MovementHelper.canWalkThroughBlockState(state) != Ternary.YES) continue;
             if (state.getBlock() instanceof LadderBlock || state.getBlock() instanceof ScaffoldingBlock) continue;
+            if (state.getBlock() instanceof FenceGateBlock || state.getBlock() instanceof DoorBlock d && d.type().canOpenByHand()) continue;
             double top = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
             if (top > 0.6) bad.put(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), top);
         }
@@ -377,7 +410,7 @@ public final class GmBotWalkGameTests {
     public static void throughTheNether(GameTestHelper h) {
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
-        h.getLevel().getServer().setDifficulty(Difficulty.PEACEFUL, true);
+        peaceful(h);
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
             n.getChunk(cx, cz);
             n.setChunkForced(cx, cz, true);
@@ -423,10 +456,10 @@ public final class GmBotWalkGameTests {
             arrived(results(f.get(0), bot));
             check(bot.player().level() == h.getLevel(), "still here");
             f.add(act(h, "GmWalkPortal", to(h, 60, 2, 10, "")));
-        }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"command\":\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"}"))))
+        }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
                 .thenWaitUntil(() -> results(f.get(1), bot)).thenExecute(() -> {
                     JsonArray r = results(f.get(1), bot);
-                    now(call(h, "bot.remove", params("{\"name\":\"GmWalkPortal\"}")));
+                    leave(h, "GmWalkPortal");
                     ended(r, "another dimension");
                 });
         seq.thenSucceed();
@@ -477,7 +510,7 @@ public final class GmBotWalkGameTests {
                 }
             });
             engine.getPathingBehavior().tick();
-            now(call(h, "bot.remove", params("{\"name\":\"GmWalkCtl\"}")));
+            leave(h, "GmWalkCtl");
             check(ChunkLoads.inEngine() > 0, "the detector sees a load made on purpose");
         });
         for (int count : new int[] {1, 4, 8}) {
@@ -485,6 +518,8 @@ public final class GmBotWalkGameTests {
             List<Bot> bots = new ArrayList<>();
             int[] missing = {0};
             seq = seq.thenExecute(() -> {
+                // The wall of barriers GameTest puts round the platform.
+                box(h, Blocks.AIR, 64, 0, 0, 66, 14, 64);
                 for (int i = 0; i < count; i++) bots.add(spawn(h, "GmWalkFar" + i, 10.5, 2, 4.5 + 6 * i, "survival"));
             }).thenIdle(60).thenExecute(() -> {
                 ChunkLoads.reset();
@@ -499,7 +534,7 @@ public final class GmBotWalkGameTests {
                 double start = h.absoluteVec(new Vec3(10.5, 2, 0)).x;
                 for (Bot bot : bots) {
                     double way = bot.player().getX() - start;
-                    now(call(h, "bot.remove", params("{\"name\":\"%s\"}", bot.name())));
+                    leave(h, bot.name());
                     check(way > 40, bot.name() + " walked towards the goal: " + way);
                 }
                 for (int i = 0; i < count; i++) ended(results(runs.get(i), bots.get(i)), "did not arrive within 400 ticks");

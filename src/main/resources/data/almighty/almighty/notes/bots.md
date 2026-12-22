@@ -16,7 +16,17 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
-  `{"walk_to": [x, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+- `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over water, down ladders,
+  through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
+  under water. `[x, y, z]`: `y` is where the feet stand; `[x, z]`: any height. Whole numbers mean the middle of that
+  block, decimals that very point. It ends `within` blocks (0.6; 0.1 to 8). `sprint` is off unless you ask.
+  `max_ticks` is 1200, enough for about 150 blocks: give a longer way more, at most 12000.
+- When it does not get there, `reached` is false and `reason` says why: `no way found` (walled in, or only by digging),
+  `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
+  `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
+  ground that is not loaded yet it walks towards the goal and searches again from there.
+- Riding, `walk_to` goes straight and ends in `stuck` at something in the way: choose the points yourself.
 - `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
   `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the
   middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A

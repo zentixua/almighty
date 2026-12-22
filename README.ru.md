@@ -125,3 +125,5 @@ Claude); любой другой агент — [MCP-приложение](docs/
 ## Лицензия
 
 Автор — ZentixUA. [GPL-3.0-only](LICENSE). Внутри: Groovy 4 (Apache-2.0); в jar для Fabric — NightConfig (LGPL-3.0).
+Дорогу боты находят с помощью ядра ходьбы [Baritone](https://github.com/cabaletta/baritone) — авторы leijurv, Brady и
+участники проекта (LGPL-3.0, с изменениями: [NOTICE](NOTICE.md)).

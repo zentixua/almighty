@@ -58,7 +58,9 @@ home-made versions of them.**
   does one job; a file past about 500 lines or a method past one screen is a sign to split.
 - **Dependencies are chosen, not collected:** active maintenance, an MIT-compatible licence, a version pinned in
   `gradle.properties`, every node building with its GameTests passing, the jar size noted in the PR. Prefer what
-  Minecraft or the loader ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J; NightConfig on NeoForge).
+  Minecraft or the loader ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J; NightConfig on NeoForge). One exception is
+  source in our tree: `engine/`, Baritone's walking core (LGPL-3.0), because upstream ships only a client mod. Change it
+  through `scripts/sync_baritone.py` (commit pinned there), never by hand; a file that says "Written for Almighty" is ours.
 - **Conventional layout and tooling:** standard Gradle and Stonecutter structure, resources where the loader expects them,
   loader events instead of mixins where
   an event exists, a mixin only for a gap, its reason in the class comment.
@@ -133,7 +135,7 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `knowledge/`, `policy/Profiles`, `policy/Setup` | base instruction, norms, roles, profiles, setup, notes and catalog | [knowledge](contributing/architecture/knowledge.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](contributing/architecture/levers.md) |
 | `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](contributing/architecture/scripts-and-rules.md) |
-| `bot/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
+| `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
 session per mind), `tools/live/` (the live measurement; [harness](contributing/architecture/harness.md)); versions, CI and

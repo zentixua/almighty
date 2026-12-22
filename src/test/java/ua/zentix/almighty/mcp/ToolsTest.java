@@ -193,7 +193,8 @@ class ToolsTest {
                 java.util.Map.entry("events", List.of("{\"after\":1}")),
                 java.util.Map.entry("view", List.of("{\"kind\":\"map\",\"center\":[0,0]}",
                         "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\"}",
-                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}")),
+                        "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}", "{\"kind\":\"eye\",\"who\":\"Alex\"}",
+                        "{\"kind\":\"history\",\"start\":[0,0,0],\"end\":[1,1,1],\"since\":60}")),
                 java.util.Map.entry("command", List.of("{\"commands\":[\"time set day\"]}", "{\"lines\":[\"say hi\"]}")),
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
@@ -225,6 +226,24 @@ class ToolsTest {
                 .filter(t -> t.get("name").getAsString().equals("say")).findFirst().orElseThrow();
         assertFalse(say.getAsJsonObject("annotations").get("destructiveHint").getAsBoolean(), "say is not destructive");
     }
+
+    /** view history: a box and since, or the next page of the answer before; its fields belong to no other kind. */
+    @Test
+    void viewHistoryRoutes() throws Tools.ToolError {
+        Tools.Call c = route("view", "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":3600,\"by\":\"@tnt\"}");
+        assertEquals("history", c.method());
+        assertEquals("{\"from\":[1,2,3],\"to\":[4,5,6],\"since\":3600,\"by\":\"@tnt\"}", c.params().toString());
+        route("view", "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"page\":\"1-2-3\"}");
+        for (String bad : List.of("{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6]}",
+                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"page\":\"1-2-3\"}",
+                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"page\":\"1-2-3\",\"until\":5}",
+                "{\"kind\":\"history\",\"start\":[1,2],\"end\":[4,5],\"since\":5}",
+                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"image\":true}",
+                "{\"kind\":\"map\",\"center\":[0,0],\"since\":5}")) {
+            assertThrows(Tools.ToolError.class, () -> route("view", bad), bad);
+        }
+    }
+
     /**
      * gm-sessions WP3: requests and leases are gone; events, say and every tool keep only what minds use (for is a
      * person's name), and the host protocol is never a tool.

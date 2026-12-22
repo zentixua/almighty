@@ -61,6 +61,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
+`history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `changes {limit?}`, `undo {change}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),

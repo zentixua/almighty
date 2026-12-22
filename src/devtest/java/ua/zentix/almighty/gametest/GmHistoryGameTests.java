@@ -1,0 +1,238 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.world.Claims;
+import ua.zentix.almighty.world.WorldHistory;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.player;
+
+/**
+ * The world's history (#744) with a source standing in for the logging mod ({@code GmLedgerGameTests} has the real one):
+ * who may read whose rows, one call at a time with a limit, and a logger with another interface. Each test puts the
+ * server's own source back in the tick it replaced it.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmHistoryGameTests {
+    private GmHistoryGameTests() {}
+
+    // The agent a /gm line's ticket is minted for.
+    private static final Caller GM = agent("gm");
+
+    private static Caller agent(String name) {
+        return new Caller(Agents.of(Map.of(name, "h".repeat(32))).get(name), "test");
+    }
+
+    private record Fake(List<WorldHistory.Row> rows, List<WorldHistory.Query> asked) implements WorldHistory.Source {
+        @Override
+        public String name() {
+            return "Fake logger";
+        }
+
+        @Override
+        public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
+            asked.add(q);
+            return CompletableFuture.completedFuture(new WorldHistory.Page(rows, page, 1));
+        }
+    }
+
+    private static CompletableFuture<JsonElement> call(GmServer gm, BlockPos at, String extra) {
+        return call(gm, GM, at, extra);
+    }
+
+    private static CompletableFuture<JsonElement> call(GmServer gm, Caller caller, BlockPos at, String extra) {
+        try {
+            return gm.dispatch().invoke(caller, "history", params(String.format(Locale.ROOT, "{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":3600%s}",
+                    at.getX(), at.getY(), at.getZ(), at.getX(), at.getY(), at.getZ(), extra)));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    private static RpcException refusal(CompletableFuture<JsonElement> f) {
+        check(f.isDone(), "answered at once");
+        try {
+            throw new GameTestAssertException("allowed: " + f.join());
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw new GameTestAssertException("not a refusal: " + e.getCause());
+        }
+    }
+
+    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
+        long after = gm.streams().last();
+        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm who did this");
+        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.toString().contains(p.getUUID().toString())) return o.get("ticket").getAsString();
+        }
+        throw new GameTestAssertException("no /gm event");
+    }
+
+    /**
+     * docs/admin/privacy.md: a player reads their own rows, of any kind; others' rows only in a box inside their own
+     * claim, and there only what happened to blocks and containers; anything else is refused with who can allow it.
+     */
+    @GameTest(template = "floor", batch = "gm_history")
+    public static void aPlayerReadsTheirOwnAndTheirClaim(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        UUID ann = UUID.randomUUID(), thief = UUID.randomUUID();
+        Instant then = Instant.now().minusSeconds(100);
+        List<WorldHistory.Row> rows = List.of(
+                new WorldHistory.Row(then, "item-remove", thief, "Thief", "player", at, "minecraft:diamond", null, 5, false),
+                new WorldHistory.Row(then, "entity-kill", thief, "Thief", "player", at, "minecraft:cow", null, 1, false));
+        Fake fake = new Fake(rows, new ArrayList<>());
+        Policy before = gm.policies().current();
+        ServerPlayer p = player(h, "hist-ann", ann);
+        WorldHistory.Source own = gm.history().swap(fake);
+        try {
+            gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+            String as = ",\"for\":\"" + ticket(h, gm, p) + "\"";
+            RpcException no = refusal(call(gm, at, as));
+            check(no.status() == 403 && no.getMessage().contains("observe.players") && no.getMessage().contains("admin"),
+                    "others' rows: who can allow it: " + no.getMessage());
+            check(refusal(call(gm, at, as + ",\"by\":\"" + thief + "\"")).status() == 403, "another player's rows");
+            check(refusal(call(gm, at, as + ",\"by\":\"@tnt\"")).status() == 403, "a cause's rows name others");
+            check(fake.asked().isEmpty(), "nothing refused reached the logger: " + fake.asked());
+            JsonObject mine = now(call(gm, at, as + ",\"by\":\"hist-ann\"")).getAsJsonObject();
+            check(ann.equals(fake.asked().getLast().player()) && !mine.has("only"), "their own rows, asked by their id, of any kind: " + mine);
+            // Another's claim, then their own.
+            for (boolean theirs : new boolean[]{false, true}) {
+                Claims.testSource(new Claims.Source() {
+                    @Override
+                    public String name() {
+                        return "test claims";
+                    }
+
+                    @Override
+                    public boolean mayBuild(UUID player, ServerLevel level, int cx, int cz) {
+                        return theirs && ann.equals(player);
+                    }
+                });
+                if (!theirs) {
+                    check(refusal(call(gm, at, as)).status() == 403, "someone else's claim");
+                    continue;
+                }
+                JsonObject claim = now(call(gm, at, as)).getAsJsonObject();
+                check(claim.getAsJsonArray("entries").size() == 1 && claim.get("rows").getAsInt() == 1 && claim.has("only"),
+                        "their claim: what happened to blocks and containers: " + claim);
+                JsonObject e = claim.getAsJsonArray("entries").get(0).getAsJsonObject();
+                check(e.get("who").getAsString().equals("Thief") && e.get("count").getAsInt() == 5, "who and how many: " + e);
+            }
+        } finally {
+            gm.history().swap(own);
+            Claims.testSource(null);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /** Without a logging mod the answer says so and what the owner can do; status names the source. */
+    @GameTest(template = "floor", batch = "gm_history")
+    public static void withoutALoggerItSaysWhatToAdd(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        WorldHistory.Source own = gm.history().swap(null);
+        try {
+            RpcException none = refusal(call(gm, at, ""));
+            check(none.status() == 503 && none.getMessage().contains("No block logging mod"), "no logger: " + none.getMessage());
+            JsonObject status = now(GmGameTests.call(h, "status", params("{\"detail\":[\"connection\"]}"))).getAsJsonObject();
+            check(status.getAsJsonObject("connection").get("history").getAsString().equals("none"), "status: " + status.get("connection"));
+        } finally {
+            gm.history().swap(own);
+        }
+        h.succeed();
+    }
+
+    /** A logger whose interface has changed fails inside its own future: the call fails, the source goes off, the server runs on. */
+    @GameTest(template = "floor", batch = "gm_history")
+    public static void aLoggerWithAnotherInterfaceIsTurnedOff(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        WorldHistory.Source own = gm.history().swap(new WorldHistory.Source() {
+            @Override
+            public String name() {
+                return "Changed logger";
+            }
+
+            @Override
+            public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
+                return CompletableFuture.completedFuture(0).thenApply(x -> {
+                    throw new NoSuchMethodError("getRolledBack");
+                });
+            }
+        });
+        try {
+            RpcException e = refusal(call(gm, at, ""));
+            check(e.status() == 503 && e.getMessage().contains("Changed logger"), "the call: " + e.getMessage());
+            check(gm.history().name() == null, "turned off");
+        } finally {
+            gm.history().swap(own);
+        }
+        h.succeed();
+    }
+
+    /** One call at a time per agent, and none waits for the logger longer than its limit (10 s of real time). */
+    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 1_000_000)
+    public static void oneCallAtATimeAndNeverForever(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        // Its own agent: its call goes on while other tests make theirs.
+        Caller patient = agent("gm-history");
+        CompletableFuture<JsonElement> stuck;
+        WorldHistory.Source own = gm.history().swap(new WorldHistory.Source() {
+            @Override
+            public String name() {
+                return "Silent logger";
+            }
+
+            @Override
+            public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
+                return new CompletableFuture<>();
+            }
+        });
+        try {
+            stuck = call(gm, patient, at, "");
+            check(!stuck.isDone(), "waits for the logger");
+            RpcException second = refusal(call(gm, patient, at, ""));
+            check(second.status() == 429 && second.code().equals("limit"), "a second one: " + second.getMessage());
+        } finally {
+            gm.history().swap(own);
+        }
+        h.succeedWhen(() -> {
+            check(stuck.isDone(), "still waiting");
+            RpcException e = refusal(stuck);
+            check(e.status() == 503 && e.getMessage().contains("did not answer in 10 seconds"), "the limit: " + e.getMessage());
+        });
+    }
+}

@@ -44,32 +44,28 @@ public final class WorldHistory {
         CompletableFuture<Page> read(Query query, int page);
     }
 
-    private static volatile Source test;
     private volatile Source source;
 
     public WorldHistory(Source source) {
         this.source = source;
     }
 
-    /** GameTest: a source standing in for a logging mod. */
-    public static void testSource(Source s) {
-        test = s;
-    }
-
-    private Source source() {
-        Source t = test;
-        return t != null ? t : source;
+    /** GameTest: another source from now on (null: none); returns the one it replaces, to be put back. */
+    public synchronized Source swap(Source s) {
+        Source before = source;
+        source = s;
+        return before;
     }
 
     /** The logging mod read here, or null: none is installed (or its interface has changed: {@link #guarded}). */
     public String name() {
-        Source s = source();
+        Source s = source;
         return s == null ? null : s.name();
     }
 
     /** One page of what the logging mod recorded; fails when there is none. */
     public CompletableFuture<Page> read(Query query, int page) {
-        Source s = source();
+        Source s = source;
         return s == null ? CompletableFuture.failedFuture(new IllegalStateException("no logging mod"))
                 : guarded(s, () -> s.read(query, page));
     }

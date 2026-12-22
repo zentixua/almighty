@@ -19,6 +19,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.gametest.GmAuditGameTests;
 import ua.zentix.almighty.gametest.GmPacksGameTests;
 import ua.zentix.almighty.gametest.GmBotGameTests;
+import ua.zentix.almighty.gametest.GmBotHandsGameTests;
 import ua.zentix.almighty.gametest.GmConfirmGameTests;
 import ua.zentix.almighty.gametest.GmConsistencyGameTests;
 import ua.zentix.almighty.gametest.GmGameTests;

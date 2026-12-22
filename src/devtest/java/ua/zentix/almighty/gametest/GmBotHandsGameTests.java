@@ -384,7 +384,7 @@ public final class GmBotHandsGameTests {
                 else stray++;
                 h.setBlock(b, Blocks.AIR);
             }
-            for (JsonElement e : results(f.getLast())) if (e.getAsJsonObject().has("ignored")) said++;
+            for (JsonElement e : results(f.getLast())) if (e.getAsJsonObject().has("ignored") || e.getAsJsonObject().has("missed")) said++;
             LogUtils.getLogger().info("Almighty #689 one tick, {}: placed {}/{}, stray {}, explained {}", order, placed, cells.size(), stray, said);
             return new int[]{placed, stray, said};
         };

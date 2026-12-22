@@ -95,10 +95,10 @@ class ResultBudgetTest {
         String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"start\": [0, 0, 0], \"end\": [1, 1, 1]}"},
                 {"view", "{\"kind\": \"history\", \"start\": [0, 0, 0], \"end\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
-                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"},
+                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
-        assertEquals(java.util.Set.of("events", "blocks", "entities", "file", "history", "jobs", "rules", "status"), ResultBudget.REST.keySet(),
+        assertEquals(java.util.Set.of("events", "blocks", "entities", "file", "history", "jobs", "pack", "rules", "status"), ResultBudget.REST.keySet(),
                 "a new hint gets its call here");
     }
 

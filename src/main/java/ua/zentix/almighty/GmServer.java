@@ -375,6 +375,7 @@ public final class GmServer {
                     Gate.Rights r = gate.rights(caller, params);
                     return r.ticket() == null ? null : r.ticket().player();
                 }
+                if (caller.asked() != null) return caller.asked().player();
                 String ticket = ua.zentix.almighty.platform.JsonFields.string(params, "for");
                 return ticket != null ? tickets.check(ticket, caller.name()).player() : null;
             } catch (RpcException e) {

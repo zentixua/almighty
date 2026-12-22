@@ -54,7 +54,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   refreshed after `/reload`; a datapack overrides a mod note at the same path, an empty file removes it), served by
   `Knowledge.manual` as the read-only files `notes/<namespace>/<name>.md` (the base with the default agent's role
   first). What agents learn goes into world files (`notes/`, `skills/`, `world/`); the owner's server notes and the
-  world notes with provenance are gone. The mod's own notes (`data/almighty/almighty/notes/`): `building`, `bots`, `scripts_and_rules`, `learning_mods`, `setup`, `compose_a_mode` (the six questions with two worked modes) and `routing` (claims, the default route, `/gm who`, `/gm leave`), exported as the plugin's skills by `scripts/export_skills.py`. Optional Agent Skills frontmatter (`name`, `description`); without it the
+  world notes with provenance are gone. The mod's own notes (`data/almighty/almighty/notes/`): `building`, `bots`, `scripts_and_rules`, `learning_mods`, `setup`, `compose_a_mode` (the six questions with two worked modes), `making_items` (a pack, a marked item and a rule as one item; its example is run as printed on real clients when it changes) and `routing` (claims, the default route, `/gm who`, `/gm leave`), exported as the plugin's skills by `scripts/export_skills.py`. Optional Agent Skills frontmatter (`name`, `description`); without it the
   first line is the description. Progressive disclosure: `file list` carries paths and first lines only,
   `file read` one note. `Catalog` (`catalog/<kind>` in the tree, `Knowledge.catalog`): the live
   catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries

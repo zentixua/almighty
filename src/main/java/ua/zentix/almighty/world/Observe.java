@@ -46,6 +46,8 @@ public final class Observe {
         // The streams' newest seq (C3): one numbering across restarts, a reader's cursor stays valid.
         out.addProperty("seq", gm.streams().last());
         out.addProperty("version", server.getServerVersion());
+        // Beside the version: a rule's event has another name on each (#745).
+        out.addProperty("loader", ua.zentix.almighty.platform.Platform.get().loader());
         out.addProperty("tick", server.getTickCount());
         double mspt = server.getAverageTickTimeNanos() / 1e6;
         long max = 0;

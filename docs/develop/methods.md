@@ -43,7 +43,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `undo` | `job` \| `change` (a change id, or `"latest"` with `for`), `wait?` | The revert (its job, or what was reverted) | `build {undo}`, `build {undo_change}` | `build` |
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
 | `script` | `code` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
-| `pack` | `action`: `add` (`name`, `files` \| `zip_base64`, `players?`, `required?`, `prompt?`), `remove` (`name`), `list` | The packs | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |
+| `pack` | `action`: `add` (`name`, `files`: path to text or `{base64}` \| `zip_base64`, `keep?`: add to the pack of that name, a null file taken out, `players?`, `required?`, `prompt?`), `remove` (`name`), `read` (`name`), `list` | The packs; `add` with `problems` when clients could not show something; `read` with the text files, others by size | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |
 
 `override` is for the owner's own work only: write in a box another request holds. Scripts:
 [Scripts and rules](scripts.md).

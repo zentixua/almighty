@@ -42,7 +42,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 
 | Name | What it does |
 |---|---|
-| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data |
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
 | `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |

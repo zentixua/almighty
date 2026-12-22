@@ -1,0 +1,212 @@
+diff --git a/build.fabric.gradle b/build.fabric.gradle
+index 2e269def..364e795f 100644
+--- a/build.fabric.gradle
++++ b/build.fabric.gradle
+@@ -115,6 +115,11 @@ dependencies {
+         compileOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
+         devtestRuntimeOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
+     }
++    if (project.findProperty('compat_ledger')) {
++        compileOnly "maven.modrinth:ledger:${compat_ledger}"
++        // Ledger's entry object is a Kotlin CoroutineScope: javac needs both on the path, the jar neither.
++        compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2'
++    }
+     if (project.findProperty('compat_opac')) compileOnly "maven.modrinth:open-parties-and-claims:${compat_opac}"
+     if (project.findProperty('compat_cpa')) {
+         compileOnly "eu.pb4:common-protection-api:${compat_cpa}"
+diff --git a/build.neoforge.gradle b/build.neoforge.gradle
+index a669a510..00b2531b 100644
+--- a/build.neoforge.gradle
++++ b/build.neoforge.gradle
+@@ -34,6 +34,10 @@ repositories {
+         forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+         filter { includeGroup 'maven.modrinth' }
+     }
++    exclusiveContent {
++        forRepository { maven { url = 'https://cursemaven.com' } }
++        filter { includeGroup 'curse.maven' }
++    }
+     // FTB Chunks and its libraries: claims (compat/ftbchunks), compile only.
+     exclusiveContent {
+         forRepository { maven { url = 'https://maven.ftb.dev/releases' } }
+@@ -119,6 +123,11 @@ dependencies {
+     }
+     // Claim mods, queried read-only (plan 4.7): Open Parties and Claims (Modrinth version id) and FTB Chunks
+     // (chunks:library:teams versions on maven.ftb.dev).
++    if (project.findProperty('compat_ledger')) {
++        compileOnly "curse.maven:neo-ledger-1848178:${compat_ledger}"
++        // Ledger's entry object is a Kotlin CoroutineScope: javac needs both on the path, the jar neither.
++        compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2'
++    }
+     if (project.findProperty('compat_opac')) compileOnly "maven.modrinth:open-parties-and-claims:${compat_opac}"
+     if (project.findProperty('compat_ftbchunks')) {
+         def (chunks, library, teams) = compat_ftbchunks.split(':')
+diff --git a/src/main/java/ua/zentix/almighty/Api.java b/src/main/java/ua/zentix/almighty/Api.java
+index d2268b42..efac420c 100644
+--- a/src/main/java/ua/zentix/almighty/Api.java
++++ b/src/main/java/ua/zentix/almighty/Api.java
+@@ -184,6 +184,7 @@ public final class Api {
+                     : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent)));
+         });
+         m.put("undo", a -> {
++            if (a.has("history")) return spikeHistory(gm, a.raw().getAsJsonObject("history"));
+             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
+             if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
+                     && latest.getAsString().equals("latest")) {
+@@ -712,4 +713,75 @@ public final class Api {
+         }
+     }
+ 
++
++    /** SPIKE for #744, not for merge: a rollback of the logger's rows as this call's own change. Blocks the bridge thread as undo {job} does. */
++    private static CompletableFuture<JsonElement> spikeHistory(GmServer gm, JsonObject h) throws RpcException {
++        var source = ua.zentix.almighty.compat.Compat.history();
++        if (source == null) throw RpcException.unavailable("No logging mod is installed");
++        java.util.function.Function<String, net.minecraft.core.BlockPos> at = k -> {
++            var c = h.getAsJsonArray(k);
++            return new net.minecraft.core.BlockPos(c.get(0).getAsInt(), c.get(1).getAsInt(), c.get(2).getAsInt());
++        };
++        var q = new ua.zentix.almighty.world.WorldHistory.Query("minecraft:overworld", at.apply("from"), at.apply("to"),
++                java.time.Instant.now().minusSeconds(h.get("since").getAsLong()), null,
++                h.has("player") ? java.util.UUID.fromString(h.get("player").getAsString()) : null, null);
++        JsonObject out = new JsonObject();
++        try {
++            long t0 = System.nanoTime();
++            var first = source.read(q, 1).get(10, java.util.concurrent.TimeUnit.SECONDS);
++            out.addProperty("read_page_ms", (System.nanoTime() - t0) / 1_000_000);
++            out.addProperty("pages", first.pages());
++            out.addProperty("rows", source.count(q).get(10, java.util.concurrent.TimeUnit.SECONDS));
++            if (h.has("give_back")) {
++                source.giveBack(q).get(10, java.util.concurrent.TimeUnit.SECONDS);
++                out.addProperty("rows_after_give_back", source.count(q).get(10, java.util.concurrent.TimeUnit.SECONDS));
++                return CompletableFuture.completedFuture(out);
++            }
++            var taken = source.take(q).get(10, java.util.concurrent.TimeUnit.SECONDS);
++            out.addProperty("rows_after_take", source.count(q).get(10, java.util.concurrent.TimeUnit.SECONDS));
++            int n = taken.blocks().size();
++            long[] pos = new long[n];
++            var before = new net.minecraft.world.level.block.state.BlockState[n];
++            var after = new net.minecraft.world.level.block.state.BlockState[n];
++            var tags = new net.minecraft.nbt.CompoundTag[n];
++            for (int i = 0; i < n; i++) {
++                var r = taken.blocks().get(i);
++                pos[i] = r.pos().asLong();
++                before[i] = r.before();
++                after[i] = r.after();
++                tags[i] = r.data();
++            }
++            out.addProperty("unsupported", taken.unsupported());
++            if (n > 0) {
++                Job job = gm.<Job>onMain(() -> gm.jobs().submit(BuildJob.revert(gm.server().overworld(), gm.areas(), 0L, pos, before, after, tags, n, null, 2400)))
++                        .get(10, java.util.concurrent.TimeUnit.SECONDS);
++                JsonObject d;
++                do {
++                    Thread.sleep(50);
++                    d = gm.onMain(job::describe).get(10, java.util.concurrent.TimeUnit.SECONDS);
++                } while (!java.util.Set.of("done", "failed", "canceled").contains(d.get("state").getAsString()));
++                out.add("job", d);
++            }
++            int[] items = gm.<int[]>onMain(() -> {
++                int ok = 0;
++                for (var step : taken.items()) {
++                    var be = gm.server().overworld().getBlockEntity(step.pos());
++                    if (be == null) continue;
++                    ua.zentix.almighty.audit.Journal.beforeEdit(be);
++                    if (step.apply(gm.server())) ok++;
++                    if (be instanceof net.minecraft.world.Container box) ua.zentix.almighty.audit.Journal.current()
++                            .left("minecraft:overworld", step.pos(), ua.zentix.almighty.audit.Fingerprints.contents(box));
++                }
++                return new int[] {ok, taken.items().size()};
++            }).get(10, java.util.concurrent.TimeUnit.SECONDS);
++            out.addProperty("items_applied", items[0]);
++            out.addProperty("items_of", items[1]);
++            out.addProperty("change", ua.zentix.almighty.audit.Journal.current().id);
++            return CompletableFuture.completedFuture(out);
++        } catch (java.util.concurrent.ExecutionException e) {
++            return CompletableFuture.failedFuture(e.getCause());
++        } catch (java.util.concurrent.TimeoutException | InterruptedException e) {
++            return CompletableFuture.failedFuture(RpcException.unavailable(e.toString()));
++        }
++    }
+ }
+diff --git a/src/main/java/ua/zentix/almighty/compat/Compat.java b/src/main/java/ua/zentix/almighty/compat/Compat.java
+index 1f8a8857..dfc77a28 100644
+--- a/src/main/java/ua/zentix/almighty/compat/Compat.java
++++ b/src/main/java/ua/zentix/almighty/compat/Compat.java
+@@ -38,6 +38,13 @@ public final class Compat {
+         return new ua.zentix.almighty.world.Claims(s);
+     }
+ 
++    /** The installed logging mod's history; null: none. */
++    public static ua.zentix.almighty.world.WorldHistory.Source history() {
++        //? if ledger
++        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.ledger.LedgerHistory.MOD_ID)) return new ua.zentix.almighty.compat.ledger.LedgerHistory();
++        return null;
++    }
++
+     /** Regions the installed mods declare unsafe to load or build in (E2.9): Sable's ship plots. */
+     public static List<ua.zentix.almighty.world.UnsafeRegions.Region> unsafeRegions() {
+         List<ua.zentix.almighty.world.UnsafeRegions.Region> out = new ArrayList<>(1);
+diff --git a/stonecutter.gradle b/stonecutter.gradle
+index dec330c7..c18c8a33 100644
+--- a/stonecutter.gradle
++++ b/stonecutter.gradle
+@@ -14,7 +14,7 @@ stonecutter.parameters {
+     constants.match(loader, 'neoforge', 'fabric')
+     // Mod compatibility present on this node (versions/<node>/gradle.properties compat_<mod>): a constant for
+     // conditions (//? if ia), and the module's files are left out where the mod has no build for this version.
+-    Map<String, String> compat = [ia: 'immersiveaircraft', opac: 'opac', ftbchunks: 'ftbchunks', sable: 'sable', cpa: 'cpa']
++    Map<String, String> compat = [ia: 'immersiveaircraft', opac: 'opac', ftbchunks: 'ftbchunks', sable: 'sable', cpa: 'cpa', ledger: 'ledger']
+     compat.each { key, dir ->
+         boolean present = node.project.findProperty("compat_${key}" as String) != null
+         constants.put(key, present)
+diff --git a/versions/1.21.1-neoforge/gradle.properties b/versions/1.21.1-neoforge/gradle.properties
+index 336a0cd6..ba271dc2 100644
+--- a/versions/1.21.1-neoforge/gradle.properties
++++ b/versions/1.21.1-neoforge/gradle.properties
+@@ -14,3 +14,5 @@ compat_ia=xO17G766
+ compat_opac=yWmXD7GW
+ compat_ftbchunks=2101.1.24:2101.1.39:2101.1.9
+ compat_sable=1.6.0:fg9dTRz9
++
++compat_ledger=10511436
+diff --git a/versions/26.1.2-fabric/gradle.properties b/versions/26.1.2-fabric/gradle.properties
+index 997d6632..5719e497 100644
+--- a/versions/26.1.2-fabric/gradle.properties
++++ b/versions/26.1.2-fabric/gradle.properties
+@@ -15,3 +15,5 @@ compat_opac=HDDpeLJz
+ compat_ftbchunks=26.1.2.11:26.1.2.12:26.1.2.5
+ # Common Protection API (Patbox, MIT): claims of every protection mod that registers with it (compat/cpa).
+ compat_cpa=2.0.0
++
++compat_ledger=NopA8uYe
+diff --git a/versions/26.1.2-neoforge/gradle.properties b/versions/26.1.2-neoforge/gradle.properties
+index 257cffd0..fb197010 100644
+--- a/versions/26.1.2-neoforge/gradle.properties
++++ b/versions/26.1.2-neoforge/gradle.properties
+@@ -10,3 +10,5 @@ groovy_range=[4.0.33,5)
+ compat_ia=PQ7tnvGJ
+ compat_opac=yWoWl0Ln
+ compat_ftbchunks=26.1.2.11:26.1.2.12:26.1.2.5
++
++compat_ledger=10511241
+diff --git a/versions/26.3-fabric/gradle.properties b/versions/26.3-fabric/gradle.properties
+index 61ba583a..3a0c7e19 100644
+--- a/versions/26.3-fabric/gradle.properties
++++ b/versions/26.3-fabric/gradle.properties
+@@ -11,3 +11,5 @@ groovy_range=[4.0.33,5)
+ compat_opac=KBCCg0os
+ # Common Protection API (Patbox, MIT): claims of every protection mod that registers with it (compat/cpa).
+ compat_cpa=2.0.0
++
++compat_ledger=pxv5cN0d
+diff --git a/versions/26.3-neoforge/gradle.properties b/versions/26.3-neoforge/gradle.properties
+index 7872132e..8ad32f73 100644
+--- a/versions/26.3-neoforge/gradle.properties
++++ b/versions/26.3-neoforge/gradle.properties
+@@ -9,3 +9,5 @@ groovy_range=[4.0.33,5)
+ # (Immersive Aircraft, Sable and FTB Chunks do not, 27.11.2026).
+ # Open Parties and Claims 0.33.0 (Modrinth version id).
+ compat_opac=VhEuA4pj
++
++compat_ledger=10511422

@@ -62,6 +62,6 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
   changed in 26.4.1.4-beta: a plugin built for the old one throws `AbstractMethodError` (`NeoForgePlatform.broken`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
-  start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's
-  `FabricEvent` has `server`/`player`/`level`/`pos`/`entity`, the callback's arguments as fields and script
+  start, as NeoForge's logged-in/out events; login connection events never fire for test players, and for bots only
+  `QUERY_START`, from `fabric/BotLogin`). A rule's `FabricEvent` has `server`/`player`/`level`/`pos`/`entity`, the callback's arguments as fields and script
   properties, `event.canceled = true`, and resolves fully qualified names (`<owner class>.<FIELD>`).

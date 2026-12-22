@@ -38,6 +38,17 @@ public final class GmBotLoginGameTests {
         return h.getLevel().getServer().getPlayerList().getPlayerByName(name) != null || gm(h).bots().find(name) != null;
     }
 
+    /** The spawn succeeded and the bot is a player on the server; fails the test with the spawn's error otherwise. */
+    private static void joined(GameTestHelper h, String name, CompletableFuture<JsonElement> spawn) {
+        try {
+            spawn.join();
+        } catch (CompletionException e) {
+            throw new GameTestAssertException("the spawn failed: " + e.getCause());
+        }
+        var player = h.getLevel().getServer().getPlayerList().getPlayerByName(name);
+        check(player != null && gm(h).bots().find(name) != null && !player.hasDisconnected(), "the bot is not on the server");
+    }
+
     /** The spawn's error; fails the test while it runs or when it succeeded. */
     private static RpcException refusal(CompletableFuture<JsonElement> spawn) {
         if (!spawn.isDone()) throw new GameTestAssertException("the spawn is still running");
@@ -80,7 +91,7 @@ public final class GmBotLoginGameTests {
                 .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
                 .thenExecute(() -> {
                     try {
-                        check(spawn.join().getAsJsonObject().get("online").getAsBoolean() && listed(h, name), "joined: " + spawn.join());
+                        joined(h, name, spawn);
                     } finally {
                         leave(h, name);
                     }
@@ -111,7 +122,7 @@ public final class GmBotLoginGameTests {
                 .thenWaitUntil(() -> check(again.get().isDone(), "the second spawn is still running"))
                 .thenExecute(() -> {
                     try {
-                        check(again.get().join().getAsJsonObject().get("online").getAsBoolean(), "joined after the refusal: " + again.get().join());
+                        joined(h, name, again.get());
                     } finally {
                         leave(h, name);
                     }
@@ -122,7 +133,7 @@ public final class GmBotLoginGameTests {
     /** A mod that disconnects the bot as it joins fails the spawn with its reason and leaves no player behind on the list. */
     @GameTest(template = "floor", batch = "gm_bot_join_refused", timeoutTicks = 400)
     public static void aRefusalAtJoinLeavesNoGhost(GameTestHelper h) {
-        String name = "GmTestJoinRefused";
+        String name = "GmTestJoinNo";
         Gt.JOIN_REFUSAL.put(name, "not today");
         Gt.listenToLogins();
         CompletableFuture<JsonElement> spawn = spawn(h, name);
@@ -153,7 +164,7 @@ public final class GmBotLoginGameTests {
                 .thenWaitUntil(() -> check(spawn.isDone(), "the spawn is still running"))
                 .thenExecute(() -> {
                     try {
-                        check(spawn.join().getAsJsonObject().get("online").getAsBoolean(), "joined: " + spawn.join());
+                        joined(h, name, spawn);
                     } finally {
                         leave(h, name);
                     }

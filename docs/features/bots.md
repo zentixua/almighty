@@ -13,6 +13,9 @@ places and uses blocks and items, opens chests and other menus, writes signs, dr
 default). Mods see a player, so their events, advancements and permissions work for it as for anyone. A mod's own keys
 and buttons that send the mod's packets work too.
 
+Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
+the spawn fail with that mod's reason, and no half-joined bot stays behind.
+
 A click lands on the block, point or creature the game master names, or is not made and the game master is told why: too
 far, turned away, behind something. With nothing at all within reach, an item can still be thrown or shot that way. The
 pick-block key works as it does for you, and a bot in creative also takes items by name from the creative inventory. Any

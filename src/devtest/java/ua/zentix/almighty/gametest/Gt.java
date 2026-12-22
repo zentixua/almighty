@@ -352,7 +352,7 @@ final class Gt {
         });
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, e -> {
             String reason = JOIN_REFUSAL.get(e.getEntity().getScoreboardName());
-            if (reason != null) ((ServerPlayer) e.getEntity()).connection.disconnect(net.minecraft.network.chat.Component.literal(reason));
+            if (reason != null && (Player) e.getEntity() instanceof ServerPlayer p) p.connection.disconnect(net.minecraft.network.chat.Component.literal(reason));
         });
         //?}
     }

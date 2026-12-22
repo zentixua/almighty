@@ -246,9 +246,12 @@ public final class Tools {
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "undo", "undo_change", "override", "dimension", "wait");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0);
-                if (given != 1) throw new ToolError("build: exactly one of ops (build), undo (job number to undo) or undo_change (change id to revert)");
+                a.allow("ops", "undo", "undo_change", "undo_history", "override", "dimension", "wait");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
+                if (given != 1) {
+                    throw new ToolError("build: exactly one of ops (build), undo (job number to undo), undo_change (change id to revert)"
+                            + " or undo_history (what the server's logging mod recorded)");
+                }
                 if (a.has("undo")) {
                     a.only("build undo", "dimension", "override");
                     yield call("undo", "job", a.get("undo"), "wait", a.get("wait"));
@@ -256,6 +259,21 @@ public final class Tools {
                 if (a.has("undo_change")) {
                     a.only("build undo_change", "dimension", "override");
                     yield call("undo", "change", a.get("undo_change"), "wait", a.get("wait"));
+                }
+                if (a.has("undo_history")) {
+                    if (!(a.get("undo_history") instanceof JsonObject h)) throw new ToolError("build undo_history: {start, end, since, until, by}, as view history reads them");
+                    for (String k : h.keySet()) {
+                        if (!List.of("start", "end", "since", "until", "by").contains(k)) {
+                            throw new ToolError("build undo_history: takes start, end, since, until and by, not " + k);
+                        }
+                    }
+                    for (String k : List.of("start", "end", "since")) if (!h.has(k)) throw new ToolError("build undo_history: needs start, end and since");
+                    JsonObject rows = new JsonObject();
+                    rows.add("from", h.get("start"));
+                    rows.add("to", h.get("end"));
+                    for (String k : List.of("since", "until", "by")) if (h.has(k)) rows.add(k, h.get(k));
+                    if (a.has("dimension")) rows.add("dimension", a.get("dimension"));
+                    yield call("undo", "history", rows, "wait", a.get("wait"), "override", a.get("override"));
                 }
                 yield call("build", "ops", a.get("ops"), "dimension", a.get("dimension"), "wait", a.get("wait"), "override", a.get("override"));
             }

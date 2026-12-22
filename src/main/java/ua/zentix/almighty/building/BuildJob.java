@@ -132,6 +132,8 @@ public final class BuildJob extends Job {
     private long waited, placed, unchanged, kept, done, conflicts;
     /** The journal change this job reverts (0: none). */
     private long revertOf;
+    /** Where a revert met what someone changed since. */
+    private it.unimi.dsi.fastutil.longs.LongOpenHashSet conflictAt;
     /**
      * A piece of a revert that must wait for the piece reverting later writes ({@link #after}): pieces are undone in
      * the reverse order they were made (a block next to a piece edge may rewrite itself when its neighbour changes),
@@ -231,6 +233,37 @@ public final class BuildJob extends Job {
         job.revertOf = change;
         job.lease(areas);
         return job;
+    }
+
+    private boolean strict;
+    private it.unimi.dsi.fastutil.longs.LongOpenHashSet boxesBack;
+
+    /**
+     * A container goes back only while it holds exactly what the change left in it: one that was emptied or taken away is a
+     * conflict too, and so is any that holds something where the change left none. For a rollback and its undo ({@code
+     * audit/HistoryUndo}), where the same items could otherwise be put in a second time.
+     */
+    public BuildJob strict() {
+        strict = true;
+        boxesBack = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        return this;
+    }
+
+    /** With {@link #strict}: the containers that held what the change left in them, and were put back. Once it ended. */
+    public it.unimi.dsi.fastutil.longs.LongSet boxesBack() {
+        return boxesBack;
+    }
+
+    /** The positions left as they are, since they changed. Once it ended. */
+    public it.unimi.dsi.fastutil.longs.LongSet conflicts() {
+        return conflictAt == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : conflictAt;
+    }
+
+    /** With {@link #strict}: whether the step here would put items into a container. */
+    private boolean fills(BlockPos pos) {
+        CompoundTag tag = strict ? restore.nbt.get(restoreAt) : null;
+        return tag != null && BlockEntity.loadStatic(pos, Block.stateById(restore.state[restoreAt]), tag, level.registryAccess())
+                instanceof net.minecraft.world.Container box && !box.isEmpty();
     }
 
     private void lease(Areas areas) throws RpcException {
@@ -351,6 +384,13 @@ public final class BuildJob extends Job {
         // A job's undo too (plan 4.9, critique S3): a player's block built there since stays, and so do its contents.
         // Initialize the fresh chunk's pending block entity so its data does not survive under the new block.
         BlockEntity be = level.getBlockEntity(pos);
+        if (strict) {
+            int left = restore.contents.containsKey(restoreAt) ? restore.contents.get(restoreAt) : 0;
+            if (left != (be instanceof net.minecraft.world.Container box ? Fingerprints.contents(level.registryAccess(), box) : 0)) {
+                conflict(pos);
+                return false;
+            }
+        }
         // Any state of the same block passes (wire power, a door opened), except where the state carries what a player
         // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
         // or the clear below would destroy it.
@@ -360,19 +400,21 @@ public final class BuildJob extends Job {
         if (plan == null && restore.expect != null && !poppedHere && (!holds(old, restore.expect[restoreAt])
                 || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
-            if (Block.getId(old) == restore.state[restoreAt]) unchanged++;
-            else conflicts++;
+            // An empty container in place of a full one is not that: somebody put it there.
+            if (Block.getId(old) == restore.state[restoreAt] && !fills(pos)) unchanged++;
+            else conflict(pos);
             return false;
         }
         // An undo never empties a container someone filled since (a player's items in a chest the build placed): a
         // conflict, left as it is, unless the undo puts the same block back (its contents then are the snapshot's).
         if (plan == null && be instanceof net.minecraft.world.Container box && !box.isEmpty()
                 && Block.stateById(restore.state[restoreAt]).getBlock() != old.getBlock()
-                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Fingerprints.contents(box))) {
-            conflicts++;
+                && !(restore.contents.containsKey(restoreAt) && restore.contents.get(restoreAt) == Fingerprints.contents(level.registryAccess(), box))) {
+            conflict(pos);
             return false;
         }
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
+        if (strict && be instanceof net.minecraft.world.Container) boxesBack.add(pos.asLong());
         if (be instanceof Clearable container) container.clearContent();
         boolean changed;
         // Lead's F4: replacing one half of a door, bed or tall plant breaks the other half through its shape update,
@@ -407,7 +449,7 @@ public final class BuildJob extends Job {
             // items): undoing it later is not "someone filled it since".
             // Recorded in the journal (record type 8), the one undo's container rule (E3.1).
             ua.zentix.almighty.audit.Journal.Change jc = ua.zentix.almighty.audit.Journal.current();
-            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(left) : 0);
+            if (jc != null) jc.left(dim, pos, level.getBlockEntity(pos) instanceof net.minecraft.world.Container left ? Fingerprints.contents(level.registryAccess(), left) : 0);
             placed++;
         } else {
             unchanged++;
@@ -426,6 +468,17 @@ public final class BuildJob extends Job {
         if (jc == null) return;
         BlockState now = level.getBlockState(pos);
         if (now != old || oldTag != null) jc.record(dim, pos, old, now, oldTag);
+    }
+
+    private void conflict(BlockPos pos) {
+        conflicts++;
+        if (conflictAt == null) conflictAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        conflictAt.add(pos.asLong());
+    }
+
+    /** Whether this revert left {@code pos} as it is, because someone changed it since. */
+    public boolean conflicted(BlockPos pos) {
+        return conflictAt != null && conflictAt.contains(pos.asLong());
     }
 
     /** Whether {@code now} is still the block a write left (any state of it). */

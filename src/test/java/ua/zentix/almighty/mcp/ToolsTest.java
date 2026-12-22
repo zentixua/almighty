@@ -50,6 +50,8 @@ class ToolsTest {
         call("build", "{\"undo\":5}", "undo", "{\"job\":5}");
         // The paths below owner (plan 4.12) and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
+        call("build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5],\"since\":60,\"by\":\"@tnt\"},\"dimension\":\"the_end\"}",
+                "undo", "{\"history\":{\"from\":[0,1,2],\"to\":[3,4,5],\"since\":60,\"by\":\"@tnt\",\"dimension\":\"the_end\"}}");
         // The owner's override of a held box (VISION V22).
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
         call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
@@ -114,6 +116,7 @@ class ToolsTest {
                 {"rule", "{\"action\":\"list\",\"on\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
                 {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
                 {"build", "{}"}, {"build", "{\"undo\":1,\"dimension\":\"x\"}"}, {"build", "{\"undo\":1,\"undo_change\":2}"},
+                {"build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5]}}"}, {"build", "{\"undo_history\":{\"page\":\"1-2-3\"}}"},
                 {"build", "{\"undo\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},

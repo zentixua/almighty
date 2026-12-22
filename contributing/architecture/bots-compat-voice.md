@@ -24,7 +24,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   cursor, rows of one act folded into one entry. Rights: `observe.self` calls it; `Gate.lacking` names the call's people
   without `observe.players`, for whom the rows must be their own or the box their own claim (`Claims.claimedFor`; then
   block and container rows only). No filter on action kinds goes to the logger: it answers nothing at all when one of
-  them was never logged yet.
+  them was never logged yet. Rolling back what it recorded: [journal](journal.md).
 
 - Optional client part and voice (`ui/`, `voice/`, `client/`): the same jar on a client adds push-to-talk voice to
   the GM. Channel `almighty:ui` (`ui/UiProtocol`: one JSON payload type, loader version frozen at "1", our own

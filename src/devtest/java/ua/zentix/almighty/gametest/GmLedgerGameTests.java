@@ -46,7 +46,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 public final class GmLedgerGameTests {
     private GmLedgerGameTests() {}
 
-    private static final int LONG = 1_000_000;
+    private static final int LONG = 20_000_000;
 
     /** Asks again until the logger has written what the test did ({@code done}), then checks the answer. */
     private static final class Asking {
@@ -159,5 +159,85 @@ public final class GmLedgerGameTests {
             check(dirt.get("who").getAsString().equals("@tnt (LedgerBomber)"), "who lit it: " + dirt);
             check(dirt.get("count").getAsInt() > 1 && dirt.has("from"), "one blast is one entry: " + dirt);
         }).thenExecute(() -> level.getServer().getPlayerList().remove(bomber)).thenSucceed();
+    }
+
+    private static int count(ServerLevel level, net.minecraft.world.item.Item item, BlockPos... at) {
+        int n = 0;
+        for (BlockPos p : at) if (level.getBlockEntity(p) instanceof net.minecraft.world.Container c) n += c.countItem(item);
+        return n;
+    }
+
+    private static CompletableFuture<JsonElement> undo(GmServer gm, String params) {
+        try {
+            return gm.dispatch().invoke(Caller.INTERNAL, "undo", params(params));
+        } catch (RpcException e) {
+            throw new GameTestAssertException("undo: " + e.getMessage());
+        }
+    }
+
+    /**
+     * docs/features/building.md, with the real mod: a thief takes diamonds from a double chest, breaks one half of it and a
+     * barrel with a named sword; rolling back brings each item back exactly once, and our undo takes them away again.
+     */
+    @GameTest(template = "floor", batch = "gm_ledger", timeoutTicks = LONG)
+    public static void theRobberyIsRolledBackAndTheUndoReturnsIt(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), barrel = h.absolutePos(new BlockPos(6, 2, 2)), brick = h.absolutePos(new BlockPos(4, 2, 4));
+        var left = Blocks.CHEST.defaultBlockState().setValue(net.minecraft.world.level.block.ChestBlock.TYPE,
+                net.minecraft.world.level.block.state.properties.ChestType.LEFT);
+        BlockPos b = a.relative(net.minecraft.world.level.block.ChestBlock.getConnectedDirection(left));
+        level.setBlock(a, left, 2);
+        level.setBlock(b, left.setValue(net.minecraft.world.level.block.ChestBlock.TYPE,
+                net.minecraft.world.level.block.state.properties.ChestType.RIGHT), 2);
+        level.setBlock(barrel, Blocks.BARREL.defaultBlockState(), 2);
+        level.setBlock(brick, Blocks.OAK_PLANKS.defaultBlockState(), 2);
+        ((net.minecraft.world.Container) level.getBlockEntity(a)).setItem(3, new ItemStack(Items.DIAMOND, 5));
+        ((net.minecraft.world.Container) level.getBlockEntity(b)).setItem(7, new ItemStack(Items.EMERALD, 9));
+        ItemStack sword = new ItemStack(Items.IRON_SWORD);
+        sword.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Dawn"));
+        ((net.minecraft.world.Container) level.getBlockEntity(barrel)).setItem(5, sword);
+        ServerPlayer thief = player(h, "LedgerRobber", UUID.randomUUID());
+        thief.setGameMode(GameType.SURVIVAL);
+        thief.setPos(Vec3.atBottomCenterOf(a.above()));
+        var chest = level.getBlockState(a);
+        thief.openMenu(chest.getMenuProvider(level, a));
+        for (int slot = 0; slot < 54; slot++) {
+            if (thief.containerMenu.getSlot(slot).getItem().is(Items.DIAMOND)) thief.containerMenu.clicked(slot, 0, ClickType.QUICK_MOVE, thief);
+        }
+        thief.closeContainer();
+        check(count(level, Items.DIAMOND, a, b) == 0, "the diamonds are taken");
+        check(thief.gameMode.destroyBlock(b) && thief.gameMode.destroyBlock(barrel) && thief.gameMode.destroyBlock(brick), "broken");
+        level.setBlock(brick, Blocks.BRICKS.defaultBlockState(), 2);
+        String box = String.format(Locale.ROOT, "\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":600", a.getX() - 1, a.getY() - 1, a.getZ() - 1,
+                barrel.getX() + 1, barrel.getY() + 1, barrel.getZ() + 3);
+        Asking all = new Asking(gm, "ledger-rob", new BlockPos(a.getX() - 1, a.getY() - 1, a.getZ() - 1),
+                new BlockPos(barrel.getX() + 1, barrel.getY() + 1, barrel.getZ() + 3), "");
+        java.util.List<CompletableFuture<JsonElement>> f = new java.util.ArrayList<>();
+        h.startSequence().thenWaitUntil(() -> {
+            JsonObject o = all.answer("minecraft:diamond", "minecraft:barrel", "minecraft:chest", "minecraft:oak_planks");
+            entry(o, "block-break", "minecraft:barrel");
+        }).thenExecute(() -> f.add(undo(gm, "{\"history\":{" + box + ",\"by\":\"LedgerRobber\"},\"wait\":50}")))
+                .thenWaitUntil(() -> check(f.getLast().isDone(), "rolling back")).thenExecute(() -> {
+                    JsonObject o = f.getLast().join().getAsJsonObject();
+                    check(o.get("state").getAsString().equals("done"), "the rollback: " + o);
+                    check(count(level, Items.DIAMOND, a, b) == 5, "the diamonds, once: " + count(level, Items.DIAMOND, a, b) + " " + o);
+                    check(count(level, Items.EMERALD, a, b) == 9, "what the broken half held, once: " + count(level, Items.EMERALD, a, b) + " " + o);
+                    check(count(level, Items.IRON_SWORD, barrel) == 1, "the sword, once: " + o);
+                    var back = (net.minecraft.world.Container) level.getBlockEntity(barrel);
+                    boolean named = false;
+                    for (int i = 0; i < back.getContainerSize(); i++) named |= back.getItem(i).getHoverName().getString().equals("Dawn");
+                    check(named, "with its name");
+                    check(level.getBlockState(brick).is(Blocks.BRICKS), "what was built since stays: " + o);
+                    check(o.getAsJsonArray("returned_though_taken_by").toString().contains("LedgerRobber"), "who took them: " + o);
+                    f.add(undo(gm, "{\"change\":" + o.get("change").getAsLong() + ",\"wait\":50}"));
+                }).thenWaitUntil(() -> check(f.getLast().isDone(), "undoing")).thenExecute(() -> {
+                    check(level.getBlockState(b).isAir() && level.getBlockState(barrel).isAir(), "broken again: " + f.getLast().join());
+                    check(count(level, Items.DIAMOND, a, b) == 0, "the first half empty again: " + count(level, Items.DIAMOND, a, b) + " " + f.getLast().join());
+                    f.add(undo(gm, "{\"history\":{" + box + ",\"by\":\"LedgerRobber\"},\"wait\":50}"));
+                }).thenWaitUntil(() -> check(f.getLast().isDone(), "rolling back again")).thenExecute(() -> check(
+                        count(level, Items.DIAMOND, a, b) == 5 && count(level, Items.EMERALD, a, b) == 9 && count(level, Items.IRON_SWORD, barrel) == 1,
+                        "the rows were given back, so it works again: " + f.getLast().join()))
+                .thenExecute(() -> level.getServer().getPlayerList().remove(thief)).thenSucceed();
     }
 }

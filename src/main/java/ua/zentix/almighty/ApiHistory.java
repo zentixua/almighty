@@ -125,19 +125,18 @@ final class ApiHistory {
                 : logger + " failed to answer: " + why);
     }
 
-    private Asked parse(Args a) throws RpcException {
+    /** The rows {@code a} names: a box, a time and who ({@code by}), as one call reads them and a rollback takes them. Bridge thread. */
+    WorldHistory.Query query(Args a) throws RpcException {
         int[] from = a.ints("from", 3), to = a.ints("to", 3);
         BlockPos lo = new BlockPos(Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.min(from[2], to[2]));
         BlockPos hi = new BlockPos(Math.max(from[0], to[0]), Math.max(from[1], to[1]), Math.max(from[2], to[2]));
         ServerLevel level = Dims.level(gm.server(), a);
         // Milliseconds, as the page cursor carries them: the next page asks for exactly the same rows.
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS), since, until;
-        int page = 1;
         if (a.has("page")) {
             long[] c = cursor(a.string("page"));
             since = Instant.ofEpochMilli(c[0]);
             until = Instant.ofEpochMilli(c[1]);
-            page = (int) c[2];
         } else {
             if (!a.has("since")) throw RpcException.badRequest("since: how many seconds back to read from (3600: the last hour)");
             since = now.minusSeconds(a.longValue("since", 0, 1, TEN_YEARS));
@@ -151,16 +150,23 @@ final class ApiHistory {
         if (by != null && by.startsWith("@")) source = by.substring(1).toLowerCase(java.util.Locale.ROOT);
         else if (by != null) player = player(by);
         if (source != null && source.isBlank()) throw RpcException.badRequest("by: a player's name, or a cause such as @tnt");
+        return new WorldHistory.Query(Dims.id(level), lo, hi, since, until, player, source);
+    }
+
+    private Asked parse(Args a) throws RpcException {
+        WorldHistory.Query q = query(a);
+        int page = a.has("page") ? (int) cursor(a.string("page"))[2] : 1;
+        ServerLevel level = Dims.level(gm.server(), q.dim());
         List<UUID> lacking = gm.gate().lacking(a.caller(), a.raw(), Node.OBSERVE_PLAYERS);
-        UUID self = player;
+        UUID self = q.player();
         // One's own rows are one's own; of anyone else's, a player reads what happened in the claim they belong to.
         List<UUID> others = new ArrayList<>(lacking);
         others.removeIf(p -> p != null && p.equals(self));
-        if (!others.isEmpty() && !ownClaim(others, level, lo, hi)) {
+        if (!others.isEmpty() && !ownClaim(others, level, q.from(), q.to())) {
             gm.gate().require(a.caller(), a.raw(), Node.OBSERVE_PLAYERS, "what others did: a player may read their own history (by: their name),"
                     + " and any in a box wholly inside a claim they belong to");
         }
-        return new Asked(new WorldHistory.Query(Dims.id(level), lo, hi, since, until, player, source), page,
+        return new Asked(q, page,
                 !others.isEmpty(), lacking.size() > others.size() ? self : null);
     }
 

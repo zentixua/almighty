@@ -64,7 +64,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
+`changes {limit?}`, `undo {job | change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
@@ -85,8 +85,8 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (read/write/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
-JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` is also the
-`build` tool's `undo_change`. A
+JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
+`undo {history}` are also the `build` tool's `undo_change` and `undo_history`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
 effects only, as S6 (a read passes a given `for` through). Before adding something, consider a script or rule;

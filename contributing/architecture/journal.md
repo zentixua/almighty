@@ -89,8 +89,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `/almighty undo <change>` revert pieces in reverse write order, each piece bottom up (#587: a rail or redstone wire
   finds its support already back; at one height, reverse write order, so a position written twice ends as it was first) (G123: the player who asked hears in one line what stayed and what could not be reached, `RevertReport.left`), conflict-aware: a position goes back only if it still
   holds the block the change put there (any state of it: wire power, a door opened), and a container only while it
-  holds what the change's build write left in it (journal record type 8, a contents hash); the rest are `conflicts`
-  in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
+  holds what the change's build write left in it (journal record type 8, a contents hash of ids and
+  saved components, the same after a restart); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
   `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
   part, blocks `pending` until the pieces finish (a wait waits for the last piece). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
@@ -199,6 +199,41 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   not the owner's own) since then, first closing the open minute-changes of rules (G4; a change still being
   written, as a running job, is named in the summary as `open`), newest first, each after the one before finished, with one summary line (conflicts,
   missing_mod, failed) (`GmJournalGameTests.undoSinceRevertsOnlyThatAgentNewestFirst`, `aMissingModsBlockIsSkippedTheRestReverts`).
+
+- Rolling back what a logging mod recorded (#744, `audit/HistoryUndo`, `HistoryItems`; reading it:
+  [bots-compat-voice](bots-compat-voice.md)): `undo {history}`, for `undo.any`. Not the logger's own rollback command: it
+  overwrites what was built since, has no tick budget, and its undo is not ours. The logger marks the rows as rolled back
+  and hands them over (`WorldHistory.Source.take`); blocks go back through `BuildJob.revert` (pieces: `RevertPieces`, as
+  in an undo), then one `HistoryItems` job moves the container items with the logger's own code, both halves of a double
+  chest recorded, each piece with its own lease (`LeasedRows`) and every row only where `getChunkNow` finds its chunks.
+  Everything the jobs need is worked out off the server thread first. `HistoryPlan` joins the rows of a position into one
+  step, from what its last row left to what stood before its first: taken back one by one, a chest placed, filled and
+  broken in between came back full. Item rows apply only to the container that stands there afterwards; a gap (somebody
+  outside the rows changed the block) ends the join, and older rows are left. Below the owner fire, fluids, explosives and
+  `#almighty:never_build` are left out and waterlogged blocks come back dry; what stood before a fire does come back.
+  A rollback and its undo are `BuildJob.strict`: a container is written only while it holds exactly the recorded contents,
+  so one that was emptied or taken away is a conflict too.
+  The marks are in the logger's database and the change in the journal, so either can outlive the other. The index entry
+  holds the query (`history`, on disk before the rows are marked) with `state`: `taking`, `taken`, `done`; an entry cut
+  off before `done` gets `half_done` (at load, or when a job failed or was cancelled) with "undo change N". A rollback
+  that wrote nothing gives its rows back and leaves the list; a mark that comes after the call gave up (30 s) is given
+  back too; nothing starts while a level's `noSave` is set, since the logger then waits without end. Undoing it
+  (`Undo.revert`, then `HistoryUndo.reverted`) marks the change undone only once the log has its rows again. Giving rows
+  back unmarks by query, so the queries of our other standing rollbacks that overlap are taken again and their rows
+  dropped: without that, A, B, undo B and a new rollback doubled A's items. The price, on the safe side: rows of A inside
+  a later standing B stay marked when only A is undone, until B is undone too. Marking work runs one at a time.
+  A place the undo leaves because someone changed it since keeps its rows marked for the same reason (`kept` in the undone
+  entry, at most 1000 places, else all rows: `kept_all`; with a double chest's other half, which the row may name). What
+  the rollback only filled goes back in a leased job (`HistoryEdits`), since a rollback reaches places where nobody is.
+  The containers put back are in the entry (`restored`, state `giving`) before the logger is asked, so an undo that did
+  not reach everything, or whose marks failed, can be asked for again without taking its own work for a player's. A change
+  the journal holds only in part, or undone while there is no logger, keeps all rows marked. The undo of the undo marks
+  them again, except where it put nothing back. Neither runs inside a script, whose own edits share the change. A rollback
+  has the method `undo` but is no undo (`Journal.isUndo`): its requester takes it back like any change. `beside`
+  names the standing overlapping rollbacks, should the journal drop those first (no test: it takes a full journal). Rows
+  already rolled back that no change of ours explains came from the logger's own command: refused, since our undo would
+  make them stand again.
+  (`GmHistoryUndoGameTests`, `HistoryJournalTest`, `GmLedgerGameTests`.)
 
 - Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;

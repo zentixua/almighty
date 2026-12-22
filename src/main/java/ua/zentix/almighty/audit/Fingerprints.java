@@ -14,14 +14,26 @@ public final class Fingerprints {
      * What a container holds, as record type 8 keeps it ({@link Journal.Change#left}): 0 when empty, else a hash of every
      * slot's item, components and count (never 0).
      */
-    public static int contents(net.minecraft.world.Container box) {
+    public static int contents(net.minecraft.core.HolderLookup.Provider registries, net.minecraft.world.Container box) {
         if (box.isEmpty()) return 0;
         int h = 1;
         for (int i = 0; i < box.getContainerSize(); i++) {
-            net.minecraft.world.item.ItemStack stack = box.getItem(i);
-            h = 31 * h + (stack.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(stack) * 31 + stack.getCount());
+            h = 31 * h + stack(registries, box.getItem(i));
         }
         return h == 0 ? 1 : h;
+    }
+
+    /**
+     * One stack, from its id and its components as they are saved: the same after a restart. Vanilla's {@code
+     * hashItemAndComponents} is not (it hashes the item and component type objects themselves), so an undo after a restart
+     * took every filled container for one someone had changed.
+     */
+    static int stack(net.minecraft.core.HolderLookup.Provider registries, net.minecraft.world.item.ItemStack stack) {
+        if (stack.isEmpty()) return 0;
+        int components = net.minecraft.core.component.DataComponentPatch.CODEC
+                .encodeStart(registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stack.getComponentsPatch())
+                .result().map(Object::hashCode).orElse(0);
+        return (31 * net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString().hashCode() + components) * 31 + stack.getCount();
     }
 
     /** Every slot {@code /item} can reach on an entity (vanilla's own slot names), but a player's ender chest and cursor. */
@@ -54,7 +66,7 @@ public final class Fingerprints {
                 st = st.copy();
                 st.setDamageValue(0);
             }
-            h = 31 * h + (st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount());
+            h = 31 * h + stack(e.registryAccess(), st);
         }
         return e instanceof net.minecraft.world.entity.OwnableEntity o ? 31 * h + java.util.Objects.hashCode(Mc.ownerId(o)) : h;
     }

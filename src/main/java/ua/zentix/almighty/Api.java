@@ -165,7 +165,8 @@ public final class Api {
             return ApiViews.view(gm, a, () -> ApiViews.map(server, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
         });
         m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("look")))));
-        m.put("history", new ApiHistory(gm)::history);
+        ApiHistory history = new ApiHistory(gm);
+        m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
         // WP5: one file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.who(a)));
@@ -186,6 +187,13 @@ public final class Api {
                     : !c.has("requester") && c.has("agent") && c.get("agent").getAsString().equals(agent)));
         });
         m.put("undo", a -> {
+            // What others did, from the server's logging mod (#744): its own change, which this method undoes too.
+            if (a.has("history")) {
+                if (a.has("change") || a.has("job")) throw RpcException.badRequest("undo: one of change, job and history");
+                Args rows = new Args(a.object("history"), a.caller());
+                if (rows.has("page")) throw RpcException.badRequest("history: since and until, not a page");
+                return gm.historyUndo().rollback(a.caller(), a.raw(), history.query(rows), waitSeconds(a));
+            }
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
             if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
                     && latest.getAsString().equals("latest")) {
@@ -205,7 +213,7 @@ public final class Api {
             try {
                 change = gm.<Long>onMain(() -> {
                     Job of = gm.jobs().get(id);
-                    if (of != null && !(of instanceof BuildJob || of instanceof ua.zentix.almighty.script.ScriptJob)) {
+                    if (of != null && !(of instanceof BuildJob || of instanceof ua.zentix.almighty.script.ScriptJob || of.kind().equals("history"))) {
                         throw RpcException.notFound("Job #" + id + " is not a build, revert or script: it changed nothing to undo");
                     }
                     long c = of != null ? of.changeId() : gm.jobs().changeOf(id);

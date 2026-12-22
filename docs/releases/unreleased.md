@@ -36,6 +36,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Who changed what in the world: "who emptied my chest?" is answered from the log of Ledger (Fabric) or Neo-Ledger
   (NeoForge), if the server has it. Players may ask about themselves and their own claim, admins about everyone
   ([World history](../features/compatibility.md#world-history)). Nothing to install otherwise.
+- With such a mod an admin can have what others did rolled back: broken blocks, their contents and what was taken from
+  chests. What was built since stays, and the rollback itself can be undone
+  ([Roll back what others did](../features/building.md#roll-back-what-others-did)).
 
 ## Changed
 
@@ -59,6 +62,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   scripts](../features/scripts-and-rules.md#while-the-player-is-away)).
 - An undo keeps a summoned creature that a player has changed since: tamed, named, dyed, sheared, fed, leashed. One that
   only lived is still removed ([Undo](../features/building.md#undo)).
+- After a server restart, an undo again takes back containers the game master placed with items in them, and creatures it
+  summoned with equipment. Before, it took them for changed by someone and left them.
 - A bot belongs to the player it was made for: only they, or someone with `almighty.undo.any`, may have it removed
   ([Bots](../features/bots.md)). A game master session may also remove the bots it made itself, whoever they were for.
   Before, anyone's request to the same agent removed it. Removing another agent's bot needs `almighty.undo.any` too, no

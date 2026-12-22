@@ -47,13 +47,31 @@ public final class GmHistoryGameTests {
     private GmHistoryGameTests() {}
 
     // The agent a /gm line's ticket is minted for.
-    private static final Caller GM = agent("gm");
+    static final Caller GM = agent("gm");
 
     private static Caller agent(String name) {
         return new Caller(Agents.of(Map.of(name, "h".repeat(32))).get(name), "test");
     }
 
-    private record Fake(List<WorldHistory.Row> rows, List<WorldHistory.Query> asked) implements WorldHistory.Source {
+    /** A logger these tests only read from ({@code GmHistoryUndoGameTests} rolls back). */
+    private interface ReadOnly extends WorldHistory.Source {
+        @Override
+        default CompletableFuture<Long> count(WorldHistory.Query q, boolean rolledBack) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        default CompletableFuture<WorldHistory.Taken> take(WorldHistory.Query q) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        default CompletableFuture<Void> giveBack(WorldHistory.Query q) {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    private record Fake(List<WorldHistory.Row> rows, List<WorldHistory.Query> asked) implements ReadOnly {
         @Override
         public String name() {
             return "Fake logger";
@@ -89,7 +107,7 @@ public final class GmHistoryGameTests {
         }
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
+    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm who did this");
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
@@ -186,7 +204,7 @@ public final class GmHistoryGameTests {
     public static void aLoggerWithAnotherInterfaceIsTurnedOff(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        WorldHistory.Source own = gm.history().swap(new WorldHistory.Source() {
+        WorldHistory.Source own = gm.history().swap(new ReadOnly() {
             @Override
             public String name() {
                 return "Changed logger";
@@ -209,15 +227,15 @@ public final class GmHistoryGameTests {
         h.succeed();
     }
 
-    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time). */
-    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 1_000_000)
+    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time; an idle test server has run a million ticks in less). */
+    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 20_000_000)
     public static void oneCallAtATimeAndNeverForever(GameTestHelper h) throws RpcException {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         // Its own agent: its call goes on while other tests make theirs.
         Caller patient = agent("gm-history");
         CompletableFuture<JsonElement> stuck;
-        WorldHistory.Source own = gm.history().swap(new WorldHistory.Source() {
+        WorldHistory.Source own = gm.history().swap(new ReadOnly() {
             @Override
             public String name() {
                 return "Silent logger";

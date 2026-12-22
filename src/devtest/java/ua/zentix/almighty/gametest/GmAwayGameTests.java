@@ -406,9 +406,10 @@ public final class GmAwayGameTests {
         Mc.teleport(ann, h.getLevel(), at.getX() + 1.5, at.getY(), at.getZ() + 0.5, 0, 0);
         GmGameTests.call(h, "role", params("{\"player\":\"aw-rula\",\"role\":\"builder\"}")).join();
         String t = ticket(h, gm, ann, "rules");
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
+        // A wide budget: a busy machine's slow ticks are not what this is about.
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
         long[] fired = {0};
         ServerPlayer[] back = {null};
         h.startSequence()

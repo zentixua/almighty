@@ -273,7 +273,7 @@ public final class ChatActions {
             for (JsonElement e : gm.journal().list(1000)) {
                 JsonObject c = e.getAsJsonObject();
                 if (c.get("id").getAsLong() > action.journalUpTo()) continue;
-                if (c.has("requester") && c.get("requester").getAsString().equals(me) && !c.get("method").getAsString().equals("undo")) {
+                if (c.has("requester") && c.get("requester").getAsString().equals(me) && !ua.zentix.almighty.audit.Journal.isUndo(c)) {
                     if (!c.has("undone_by")) change = c.get("id").getAsLong();
                     break;
                 }

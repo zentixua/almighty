@@ -87,7 +87,7 @@ def gameTestWorld = rootProject.file("run/${project.name}/gametest/world")
 def ledgerConfig = rootProject.file("run/${project.name}/gametest/config/ledger.toml")
 tasks.matching { it.name == 'runGametest' }.configureEach {
     doFirst { if (gameTestWorld.exists() && !gameTestWorld.deleteDir()) throw new GradleException("cannot delete the GameTest world " + gameTestWorld) }
-    // Ledger logs every position a /fill looks at, matched or not, and the tests' fills give it millions of rows: ours
+    // Ledger logs every position a /fill covers, changed or not, and the tests' fills give it millions of rows: ours
     // would come after them, minutes later. (GmLedgerGameTests asks for a command's row on NeoForge.)
     doFirst {
         ledgerConfig.parentFile.mkdirs()

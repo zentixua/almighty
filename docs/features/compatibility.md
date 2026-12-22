@@ -51,11 +51,25 @@ logging mod, if the server has one; without one, it says so and names the mod to
 | Minecraft | CurseForge file | Checked by us |
 |---|---|---|
 | 1.21.1 | [10511436](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511436) of 21 December 2026, SHA-1 `6797237521facb6cbf0f04102796d4e62075a7df`; needs NeoForge 21.1.265 or newer | In our automatic tests, on NeoForge 21.1.268 |
-| 26.1.2 | [10511241](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511241) | Compiled against, not run |
-| 26.3 | [10511422](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511422) | Compiled against, not run |
+| 26.1.2 | [10511241](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511241) | One run on a test server: reading, rolling back, undoing it, a restart; not in our automatic tests |
+| 26.3 | [10511422](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511422) | One run on a test server: reading, rolling back, undoing it, a restart; not in our automatic tests |
 
 The log starts the day the mod is installed and keeps its own database in the world folder; how long it keeps what is
 the mod's own setting. It does not see what WorldEdit-like tools change. Both mods log only on a dedicated server.
+
+**On Fabric, large `/fill` commands make the log grow fast.** Ledger writes down every position a `/fill` covers, also
+where the block was already the right one: filling 4096 blocks of stone with stone again adds 8192 rows. Only positions
+that a `replace` filter skips are left out. This is so for anyone's `/fill`, the game master's too, but not for what it
+builds with its own building tool. Neo-Ledger writes only the blocks that changed. If your server runs large fills, from
+command blocks for example, add this to `config/ledger.toml` and restart:
+
+```toml
+[actions]
+sourceBlacklist = ["command"]
+```
+
+Then no command's changes are logged, by anyone, so "who changed this" does not name them and they cannot be rolled back
+from the log. The game master's own commands can still be undone as [its changes](building.md).
 
 ## Vehicles and ships
 

@@ -22,7 +22,8 @@ again (a new click for `attack`/`use`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the
-  `give` of it (`EffectDecisions.botItem`): creative is a game mode, not a right. Like `give`, it is not in the undo
+  `give` of it (`EffectDecisions.botItem`): creative is a game mode, not a right. So is what a creative
+  menu click makes (middle click, middle-button drag: `Steps.MenuClick.made`). Like `give`, it is not in the undo
   journal when the holder is a bot.
 - Vanilla moves player-controlled vehicles (horse, boat, pig and strider with a fishing rod, camel) where the
   driver is local (`Entity.isControlledByLocalInstance` → `isLocalPlayer`): on a real player's client, while the

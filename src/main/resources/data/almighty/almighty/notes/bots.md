@@ -22,13 +22,15 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A
   name or UUID means that entity. If the point is too far, on a face turned away, behind something or in the air, the
   click is not made and `ignored` says why; look at it and move the bot. `missed`: nothing was in reach, and the item in
-  hand was used in that direction all the same (a throw, a shot).
+  hand was used in that direction all the same (a throw, a shot). To throw or shoot past something near, `look_at`
+  the target and `click` without `at`.
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand
   if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` takes an item
   from the creative inventory, in creative only. Either puts it in the hotbar and selects it: `hand` is what the bot
-  holds, `replaced` what was in that slot before. A new item is allowed and counted as `give` is; `refused` says why not.
+  holds, `replaced` what was in that slot before. A new item, also one a
+  creative bot clones in a menu, is allowed and counted as `give` is; `refused` says why not.
 - Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.

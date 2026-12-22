@@ -506,6 +506,51 @@ public final class GmBotHandsGameTests {
     }
 
     /**
+     * Beside a shape and beside a mob's own box: the middle of a door's cell clicks the door, a mob and an ender dragon
+     * (hit only by its parts) are hit by name, and a bucket takes the very water cell named, not the one the ray enters first.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_aim_things", timeoutTicks = 200, skyAccess = true)
+    public static void clicksReachDoorsMobsAndWater(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestThings", 10.5, 10.5, "creative");
+        BlockPos door = new BlockPos(12, GROUND, 10);
+        h.setBlock(door, Blocks.OAK_DOOR);
+        h.setBlock(door.above(), Blocks.OAK_DOOR.defaultBlockState().setValue(net.minecraft.world.level.block.DoorBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER));
+        for (int x = 9; x <= 11; x++) for (int z = 12; z <= 15; z++) h.setBlock(new BlockPos(x, GROUND - 1, z), Blocks.WATER);
+        BlockPos water = new BlockPos(10, GROUND - 1, 13);
+        List<net.minecraft.world.entity.Mob> mobs = new ArrayList<>();
+        mobs.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(8.5, GROUND, 10.5)));
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
+                .thenExecute(() -> {
+                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + vec(h.absoluteVec(new Vec3(12.5, GROUND + 0.51, 10.5))) + "}]"));
+                    f.add(act(h, "GmTestThings", "[{\"click\":\"attack\",\"at\":\"" + mobs.get(0).getUUID() + "\"}]"));
+                    bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
+                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + ints(h.absolutePos(water)) + "}]"));
+                })
+                .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::results))
+                .thenExecute(() -> {
+                    String all = f.stream().map(x -> results(x).toString()).toList().toString();
+                    var pig = mobs.get(0);
+                    check(h.getBlockState(door).getValue(net.minecraft.world.level.block.DoorBlock.OPEN), "the door did not open: " + all);
+                    check(pig.getHealth() < pig.getMaxHealth() || !pig.isAlive(), "the pig was not hit: " + all);
+                    check(!results(f.get(2)).toString().contains("ignored") && !results(f.get(2)).toString().contains("missed"), "the named water was not clicked: " + all);
+                    pig.discard();
+                    mobs.add(h.spawnWithNoFreeWill(Gt.DRAGON, new Vec3(10.5, GROUND, 5.5)));
+                })
+                .thenIdle(3)
+                .thenExecute(() -> f.add(act(h, "GmTestThings", "[{\"click\":\"attack\",\"at\":\"" + mobs.get(1).getUUID() + "\"}]")))
+                .thenWaitUntil(() -> results(f.getLast()))
+                .thenExecute(() -> {
+                    String said = results(f.getLast()).toString();
+                    mobs.get(1).discard();
+                    leave(h, "GmTestThings");
+                    check(!said.contains("ignored") && said.contains("ender_dragon"), "the dragon was not hit: " + said);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * #690: outside creative the pick key only brings what the bot already carries (from the hotbar or the rest of its
      * inventory) and never makes an item; the creative inventory is refused.
      */
@@ -563,6 +608,7 @@ public final class GmBotHandsGameTests {
         bot.player().setGameMode(GameType.CREATIVE);
         int[] i = {0};
         boolean[] viaCommand = {true};
+        List<CompletableFuture<JsonElement>> offWorld = new ArrayList<>();
         h.onEachTick(() -> {
             if (i[0] < 0) return;
             try {
@@ -603,12 +649,31 @@ public final class GmBotHandsGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(i[0] < 0 && calls.getLast().isDone(), "still going"))
                 .thenExecute(() -> {
-                    String block = calls.getLast().join().toString();
-                    boolean empty = bot.player().getInventory().isEmpty();
+                    offWorld.add(calls.getLast());
+                    // Of a fresh 100: a middle click on a stack takes 64, so the middle-button drag of another 64 is over.
+                    gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                    bot.player().getInventory().clearContent();
+                    bot.player().getInventory().setItem(0, new ItemStack(Items.COMMAND_BLOCK));
+                    bot.player().getInventory().setItem(1, new ItemStack(Items.DIRT));
+                    try {
+                        calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":["
+                                + "{\"menu\":36,\"button\":2,\"mode\":\"clone\"},{\"menu\":37,\"button\":2,\"mode\":\"clone\"},"
+                                + "{\"menu\":-999,\"button\":8,\"mode\":\"quick_craft\"},{\"menu\":38,\"button\":9,\"mode\":\"quick_craft\"},{\"menu\":-999,\"button\":10,\"mode\":\"quick_craft\"}],\"wait\":50}")));
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        calls.add(CompletableFuture.failedFuture(e));
+                    }
+                })
+                .thenWaitUntil(() -> check(calls.getLast().isDone(), "still cloning"))
+                .thenExecute(() -> {
+                    String block = offWorld.get(0).join().toString();
+                    JsonArray cloned = calls.getLast().join().getAsJsonObject().getAsJsonArray("results");
+                    int dirt = carried(bot.player(), Items.DIRT);
                     gm.policies().set(before);
                     leave(h, "GmTestPickR");
                     check(off.isEmpty(), off.toString());
-                    check(empty && block.contains("refused"), "a command block picked off the world: " + block);
+                    check(block.contains("refused") && block.contains("can allow it"), "a command block picked off the world: " + block);
+                    check(cloned.get(0).getAsJsonObject().has("refused"), "a command block cloned in a menu: " + cloned);
+                    check(!cloned.get(1).getAsJsonObject().has("refused") && cloned.get(3).getAsJsonObject().has("refused") && dirt <= 1, "64 of 100 cloned, then no 64 more: " + dirt + " " + cloned);
                 })
                 .thenSucceed();
     }

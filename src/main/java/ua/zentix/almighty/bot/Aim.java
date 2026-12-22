@@ -20,6 +20,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.ArrayList;
@@ -41,8 +42,15 @@ final class Aim {
     private static final double ON = 1e-4;
     /** How far a named point may be from the surface it means when it is on none (agents round), and how far inside an edge to look. */
     private static final double NEAR = 0.01;
-    /** Look points tried at most (a modded block's shape can have hundreds of boxes). */
-    private static final int MAX_TRIES = 64;
+    /**
+     * Look points tried at most, best first (a modded block's shape can have hundreds of boxes). Measured over 14,000
+     * clicks: 1.2 crosshair reads a click, 9 at most (stairs), about 5 microseconds a read; so the worst tick of one bot,
+     * {@link Program#MAX_INSTANT} clicks that all try every point, is about 10 ms, the default budget of all bots.
+     */
+    private static final int MAX_TRIES = 32;
+
+    /** How far a mob's parts may stick out of its own box. */
+    private static final double PARTS = 4;
 
     private Aim() {}
 
@@ -66,18 +74,25 @@ final class Aim {
     }
 
     private static String entity(ServerPlayer p, Entity target) {
-        AABB box = target.getBoundingBox();
-        Vec3 middle = box.getCenter();
-        double up = box.getYsize() * 0.4;
-        for (Vec3 at : List.of(middle, middle.add(0, up, 0), middle.add(0, -up, 0))) {
-            Steps.lookAt(p, at);
-            if (Controls.pick(p) instanceof EntityHitResult hit && hit.getEntity() == target) return null;
+        Vec3 eye = p.getEyePosition();
+        // A mob made of parts (an ender dragon) is clicked by its parts; the nearest first.
+        List<Entity> bodies = new ArrayList<>(Mc.level(p).getEntities(p, target.getBoundingBox().inflate(PARTS),
+                e -> Controls.PICKABLE.test(e) && Platform.get().whole(e) == target));
+        bodies.sort(Comparator.comparingDouble(e -> e.getBoundingBox().distanceToSqr(eye)));
+        for (Entity body : bodies) {
+            Vec3 middle = body.getBoundingBox().getCenter();
+            double up = body.getBoundingBox().getYsize() * 0.4;
+            for (Vec3 at : List.of(middle, middle.add(0, up, 0), middle.add(0, -up, 0))) {
+                Steps.lookAt(p, at);
+                if (Controls.pick(p) instanceof EntityHitResult hit && Platform.get().whole(hit.getEntity()) == target) return null;
+            }
         }
-        Steps.lookAt(p, middle);
+        AABB box = (bodies.isEmpty() ? target : bodies.get(0)).getBoundingBox();
+        Steps.lookAt(p, box.getCenter());
         String name = EntityType.getKey(target.getType()).toString();
-        if (!Controls.PICKABLE.test(target)) return name + " cannot be clicked (the crosshair passes through it)";
+        if (bodies.isEmpty()) return name + " cannot be clicked (the crosshair passes through it)";
         if (target.getRootVehicle() == p.getRootVehicle()) return name + " and the bot ride together: the crosshair passes through it";
-        double distance = Math.sqrt(box.distanceToSqr(p.getEyePosition())), range = p.entityInteractionRange();
+        double distance = Math.sqrt(box.distanceToSqr(eye)), range = p.entityInteractionRange();
         if (distance >= range) return tooFar(name, distance, range);
         return hidden(name, under(p));
     }
@@ -116,23 +131,31 @@ final class Aim {
      */
     private static String empty(ServerPlayer p, ServerLevel level, Vec3 at, Click click) {
         BlockPos cell = BlockPos.containing(at);
+        LevelChunk chunk = level.getChunkSource().getChunkNow(cell.getX() >> 4, cell.getZ() >> 4);
+        BlockState in = chunk == null ? null : chunk.getBlockState(cell);
+        var item = p.getMainHandItem().getItem();
+        if (click == Click.USE && in != null && !in.getFluidState().isEmpty() && (!(item instanceof BlockItem) || item instanceof PlaceOnWaterBlockItem)) {
+            // At the surface of the fluid in that cell: a ray to the middle enters it a cell nearer.
+            Steps.lookAt(p, new Vec3(at.x, cell.getY() + in.getFluidState().getHeight(level, cell) - NEAR, at.z));
+            Vec3 eye = p.getEyePosition();
+            BlockHitResult wet = Rays.clip(level, eye, eye.add(p.getViewVector(1.0F).scale(p.blockInteractionRange())), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, p).block();
+            if (wet.getType() == HitResult.Type.BLOCK && wet.getBlockPos().equals(cell)) return null;
+        }
         Steps.lookAt(p, at);
         HitResult hit = Controls.pick(p);
-        if (click == Click.USE) {
+        // The middle of a door's or a lever's cell is beside its thin shape; the crosshair on that very block is what was meant.
+        if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK && b.getBlockPos().equals(cell)) return null;
+        // Seen edge on, the thin shape is not on that line at all: then anything but placing a block (whose side matters) means the block.
+        if ((click != Click.USE || !(item instanceof BlockItem)) && !shape(p, cell, null, 0).isEmpty()) return block(p, Vec3.atCenterOf(cell), cell, click);
+        if (click == Click.USE && in != null && in.canBeReplaced()) {
             if (hit instanceof BlockHitResult b && hit.getType() == HitResult.Type.BLOCK) {
                 BlockState on = level.getBlockState(b.getBlockPos());
                 if ((on.canBeReplaced() ? b.getBlockPos() : b.getBlockPos().relative(b.getDirection())).equals(cell)) return null;
             }
-            var item = p.getMainHandItem().getItem();
-            if (!(item instanceof BlockItem) || item instanceof PlaceOnWaterBlockItem) {
-                Vec3 eye = p.getEyePosition();
-                BlockHitResult wet = Rays.clip(level, eye, eye.add(p.getViewVector(1.0F).scale(p.blockInteractionRange())), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, p).block();
-                if (wet.getType() == HitResult.Type.BLOCK && wet.getBlockPos().equals(cell)) return null;
-            }
         }
         String under = under(p);
         return "nothing to click at the point: " + name(level, cell) + (under == null ? "" : "; the crosshair goes on to " + under)
-                + ". Name a block, or a point on the face of one";
+                + ". Name a block by whole numbers, or a point on the face of one";
     }
 
     /** The boxes of the block at {@code pos} ({@code at} null: all of them; else those the point is on or in, within {@code near}). */

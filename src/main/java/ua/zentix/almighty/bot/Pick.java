@@ -149,8 +149,6 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     /** A new stack in a hotbar slot, as the creative inventory sets one (the menu's hotbar starts at 36), and in hand. */
     private static void create(Bot bot, ServerPlayer p, ItemStack stack, int slot, JsonObject out) {
         List<ItemStack> before = slots(p);
-        ItemStack was = before.get(slot);
-        if (!was.isEmpty() && !ItemStack.isSameItemSameComponents(was, stack)) out.add("replaced", Steps.item(was));
         bot.send(new ServerboundSetCarriedItemPacket(slot));
         bot.send(new ServerboundSetCreativeModeSlotPacket(36 + slot, stack.copy()));
         done(p, stack, before, out);
@@ -174,16 +172,25 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
             throw new Steps.Failed("the server did not put this very item in the bot's hand");
         }
         out.add("hand", Steps.item(hand));
-        out.addProperty("slot", Mc.selectedSlot(p.getInventory()));
+        int slot = Mc.selectedSlot(p.getInventory());
+        out.addProperty("slot", slot);
+        // What a full inventory lost to the new item (26.x moves it to a free slot when there is one).
+        ItemStack was = before.get(slot);
+        if (!was.isEmpty() && count(slots(p), was) < count(before, was)) out.add("replaced", Steps.item(was));
     }
 
-    /** A new item the bot's requester may not be given: told as every refused act of a bot is. */
-    private static boolean refused(Bot bot, ServerPlayer p, ItemStack stack, JsonObject out) {
+    private static int count(List<ItemStack> slots, ItemStack of) {
+        return slots.stream().filter(s -> ItemStack.isSameItemSameComponents(s, of)).mapToInt(ItemStack::getCount).sum();
+    }
+
+    /** A new item the bot's requester may not be given: told as every refused act of a bot is, with who can allow it. */
+    static boolean refused(Bot bot, ServerPlayer p, ItemStack stack, JsonObject out) {
         if (!(GmServer.of(Mc.server(p)) instanceof GmServer gm)) return false;
         String why = gm.effectDecisions().botItem(bot.agent(), bot.requester(), p, stack);
         if (why == null) return false;
-        out.addProperty("refused", why);
-        gm.bots().refused(bot, "pick " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()), why, bot.requester());
+        out.addProperty("refused", ua.zentix.almighty.policy.OwnerAsks.plain(why,
+                ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, bot.requester())));
+        gm.bots().refused(bot, "item " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()), why, bot.requester());
         return true;
     }
 }

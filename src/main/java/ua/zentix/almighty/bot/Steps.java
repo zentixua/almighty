@@ -411,6 +411,8 @@ final class Steps {
             if (slot != -999 && (slot < 0 || slot >= menu.slots.size())) {
                 throw new Failed("the menu has " + menu.slots.size() + " slots (0.." + (menu.slots.size() - 1) + ", -999 for outside the window)");
             }
+            ItemStack made = made(bot, p, menu);
+            if (!made.isEmpty() && Pick.refused(bot, p, made, out)) return true;
             // No predicted slots: the server performs the click and sends the true contents back.
             //? if >=26.1 {
             /*bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), (short) slot, (byte) button, mode,
@@ -421,6 +423,25 @@ final class Steps {
             if (slot >= 0) out.add("slot", item(p.containerMenu.getSlot(slot).getItem()));
             out.add("carried", item(p.containerMenu.getCarried()));
             return true;
+        }
+
+        /**
+         * The stack this click makes out of nothing ({@code AbstractContainerMenu.doClick}, creative only): a middle click
+         * fills the cursor, a middle-button drag every slot it adds. Decided as the {@code give} of it, like {@code pick}.
+         */
+        private ItemStack made(Bot bot, ServerPlayer p, AbstractContainerMenu menu) {
+            boolean adds = false;
+            if (mode == ClickType.QUICK_CRAFT) {
+                int phase = AbstractContainerMenu.getQuickcraftHeader(button);
+                if (phase == AbstractContainerMenu.QUICKCRAFT_HEADER_START) {
+                    bot.cloneDrag = AbstractContainerMenu.getQuickcraftType(button) == AbstractContainerMenu.QUICKCRAFT_TYPE_CLONE;
+                }
+                adds = bot.cloneDrag && phase == AbstractContainerMenu.QUICKCRAFT_HEADER_CONTINUE;
+            }
+            if (slot < 0 || !p.hasInfiniteMaterials()) return ItemStack.EMPTY;
+            ItemStack carried = menu.getCarried();
+            ItemStack of = adds ? carried : mode == ClickType.CLONE && carried.isEmpty() ? menu.getSlot(slot).getItem() : ItemStack.EMPTY;
+            return of.isEmpty() ? of : of.copyWithCount(of.getMaxStackSize());
         }
     }
 

@@ -32,18 +32,21 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.animal.pig.Pig> PIG = net.minecraft.world.entity.EntityTypes.PIG;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = net.minecraft.world.entity.EntityTypes.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = net.minecraft.world.entity.EntityTypes.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = net.minecraft.world.entity.EntityTypes.ENDER_DRAGON;
     *///?} else if >=26.1 {
     /*static final EntityType<Boat> BOAT = EntityType.OAK_BOAT;
     static final EntityType<net.minecraft.world.entity.animal.equine.Horse> HORSE = EntityType.HORSE;
     static final EntityType<net.minecraft.world.entity.animal.pig.Pig> PIG = EntityType.PIG;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     *///?} else {
     static final EntityType<Boat> BOAT = EntityType.BOAT;
     static final EntityType<net.minecraft.world.entity.animal.horse.Horse> HORSE = EntityType.HORSE;
     static final EntityType<net.minecraft.world.entity.animal.Pig> PIG = EntityType.PIG;
     static final EntityType<net.minecraft.world.entity.monster.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     //?}
 
     /** Three game rules by their command names, a boolean and two integers (26.x renamed them). */

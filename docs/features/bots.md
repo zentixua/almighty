@@ -14,9 +14,9 @@ default). Mods see a player, so their events, advancements and permissions work 
 and buttons that send the mod's packets work too.
 
 A click lands on the block, point or creature the game master names, or is not made and the game master is told why: too
-far, turned away, behind something. The pick-block key works as it does for you, and a bot in creative also takes items
-by name from the creative inventory. A new item from creative follows the rules for giving items: the same
-[never-given items and hourly quota](../admin/limits.md#quotas) apply, and creative mode is no way around them.
+far, turned away, behind something. With nothing at all within reach, an item can still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
+by name from the creative inventory. Any item a creative bot picks or clones in a menu follows the rules for giving items: the same
+[never-given items and hourly quota](../admin/limits.md#quotas) apply.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
 vehicle, the open menu, and the chat, whispers and titles it received.

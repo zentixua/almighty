@@ -156,6 +156,11 @@ final class FabricPlatform implements Platform {
         return r == InteractionResult.PASS ? null : r;
     }
 
+    @Override
+    public Entity whole(Entity e) {
+        return e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part ? part.parentMob : e;
+    }
+
     /** The server's chat decorator (Fabric API's message decorator events hook into it). */
     @Override
     public Component decorateChat(ServerPlayer player, Component text) {

@@ -867,7 +867,7 @@ public final class EffectDecisions {
     }
 
     /**
-     * An item a creative bot takes out of nothing ({@code pick}, #690), decided as the {@code give} that would hand it that
+     * An item a creative bot takes out of nothing ({@code pick}, a menu's clone, #690), decided as the {@code give} that would hand it that
      * item: its kind in the effect tables at the bot's place, the owner's {@code confirm_first}, the content limits (never
      * given items, spawn eggs, components beyond survival) and the hourly item quota, charged here. The refusal, or null.
      * Creative is a game mode, not a right: without this a creative bot would hold what its requester may not be given.
@@ -882,6 +882,9 @@ public final class EffectDecisions {
         String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);
         var pos = bot.blockPosition();
         String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, ua.zentix.almighty.world.Dims.id(Mc.level(bot)),
+                new int[]{pos.getX(), pos.getY(), pos.getZ()});
+        // A zone closed to commands is closed to what stands in for one.
+        if (why == null) why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.world.Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         if (why != null) return why;
         // As in a rule: nobody can be asked while the step runs.

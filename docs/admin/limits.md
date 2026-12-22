@@ -105,7 +105,7 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
   `loot … loot|fish` need the owner;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
   done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
-  once per entity an `execute as|at` runs it for. An item a creative bot takes out of nothing is checked and counted
+  once per entity an `execute as|at` runs it for. An item a creative bot picks or clones in a menu is checked and counted
   as `give`.
 
 Datapacks may add entries to all three tags.

@@ -32,7 +32,8 @@ npm скачает около 210 МБ, в основном сам Claude Code. 
 отказывается запускать скрипты, пишите `npm.cmd` и `npx.cmd`.
 
 Чтобы попробовать хост без установки, хватит одной команды: она скачает его и запустит. В `host.toml`
-нужны только `url` и `token_file` ([пример](https://github.com/zentixua/almighty/blob/main/mcp/gm/host/host.example.toml), на английском):
+нужны только `url` и `token_file`
+([пример](https://github.com/zentixua/almighty/blob/main/mcp/gm/host/host.example.toml), на английском):
 
 ```sh
 npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v<версия>/almighty-gm-host-<версия>.tgz --config host.toml

@@ -62,6 +62,15 @@ sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/
 grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.toml
 ```
 
+Строка `sed` меняет только пути, поэтому ваши правки в юнитах сохранятся. Строка `grep` не должна ничего вывести: всё,
+что она выводит, ещё называет старую папку, поэтому сначала исправьте или удалите это (`plugin_dir` в `host.toml`
+удалите). Затем:
+
+```sh
+systemctl daemon-reload
+systemctl start almighty-gm-host almighty-gm-host-update.timer
+```
+
 Если таймера обновления у вас нет, уберите из этих строк оба его юнита.
 
 Когда `/almighty minds` в консоли сервера пишет `host connected`, удалите старую папку: `rm -r /srv/almighty` (сначала

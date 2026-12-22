@@ -73,6 +73,13 @@ export class Bridge implements HostApi {
   }
 }
 
+/** A failed call in words: `fetch failed` hides its reason in `cause`. */
+export function why(e: unknown): string {
+  const err = e as Error & { cause?: { code?: string; message?: string }; status?: number };
+  if (err.status === 401) return 'the server refused the token';
+  return err.cause?.code === 'ECONNREFUSED' ? 'nothing answers there' : err.cause?.message || err.cause?.code || err.message;
+}
+
 /** The note's text without its YAML front matter (name, description: the manual's index, not the instruction). */
 export function stripFrontMatter(text: string): string {
   const m = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(text);

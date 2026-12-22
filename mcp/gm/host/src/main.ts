@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// almighty-gm-host [--config host.toml] [--check]
+// almighty-gm-host [--server folder | --config host.toml] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -12,23 +12,43 @@ import { serveControl } from './control.js';
 import { Host, type Boxes } from './host.js';
 import { modelAuth } from './relay.js';
 import { endLeftovers } from './leftovers.js';
+import { firstRun, settingsDir, terminal } from './setup.js';
 import { stubClaude } from './stub.js';
 import { Store } from './state.js';
 
+/** What Claude Code itself signs in with here, asked through the SDK; no message is sent, so no model runs. */
+async function claudeSignIn(): Promise<string | undefined> {
+  const idle = async function* () { await new Promise<never>(() => {}); };
+  const q = query({ prompt: idle(), options: { settingSources: [] } });
+  try {
+    const a = await q.accountInfo();
+    if (a.apiProvider && a.apiProvider !== 'firstParty') return `a cloud provider (${a.apiProvider})`;
+    if (a.subscriptionType) return `this user's sign-in (${a.subscriptionType})`;
+    const source = [a.apiKeySource, a.tokenSource].find(s => s && s !== 'none');
+    return source ? `a credential (${source})` : undefined;
+  } finally {
+    q.close();
+  }
+}
+
 async function main() {
   const { values } = parseArgs({
-    options: { config: { type: 'string' }, check: { type: 'boolean', default: false }, help: { type: 'boolean' } },
+    options: { config: { type: 'string' }, server: { type: 'string' }, check: { type: 'boolean', default: false }, help: { type: 'boolean' } },
   });
   if (values.help) {
-    console.log('almighty-gm-host [--config host.toml] [--check]   (README.md: settings and environment)');
+    console.log('almighty-gm-host [--server <server folder> | --config <host.toml>] [--check]\n'
+      + 'Run it in the server\'s folder: the first run asks what it needs and saves it, later runs just start.');
     return;
   }
-  const configFile = values.config ?? process.env.ALMIGHTY_HOST_CONFIG;
+  const given = values.config ?? process.env.ALMIGHTY_HOST_CONFIG;
+  if (given && values.server !== undefined) throw new Error('--server is for the first run, without a settings file: give it or --config, not both');
+  const configFile = given ?? await firstRun({ server: values.server, signIn: claudeSignIn,
+    terminal: process.stdin.isTTY && process.stdout.isTTY ? terminal : null });
   const cfg = loadConfig(configFile);
   const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
   const auth = authMode();
   // Files a box must never read: the canary tries each (box.ts, probe).
-  const secrets = [cfg.token_file, configFile, path.join(cfg.state_dir, 'host-state.json'),
+  const secrets = [cfg.token_file, configFile, path.join(settingsDir(), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
     path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
   /** Whether minds get boxes (FINAL §5): the probe passes and the relay has a credential to add. */
   const boxes = async (): Promise<Boxes & { steps: { ok: boolean; what: string; fix?: string }[] }> => {
@@ -88,6 +108,11 @@ async function main() {
   if (cfg.stub_claude <= 0) console.log(box.ok ? 'almighty-gm-host: each mind runs in a box of its own'
     : `almighty-gm-host: NO BOXES, minds keep the bridge only: ${box.reason}`);
   const control = cfg.control_socket ? await serveControl(cfg.control_socket, host) : undefined;
+  // Started by hand from its own settings: a person watches, so the connection is said. A service's log stays as it was.
+  if (!given && configFile) {
+    host.say = line => console.log(`almighty-gm-host: ${line}`);
+    host.say('Ctrl+C stops it. In the server console, /almighty minds shows the game master');
+  }
   let bye = false;
   const stop = async () => {
     if (bye) return;

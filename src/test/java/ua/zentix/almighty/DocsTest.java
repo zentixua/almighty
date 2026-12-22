@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Links from the jar point at the docs of its own build's ref, in the reader's language (Docs). */
@@ -29,6 +30,13 @@ class DocsTest {
         // gradle.properties says main; a release build (-Pdocs_ref=v<mod_version>) carries its tag.
         assertTrue(Docs.REF.equals("main") || Docs.REF.startsWith("v"), Docs.REF);
         assertNotNull(Docs.class.getResource("/assets/almighty/docs.properties"), "the expanded template is in the jar");
+    }
+
+    @Test
+    void onlyAReleaseNamesTheHostsPackage() {
+        assertEquals("npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v1.0.0-alpha.5/"
+                + "almighty-gm-host-1.0.0-alpha.5.tgz", Docs.hostCommand("v1.0.0-alpha.5"));
+        assertNull(Docs.hostCommand("main"), "a development build has no release to link");
     }
 
     @Test

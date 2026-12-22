@@ -161,9 +161,16 @@ public final class AlmightyCommand {
     private static int minds(CommandSourceStack source) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
+        Component text = minds(gm, gm.minds().host().present());
+        source.sendSuccess(() -> text, false);
+        return gm.minds().list(n -> true, n -> false).size();
+    }
+
+    /** What {@code /almighty minds} answers with the GM host connected or not. Public for GameTest. */
+    public static Component minds(GmServer gm, boolean connected) {
         com.google.gson.JsonArray all = gm.minds().list(n -> true, n -> gm.scopes().paused("mind:" + n));
         StringBuilder out = new StringBuilder(String.format(java.util.Locale.ROOT, "Almighty minds: %d (host %s)", all.size(),
-                gm.minds().host().present() ? "connected" : "not connected"));
+                connected ? "connected" : "not connected"));
         // #618: the host builds no box for its minds (they keep the bridge): why, and the fix.
         String noBox = gm.minds().host().workspaceLimit();
         if (noBox != null) out.append("\nNo workspace boxes: ").append(noBox);
@@ -180,8 +187,20 @@ public final class AlmightyCommand {
             if (m.has("held")) out.append(", held: ").append(m.get("held").getAsString());
             if (m.has("workspace_limit")) out.append(", no workspace box: ").append(m.get("workspace_limit").getAsString());
         }
-        source.sendSuccess(() -> Component.literal(out.toString()), false);
-        return all.size();
+        net.minecraft.network.chat.MutableComponent text = Component.literal(out.toString());
+        if (!connected) text.append(startHost());
+        return text;
+    }
+
+    /** With no GM host connected: the one command that starts it (a click copies it), or for a development build its page. */
+    private static Component startHost() {
+        String command = ua.zentix.almighty.Docs.hostCommand();
+        if (command == null) {
+            return Component.literal("\nStart the GM host: this is a development build, so build the host from the same source: "
+                    + ua.zentix.almighty.Docs.url("install/gm-host.md", null));
+        }
+        return Component.literal("\nStart the GM host: with Node.js installed, run in the server's folder:\n")
+                .append(Component.literal(command).withStyle(st -> st.withClickEvent(ua.zentix.almighty.platform.Mc.copyToClipboard(command))));
     }
 
     /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */

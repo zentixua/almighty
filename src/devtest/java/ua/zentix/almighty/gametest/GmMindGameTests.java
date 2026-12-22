@@ -502,6 +502,45 @@ public final class GmMindGameTests {
     }
 
     /**
+     * #637: on preset {@code public} what an agent does unasked is a guest's, but an owner's own mind keeps the owner's
+     * powers, box and web included; one it drops stays dropped.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_powers_public")
+    public static void onAPublicServerTheOwnersMindKeepsItsPowers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+            gm.minds().open(new Minds.Opening("mt-pub-own", "agent:gm", owner, "mt-owner", null, List.of(), Set.of(), "You help.",
+                    null, null, 0, 0, false, 60, null));
+            gm.minds().open(new Minds.Opening("mt-pub-drop", "agent:gm", owner, "mt-owner", null, List.of("web"), Set.of("web"),
+                    "You help.", null, null, 0, 0, false, 60, null));
+            check(powers(listed(gm, "mt-pub-own")).equals(List.of("workspace", "web", "engine")), "the owner's mind: " + listed(gm, "mt-pub-own"));
+            check(powers(listed(gm, "mt-pub-drop")).equals(List.of("workspace", "engine")), "drop web: " + listed(gm, "mt-pub-drop"));
+        } finally {
+            gm.policies().set(before);
+            for (String n : List.of("mt-pub-own", "mt-pub-drop")) close(gm, n);
+        }
+        h.succeed();
+    }
+
+    /**
+     * {@code /almighty minds} says how to start the GM host only while none is connected, and a development build (this
+     * one) names no release file, which cannot exist (the release's command: DocsTest).
+     */
+    @GameTest(template = "floor", batch = "gm_mind_start_host")
+    public static void mindsSaysHowToStartTheHost(GameTestHelper h) {
+        GmServer gm = gm(h);
+        String off = ua.zentix.almighty.command.AlmightyCommand.minds(gm, false).getString();
+        String on = ua.zentix.almighty.command.AlmightyCommand.minds(gm, true).getString();
+        check(off.contains("host not connected") && off.contains("Start the GM host") && off.contains("install/gm-host.md"), off);
+        check(!off.contains("releases/download") && !off.contains("npx"), "no link that cannot exist: " + off);
+        check(on.contains("host connected") && !on.contains("Start the GM host"), on);
+        h.succeed();
+    }
+
+    /**
      * #618 (C5): the host's egress report is one audit entry of the mind (not undone); a destination it cannot show
      * folds into {@code other} and never sinks the report (its spend still lands); a workspace limit names why and
      * shows in the mind's listing without holding its lines.

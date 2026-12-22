@@ -1,7 +1,7 @@
 // The first run without --config: finds the server (its folder, --server, or an address and token typed in), asks for
 // an API key and the hourly budget, saves the answers for this user only and hands main.ts the settings file. Later
 // runs ask nothing. What the environment already gives (the token, the address, a model credential, the budget) is used
-// and neither asked for nor saved. An explicit --config or ALMIGHTY_HOST_CONFIG never comes here.
+// and not asked for; its secrets are not saved, and the owner is told so. An explicit --config or ALMIGHTY_HOST_CONFIG never comes here.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,17 +69,21 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
   if (fs.existsSync(file)) {
     const saved = loadConfig(file, {});
     for (const s of [given, here]) if (s && !same(s, saved, dir, env)) throw new ConfigError(otherServer(s, saved, dir, file));
+    // Said, not followed: an owner may have written another address into the file on purpose (a tunnel, a proxy).
+    if (here && here.url !== saved.url) say(`${here.name} has its bridge at ${here.url}, but ${file} says ${saved.url}. If it moved, change url there.`);
     loadKey(envFile, env);
     return file;
   }
 
   const credential = envCredential(env);
-  const budget = env.ALMIGHTY_HOST_BUDGET_USD_PER_HOUR;
+  // Read as the settings are, so a wrong one is refused before anything is asked.
+  const budget = env.ALMIGHTY_HOST_BUDGET_USD_PER_HOUR
+    ? loadConfig(undefined, { ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: env.ALMIGHTY_HOST_BUDGET_USD_PER_HOUR }).budget_usd_per_hour : undefined;
   if (!o.terminal) {
     // A service that has always run on the environment alone goes on doing so.
     if (given) return undefined;
     const missing = [here ? '' : `the server (run it in the server's folder, or give --server <folder>, or ALMIGHTY_URL and ALMIGHTY_TOKEN_FILE)`,
-      credential ? '' : 'an API key (ANTHROPIC_API_KEY)', budget ? '' : 'the most dollars an hour (ALMIGHTY_HOST_BUDGET_USD_PER_HOUR)'].filter(Boolean);
+      credential ? '' : 'an API key (ANTHROPIC_API_KEY)', budget !== undefined ? '' : 'the most dollars an hour (ALMIGHTY_HOST_BUDGET_USD_PER_HOUR)'].filter(Boolean);
     if (missing.length) {
       throw new ConfigError(`not set up yet, and there is no terminal to ask in. Missing: ${missing.join('; ')}. `
         + 'Run it once in a terminal, or give --config <host.toml>');
@@ -105,7 +109,7 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
         say('That is not an API key: a key is one word of letters, digits, "-" and "_".');
         key = '';
       } else if (!key) {
-        const found = await signIn();
+        const found = await signIn().catch(() => undefined);   // it could not look: the key is asked for again
         if (found) {
           say(`No key. Claude Code found ${found}, and the minds will use it. Boxes need a key, so minds get none.`);
           say(`Whom a Claude plan may serve: ${LEGAL}`);
@@ -114,7 +118,7 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
         say('Claude Code found no other sign-in either, and the game master cannot answer without one.');
       }
     }
-    const dollars = budget ? undefined : await askDollars(ask, say);
+    const dollars = budget ?? await askDollars(ask, say);
 
     // The settings file last: without it the next run asks again.
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -128,9 +132,11 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
     savePrivate(file, '# Written by almighty-gm-host at its first run. Every setting: docs/reference/gm-host.md\n' + tomlText({
       url: server.url,
       ...(server.token_file ? { token_file: server.token_file } : {}),
-      ...(dollars === undefined ? {} : { budget_usd_per_hour: dollars }),
+      budget_usd_per_hour: dollars,
     }) + '\n');
     say(`Saved in ${dir}, for this user only. The same command starts it again without questions.`);
+    const unsaved = [env.ALMIGHTY_TOKEN ? 'the token (ALMIGHTY_TOKEN)' : '', credential ? `the model credential (${credential})` : ''].filter(Boolean);
+    if (unsaved.length) say(`Not saved, because it came from the environment: ${unsaved.join(' and ')}. Set it there for every start.`);
   } finally {
     terminal?.close();
   }
@@ -194,14 +200,15 @@ function same(s: Server, saved: { url: string; token_file: string }, dir: string
 function otherServer(s: Server, saved: { url: string; token_file: string }, dir: string, file: string): string {
   const typed = !saved.token_file || real(saved.token_file) === real(path.join(dir, 'token'));
   const savedFor = typed ? saved.url : saved.token_file.endsWith(TOKEN) ? saved.token_file.slice(0, -TOKEN.length - 1) : saved.token_file;
-  return `the settings in ${file} are for the server ${savedFor}, not for ${s.name}. Nothing was started. Each server needs `
+  const [ours, theirs] = savedFor === s.name ? [`${savedFor} at ${saved.url}`, `${s.name} at ${s.url}`] : [savedFor, s.name];
+  return `the settings in ${file} are for the server ${ours}, not for ${theirs}. Nothing was started. Each server needs `
     + `a host of its own: for ${s.name}, give --config <another host.toml> with its own url, token_file and state_dir`;
 }
 
 /** The saved key, unless the environment brings a credential of its own. */
 function loadKey(file: string, env: NodeJS.ProcessEnv) {
   if (envCredential(env) || !fs.existsSync(file)) return;
-  for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(file, 'utf8')))) env[k] ??= v;
+  for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(file, 'utf8')))) if (!env[k]) env[k] = v;   // an empty variable is none, as in envCredential
 }
 
 function savePrivate(file: string, content: string) {
@@ -242,9 +249,10 @@ async function askDollars(ask: Ask, say: (l: string) => void): Promise<number> {
   }
 }
 
-/** Questions on this terminal. Node has no hidden prompt: readline edits the line as always, and its output is dropped. */
+/** Questions on this terminal. Node has no hidden prompt: readline edits the line as always, and its output is dropped.
+ * Shown only while a visible question is open: a key pasted too early, while the bridge is tried, stays hidden too. */
 export function terminal(): Terminal {
-  let hidden = false;
+  let hidden = true;
   const out = new Writable({ write(c, _e, done) { if (!hidden) process.stdout.write(c); done(); } });
   Object.defineProperty(out, 'columns', { get: () => process.stdout.columns });
   // No history: the up arrow in a later question would bring the key back in plain sight.
@@ -260,7 +268,7 @@ export function terminal(): Terminal {
       } catch {
         throw new ConfigError('stopped before every question was answered: nothing was saved or started');
       } finally {
-        hidden = false;
+        hidden = true;
         if (secret || stop.signal.aborted) process.stdout.write('\n');
       }
     },

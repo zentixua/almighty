@@ -21,7 +21,8 @@ async function claudeSignIn(): Promise<string | undefined> {
   const idle = async function* () { await new Promise<never>(() => {}); };
   const q = query({ prompt: idle(), options: { settingSources: [] } });
   try {
-    const a = await q.accountInfo();
+    const a = await Promise.race([q.accountInfo(),
+      new Promise<never>((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), 30_000).unref())]);
     if (a.apiProvider && a.apiProvider !== 'firstParty') return `a cloud provider (${a.apiProvider})`;
     if (a.subscriptionType) return `this user's sign-in (${a.subscriptionType})`;
     const source = [a.apiKeySource, a.tokenSource].find(s => s && s !== 'none');

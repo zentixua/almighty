@@ -82,6 +82,12 @@ test('run for another server it names both and starts nothing', async () => {
     assert.ok('env' in o || s.error.includes(b), s.error);
     assert.match(s.error, /Nothing was started.*--config/);
   }
+  const moved = await r.again([], { env: { ALMIGHTY_URL: 'http://127.0.0.1:1' }, cwd: a });
+  assert.match(moved.error, /127\.0\.0\.1:25650, not for .*127\.0\.0\.1:1\. /, 'one folder, two addresses: both named');
+  fs.writeFileSync(path.join(a, 'config', 'almighty-common.toml'), '[bridge]\nport = 25999\n');
+  const port = await r.again([], { cwd: a });
+  assert.equal(port.file, r.file);
+  assert.match(port.said, /25999.*25650/, 'the server moved: said');
   assert.equal((await r.again([], { env: { ALMIGHTY_TOKEN_FILE: path.join(a, 'config', 'almighty', 'token') } })).file, r.file);
 });
 
@@ -105,12 +111,18 @@ test('anywhere else it asks for the address and the hidden token, and tries them
   assert.match((await r.again([], { cwd: serverFolder('x') })).error, /mc\.example\.org/);
 });
 
-test('what the environment gives is used, not asked for and not copied', async () => {
+test('what the environment gives is used and not asked for; its budget is saved, its secrets are not', async () => {
   const server = serverFolder();
   const r = await run([], { cwd: server, env: { ANTHROPIC_API_KEY: 'env-key', ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: '3' } });
   assert.equal(r.error, '');
   assert.deepEqual(fs.readdirSync(r.dir), ['host.toml']);
   assert.doesNotMatch(r.said, /env-key/);
+  assert.match(r.said, /Not saved.*ANTHROPIC_API_KEY/);
+  assert.equal(loadConfig(r.file, {}).budget_usd_per_hour, 3, 'the cap holds without the variable');
+  const bad = await run([], { cwd: server, env: { ANTHROPIC_API_KEY: 'k', ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: 'many' } });
+  assert.match(bad.error, /budget_usd_per_hour|BUDGET/);
+  const empty = await run(['typed', '1'], { cwd: server, env: { ANTHROPIC_API_KEY: '' } });
+  assert.equal(empty.env.ANTHROPIC_API_KEY, 'typed', 'an empty variable is none');
   const t = await run(['1'], { env: { ANTHROPIC_API_KEY: 'k', ALMIGHTY_TOKEN: 'env-token' } });
   assert.equal(t.error, '');
   assert.doesNotMatch(fs.readFileSync(t.file!, 'utf8'), /env-token/);
@@ -131,6 +143,8 @@ test('an empty key: named what Claude Code found, or asked again when it found n
   assert.equal(found.error, '');
   assert.match(found.said, /this user's sign-in \(Claude Max\)[\s\S]*Boxes need a key[\s\S]*legal-and-compliance/);
   assert.equal(loadConfig(found.file, {}).budget_usd_per_hour, 0);
+  const broken = await run(['', 'key', '1'], { cwd: serverFolder(), signIn: async () => { throw new Error('no binary'); } });
+  assert.equal(broken.error, '', 'a sign-in that cannot be looked up is none');
   const none = await run(['', 'two words', 'key', 'many', '-1', '$4'], { cwd: serverFolder() });
   assert.equal(none.error, '');
   assert.match(none.said, /cannot answer without one/);

@@ -94,11 +94,14 @@ jobs:
           cache-dependency-path: mcp/gm/host/package-lock.json
 
       # The host's real-box test (test/box.test.ts) needs bubblewrap, socat, ripgrep and unprivileged user namespaces
-      # (Ubuntu 24.04 restricts them through AppArmor by default; a host machine's admin decides the same).
+      # (Ubuntu 24.04 restricts them through AppArmor by default). The restriction stays on: only bubblewrap is let
+      # through, by the very lines docs/install/gm-host.md gives an owner.
       - name: Box prerequisites
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sed -n "/^sudo tee .*apparmor.d.bwrap/,/^sudo systemctl reload apparmor/p" docs/install/gm-host.md > "$RUNNER_TEMP/bwrap.sh"
+          grep -q 'profile bwrap' "$RUNNER_TEMP/bwrap.sh" && bash -e "$RUNNER_TEMP/bwrap.sh"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
           # Ubuntu's AppArmor also ships bwrap-userns-restrict, which strips capabilities from namespaces made inside a
           # bwrap box (the sandbox runtime's seccomp helper makes one): unload it, as the host README tells an admin.
           if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true; fi

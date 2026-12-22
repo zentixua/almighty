@@ -526,16 +526,19 @@ public final class GmMindGameTests {
     }
 
     /**
-     * {@code /almighty minds} says how to start the GM host only while none is connected, and a development build (this
-     * one) names no release file, which cannot exist (the release's command: DocsTest).
+     * {@code /almighty minds} says how to start the GM host only while none is connected: a release (its gate runs this
+     * with {@code -Pdocs_ref=v...}) gives its own command, a development build no release file, which cannot exist.
      */
     @GameTest(template = "floor", batch = "gm_mind_start_host")
     public static void mindsSaysHowToStartTheHost(GameTestHelper h) {
         GmServer gm = gm(h);
         String off = ua.zentix.almighty.command.AlmightyCommand.minds(gm, false).getString();
         String on = ua.zentix.almighty.command.AlmightyCommand.minds(gm, true).getString();
-        check(off.contains("host not connected") && off.contains("Start the GM host") && off.contains("install/gm-host.md"), off);
-        check(!off.contains("releases/download") && !off.contains("npx"), "no link that cannot exist: " + off);
+        check(off.contains("host not connected") && off.contains("Start the GM host"), off);
+        String command = ua.zentix.almighty.Docs.hostCommand();
+        if (command != null) check(off.contains(command), "the release's own command: " + off);
+        else check(off.contains("install/gm-host.md") && !off.contains("releases/download") && !off.contains("npx"),
+                "no link that cannot exist: " + off);
         check(on.contains("host connected") && !on.contains("Start the GM host"), on);
         h.succeed();
     }

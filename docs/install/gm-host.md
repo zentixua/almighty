@@ -74,7 +74,8 @@ to the machine.)
 ## Credentials
 
 The first run asks for an API key. If you leave it empty, it names the sign-in Claude Code found on this machine and
-uses that, without boxes. A credential already in the environment is used and not asked for.
+uses that, without boxes. A credential already in the environment is used and not asked for, and not
+saved either: set it for every start.
 
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as. In Claude
 Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway token (`ANTHROPIC_AUTH_TOKEN`), an API key

@@ -74,7 +74,8 @@ grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.to
 ```sh
 systemctl daemon-reload
 systemctl start almighty-gm-host almighty-gm-host-update.timer
-sleep 10; journalctl -u almighty-gm-host -n 20 -o cat | grep -i box
+sleep 10
+journalctl _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value almighty-gm-host) -o cat | grep -i box
 ```
 
 Последняя строка должна вывести `each mind runs in a box of its own`. `NO BOXES` называет, чего ещё не хватает

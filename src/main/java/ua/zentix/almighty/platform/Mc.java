@@ -259,6 +259,25 @@ public final class Mc {
         //?}
     }
 
+    /** Those of {@code values} that match what is typed so far (a command argument's suggestions). */
+    public static java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> suggest(Iterable<String> values,
+                                                                                                             com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        //? if >=26.4 {
+        /*return net.minecraft.commands.suggestions.SuggestionContext.suggest(values, builder);
+        *///?} else {
+        return net.minecraft.commands.SharedSuggestionProvider.suggest(values, builder);
+        //?}
+    }
+
+    /** Whether a parsed command holds an argument the client signs ({@code msg}, {@code say}). */
+    public static boolean signable(com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
+        //? if >=26.4 {
+        /*return net.minecraft.network.chat.SignableCommand.requiresSignature(parsed);
+        *///?} else {
+        return net.minecraft.network.chat.SignableCommand.hasSignableArguments(parsed);
+        //?}
+    }
+
     /** The source at exactly command permission level {@code level}. */
     public static CommandSourceStack withLevel(CommandSourceStack source, int level) {
         //? if >=26.1 {

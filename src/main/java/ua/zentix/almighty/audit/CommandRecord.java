@@ -185,7 +185,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         if (change == null) return work.get();
         Plan all = new Plan();
         try {
-            var dispatcher = source.getServer().getCommands().getDispatcher();
+            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(source.getServer());
             for (String line : lines) {
                 String t = ua.zentix.almighty.policy.FunctionLines.command(line);
                 if (t == null) continue;
@@ -264,7 +264,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
             }
             sources = next;
         }
-        var dispatcher = ctx.getSource().getServer().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(ctx.getSource().getServer());
         EffectTable t = table.get();
         EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
         EffectTable.Recorded how = t.recorded(match);
@@ -296,7 +296,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
     private static void boxes(Plan plan, CommandContext<CommandSourceStack> last, List<CommandSourceStack> sources, List<String> box) {
         for (ParsedCommandNode<CommandSourceStack> n : last.getNodes()) {
             // A copy into or out of another dimension (clone from|to) names its levels by argument: not recorded.
-            if (n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a && a.getType() instanceof DimensionArgument) {
+            if (n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a && ua.zentix.almighty.platform.CommandTree.type(a) instanceof DimensionArgument) {
                 plan.unrecorded = true;
                 return;
             }

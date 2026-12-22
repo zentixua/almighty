@@ -122,16 +122,16 @@ public final class FeedListeners {
 
     /** As {@link #privateCommand(com.mojang.brigadier.CommandDispatcher, ParseResults)} for a command's text, parsed here (server thread). */
     public static boolean privateCommand(net.minecraft.server.MinecraftServer server, String command) {
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         return privateCommand(dispatcher, dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command.strip()), server.createCommandSourceStack()));
     }
 
     /** A command about to run (the loader's command event, before execution). */
-    public static void onCommand(ParseResults<CommandSourceStack> parse) {
+    public static void onCommand(CommandSourceStack source, String command) {
         // Only commands typed by the player: a GM command as the player (commandAs) is not their command.
-        if (!(Mc.typedBy(parse.getContext().getSource()) instanceof ServerPlayer p)) return;
-        String command = parse.getReader().getString();
-        var dispatcher = Mc.server(p).getCommands().getDispatcher();
+        if (!(Mc.typedBy(source) instanceof ServerPlayer p)) return;
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(Mc.server(p));
+        var parse = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command.strip()), source);
         if (privateCommand(dispatcher, parse)) return;
         // A root the player's source may not reach (a permission layer on msg) parses to nothing: read it again with
         // the server's source, so private words never fall into the feed.

@@ -58,7 +58,7 @@ public final class Reloads {
      * …)}: a plain reload.
      */
     public static Change asked(MinecraftServer server, CommandSourceStack source, String command) {
-        return asked(server.getCommands().getDispatcher(), source, command);
+        return asked(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
     }
 
     /** {@link #asked(MinecraftServer, CommandSourceStack, String)} on a given dispatcher (the deny list's read). */

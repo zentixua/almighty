@@ -114,7 +114,7 @@ public final class Consistency {
         if (!holding(owner) || holds.empty()) return null;
         CommandZones.Shape s;
         try {
-            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
+            s = CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(gm.server()), source, command, gm.effects().table());
         } catch (RuntimeException e) {
             return null;
         }
@@ -134,7 +134,7 @@ public final class Consistency {
     public boolean unrecordedGlobal(CommandSourceStack source, String command) {
         CommandZones.Shape s;
         try {
-            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
+            s = CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(gm.server()), source, command, gm.effects().table());
         } catch (RuntimeException e) {
             return false;
         }
@@ -212,7 +212,7 @@ public final class Consistency {
      */
     public List<CommandZones.Shape> commands(Caller caller, JsonObject params, CommandSourceStack source, List<String> lines,
                                              boolean owner) throws RpcException {
-        var dispatcher = gm.server().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var table = gm.effects().table();
         List<CommandZones.Shape> shapes = new ArrayList<>();
         List<Box> boxes = new ArrayList<>();
@@ -383,7 +383,7 @@ public final class Consistency {
         // Same setting, same value, as the parse reads it (#591); a command that ran parses, its text is the fallback.
         // Parsed with the server's source: a mod command that requires a player source falls back to its text, which never
         // equals a signature, so the lane reports an override rather than "same" (it errs towards telling; accepted).
-        var dispatcher = gm.server().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         String same = ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(command, gm.server().createCommandSourceStack()));
         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
         JsonObject g = new JsonObject();

@@ -7,12 +7,12 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Bridge;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 
 import java.io.IOException;
@@ -33,7 +33,7 @@ public final class AlmightyCommand {
 
     private static final SuggestionProvider<CommandSourceStack> AGENTS = (c, b) -> {
         Bridge bridge = bridge(c.getSource());
-        return SharedSuggestionProvider.suggest(bridge == null ? List.of() : bridge.agents().names(), b);
+        return Mc.suggest(bridge == null ? List.of() : bridge.agents().names(), b);
     };
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -63,7 +63,7 @@ public final class AlmightyCommand {
         // Roles on the ladder (no permission plugin): admins and the console, only below their own role.
         root.then(Commands.literal("role").then(Commands.argument("player", StringArgumentType.word())
                 .then(Commands.argument("role", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("guest", "member", "builder", "admin", "clear"), b))
+                        .suggests((c, b) -> Mc.suggest(List.of("guest", "member", "builder", "admin", "clear"), b))
                         .executes(c -> PolicyCommands.role(c.getSource(), StringArgumentType.getString(c, "player"), StringArgumentType.getString(c, "role"), null))
                         .then(Commands.argument("duration", StringArgumentType.word())
                                 .executes(c -> PolicyCommands.role(c.getSource(), StringArgumentType.getString(c, "player"),
@@ -154,7 +154,7 @@ public final class AlmightyCommand {
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
                         .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
-        dispatcher.register(root);
+        CommandTree.register(dispatcher, root);
     }
 
     /** {@code /almighty minds}: one line per mind, live first (at most 20): state, opener, model, inbox, spend, held. */
@@ -318,7 +318,7 @@ public final class AlmightyCommand {
 
     /** An owner subcommand: permission level 4. */
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
-        return Commands.literal(name).requires(s -> Mc.has(s, 4));
+        return Commands.literal(name).requires(CommandTree.level(4));
     }
 
     /**
@@ -326,7 +326,7 @@ public final class AlmightyCommand {
      * level 4, or a verified owner from policy.toml typing it in game, op or not.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> stopper(String name) {
-        return Commands.literal(name).requires(s -> Mc.has(s, 4) || isPolicyOwner(s));
+        return Commands.literal(name).requires(CommandTree.asks(0, s -> Mc.has(s, 4) || isPolicyOwner(s)));
     }
 
     /** A verified owner from policy.toml typing it in game, whatever their op level (G61). */
@@ -341,7 +341,7 @@ public final class AlmightyCommand {
      * policy.toml. An operator who is not an owner is an admin on the ladder and cannot make themselves owner.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> trueOwner(String name) {
-        return Commands.literal(name).requires(AlmightyCommand::isTrueOwner);
+        return Commands.literal(name).requires(CommandTree.asks(4, AlmightyCommand::isTrueOwner));
     }
 
     /** The console, or a verified owner from policy.toml (see {@link #trueOwner}). */

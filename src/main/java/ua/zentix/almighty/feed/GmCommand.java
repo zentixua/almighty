@@ -71,10 +71,10 @@ public final class GmCommand {
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
         // One greedy argument, as before: a literal "stop" child would make "/gm stop the music" unparsable (brigadier
         // tries only the literal once its word matches), so the controls are the whole text, suggested on tab.
-        dispatcher.register(Commands.literal(NAME)
+        ua.zentix.almighty.platform.CommandTree.register(dispatcher, Commands.literal(NAME)
                 .executes(c -> menu(c.getSource()))
                 .then(Commands.argument("text", StringArgumentType.greedyString())
-                        .suggests((c, b) -> net.minecraft.commands.SharedSuggestionProvider.suggest(CONTROLS, b))
+                        .suggests((c, b) -> Mc.suggest(CONTROLS, b))
                         .executes(c -> send(c.getSource(), StringArgumentType.getString(c, "text")))));
     }
 

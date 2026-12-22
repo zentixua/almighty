@@ -336,7 +336,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_mod")
     public static void unknownModCommandIsMods(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
         dispatcher.register(Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex7", UUID.randomUUID());
         try {
@@ -352,7 +352,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_greedy")
     public static void greedyStringHasUnknownTargets(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
         dispatcher.register(Commands.literal("almightytestnuke").then(Commands.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex8", UUID.randomUUID());
         try {

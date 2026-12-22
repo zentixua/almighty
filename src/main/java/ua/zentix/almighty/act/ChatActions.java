@@ -344,7 +344,7 @@ public final class ChatActions {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
         root.then(Commands.literal("act").then(Commands.argument("id", StringArgumentType.word())
                 .executes(c -> act(c.getSource(), StringArgumentType.getString(c, "id")))));
-        dispatcher.register(root);
+        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
     }
 
     /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */

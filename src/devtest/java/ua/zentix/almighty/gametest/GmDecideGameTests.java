@@ -295,7 +295,7 @@ public final class GmDecideGameTests {
     public static void modCommandNotRaised(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        h.getLevel().getServer().getCommands().getDispatcher().register(Commands.literal("zzdecidetestadmin")
+        ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).register(Commands.literal("zzdecidetestadmin")
                 .requires(s -> Mc.has(s, 2)).executes(c -> 1));
         ServerPlayer alex = player(h, "dc-alex7", UUID.randomUUID());
         try {
@@ -1138,7 +1138,7 @@ public final class GmDecideGameTests {
         Policy before = gm.policies().current();
         var server = h.getLevel().getServer();
         String rule = Gt.RULES[2];
-        int now = server.getCommands().getDispatcher().execute("gamerule " + rule, server.createCommandSourceStack().withSuppressedOutput());
+        int now = ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule, server.createCommandSourceStack().withSuppressedOutput());
         JsonObject set = params("{\"commands\":[\"gamerule " + rule + " " + now + "\"]}");
         try {
             gm.policies().set(Policy.parse("preset = \"private\""));

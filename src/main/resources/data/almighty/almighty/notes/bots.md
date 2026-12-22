@@ -16,7 +16,17 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
-  `{"walk_to": [x, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+- `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over water, down ladders,
+  through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
+  under water. `[x, y, z]`: `y` is where the feet stand; `[x, z]`: any height. Whole numbers mean the middle of that
+  block, decimals that very point. It ends `within` blocks (0.6; 0.1 to 8). `sprint` is off unless you ask.
+  `max_ticks` is 1200, enough for about 150 blocks: give a longer way more, at most 12000.
+- When it does not get there, `reached` is false and `reason` says why: `no way found` (walled in, or only by digging),
+  `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
+  `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
+  ground that is not loaded yet it walks towards the goal and searches again from there.
+- Riding, `walk_to` goes straight and ends in `stuck` at something in the way: choose the points yourself.
 - `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
   `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the
   middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A
@@ -34,6 +44,14 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.
+- In creative flight `walk_to` goes in a straight line to `[x, y, z]`, the feet at `y`, and stops there at rest, at most
+  about 0.3 blocks off across and 0.2 in height. `{"fly": true}` and then `[x, y, z]` takes off by itself. `[x, z]` keeps
+  the height the bot has when the step starts: from the ground, first `{"hold": "jump", "ticks": 8}` and `{"wait": 30}`.
+  Whole numbers mean the middle of that block. It does not fly round anything: name points on the way.
+- In flight `within` only decides whether `reached` is true: below 0.4 it may be false with `this is as near as flight
+  stops`. Other reasons: `stuck` (something is in the way) and the time limit; then too the bot first comes to rest, and
+  `distance_left` and `pos` are read there. If the bot dies, stops flying or changes dimension, they are from that moment.
+  The movement keys are up after a flight, also ones held before it.
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).

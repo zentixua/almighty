@@ -41,8 +41,17 @@ stonecutter.parameters {
     replacements.string(v26) { replace 'new GameTestAssertException(', 'new ua.zentix.almighty.gametest.v26.Failure(' }
     // 26.x day time is a world clock: `time query daytime` became `time query time` (GameTest command fixtures).
     replacements.string(v26) { replace 'time query daytime', 'time query time' }
+    // The walking engine (engine/, vendored from Baritone's 26.3 branch): scripts/sync_baritone.py writes these names backwards.
+    replacements.string(v26) { replace 'monster.Spider', 'monster.spider.Spider' }
+    replacements.string(v26) { replace 'monster.ZombifiedPiglin', 'monster.zombie.ZombifiedPiglin' }
+    replacements.string(v26) { replace 'getNormal', 'getUnitVec3i' }
+    replacements.string(v26) { replace 'MobEffects.JUMP', 'MobEffects.JUMP_BOOST' }
+    replacements.string(v26) { replace 'MobEffects.DIG_SPEED', 'MobEffects.HASTE' }
+    replacements.string(v26) { replace 'MobEffects.DIG_SLOWDOWN', 'MobEffects.MINING_FATIGUE' }
+    replacements.string(v26) { replace 'WaterlilyBlock', 'LilyPadBlock' }
     boolean v263 = current.parsed.matches('>=26.3')
     boolean v264 = current.parsed.matches('>=26.4')
     replacements.string(v263) { replace 'net.minecraft.advancements.CriteriaTriggers', 'net.minecraft.advancements.triggers.CriteriaTriggers' }
+    replacements.string(v263) { replace 'EnderMan', 'Enderman' }
     replacements.string(v264) { replace 'PlaceOnWaterBlockItem', 'PlaceOnFluidBlockItem' }
 }

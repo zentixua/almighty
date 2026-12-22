@@ -180,7 +180,8 @@ neoForge.ideSyncTask generateModMetadata
 
 // GPL: include a license copy in every jar shipped to servers.
 tasks.named('jar', Jar) {
-    from(rootProject.file('LICENSE'))
+    // LICENSE is the mod's (GPL-3.0), the other two are for Baritone's walking core in engine/ (LGPL-3.0).
+    from(rootProject.files('LICENSE', 'LICENSE.LGPL-3.0', 'NOTICE.md'))
 }
 
 tasks.withType(JavaCompile).configureEach {

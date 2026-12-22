@@ -207,6 +207,11 @@ final class Controls {
 
     /** Right click: entity, block, item; main hand, then offhand, as on the client. */
     JsonObject use(ServerPlayer p) {
+        return use(p, true);
+    }
+
+    /** @param item also use the item in hand where the target does nothing; false for a click meant only for a block */
+    JsonObject use(ServerPlayer p, boolean item) {
         JsonObject out = new JsonObject();
         if (p.isDeadOrDying()) return note(out, "the bot is dead");
         if (destroying) return note(out, "already breaking a block");
@@ -229,7 +234,7 @@ final class Controls {
                 InteractionResult r = useOn(p, hand, blockHit);
                 if (r.consumesAction() || InteractionResult.FAIL.equals(r)) return result(out, hand, r);
             }
-            if (!stack.isEmpty()) {
+            if (item && !stack.isEmpty()) {
                 InteractionResult r = useItem(p, hand);
                 if (r.consumesAction()) {
                     out.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());

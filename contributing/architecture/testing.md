@@ -67,10 +67,20 @@ The unit tests and GameTests behind the promises in the other architecture pages
   reload from disk runs in wall time; no GM lease: other tests count GM tickets and release all areas).
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
+- Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave (stairs,
+  water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a pause, a claimed door, exact points, real
+  distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs, and a goal
+  2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and
+  that no chunk was loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in
+  `farGoalLoadsNothing`). `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
   rates (`Almighty #689`).
+- Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
+  down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
+  the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
+  flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`. It logs each leg (`Almighty #689 flight`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

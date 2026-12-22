@@ -519,11 +519,12 @@ public final class Undo {
                     return;
                 }
                 gm.historyUndo().finish(id, history, by, boxes(rec, edits), started, whole,
-                        partial != null && List.of("failed", "truncated", "unrecorded").contains(partial)).whenComplete((v, e) -> {
+                        partial != null && List.of("failed", "truncated", "unrecorded").contains(partial)).whenCompleteAsync((v, e) -> {
+                    // On the server thread again: whoever gets the answer finds this undo's own change closed.
                     reverting.remove(id);
                     if (e == null) marks.complete(v);
                     else marks.completeExceptionally(e);
-                });
+                }, server);
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());

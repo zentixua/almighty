@@ -377,19 +377,23 @@ public final class Dispatch {
                 return marked;
             });
         }
-        out.whenComplete((v, e) -> {
-            if (token != null) a.end(token);
+        String[] why = {null};
+        // The answer below is made from this stage: a caller that has it finds the call's change ended, and can undo it.
+        out = out.whenComplete((v, e) -> {
+            if (token != null) {
+                why[0] = a.partial(token);
+                a.end(token);
+            }
             tell(caller, name, shown, text, v, e, start, change);
         });
         if (token == null) return out;
         // A change that is not fully undoable is said in the result (E0.11): never a silent loss of undo. A copy: a
         // job's description is shared by every waiter.
         return out.thenApply(v -> {
-            String why = a.partial(token);
-            if (why == null || !(v instanceof JsonObject o) || o.has("undo_partial")) return v;
+            if (why[0] == null || !(v instanceof JsonObject o) || o.has("undo_partial")) return v;
             JsonObject marked = o.deepCopy();
             marked.addProperty("undo", "partial");
-            marked.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
+            marked.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why[0]));
             return marked;
         });
     }

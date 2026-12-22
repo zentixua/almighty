@@ -24,6 +24,7 @@ abstract class LeasedRows extends Job {
     private final List<List<Integer>> pieces;
     private Areas.Lease lease;
     private int piece, row = -1, waited;
+    private long since;
 
     LeasedRows(String kind, GmServer gm, ServerLevel level, List<BuildJob> blocks, List<List<Integer>> pieces) {
         super(kind);
@@ -76,7 +77,9 @@ abstract class LeasedRows extends Job {
 
     /** Whether the piece can go on: its chunks are there, or were waited for long enough (its rows then find theirs or not). */
     private boolean ready(List<Integer> rows) {
-        boolean enough = ++waited > HistoryUndo.CHUNK_WAIT_TICKS;
+        if (waited++ == 0) since = System.nanoTime();
+        // Both: chunks load by the clock, and ticks may race (/tick sprint) or crawl.
+        boolean enough = waited > HistoryUndo.CHUNK_WAIT_TICKS && System.nanoTime() - since > HistoryUndo.CHUNK_WAIT_TICKS * 50_000_000L;
         if (lease == null) {
             int x1 = Integer.MAX_VALUE, z1 = Integer.MAX_VALUE, x2 = Integer.MIN_VALUE, z2 = Integer.MIN_VALUE;
             for (int i : rows) {

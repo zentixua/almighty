@@ -264,13 +264,7 @@ public final class Api {
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id);
-                // As undo: the same agent and the same requester (or none); anyone else's needs undo.any (final audit m4).
-                // A mind's own job is its own whoever it was made for (B1: a call bound to its person by default).
-                boolean mindsOwn = job.agent().equals(a.caller().name()) && ua.zentix.almighty.scope.ScopePaths.ofMind(job.scope(), a.caller().mind());
-                if (!mindsOwn && (!job.agent().equals(a.caller().name()) || !java.util.Objects.equals(job.requester(), a.caller().requester()))) {
-                    gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY,
-                            "job #" + id + " was made for someone else");
-                }
+                gm.gate().requireOwn(a.caller(), a.raw(), job.agent(), job.requester(), job.scope(), "job #" + id);
                 if (!gm.jobs().cancel(id)) throw RpcException.conflict("Job #" + id + " has already finished: " + job.state().id());
                 return job.describe();
             });
@@ -350,7 +344,8 @@ public final class Api {
         m.put("bot.remove", a -> {
             String name = a.string("name");
             return gm.onMain(() -> {
-                Bot bot = gm.bots().mine(gm.bots().get(name), a.caller(), a.raw(), "remove");
+                Bot bot = gm.bots().get(name);
+                gm.gate().requireOwn(a.caller(), a.raw(), bot.spawner, bot.spawnedFor, bot.scope, "bot " + bot.name());
                 gm.bots().remove(bot, "removed by the game master");
                 JsonObject out = new JsonObject();
                 out.addProperty("removed", bot.name());

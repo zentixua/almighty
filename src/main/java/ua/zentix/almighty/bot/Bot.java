@@ -88,10 +88,12 @@ public final class Bot {
     private long programIds;
     private final ArrayDeque<JsonObject> inbox = new ArrayDeque<>();
     private volatile String controller = "internal";
-    /** The agent whose call spawned this bot ({@code internal}: a script, a rule, a test); others need bots.admin. */
-    volatile String spawner = "internal";
+    /** The agent whose call spawned this bot ({@code internal}: a script, a rule, a test); others need bots.admin to drive it. */
+    public volatile String spawner = "internal";
+    /** Whom it was spawned for, or null (the agent unasked): with {@link #spawner} it says whose bot it is, as a job's requester does (#577). */
+    public volatile UUID spawnedFor;
     /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
-    volatile String scope;
+    public volatile String scope;
     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
     private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */

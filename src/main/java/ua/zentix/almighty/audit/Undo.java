@@ -268,19 +268,13 @@ public final class Undo {
         }
         if (victim == null && caller != null && caller.agent() != null) {
             String agent = meta.get("agent").getAsString();
-            String requester = meta.has("requester") ? meta.get("requester").getAsString() : null;
-            String mine = caller.requester() == null ? null : caller.requester().toString();
-            // A mind's own change is its own whoever it was made for (B1: a call bound to its person by default).
-            boolean mindsOwn = agent.equals(caller.name()) && meta.has("scope")
-                    && ua.zentix.almighty.scope.ScopePaths.ofMind(meta.get("scope").getAsString(), caller.mind());
-            if (!mindsOwn && (!agent.equals(caller.name()) || !java.util.Objects.equals(requester, mine))) {
-                try {
-                    gate.require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "change " + id + " was made for someone else");
-                } catch (RpcException refused) {
-                    // The ticket's player was touched by it: their own part, as /gm restore would put back.
-                    victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
-                    if (victim == null) throw refused;
-                }
+            java.util.UUID requester = meta.has("requester") ? ua.zentix.almighty.platform.Uuids.parse(meta.get("requester").getAsString()) : null;
+            try {
+                gate.requireOwn(caller, params, agent, requester, meta.has("scope") ? meta.get("scope").getAsString() : null, "change " + id);
+            } catch (RpcException refused) {
+                // The ticket's player was touched by it: their own part, as /gm restore would put back.
+                victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
+                if (victim == null) throw refused;
             }
             if (victim == null && meta.get("method").getAsString().equals("undo")) {
                 // A redo replays what the undo took away, block-entity data and any block included: its content kinds

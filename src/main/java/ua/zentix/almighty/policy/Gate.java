@@ -858,6 +858,20 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * Whether what an agent made (a job, a change, a bot) is the caller's own: the same agent and the same requester (or
+     * none), or the calling mind's own whoever it was made for (B1: a mind's call is bound to its person by default).
+     */
+    public static boolean own(Caller caller, String agent, UUID requester, String scope) {
+        return caller.name().equals(agent) && (java.util.Objects.equals(requester, caller.requester())
+                || ua.zentix.almighty.scope.ScopePaths.ofMind(scope, caller.mind()));
+    }
+
+    /** Refuse unless {@code what} is the caller's {@link #own}: anyone else's needs {@code undo.any}. */
+    public void requireOwn(Caller caller, JsonObject params, String agent, UUID requester, String scope, String what) throws RpcException {
+        if (!own(caller, agent, requester, scope)) require(caller, params, Node.UNDO_ANY, what + " was made for someone else");
+    }
+
+    /**
      * How many live minds these rights may have opened (gm-sessions WP3): the {@code minds.open} row of the table for the
      * subject (the requester under the ceiling, else the floor unasked); unbounded when no row says.
      */

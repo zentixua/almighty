@@ -146,6 +146,7 @@ public final class Bots {
                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
                         bot = place(spec, textures.orElse(null));
                         bot.spawner = by;
+                        bot.spawnedFor = caller.requester();
                         bot.scope = scope;
                     } catch (RpcException | RuntimeException e) {
                         if (lease != null) lease.release();
@@ -434,7 +435,7 @@ public final class Bots {
     public CompletableFuture<JsonElement> act(String name, JsonArray actions, boolean replace, int waitSeconds, com.google.gson.JsonObject params) throws RpcException {
         List<Steps.Step> steps = Steps.parse(actions);
         ua.zentix.almighty.bridge.Caller caller = ua.zentix.almighty.bridge.Dispatch.current();
-        return gm.onMain(() -> mine(get(name), caller, params, "drive").start(steps, replace)).thenCompose(program -> {
+        return gm.onMain(() -> drivable(get(name), caller, params).start(steps, replace)).thenCompose(program -> {
             CompletableFuture<JsonElement> out = new CompletableFuture<>();
             program.done().thenAccept(out::complete);
             if (!program.done().isDone()) {
@@ -455,12 +456,14 @@ public final class Bots {
     }
 
     /**
-     * Another agent's bot (rights audit M7): driving or removing it needs bots.admin, as spawning a creative one does;
-     * otherwise any agent could drive an owner's creative bot or take an autopilot off its aircraft.
+     * Another agent's bot (rights audit M7): driving it needs bots.admin, as spawning a creative one does; otherwise any
+     * agent could drive an owner's creative bot or take an autopilot off its aircraft. One agent's bots answer everyone
+     * it talks to ("bot, follow me"), whoever they were spawned for: a program holds the driver's own rights, and only
+     * removing the bot follows whose it is (#577, {@code Gate.requireOwn}).
      */
-    public Bot mine(Bot bot, ua.zentix.almighty.bridge.Caller caller, com.google.gson.JsonObject params, String what) throws RpcException {
+    private Bot drivable(Bot bot, ua.zentix.almighty.bridge.Caller caller, com.google.gson.JsonObject params) throws RpcException {
         if (caller.agent() != null && !bot.spawner.equals(caller.name())) {
-            gm.gate().require(caller, params, ua.zentix.almighty.policy.Node.BOTS_ADMIN, what + " " + bot.name() + ", spawned by " + bot.spawner);
+            gm.gate().require(caller, params, ua.zentix.almighty.policy.Node.BOTS_ADMIN, "drive " + bot.name() + ", spawned by " + bot.spawner);
         }
         return bot;
     }

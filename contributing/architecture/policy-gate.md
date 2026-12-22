@@ -23,7 +23,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   carries, at once (`Gate.acting`, `RightsTable.Subject.also`: allowed only what all of them may; P1,
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
-  agent's job need `undo.any` (`Gate.require`); driving or removing another agent's bot needs `bots.admin` (`Bots.mine`),
+  agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
+  check of "made for someone else" for `cancel`, `undo` and `bot.remove`: the same agent and the same requester or mind (#577);
+  driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
   and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) unless a row lifts

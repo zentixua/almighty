@@ -37,7 +37,10 @@ import java.util.concurrent.TimeoutException;
 final class ApiHistory {
     /** Rows one call reads at most: 50 of the logger's pages at its default size. */
     static final int MAX_ROWS = 500;
-    /** Entries one call answers with at most (about 200 characters each: within the result's budget, so no page is cut). */
+    /**
+     * With this many entries (about 200 characters each) a call reads no further page of the logger's; the page that got
+     * there stays whole. Its size is the owner's setting in the logger (8 or 10 by default).
+     */
     static final int MAX_ENTRIES = 100;
     /** Rows of one act (a crater, a chest emptied) come within this time of each other and are one entry. */
     static final long FOLD_SECONDS = 60;
@@ -53,7 +56,10 @@ final class ApiHistory {
 
     private record Running(CompletableFuture<?> read, long since) {}
 
-    /** The read each agent has going: one at a time, since each question makes the logger count all rows that match. */
+    /**
+     * The read each mind (or agent without one) has going, one at a time: for every page the logger counts all rows that
+     * match (its {@code DatabaseManager.countActions}), on the database its own writes go to.
+     */
     private final Map<String, Running> running = new ConcurrentHashMap<>();
     private final GmServer gm;
 
@@ -61,23 +67,32 @@ final class ApiHistory {
         this.gm = gm;
     }
 
-    /** Whose rows, and what the asker may see of them. {@code lacking}: those of the call's people without {@code observe.players}. */
-    private record Asked(WorldHistory.Query query, int page, boolean placesOnly, List<UUID> lacking) {}
+    /**
+     * Whose rows, and what the asker may see of them. {@code placesOnly}: blocks and containers, in a claim of theirs.
+     * {@code selfOnly}: only what was done by them or for them (they asked about themself, without {@code observe.players}).
+     */
+    private record Asked(WorldHistory.Query query, int page, boolean placesOnly, UUID selfOnly) {}
 
     CompletableFuture<JsonElement> history(Args a) throws RpcException {
         String logger = gm.history().name();
-        if (logger == null) throw RpcException.unavailable(ua.zentix.almighty.compat.Compat.noHistory());
-        Asked asked = parse(a);
-        Folded rows = new Folded(asked.placesOnly());
+        if (logger == null) throw RpcException.unavailable(ua.zentix.almighty.compat.Compat.noHistory(gm.server()));
         CompletableFuture<Integer> read = new CompletableFuture<>();
-        String agent = a.caller().name();
+        String who = a.caller().principal();
         Running mine = new Running(read, System.nanoTime());
-        Running now = running.compute(agent, (k, r) -> r != null && !r.read().isDone() && System.nanoTime() - r.since() < STUCK_NANOS ? r : mine);
+        Running now = running.compute(who, (k, r) -> r != null && !r.read().isDone() && System.nanoTime() - r.since() < STUCK_NANOS ? r : mine);
         if (now != mine) {
             throw new RpcException(429, "limit", "Your last history call is still being answered by " + logger + ": one at a time. Wait for it,"
                     + " and ask for a smaller box or a shorter time");
         }
-        read.whenComplete((v, e) -> running.remove(agent, mine));
+        read.whenComplete((v, e) -> running.remove(who, mine));
+        Asked asked;
+        try {
+            asked = parse(a);
+        } catch (RpcException | RuntimeException e) {
+            read.completeExceptionally(e);
+            throw e;
+        }
+        Folded rows = new Folded(asked.placesOnly());
         pages(asked, asked.page(), rows, mine.since()).whenComplete((next, e) -> {
             if (e != null) read.completeExceptionally(e);
             else read.complete(next);
@@ -145,7 +160,8 @@ final class ApiHistory {
             gm.gate().require(a.caller(), a.raw(), Node.OBSERVE_PLAYERS, "what others did: a player may read their own history (by: their name),"
                     + " and any in a box wholly inside a claim they belong to");
         }
-        return new Asked(new WorldHistory.Query(Dims.id(level), lo, hi, since, until, player, source), page, !others.isEmpty(), lacking);
+        return new Asked(new WorldHistory.Query(Dims.id(level), lo, hi, since, until, player, source), page,
+                !others.isEmpty(), lacking.size() > others.size() ? self : null);
     }
 
     /** {@code <since ms>-<until ms>-<page>}: what the first page fixed, so that the pages after it stay the same. */
@@ -211,19 +227,23 @@ final class ApiHistory {
         if (asked.placesOnly()) out.addProperty("only", "blocks and containers");
         // Our own builds are not in the logger; the journal has them. Named once, with the first page.
         if (asked.page() == 1) {
-            JsonArray own = own(q, asked.lacking());
+            JsonArray own = own(q, asked.selfOnly());
             if (!own.isEmpty()) out.add("own_changes", own);
         }
         return out;
     }
 
-    /** The game master's changes in the chunks of the box and the time; below {@code observe.players} only those made for the asker. */
-    private JsonArray own(WorldHistory.Query q, List<UUID> lacking) {
+    /**
+     * The game master's changes in the chunks of the box and the time: all of them for whoever may read everyone's rows
+     * there (an admin, or a player in their own claim, who would else hear that nobody did it); {@code selfOnly}: only
+     * those made for that player.
+     */
+    private JsonArray own(WorldHistory.Query q, UUID selfOnly) {
         JsonArray out = new JsonArray();
         for (JsonElement c : gm.journal().list(MAX_CHANGES, c -> {
             long at = c.get("time").getAsLong();
             if (at < q.since().toEpochMilli() || at > q.until().toEpochMilli()) return false;
-            for (UUID p : lacking) if (p == null || !Journal.madeFor(c, p)) return false;
+            if (selfOnly != null && !Journal.madeFor(c, selfOnly)) return false;
             for (Journal.Area area : Journal.Area.of(c)) {
                 if (area.meets(q.dim(), q.from().getX() >> 4, q.from().getZ() >> 4, q.to().getX() >> 4, q.to().getZ() >> 4)) return true;
             }

@@ -66,7 +66,7 @@ checks 1-6 against the real host and a trial server) is a manual step before it,
 `docs/releases/<version>.md`.
 open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at once).
 On 1.21.1 `neo_version` (what we build and test on; Neo-Ledger needs 21.1.265) is newer than `neo_version_min`, the oldest
-an owner may run: the jar's metadata and the docs tables carry the minimum. Neo-Ledger comes from CurseMaven by file id
+an owner may run: the jar's metadata and the docs tables carry the minimum, and the release load gate runs on it. Neo-Ledger comes from CurseMaven by file id
 (`compat_ledger`), the one repository whose files are checked by checksum: a new id needs its line in
 `gradle/verification-metadata.xml` and in `docs/features/compatibility.md` with its Russian twin.
 Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins here.

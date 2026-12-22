@@ -132,6 +132,29 @@ class GateTest {
         assertEquals(Set.of(), Set.of());
     }
 
+    /**
+     * docs/admin/privacy.md: whose rows of the world's history a call may not read. Everyone whose words the turn carries
+     * counts, and a name this server cannot verify, or nobody, comes back as null: it reads nothing of a real player's.
+     */
+    @Test
+    void historyLacksWhoeverMayNotReadPlayers() throws Exception {
+        Gate pub = gate("preset = \"public\"");
+        java.util.function.BiFunction<UUID, String, JsonObject> as = (id, name) -> {
+            String t = Tickets.newId();
+            tickets.mint(t, id, name, "gm", 1, Identity.verified(id));
+            return json("{\"for\":\"" + t + "\"}");
+        };
+        assertEquals(List.of(), pub.lacking(gm, as.apply(admin, "Admin"), Node.OBSERVE_PLAYERS), "an admin reads all");
+        assertEquals(List.of(guest), pub.lacking(gm, as.apply(guest, "Guest"), Node.OBSERVE_PLAYERS));
+        UUID offline = UUID.nameUUIDFromBytes("OfflinePlayer:Guest".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, as.apply(offline, "Guest"), Node.OBSERVE_PLAYERS), "a taken name");
+        assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, new JsonObject(), Node.OBSERVE_PLAYERS), "nobody asked");
+        pub.minds(m -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()));
+        pub.acting(m -> List.of(new Gate.Actor(admin, "Admin"), new Gate.Actor(guest, "Guest")));
+        assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, null, "main", null), new JsonObject(),
+                Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
+    }
+
     /** F3: a ticket reads its own player (observe.self, guest); never another player, never without a ticket. */
     @Test
     void ticketReadsItsOwnPlayerOnly() throws Exception {

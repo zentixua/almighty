@@ -15,6 +15,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mind.Minds;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.world.Claims;
 import ua.zentix.almighty.world.WorldHistory;
@@ -24,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -100,6 +102,7 @@ public final class GmHistoryGameTests {
     /**
      * docs/admin/privacy.md: a player reads their own rows, of any kind; others' rows only in a box inside their own
      * claim, and there only what happened to blocks and containers; anything else is refused with who can allow it.
+     * docs/features/views.md: the game master's own builds, not in the log, are named there, whoever asked for them.
      */
     @GameTest(template = "floor", batch = "gm_history")
     public static void aPlayerReadsTheirOwnAndTheirClaim(GameTestHelper h) throws Exception {
@@ -111,6 +114,8 @@ public final class GmHistoryGameTests {
                 new WorldHistory.Row(then, "item-remove", thief, "Thief", "player", at, "minecraft:diamond", null, 5, false),
                 new WorldHistory.Row(then, "entity-kill", thief, "Thief", "player", at, "minecraft:cow", null, 1, false));
         Fake fake = new Fake(rows, new ArrayList<>());
+        now(GmGameTests.call(h, "command", params(String.format(Locale.ROOT, "{\"command\":\"setblock %d %d %d minecraft:stone\"}",
+                at.getX(), at.getY(), at.getZ()))));
         Policy before = gm.policies().current();
         ServerPlayer p = player(h, "hist-ann", ann);
         WorldHistory.Source own = gm.history().swap(fake);
@@ -125,6 +130,7 @@ public final class GmHistoryGameTests {
             check(fake.asked().isEmpty(), "nothing refused reached the logger: " + fake.asked());
             JsonObject mine = now(call(gm, at, as + ",\"by\":\"hist-ann\"")).getAsJsonObject();
             check(ann.equals(fake.asked().getLast().player()) && !mine.has("only"), "their own rows, asked by their id, of any kind: " + mine);
+            check(!mine.has("own_changes"), "a change made for someone else is not theirs: " + mine);
             // Another's claim, then their own.
             for (boolean theirs : new boolean[]{false, true}) {
                 Claims.testSource(new Claims.Source() {
@@ -145,6 +151,7 @@ public final class GmHistoryGameTests {
                 JsonObject claim = now(call(gm, at, as)).getAsJsonObject();
                 check(claim.getAsJsonArray("entries").size() == 1 && claim.get("rows").getAsInt() == 1 && claim.has("only"),
                         "their claim: what happened to blocks and containers: " + claim);
+                check(claim.has("own_changes"), "what the game master changed in their claim for someone else: " + claim);
                 JsonObject e = claim.getAsJsonArray("entries").get(0).getAsJsonObject();
                 check(e.get("who").getAsString().equals("Thief") && e.get("count").getAsInt() == 5, "who and how many: " + e);
             }
@@ -202,9 +209,9 @@ public final class GmHistoryGameTests {
         h.succeed();
     }
 
-    /** One call at a time per agent, and none waits for the logger longer than its limit (10 s of real time). */
+    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time). */
     @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 1_000_000)
-    public static void oneCallAtATimeAndNeverForever(GameTestHelper h) {
+    public static void oneCallAtATimeAndNeverForever(GameTestHelper h) throws RpcException {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         // Its own agent: its call goes on while other tests make theirs.
@@ -226,8 +233,17 @@ public final class GmHistoryGameTests {
             check(!stuck.isDone(), "waits for the logger");
             RpcException second = refusal(call(gm, patient, at, ""));
             check(second.status() == 429 && second.code().equals("limit"), "a second one: " + second.getMessage());
+            String[] minds = {"hist-one", "hist-two"};
+            for (String m : minds) {
+                gm.minds().open(new Minds.Opening(m, "agent:gm", null, null, null, List.of(), Set.of(), "A test mind.", null, null, 0, 0,
+                        false, 60, null));
+            }
+            check(!call(gm, GM.withMind(minds[0]), at, "").isDone(), "one mind's call waits");
+            CompletableFuture<JsonElement> other = call(gm, GM.withMind(minds[1]), at, "");
+            check(!other.isDone(), "another mind's is asked too, not refused");
         } finally {
             gm.history().swap(own);
+            for (String m : new String[]{"hist-one", "hist-two"}) gm.minds().close(m, "test");
         }
         h.succeedWhen(() -> {
             check(stuck.isDone(), "still waiting");

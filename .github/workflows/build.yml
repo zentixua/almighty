@@ -263,7 +263,8 @@ jobs:
           export LIVE_SERVER="$RUNNER_TEMP/live-server"
           (cd tools/live && npm ci)
           (cd mcp/gm/host && npm ci && npm run build)
-          neo=$(sed -n 's/^neo_version=//p' versions/1.21.1-neoforge/gradle.properties)
+          # The oldest NeoForge an owner may run: the build and GameTests use a newer one.
+          neo=$(sed -n 's/^neo_version_min=//p' versions/1.21.1-neoforge/gradle.properties)
           curl -fsSLo "$RUNNER_TEMP/installer.jar" "https://maven.neoforged.net/releases/net/neoforged/neoforge/$neo/neoforge-$neo-installer.jar"
           jar=$(ls build/libs/almighty-*+1.21.1-neoforge.jar | grep -v -- -sources)
           python3 tools/live/server.py prepare --jar "$jar" --installer "$RUNNER_TEMP/installer.jar"

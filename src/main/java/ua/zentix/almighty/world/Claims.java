@@ -62,7 +62,11 @@ public final class Claims {
         return closed;
     }
 
-    /** {@link #claimedFor(UUID, ServerLevel, int, int)} for every chunk of a box (never for one too large to check). Server thread. */
+    /**
+     * {@link #claimedFor(UUID, ServerLevel, int, int)} for every chunk of a box (never for one larger than
+     * {@link #MAX_CHUNKS}): two questions a chunk to each claim mod, which reads its own map in memory; it stops at the
+     * first chunk that is not theirs. Server thread.
+     */
     public boolean claimedFor(UUID player, ServerLevel level, int minX, int minZ, int maxX, int maxZ) {
         if (!active() || ((long) (maxX >> 4) - (minX >> 4) + 1) * ((long) (maxZ >> 4) - (minZ >> 4) + 1) > MAX_CHUNKS) return false;
         for (int cx = minX >> 4; cx <= maxX >> 4; cx++) {

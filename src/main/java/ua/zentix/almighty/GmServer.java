@@ -99,7 +99,7 @@ public final class GmServer {
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
     /** What an installed logging mod recorded (#744); without one it has no source. */
-    private final ua.zentix.almighty.world.WorldHistory history = ua.zentix.almighty.compat.Compat.history();
+    private final ua.zentix.almighty.world.WorldHistory history;
     private final Journal journal;
     /** Deciding commands, builds and rules by effect. */
     private final ua.zentix.almighty.policy.effect.EffectDecisions effectDecisions;
@@ -153,6 +153,7 @@ public final class GmServer {
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
+        this.history = ua.zentix.almighty.compat.Compat.history(server);
         this.streams = server instanceof net.minecraft.gametest.framework.GameTestServer ? new ua.zentix.almighty.stream.Streams()
                 : new ua.zentix.almighty.stream.Streams(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("streams"),
                 ua.zentix.almighty.stream.Streams.Retention::live, System::currentTimeMillis);

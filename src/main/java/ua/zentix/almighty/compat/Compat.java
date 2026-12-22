@@ -1,5 +1,6 @@
 package ua.zentix.almighty.compat;
 
+import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.bot.VehicleDriver;
 //? if ia
@@ -39,21 +40,27 @@ public final class Compat {
     }
 
     /** The world's history as the installed logging mod keeps it (#744); without one it has no source. */
-    public static ua.zentix.almighty.world.WorldHistory history() {
+    public static ua.zentix.almighty.world.WorldHistory history(MinecraftServer server) {
         //? if ledger {
-        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.ledger.LedgerHistory.MOD_ID)) {
+        if (logs(server) && Platform.get().isModLoaded(ua.zentix.almighty.compat.ledger.LedgerHistory.MOD_ID)) {
             return new ua.zentix.almighty.world.WorldHistory(new ua.zentix.almighty.compat.ledger.LedgerHistory());
         }
         //?}
         return new ua.zentix.almighty.world.WorldHistory(null);
     }
 
+    /** Both loggers open their database only on a dedicated server; GameTest's server is one. */
+    private static boolean logs(MinecraftServer server) {
+        return server.isDedicatedServer() || server instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
     /**
      * Why there is no history here and what the owner can install. Neo-Ledger is named by its file: four builds carry
      * one version number, two of them with bugs that crashed servers.
      */
-    public static String noHistory() {
-        String none = "No block logging mod is installed, so nobody can say who changed what here (what the game master itself did is in its journal). ";
+    public static String noHistory(MinecraftServer server) {
+        String none = "No block logging mod is at work here, so nobody can say who changed what here (what the game master itself did is in its journal). ";
+        if (!logs(server)) return none + "The mods that keep such a log work only on a dedicated server, not in a single-player or LAN world";
         String file = ua.zentix.almighty.Docs.LOGGER;
         if (file == null) return none + "None that Almighty reads has a build for this Minecraft version and loader yet";
         //? if neoforge {

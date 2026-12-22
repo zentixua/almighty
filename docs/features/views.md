@@ -68,7 +68,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - Block text: at most 64 blocks along each side, 32,768 blocks in all.
 - Eyes: a picture of 224 × 126 by default, up to 480 × 270; sight 96 blocks by default, up to 256; creatures listed
   within 48 blocks, up to 128.
-- History: only since the logging mod was installed; at most 100 entries in one answer (a whole explosion is a few), then
+- History: only since the logging mod was installed; about 100 entries in one answer (a whole explosion is a few), then
   the next page. The game master's own builds are not in the log: the answer names those changes beside it.
 
 See also: [Building and undo](building.md) · [Bots](bots.md) · [Performance](../admin/performance.md) ·

@@ -54,6 +54,8 @@ final class Walk implements Steps.Step {
     private static final int RETRY = 40, RETRIES = 5;
     /** Ticks between two searches for a target on the move, and when the way is about to end, so the bot need not stop there. */
     private static final int CHASE = 20, CHASE_ENDING = 8;
+    /** Closer than this the follower stands in their way: a body in the cell they jump to pushes them back down. */
+    private static final double ROOM = 1.5;
     /** Ticks from naming the goal to walking the way there. */
     private static final int AHEAD = 15;
     /** Closer than this a small copy of the blocks around is enough. */
@@ -194,12 +196,26 @@ final class Walk implements Steps.Step {
         return false;
     }
 
-    /** Beside them, as company stands: facing them. */
+    /** Beside them, as company stands: facing them, and a step back from where they are about to go. */
     private boolean stand(Bot bot, ServerPlayer p, Entity target) {
         Vec3 to = target.getEyePosition().subtract(p.getEyePosition());
         Steps.rotate(p, (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90.0F, (float) -(Mth.atan2(to.y, to.horizontalDistance()) * Mth.RAD_TO_DEG));
-        keys(bot, p, afloat(p), false);
+        keys(bot, p, p.onGround() && to.horizontalDistance() < ROOM ? back(p, to) : afloat(p), false);
         return false;
+    }
+
+    /** A step back, up a block if need be; none down a drop, into a wall or onto what hurts. */
+    private static Set<Input> back(ServerPlayer p, Vec3 to) {
+        Vec3 away = new Vec3(-to.x, 0, -to.z).normalize();
+        BlockPos cell = feet(p.level(), p.getX(), p.getY(), p.getZ());
+        BlockPos next = new BlockPos(Mth.floor(p.getX() + away.x), cell.getY(), Mth.floor(p.getZ() + away.z));
+        if (holds(p.level(), next)) return Set.of(Input.MOVE_BACK);
+        return holds(p.level(), next.above()) && free(block(p.level(), cell.above(2))) ? Set.of(Input.MOVE_BACK, Input.JUMP) : Set.of();
+    }
+
+    /** Whether a body can stand in the cell. */
+    private static boolean holds(Level level, BlockPos cell) {
+        return free(block(level, cell)) && free(block(level, cell.above())) && MovementHelper.canWalkOnBlockState(block(level, cell.below())) == Ternary.YES;
     }
 
     /** The keys of standing still: in water a body without a key sinks, and drowns. */
@@ -297,8 +313,7 @@ final class Walk implements Steps.Step {
         if (pace > 0.05 && pace < 1) {
             double ax = x + step.x * AHEAD, az = z + step.z * AHEAD;
             BlockPos ahead = new BlockPos(Mth.floor(ax), under.getY(), Mth.floor(az));
-            if (free(block(p.level(), ahead))
-                    && MovementHelper.canWalkOnBlockState(block(p.level(), ahead.below())) == Ternary.YES) return new Near(ax, az, ahead, 1, now);
+            if (holds(p.level(), ahead)) return new Near(ax, az, ahead, 1, now);
         }
         return new Near(x, z, under, within, now);
     }

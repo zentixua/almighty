@@ -69,7 +69,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   it, so floor stone is at y=1 and standing height at 2.
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
   (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, following, catching someone who
-  never stops, swimmers, a target that leaves, a pause, a claimed door, exact points, real distances for `within`,
+  never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points, real distances for `within`,
   standing on an edge, the Nether, portals, riding, a cancelled search that never runs, and a goal 2000 blocks off
   with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was loaded inside the engine or a
   bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`). `EngineSourceTest`: no engine source

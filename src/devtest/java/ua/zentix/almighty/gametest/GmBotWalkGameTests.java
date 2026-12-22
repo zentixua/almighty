@@ -263,6 +263,23 @@ public final class GmBotWalkGameTests {
         });
     }
 
+    /** A follower does not hold up whom it follows: in a passage one wide it stands where they must land, and steps back. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_way", timeoutTicks = 3000, skyAccess = true)
+    public static void makesWay(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 10, 2, 9, 44, 8, 11);
+        box(h, Blocks.AIR, 11, 2, 10, 44, 8, 10);
+        for (int i = 0; i < 3; i++) box(h, Blocks.STONE_BRICKS, 16 + 3 * i, 2, 10, 44, 2 + i, 10);
+        Bot lead = spawn(h, "GmWalkFirst", 14.5, 2, 10.5, "survival"), friend = spawn(h, "GmWalkBefore", 16.6, 3, 10.5, "survival");
+        act(h, "GmWalkBefore", "{\"walk_to\":\"GmWalkFirst\",\"follow\":true,\"max_ticks\":3000}");
+        int[] dbg = {0}; Vec3 o0 = h.absoluteVec(Vec3.ZERO);
+        h.onEachTick(() -> { if (lead.online() && friend.online() && dbg[0]++ < 420 && dbg[0] % 6 == 0) { Vec3 a = lead.player().position().subtract(o0), b = friend.player().position().subtract(o0); LOG.info(String.format(Locale.ROOT, "DBG %d lead %.2f %.2f friend %.2f %.2f %s yaw %.0f %s lead %s", dbg[0], a.x, a.y, b.x, b.y, friend.player().onGround(), friend.player().getYRot(), "", "")); } });
+        walk(h, "way", lead, "{\"wait\":30}," + to(h, 36, 5, 10, ""), r -> {
+            leave(h, "GmWalkBefore");
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() < 300, "not held up: " + r);
+        });
+    }
+
     /** Beside someone who swims, in shallow and in deep water, it stays afloat; a diver is met at the surface. */
     @GameTest(template = "floor", batch = "gm_bot_walk_swim", timeoutTicks = 6000, skyAccess = true)
     public static void staysAfloatBesideASwimmer(GameTestHelper h) {

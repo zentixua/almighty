@@ -45,7 +45,8 @@ again (a new click for `attack`/`use`).
     they will be in 15 ticks on, and the walk ends as soon as the bot is within `within` of them, wherever the way
     leads. Within 24 blocks the copy is 25 columns; a way that leaves it is searched for again with all 121. Losing
     paths 8 blocks apart does not add up to being stuck. Beside a swimmer jump stays held: a body without a key sinks
-    and drowns.
+    and drowns. Within 1.5 blocks of them it steps back, up a block if need be: a body where they must land from a jump
+    pushed the leader back down until it gave up.
   - Riding keeps the straight walk (`Steps.WalkTo`): the engine knows a body on foot.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides

@@ -166,21 +166,35 @@ public final class GmAwayGameTests {
         h.succeed();
     }
 
-    /** A command whose own requirement asks about the player (a permission plugin's, a mod's) stays denied once they left. */
+    /**
+     * A command whose own requirement asks about the player (a permission plugin's, a mod's) stays denied once they left;
+     * one whose requirement fails as they leave is denied too, and does not break off their leaving.
+     */
     @GameTest(template = "floor", batch = "gm_away_denied", timeoutTicks = 200)
     public static void aDeniedCommandStaysDenied(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         UUID id = UUID.randomUUID();
         Gt.command(h.getLevel().getServer(), net.minecraft.commands.Commands.literal("aw_denied").requires(CommandTree.asks(0, s -> !s.isPlayer())).executes(c -> 1));
+        boolean[] fails = {false};
+        Gt.command(h.getLevel().getServer(), net.minecraft.commands.Commands.literal("aw_fails").requires(CommandTree.asks(0, s -> {
+            if (fails[0] && s.isPlayer()) throw new AbstractMethodError("built for another API");
+            return true;
+        })).executes(c -> 1));
         ServerPlayer ann = player(h, "aw-denied", id);
         try {
             byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
             String t = ticket(h, gm, ann, "work");
+            fails[0] = true;
             leave(h, ann);
-            RpcException e = refused(gm, "command", commands(t, "execute positioned ~ ~1 ~ run aw_denied"));
-            check(e.status() == 403 && e.getMessage().contains("/aw_denied"), "denied as here: " + e.status() + " " + e.getMessage());
+            fails[0] = false;
+            check(h.getLevel().getServer().getPlayerList().getPlayer(id) == null, "she left");
+            for (String c : List.of("aw_denied", "aw_fails")) {
+                RpcException e = refused(gm, "command", commands(t, "execute positioned ~ ~1 ~ run " + c));
+                check(e.status() == 403 && e.getMessage().contains("/" + c), "denied as here: " + e.status() + " " + e.getMessage());
+            }
         } finally {
+            fails[0] = false;
             restore(h, gm, before);
             leave(h, ann);
         }

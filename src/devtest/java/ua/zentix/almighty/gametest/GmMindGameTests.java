@@ -224,7 +224,7 @@ public final class GmMindGameTests {
             if (!spawned.isDone() || gm.policies().current() == before) return;
             try {
                 GmGameTests.now(spawned);
-                check(ann.getUUID().equals(gm.bots().find(bot).spawnedFor()), "the bot is Ann's");
+                check(ann.getUUID().equals(gm.bots().find(bot).spawnedFor), "the bot is Ann's");
                 GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, anns.getFirst().get("delivery").getAsString()));
                 GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", name));
                 gm.minds().line(name, ben.getUUID(), "mt-bot-ben", 0, null, "remove that bot", null, null);

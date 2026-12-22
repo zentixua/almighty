@@ -238,7 +238,9 @@ public final class GmPacksGameTests {
     public static void aRuleKnowsItsItemByItsMark(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "pk-sword", UUID.randomUUID());
-        var zombie = h.spawn(Gt.ZOMBIE, 1, 2, 1);
+        // One each: a second hit within half a second of the first would not count.
+        var plain = h.spawn(Gt.ZOMBIE, 1, 2, 1);
+        var zombie = h.spawn(Gt.ZOMBIE, 2, 2, 2);
         long after = gm.streams().last();
         try {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"name\":\"gt-mark\",\"on\":\"" + Gt.DAMAGE_EVENT
@@ -246,17 +248,17 @@ public final class GmPacksGameTests {
             var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
             var sword = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
             p.setItemInHand(hand, sword.copy());
-            Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
+            Gt.hurt(plain, plain.damageSources().playerAttack(p), 1);
             check(Gt.fires(gm, after) == 0, "a plain sword fired the rule");
             var tag = new net.minecraft.nbt.CompoundTag();
             tag.putString("gt_item", "storm");
             sword.set(net.minecraft.core.component.DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
             p.setItemInHand(hand, sword);
-            zombie.invulnerableTime = 0;
             Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
             check(Gt.fires(gm, after) == 1, "the marked sword did not fire it once: " + Gt.fires(gm, after));
         } finally {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"gt-mark\"}")).join();
+            plain.discard();
             zombie.discard();
             h.getLevel().getServer().getPlayerList().remove(p);
         }

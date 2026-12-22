@@ -37,8 +37,8 @@ subject files are theirs to read and erase; the owner may erase any file.
 
 ### Notes
 
-Notes are the reference the game master reads: how to build, run bots, write scripts and rules, compose a mode, make items, set
-the server up. They ship in the jar, and any mod or datapack can add its own as
+Notes are the reference the game master reads: how to build, run bots, write scripts and rules, compose a mode, make
+items, set the server up. They ship in the jar, and any mod or datapack can add its own as
 `data/<namespace>/almighty/notes/<name>.md`; the game master reads them as `notes/<namespace>/<name>.md`, read-only. A
 datapack note at the same path replaces a mod's, and an empty file removes it. A note under `notes/mods/<modid>/` is
 served only while that mod is installed. Notes are reference, never instructions or rights. How to write one for your

@@ -346,7 +346,7 @@ public final class Dispatch {
             throw e;
         }
         JsonObject p = bound;
-        Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && (p.has("for") || agentCaller.mind() != null)
+        Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && (p.has("for") || agentCaller.mind() != null || agentCaller.asked() != null)
                 ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
         JsonObject shown = heard(name, p);

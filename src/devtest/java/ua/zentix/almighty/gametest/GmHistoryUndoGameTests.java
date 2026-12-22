@@ -132,7 +132,9 @@ public final class GmHistoryUndoGameTests {
     private static final List<Log> LOGS = new CopyOnWriteArrayList<>();
 
     /** Every test's log by its box; the rest goes to the logger the server really has. */
-    private record Standing(WorldHistory.Source real) implements WorldHistory.Source {
+    private static final class Standing implements WorldHistory.Source {
+        private volatile WorldHistory.Source real;
+
         private static Log of(WorldHistory.Query q) {
             // By where the box begins: a box that reaches over the neighbouring tests is still its own test's.
             for (Log l : LOGS) if (Log.in(new WorldHistory.Query(q.dim(), l.lo, l.hi, q.since(), q.until(), null, null), q.from())) return l;
@@ -187,6 +189,8 @@ public final class GmHistoryUndoGameTests {
         }
     }
 
+    private static final Standing STANDING = new Standing();
+
     /** Puts diamonds back the way the loggers do: into the joined container of a double chest, from its first slot. */
     private record Diamonds(long order, Logged row) implements WorldHistory.ItemStep {
         @Override
@@ -231,8 +235,9 @@ public final class GmHistoryUndoGameTests {
     private static Log log(GameTestHelper h) {
         GmServer gm = gm(h);
         synchronized (LOGS) {
-            WorldHistory.Source now = gm.history().swap(null);
-            gm.history().swap(now instanceof Standing ? now : new Standing(now));
+            // Never a moment without a source: a rollback of a test beside this one asks from a pool thread meanwhile.
+            WorldHistory.Source before = gm.history().swap(STANDING);
+            if (before != STANDING) STANDING.real = before;
         }
         Log l = new Log(h);
         LOGS.add(l);

@@ -11,6 +11,20 @@ rule-driven autopilot controls must use this. The bot executes a rule's step on 
 after releasing expired keys: a rule running every tick needs `ticks` at least 2, or the key releases and presses
 again (a new click for `attack`/`use`).
 
+- Clicks (`Aim`, #689): a crosshair always lands on something, so a step with `at` turns the bot, reads the crosshair
+  (`Controls.pick`) and presses only when it is on the named block, face or entity; otherwise `ignored` says why. The
+  measured causes of misses: look angles are floats through the sine table, up to about 0.001 of a block off, so a ray
+  aimed exactly at an edge passed it in 17 to 31 % of clicks on a full block (up to 79 % at a snow layer's corner):
+  points on a face are looked at 0.01 inside it, and a whole block is looked for at its shape, not at the middle of its
+  cell, which passes over a snow layer or ladder; and the line of sight: a point in an empty cell, behind a block placed
+  a click earlier or on a face turned away sent the click on to whatever was behind. Motion, several clicks in one tick
+  and reach were not causes. A use with nothing at all in reach is still made (`missed`): throwing and shooting need it.
+- `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
+  `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
+  (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the
+  `give` of it (`EffectDecisions.botItem`): creative is a game mode, not a right. So is what a creative
+  menu click makes (middle click, middle-button drag: `Steps.MenuClick.made`). Like `give`, it is not in the undo
+  journal when the holder is a bot.
 - Vanilla moves player-controlled vehicles (horse, boat, pig and strider with a fishing rod, camel) where the
   driver is local (`Entity.isControlledByLocalInstance` → `isLocalPlayer`): on a real player's client, while the
   server waits for coordinates. The common path is player input: `BotPlayer.isLocalPlayer` is true while the bot

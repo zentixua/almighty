@@ -297,6 +297,11 @@ public final class NeoForgePlatform implements Platform {
     }
 
     @Override
+    public Entity whole(Entity e) {
+        return e instanceof net.neoforged.neoforge.entity.PartEntity<?> part ? part.getParent() : e;
+    }
+
+    @Override
     public Component decorateChat(ServerPlayer player, Component text) {
         return CommonHooks.getServerChatSubmittedDecorator().decorate(player, text);
     }

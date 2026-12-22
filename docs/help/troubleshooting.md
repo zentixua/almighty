@@ -11,7 +11,7 @@ refusals](../reference/errors.md).
 
 Check the jar matches the server's Minecraft version and loader, and the Java version
 ([requirements](../install/README.md#requirements)). On Fabric, install Fabric API (0.155.3 or newer on 26.1.2, 0.167.0
-or newer on 26.3).
+or newer on 26.3, 0.170.0 or newer on 26.4.1).
 
 ### The console has no "Almighty ready" line
 

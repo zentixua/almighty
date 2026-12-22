@@ -13,7 +13,6 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.FunctionInstantiationException;
 import net.minecraft.commands.execution.ExecutionContext;
-import net.minecraft.commands.functions.CommandFunction;
 import net.minecraft.commands.functions.InstantiatedFunction;
 import net.minecraft.nbt.ByteTag;
 import net.minecraft.nbt.CompoundTag;
@@ -159,7 +158,7 @@ public final class CommandRunner {
 
     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
     static int levelNeeded(MinecraftServer server, CommandSourceStack source, String command, int at) {
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         if (complete(dispatcher.parse(command, source))) return 0;
         for (int l = at + 1; l <= 4; l++) {
             if (complete(dispatcher.parse(command, Mc.withLevel(source, l)))) return l;
@@ -178,7 +177,7 @@ public final class CommandRunner {
 
     /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
     public static boolean mayRunNothing(MinecraftServer server, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
-        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(server.getCommands().getDispatcher(), parsed);
+        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(ua.zentix.almighty.platform.CommandTree.of(server), parsed);
         if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
         String last = roots.get(roots.size() - 1);
         return !last.equals("function") && !last.equals("return");
@@ -278,7 +277,7 @@ public final class CommandRunner {
                 continue;
             }
             // Hard-limits proposal: forceload add loads its chunks in the background first, never vanilla's synchronous way.
-            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(server.getCommands().getDispatcher(), asking, command);
+            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(ua.zentix.almighty.platform.CommandTree.of(server), asking, command);
             if (box != null) {
                 if (!(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm)) {
                     throw new IllegalArgumentException("denied: forceload add runs only through the game master's own forceload");
@@ -294,7 +293,7 @@ public final class CommandRunner {
             }
             // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
             // read on its parse with the source it runs with.
-            String denied = DenyList.command(server.getCommands().getDispatcher(), source, command);
+            String denied = DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
             if (denied != null) {
                 LOG.warn("GM: refused /{}: {}", text, denied);
                 throw new IllegalArgumentException("denied: " + denied);
@@ -318,12 +317,12 @@ public final class CommandRunner {
             else LOG.info("GM: /{}", text);
             CommandSourceStack from = source.withCallback(capture.callback());
             // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
-            var parsed = server.getCommands().getDispatcher().parse(text, from);
+            var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
             Recorder rec = recorder;
             Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
             JsonObject result;
             try {
-                outsideCurrentExecution(() -> server.getCommands().performCommand(parsed, text));
+                outsideCurrentExecution(() -> ua.zentix.almighty.platform.CommandTree.run(server, from, parsed, text));
             } finally {
                 result = capture.describe("command", command, mayRunNothing(server, parsed));
                 if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"));
@@ -366,13 +365,11 @@ public final class CommandRunner {
         CommandSourceStack source = source(server, level, pos, capture, who);
         // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
         // whoever calls (the bridge's check before anyone is asked may have timed out).
-        DenyList.commands(server.getCommands().getDispatcher(), source, "function", args.raw());
+        DenyList.commands(ua.zentix.almighty.platform.CommandTree.of(server), source, "function", args.raw());
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
-        CommandFunction<CommandSourceStack> function;
         InstantiatedFunction<CommandSourceStack> instance;
         try {
-            function = CommandFunction.fromLines(id, server.getCommands().getDispatcher(), source, lines);
-            instance = function.instantiate(macro, server.getCommands().getDispatcher());
+            instance = ua.zentix.almighty.platform.CommandTree.function(server, source, id, lines, macro);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("Function failed to parse: " + e.getMessage());
         } catch (FunctionInstantiationException e) {

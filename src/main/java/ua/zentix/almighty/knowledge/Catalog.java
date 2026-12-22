@@ -97,7 +97,7 @@ public final class Catalog {
         if (s != null && s.key() == key) return;
         Map<String, List<Entry>> kinds = new ConcurrentHashMap<>();
         kinds.put("tags", tags(server.registryAccess()));
-        kinds.put("commands", commands(server.getCommands().getDispatcher(), server.createCommandSourceStack()));
+        kinds.put("commands", commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack()));
         kinds.put("config", config());
         // Loot tables and advancements are data a reload replaces: their ids (and an advancement's title), taken here.
         kinds.put("loot_tables", lootTables(server));

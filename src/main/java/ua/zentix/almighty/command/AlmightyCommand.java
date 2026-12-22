@@ -7,12 +7,12 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Bridge;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 
 import java.io.IOException;
@@ -33,7 +33,7 @@ public final class AlmightyCommand {
 
     private static final SuggestionProvider<CommandSourceStack> AGENTS = (c, b) -> {
         Bridge bridge = bridge(c.getSource());
-        return SharedSuggestionProvider.suggest(bridge == null ? List.of() : bridge.agents().names(), b);
+        return Mc.suggest(bridge == null ? List.of() : bridge.agents().names(), b);
     };
 
     public static void register(com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -42,119 +42,119 @@ public final class AlmightyCommand {
         root.then(Commands.literal("whoami").executes(c -> whoami(c.getSource())));
         // E4.4: Almighty's documents to another server, without secrets (documents/Portable).
         root.then(trueOwner("export").executes(c -> export(c.getSource())));
-        root.then(trueOwner("import").then(Commands.argument("file", StringArgumentType.greedyString())
+        root.then(trueOwner("import").then(CommandTree.argument("file", StringArgumentType.greedyString())
                 .executes(c -> importFrom(c.getSource(), StringArgumentType.getString(c, "file").trim()))));
         // Answers to confirmations: anyone may type them; the server checks who may decide (plan 4.8).
-        root.then(Commands.literal("confirm").then(Commands.argument("nonce", StringArgumentType.word())
+        root.then(Commands.literal("confirm").then(CommandTree.argument("nonce", StringArgumentType.word())
                 .executes(c -> PolicyCommands.decide(c.getSource(), StringArgumentType.getString(c, "nonce"), true))));
-        root.then(Commands.literal("deny").then(Commands.argument("nonce", StringArgumentType.word())
+        root.then(Commands.literal("deny").then(CommandTree.argument("nonce", StringArgumentType.word())
                 .executes(c -> PolicyCommands.decide(c.getSource(), StringArgumentType.getString(c, "nonce"), false))));
         root.then(Commands.literal("inbox").executes(c -> PolicyCommands.inbox(c.getSource())));
         // F10: an owner's answer to an ask that also gives the right to the requester's role (the server checks it is an owner).
-        root.then(Commands.literal("grant").then(Commands.argument("nonce", StringArgumentType.word())
+        root.then(Commands.literal("grant").then(CommandTree.argument("nonce", StringArgumentType.word())
                 .then(Commands.literal("tonight").executes(c -> PolicyCommands.grant(c.getSource(), StringArgumentType.getString(c, "nonce"), false)))
                 .then(Commands.literal("always").executes(c -> PolicyCommands.grant(c.getSource(), StringArgumentType.getString(c, "nonce"), true)))));
         root.then(trueOwner("grants").executes(c -> PolicyCommands.grants(c.getSource()))
-                .then(Commands.literal("clear").then(Commands.argument("right", StringArgumentType.greedyString())
+                .then(Commands.literal("clear").then(CommandTree.argument("right", StringArgumentType.greedyString())
                         .executes(c -> PolicyCommands.clearGrant(c.getSource(), StringArgumentType.getString(c, "right").trim())))));
         // The exact call of a waiting question, written out (Bedrock players see no hover; the console).
-        root.then(Commands.literal("show").then(Commands.argument("nonce", StringArgumentType.word())
+        root.then(Commands.literal("show").then(CommandTree.argument("nonce", StringArgumentType.word())
                 .executes(c -> PolicyCommands.show(c.getSource(), StringArgumentType.getString(c, "nonce")))));
         // Roles on the ladder (no permission plugin): admins and the console, only below their own role.
-        root.then(Commands.literal("role").then(Commands.argument("player", StringArgumentType.word())
-                .then(Commands.argument("role", StringArgumentType.word())
-                        .suggests((c, b) -> SharedSuggestionProvider.suggest(List.of("guest", "member", "builder", "admin", "clear"), b))
+        root.then(Commands.literal("role").then(CommandTree.argument("player", StringArgumentType.word())
+                .then(CommandTree.argument("role", StringArgumentType.word())
+                        .suggests((c, b) -> Mc.suggest(List.of("guest", "member", "builder", "admin", "clear"), b))
                         .executes(c -> PolicyCommands.role(c.getSource(), StringArgumentType.getString(c, "player"), StringArgumentType.getString(c, "role"), null))
-                        .then(Commands.argument("duration", StringArgumentType.word())
+                        .then(CommandTree.argument("duration", StringArgumentType.word())
                                 .executes(c -> PolicyCommands.role(c.getSource(), StringArgumentType.getString(c, "player"),
                                         StringArgumentType.getString(c, "role"), StringArgumentType.getString(c, "duration")))))));
         root.then(trueOwner("owner")
-                .then(Commands.literal("add").then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.literal("add").then(CommandTree.argument("player", StringArgumentType.word())
                         .executes(c -> PolicyCommands.owners(c.getSource(), StringArgumentType.getString(c, "player"), true))))
-                .then(Commands.literal("remove").then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.literal("remove").then(CommandTree.argument("player", StringArgumentType.word())
                         .executes(c -> PolicyCommands.owners(c.getSource(), StringArgumentType.getString(c, "player"), false)))));
-        root.then(Commands.literal("undo").then(Commands.argument("change", IntegerArgumentType.integer(1))
+        root.then(Commands.literal("undo").then(CommandTree.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> UndoCommands.undo(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         // Hard rule 2 at incident scale (E0.10): everything an agent (or every agent: "all") did since a time.
         // The time is a duration (30m, 1h30m) or a time of day: 12.30, or "12:30" in quotes (a word cannot hold a colon).
-        root.then(Commands.literal("undo").then(stopper("since").then(Commands.argument("time", StringArgumentType.string())
+        root.then(Commands.literal("undo").then(stopper("since").then(CommandTree.argument("time", StringArgumentType.string())
                 .executes(c -> UndoCommands.undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, false))
                 .then(Commands.literal("force").executes(c -> UndoCommands.undoSince(c.getSource(), StringArgumentType.getString(c, "time"), null, true)))
-                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> UndoCommands.undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), false))
                         .then(Commands.literal("force")
                                 .executes(c -> UndoCommands.undoSince(c.getSource(), StringArgumentType.getString(c, "time"), StringArgumentType.getString(c, "name"), true)))))));
         // A victim's restore of their part of a change (F7): anyone may type it; the server checks it touched them.
-        root.then(Commands.literal("restore").then(Commands.argument("change", IntegerArgumentType.integer(1))
+        root.then(Commands.literal("restore").then(CommandTree.argument("change", IntegerArgumentType.integer(1))
                 .executes(c -> ua.zentix.almighty.feed.Restore.run(c.getSource(), IntegerArgumentType.getInteger(c, "change")))));
         root.then(owner("agents").executes(c -> agents(c.getSource())));
         root.then(trueOwner("agent")
-                .then(Commands.literal("add").then(Commands.argument("name", StringArgumentType.word())
+                .then(Commands.literal("add").then(CommandTree.argument("name", StringArgumentType.word())
                         .executes(c -> change(c, "add"))))
-                .then(Commands.literal("remove").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(Commands.literal("remove").then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> change(c, "remove")))));
         root.then(trueOwner("script")
-                .then(Commands.literal("approve").then(Commands.argument("name", StringArgumentType.word())
+                .then(Commands.literal("approve").then(CommandTree.argument("name", StringArgumentType.word())
                         .executes(c -> PolicyCommands.script(c.getSource(), StringArgumentType.getString(c, "name"), true))))
-                .then(Commands.literal("revoke").then(Commands.argument("name", StringArgumentType.word())
+                .then(Commands.literal("revoke").then(CommandTree.argument("name", StringArgumentType.word())
                         .executes(c -> PolicyCommands.script(c.getSource(), StringArgumentType.getString(c, "name"), false))))
                 .then(Commands.literal("list").executes(c -> PolicyCommands.scripts(c.getSource()))));
         root.then(trueOwner("policy").then(Commands.literal("undo").executes(c -> PolicyCommands.policyUndo(c.getSource()))));
-        root.then(trueOwner("revoke").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+        root.then(trueOwner("revoke").then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                 .executes(c -> change(c, "revoke"))));
         root.then(owner("reload").executes(c -> reload(c.getSource())));
         // E2.13: the rights table's rows that apply to a player, a role or an agent, with their sources.
         root.then(owner("rights").executes(c -> rights(c.getSource(), "agent", null, null))
-                .then(Commands.literal("player").then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                .then(Commands.literal("player").then(CommandTree.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
                         .executes(c -> rights(c.getSource(), "player", net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"), null))
-                        .then(Commands.argument("kind", StringArgumentType.word())
+                        .then(CommandTree.argument("kind", StringArgumentType.word())
                                 .executes(c -> rights(c.getSource(), "player", net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
                                         StringArgumentType.getString(c, "kind"))))))
-                .then(Commands.literal("role").then(Commands.argument("role", StringArgumentType.word())
+                .then(Commands.literal("role").then(CommandTree.argument("role", StringArgumentType.word())
                         .executes(c -> rights(c.getSource(), "role:" + StringArgumentType.getString(c, "role"), null, null))
-                        .then(Commands.argument("kind", StringArgumentType.word())
+                        .then(CommandTree.argument("kind", StringArgumentType.word())
                                 .executes(c -> rights(c.getSource(), "role:" + StringArgumentType.getString(c, "role"), null, StringArgumentType.getString(c, "kind"))))))
-                .then(Commands.literal("agent").then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(Commands.literal("agent").then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> rights(c.getSource(), "agent:" + StringArgumentType.getString(c, "name"), null, null))
-                        .then(Commands.argument("kind", StringArgumentType.word())
+                        .then(CommandTree.argument("kind", StringArgumentType.word())
                                 .executes(c -> rights(c.getSource(), "agent:" + StringArgumentType.getString(c, "name"), null, StringArgumentType.getString(c, "kind")))))));
         // Feedback F4: what a command would do and how it is decided (one path, E1.6).
         root.then(owner("check")
                 // E6.4: what a game master's datapack defines, by kind (classified from its document).
-                .then(Commands.literal("pack").then(Commands.argument("name", StringArgumentType.word())
+                .then(Commands.literal("pack").then(CommandTree.argument("name", StringArgumentType.word())
                         .executes(c -> checkPack(c.getSource(), StringArgumentType.getString(c, "name")))))
-                .then(Commands.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
-                        .then(Commands.argument("command", StringArgumentType.greedyString())
+                .then(CommandTree.argument("player", net.minecraft.commands.arguments.EntityArgument.player())
+                        .then(CommandTree.argument("command", StringArgumentType.greedyString())
                                 .executes(c -> check(c.getSource(), net.minecraft.commands.arguments.EntityArgument.getPlayer(c, "player"),
                                         StringArgumentType.getString(c, "command"))))));
         root.then(stopper("pause").executes(c -> pause(c.getSource(), null, true))
-                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), true))));
         root.then(stopper("resume").executes(c -> pause(c.getSource(), null, false))
-                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> pause(c.getSource(), StringArgumentType.getString(c, "name"), false))));
         // Hard rule 2 (E0.9): stop everything the GM does, or one agent; cancel a job or every job.
         root.then(stopper("stop").executes(c -> stop(c.getSource(), null))
-                .then(Commands.argument("name", StringArgumentType.word()).suggests(AGENTS)
+                .then(CommandTree.argument("name", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> stop(c.getSource(), StringArgumentType.getString(c, "name")))));
         root.then(stopper("cancel").then(Commands.literal("all").executes(c -> UndoCommands.cancel(c.getSource(), -1)))
-                .then(Commands.argument("job", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
+                .then(CommandTree.argument("job", com.mojang.brigadier.arguments.LongArgumentType.longArg(1))
                         .executes(c -> UndoCommands.cancel(c.getSource(), com.mojang.brigadier.arguments.LongArgumentType.getLong(c, "job")))));
         root.then(owner("log").executes(c -> log(c.getSource(), null, 10))
-                .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
+                .then(CommandTree.argument("count", IntegerArgumentType.integer(1, 100))
                         .executes(c -> log(c.getSource(), null, IntegerArgumentType.getInteger(c, "count"))))
-                .then(Commands.argument("who", StringArgumentType.word()).suggests(AGENTS)
+                .then(CommandTree.argument("who", StringArgumentType.word()).suggests(AGENTS)
                         .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"), 10))
-                        .then(Commands.argument("count", IntegerArgumentType.integer(1, 100))
+                        .then(CommandTree.argument("count", IntegerArgumentType.integer(1, 100))
                                 .executes(c -> log(c.getSource(), StringArgumentType.getString(c, "who"),
                                         IntegerArgumentType.getInteger(c, "count"))))));
         // gm-sessions WP3: the minds the GM host runs, who opened them, what they hold and spent.
         root.then(owner("minds").executes(c -> minds(c.getSource())));
         // F12: what the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
-                .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
+                .then(CommandTree.argument("hours", IntegerArgumentType.integer(1, 24))
                         .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
-        dispatcher.register(root);
+        CommandTree.register(dispatcher, root);
     }
 
     /** {@code /almighty minds}: one line per mind, live first (at most 20): state, opener, model, inbox, spend, held. */
@@ -337,7 +337,7 @@ public final class AlmightyCommand {
 
     /** An owner subcommand: permission level 4. */
     private static LiteralArgumentBuilder<CommandSourceStack> owner(String name) {
-        return Commands.literal(name).requires(s -> Mc.has(s, 4));
+        return Commands.literal(name).requires(CommandTree.level(4));
     }
 
     /**
@@ -345,7 +345,7 @@ public final class AlmightyCommand {
      * level 4, or a verified owner from policy.toml typing it in game, op or not.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> stopper(String name) {
-        return Commands.literal(name).requires(s -> Mc.has(s, 4) || isPolicyOwner(s));
+        return Commands.literal(name).requires(CommandTree.asks(0, s -> Mc.has(s, 4) || isPolicyOwner(s)));
     }
 
     /** A verified owner from policy.toml typing it in game, whatever their op level (G61). */
@@ -360,7 +360,7 @@ public final class AlmightyCommand {
      * policy.toml. An operator who is not an owner is an admin on the ladder and cannot make themselves owner.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> trueOwner(String name) {
-        return Commands.literal(name).requires(AlmightyCommand::isTrueOwner);
+        return Commands.literal(name).requires(CommandTree.asks(4, AlmightyCommand::isTrueOwner));
     }
 
     /** The console, or a verified owner from policy.toml (see {@link #trueOwner}). */

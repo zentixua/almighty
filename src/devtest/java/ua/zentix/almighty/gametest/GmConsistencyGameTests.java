@@ -409,10 +409,10 @@ public final class GmConsistencyGameTests {
         ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
         String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
-        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestseason").then(net.minecraft.commands.Commands
+        var server = h.getLevel().getServer();
+        Gt.command(server, net.minecraft.commands.Commands.literal("gmtestseason").then(ua.zentix.almighty.platform.CommandTree
                 .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
-        dispatcher.register(net.minecraft.commands.Commands.literal("gmtestpaint").then(net.minecraft.commands.Commands
+        Gt.command(server, net.minecraft.commands.Commands.literal("gmtestpaint").then(ua.zentix.almighty.platform.CommandTree
                 .argument("at", net.minecraft.commands.arguments.coordinates.BlockPosArgument.blockPos()).executes(c -> {
                     c.getSource().getLevel().setBlockAndUpdate(net.minecraft.commands.arguments.coordinates.BlockPosArgument.getBlockPos(c, "at"),
                             Blocks.GOLD_BLOCK.defaultBlockState());
@@ -485,7 +485,7 @@ public final class GmConsistencyGameTests {
             var shapes = new java.util.ArrayList<ua.zentix.almighty.policy.CommandZones.Shape>();
             var source = ua.zentix.almighty.act.CommandRunner.sourceFor(h.getLevel().getServer(), h.getLevel(),
                     net.minecraft.world.phys.Vec3.ZERO, ua.zentix.almighty.act.CommandRunner.As.GM);
-            var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather thunder", gm.effects().table()));
             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather clear", gm.effects().table()));
             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");

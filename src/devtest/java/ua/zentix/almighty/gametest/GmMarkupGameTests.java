@@ -21,7 +21,6 @@ import ua.zentix.almighty.policy.Nodes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
@@ -46,10 +45,7 @@ public final class GmMarkupGameTests {
 
     private static List<Style> styles(Component c, String text) {
         List<Style> out = new ArrayList<>();
-        c.visit((style, t) -> {
-            if (t.contains(text)) out.add(style);
-            return Optional.empty();
-        }, Style.EMPTY);
+        for (Component part : Gt.runs(c)) if (part.getString().contains(text)) out.add(part.getStyle());
         return out;
     }
 
@@ -85,12 +81,7 @@ public final class GmMarkupGameTests {
 
     /** Whether some part of the line runs exactly {@code command} on click. */
     private static boolean contains(Component c, String command) {
-        boolean[] found = {false};
-        c.visit((style, t) -> {
-            if (Mc.runCommand(command).equals(style.getClickEvent())) found[0] = true;
-            return Optional.empty();
-        }, Style.EMPTY);
-        return found[0];
+        return Gt.runs(c).stream().anyMatch(part -> Mc.runCommand(command).equals(part.getStyle().getClickEvent()));
     }
 
     private static Component hoverText(Style s) {

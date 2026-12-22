@@ -49,6 +49,13 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
   function with `type`, not `function` (a 1.21.1-style one does not parse there, so a check on it never runs); text
   components on 26.x are SNBT with `click_event {action, command}`, not 1.21.1's `clickEvent {action, value}`: tests
   that feed a forged component write it per version (`GmLimitsGameTests.clicked`).
+- 26.4: vanilla parses commands without the source (`ParseContext`: permissions and registries). Use
+  `CommandTree.level`/`asks`/`register`/`of`/`run`, never `Commands` or a dispatcher directly. A parsed argument's class
+  may differ from 26.3's with no compile error, so an `instanceof` on `getResult()` in the policy code goes silent:
+  `effect`'s value is a `ResourceOrTagArgument.Result` (one effect or a tag), a dimension is a `ResourceKey`, a loot
+  table, predicate or item modifier a `ValidationWrapper`; read them through `Mc.mobEffects`, `dimensionId`,
+  `inlineValue`, and compare the argument classes again at the next game version. A function with an owner subcommand
+  loads now (its lines are refused when they run). Loom below 1.20 cannot set 26.4.1 up.
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

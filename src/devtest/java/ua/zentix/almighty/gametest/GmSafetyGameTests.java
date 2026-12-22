@@ -72,7 +72,7 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety")
     public static void deniedAndAllowedCommands(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = gm.server().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
         java.util.List<ua.zentix.almighty.world.UnsafeRegions.Region> before = ua.zentix.almighty.world.UnsafeRegions.declared();
         // Sable's plots as compat/sable declares them (that package is not on every node).
@@ -179,7 +179,7 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety")
     public static void forgeryReadsTheParse(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = gm.server().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
@@ -227,7 +227,7 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety_signature")
     public static void theLaneReadsSameValueOnTheParse(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = gm.server().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
         var source = gm.server().createCommandSourceStack();
         java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(c, source));
         check(sig.apply("time set 1000").equals(sig.apply("time set 50s")), sig.apply("time set 1000") + " / " + sig.apply("time set 50s"));
@@ -244,7 +244,7 @@ public final class GmSafetyGameTests {
     @GameTest(template = "floor", batch = "gm_safety")
     public static void onlyAnExecuteMayRunNothing(GameTestHelper h) {
         var server = gm(h).server();
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         var source = server.createCommandSourceStack();
         java.util.function.Predicate<String> may = c -> ua.zentix.almighty.act.CommandRunner.mayRunNothing(server, dispatcher.parse(c, source));
         check(may.test("execute if entity @e[tag=nobody_here] run say hi"), "an execute branch");
@@ -358,8 +358,8 @@ public final class GmSafetyGameTests {
         long[] last = {0}, worst = {0};
         int[] ticks = {0};
         try {
-            before = server.getCommands().getDispatcher().execute("gamerule " + rule, source);
-            server.getCommands().getDispatcher().execute("gamerule " + rule + " 4096", source);
+            before = ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule, source);
+            ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule + " 4096", source);
         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
             throw new GameTestAssertException(e.getMessage());
         }
@@ -372,7 +372,7 @@ public final class GmSafetyGameTests {
         h.succeedWhen(() -> {
             check(ticks[0] >= 40, "measuring: " + ticks[0] + " ticks");
             try {
-                server.getCommands().getDispatcher().execute("gamerule " + rule + " " + before, source);
+                ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule + " " + before, source);
             } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
                 throw new GameTestAssertException(e.getMessage());
             }

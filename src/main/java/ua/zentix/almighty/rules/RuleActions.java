@@ -314,7 +314,7 @@ public final class RuleActions implements Guard {
         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
         if (role != Role.OWNER) {
             // The filled command, not only the template: plain-name fills could still complete a forged prefix.
-            String forged = ua.zentix.almighty.policy.Forgery.refusal(gm.server().getCommands().getDispatcher(),
+            String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(gm.server()),
                     ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);
             if (forged != null) throw new RpcException(403, "policy", forged);
             // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance

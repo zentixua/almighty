@@ -366,7 +366,7 @@ public final class EyeView extends View {
 
     /** Brightness by light level: the game's curve (including dimension ambient light) and "default" brightness. */
     private double brightness(int light) {
-        float f = Mth.clamp(light, 0, 15) / 15.0F;
+        float f = Math.clamp(light, 0, 15) / 15.0F;
         double curve = f / (4.0F - 3.0F * f);
         curve = Mth.lerp(ambient, curve, 1.0);
         double gamma = 1 - Math.pow(1 - curve, 4);
@@ -376,7 +376,7 @@ public final class EyeView extends View {
     private int tone(int colour, double t, boolean glass, double water) {
         if (water > 0) colour = lerp(colour, WATER, Math.min(0.85, 0.25 + water / 12));
         if (glass) colour = lerp(colour, GLASS, 0.33);
-        double fog = Mth.clamp((t - 0.6 * distance) / (0.4 * distance), 0, 1);
+        double fog = Math.clamp((t - 0.6 * distance) / (0.4 * distance), 0, 1);
         return lerp(colour, sky, fog);
     }
 

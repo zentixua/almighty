@@ -3,7 +3,7 @@
 Player bots, compat modules, and the optional client part with push-to-talk voice. Bots in depth: [Bots and vision](../agent-bots.md).
 
 - `bot/`: player bots (`Bots`: login, logout, markers, name protection; `Bot`: connection, packet reception, inbox,
-  hearing; `BotPlayer`: bot player class; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
+  hearing; `BotPlayer`: bot player class; `BotConnection`: its end and the reason; the login step mods expect: `Platform.preLogin`; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
   `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `Walk`: `walk_to` on foot, driven by `engine/`; `FlyTo`: `walk_to` in creative flight, to rest at the point; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
   `view/EyeView`: first-person image (a map on an item frame drawn as its picture, as players see it); `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
   the mod id is not in bot data (UUID: `AgentBot:<name>`).

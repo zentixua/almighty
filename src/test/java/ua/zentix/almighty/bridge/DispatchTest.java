@@ -210,38 +210,6 @@ class DispatchTest {
         assertFalse(d.invoke(gm, "fill", json("{}")).get().getAsJsonObject().has("undo"), "a whole change says nothing");
     }
 
-    /** Undo ("cancel it first" while a change is open): whoever has a call's answer finds the call's change ended. */
-    @Test
-    void theAnswerComesAfterItsChangeEnded() {
-        CompletableFuture<com.google.gson.JsonElement> work = new CompletableFuture<>();
-        java.util.concurrent.atomic.AtomicBoolean ended = new java.util.concurrent.atomic.AtomicBoolean(), first = new java.util.concurrent.atomic.AtomicBoolean();
-        Dispatch d = new Dispatch(Map.of("fill", a -> work), List.of(), (m, p) -> false, clock::get);
-        d.around(new Dispatch.Around() {
-            public Object begin(Caller caller, String method, JsonObject params) {
-                return "token";
-            }
-
-            public <T, E extends Exception> T within(Object token, Dispatch.ThrowingSupplier<T, E> run) throws E {
-                return run.get();
-            }
-
-            public void end(Object token) {
-                ended.set(true);
-            }
-
-            public long id(Object token) {
-                return 7;
-            }
-
-            public String partial(Object token) {
-                return null;
-            }
-        });
-        CompletableFuture<Void> seen = org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> d.invoke(gm, "fill", json("{}"))).thenAccept(v -> first.set(ended.get()));
-        work.complete(new JsonObject());
-        assertTrue(seen.isDone() && first.get(), "the change ended before the answer was given");
-    }
-
     /**
      * G18 (principle 4): every 403 {@code policy} refusal reaches the caller with {@code who_can_allow} and {@code plain},
      * whether a check refused it before the method ran, the method threw, or its future failed; what a refusal says

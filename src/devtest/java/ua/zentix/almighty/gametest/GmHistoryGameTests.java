@@ -114,7 +114,7 @@ public final class GmHistoryGameTests {
                 new WorldHistory.Row(then, "item-remove", thief, "Thief", "player", at, "minecraft:diamond", null, 5, false),
                 new WorldHistory.Row(then, "entity-kill", thief, "Thief", "player", at, "minecraft:cow", null, 1, false));
         Fake fake = new Fake(rows, new ArrayList<>());
-        now(GmGameTests.call(h, "command", params(String.format(Locale.ROOT, "{\"command\":\"setblock %d %d %d minecraft:stone\"}",
+        now(GmGameTests.call(h, "command", params(String.format(Locale.ROOT, "{\"commands\":[\"setblock %d %d %d minecraft:stone\"]}",
                 at.getX(), at.getY(), at.getZ()))));
         Policy before = gm.policies().current();
         ServerPlayer p = player(h, "hist-ann", ann);

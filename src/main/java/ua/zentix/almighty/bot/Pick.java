@@ -3,7 +3,6 @@ package ua.zentix.almighty.bot;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
@@ -75,7 +74,11 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     private ItemStack parsed(ServerPlayer p) {
         try {
             StringReader reader = new StringReader(item);
-            ItemStack stack = Mc.stack(ItemArgument.item(CommandBuildContext.simple(Mc.server(p).registryAccess(), p.level().enabledFeatures())).parse(reader));
+            //? if >=26.4 {
+            /*ItemStack stack = Mc.stack(ItemArgument.INSTANCE.parse(reader, net.minecraft.commands.ParseContext.of(p)));
+            *///?} else {
+            ItemStack stack = Mc.stack(ItemArgument.item(net.minecraft.commands.CommandBuildContext.simple(Mc.server(p).registryAccess(), p.level().enabledFeatures())).parse(reader));
+            //?}
             if (reader.canRead()) throw new Steps.Failed("pick: unexpected \"" + reader.getRemaining() + "\" after the item");
             return stack;
         } catch (CommandSyntaxException e) {

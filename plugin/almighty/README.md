@@ -8,6 +8,7 @@ skills from files.
 |---|---|
 | `game-master` | the base every mind follows: answering with say, one owner for shared things, rights and words, stop and undo, files |
 | `compose-a-mode` | any game mode from the six mechanisms, with a build battle and a raid saved as a skill |
+| `making-items` | an item with its own look, sound and behaviour: the pack, the marked item and the rule |
 | `routing` | where a person's line goes: claims, the default route to their companion, `/gm who`, `/gm leave` |
 | `building` | build ops, undo, loading distant places, reading blocks back |
 | `bots` | bot steps, vehicles, mod packets, timed keys for autopilots, a bot's eyes |

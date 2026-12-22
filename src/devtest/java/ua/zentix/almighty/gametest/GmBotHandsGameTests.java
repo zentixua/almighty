@@ -64,8 +64,9 @@ public final class GmBotHandsGameTests {
      * Keeps the world's own mobs out: a hostile one that spawned at night and walked into the line of sight is a real
      * obstacle, which the click rightly reports, and not what these tests ask. Mobs a test placed are in {@code own}.
      */
-    private static void noStrays(GameTestHelper h, java.util.Collection<? extends net.minecraft.world.entity.Entity> own) {
-        AABB area = AABB.ofSize(h.absoluteVec(new Vec3(12.5, GROUND, 12.5)), 48, 32, 48);
+    static void noStrays(GameTestHelper h, java.util.Collection<? extends net.minecraft.world.entity.Entity> own) {
+        // The whole platform (64 across) and a little round it: the walls and flights of these tests go past its middle.
+        AABB area = AABB.ofSize(h.absoluteVec(new Vec3(32, GROUND, 32)), 68, 32, 68);
         h.onEachTick(() -> h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, area, m -> !own.contains(m))
                 .forEach(net.minecraft.world.entity.Entity::discard));
     }

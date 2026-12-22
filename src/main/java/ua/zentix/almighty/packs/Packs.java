@@ -259,18 +259,38 @@ public final class Packs {
     /**
      * {@code pack {action: "add"}}: stores the pack's bytes under their SHA-1 and makes it active for {@code players}
      * (empty: everyone), replacing a pack of the same name. A document write: recorded in the call's change. Adds and
-     * removes run one at a time (two workers at once would each write a list without the other's pack).
+     * removes run one at a time (two workers at once would each write a list without the other's pack). {@code into}, when
+     * given, are files put into the pack of that name (null: taken out) in place of writing {@code zip}: a second item
+     * joins the first without its pictures and sounds passing through whoever writes. {@code players} null: whoever has the
+     * pack added to, else {@code asker} alone.
      */
-    public synchronized JsonObject add(String name, byte[] zip, Set<UUID> players, boolean required, String prompt) throws RpcException {
+    public synchronized JsonObject add(String name, byte[] zip, Map<String, byte[]> into, Set<UUID> players, UUID asker, Boolean must, String prompt) throws RpcException {
         if (!NAME.matcher(name).matches()) throw RpcException.badRequest("name: 1-40 lowercase letters, digits, - and _");
-        if (prompt != null) {
+        Pack had = into == null ? null : active(name);
+        if (had != null && had.required() && must == null) {
+            throw RpcException.badRequest(name + " is a required pack: say required, true (it stays so) or false");
+        }
+        boolean required = must != null && must;
+        if (players == null) {
+            if (had == null && asker == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
+            players = had != null ? had.players() : Set.of(asker);
+        }
+        if (prompt == null) prompt = had == null ? null : had.prompt();
+        else {
             prompt = prompt.strip();
             if (prompt.length() > MAX_PROMPT || prompt.indexOf('§') >= 0 || prompt.codePoints().anyMatch(Character::isISOControl)) {
                 throw RpcException.badRequest("prompt: plain text, at most " + MAX_PROMPT + " characters");
             }
             if (prompt.isEmpty()) prompt = null;
         }
+        if (had != null) zip = with(had, into);
         checkZip(zip);
+        // Before anything is written: it only advises, and must not fail a write that is done.
+        Set<UUID> audience = Set.copyOf(players);
+        List<String> problems = PackCheck.problems(PackCheck.files(zip), paths(name, k -> meets(k.players(), audience)),
+                paths(name, k -> k.players().isEmpty() || !audience.isEmpty() && k.players().containsAll(audience)).values().stream()
+                        .flatMap(Set::stream).collect(java.util.stream.Collectors.toSet()),
+                ua.zentix.almighty.platform.Platform.get()::isModLoaded, DataPacks.Formats.itemDefinitions());
         String sha = sha1(zip);
         try {
             Files.createDirectories(dir);
@@ -292,8 +312,104 @@ public final class Packs {
             out.addProperty("warning", "nothing hosts packs on this server (not a dedicated server, or the game port could not be hooked): "
                     + "set packs.public_url to where the owner serves config's packs folder");
         }
+        if (!problems.isEmpty()) {
+            JsonArray list = new JsonArray();
+            problems.forEach(list::add);
+            out.add("problems", list);
+        }
         out.addProperty("undo", "undo {change} of this call pops it again");
         return out;
+    }
+
+    /** The active pack of that name, or null. */
+    public Pack active(String name) {
+        return active.stream().filter(k -> k.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** Whether someone has both packs (no players: everyone). */
+    private static boolean meets(Set<UUID> a, Set<UUID> b) {
+        return a.isEmpty() || b.isEmpty() || !java.util.Collections.disjoint(a, b);
+    }
+
+    private Path file(Pack p) {
+        return dir.resolve(p.sha1() + ".zip");
+    }
+
+    /** The pack's zip with {@code into} put in (null: taken out), entry by entry: a large pack is never unpacked whole. */
+    private byte[] with(Pack p, Map<String, byte[]> into) throws RpcException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (java.util.zip.ZipFile old = new java.util.zip.ZipFile(file(p).toFile()); ZipOutputStream z = new ZipOutputStream(out)) {
+            Set<String> names = new java.util.TreeSet<>(into.keySet());
+            old.stream().filter(e -> !e.isDirectory()).forEach(e -> names.add(e.getName()));
+            for (String name : names) {
+                if (into.containsKey(name) && into.get(name) == null) continue;
+                ZipEntry e = new ZipEntry(name);
+                e.setTime(0);
+                z.putNextEntry(e);
+                if (into.containsKey(name)) z.write(into.get(name));
+                else try (var in = old.getInputStream(old.getEntry(name))) {
+                    in.transferTo(z);
+                }
+                z.closeEntry();
+            }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "The pack could not be added to: " + e.getMessage());
+        }
+        return out.toByteArray();
+    }
+
+    /** The files in the active packs but {@code name} that {@code which} takes, by pack. */
+    private Map<String, Set<String>> paths(String name, java.util.function.Predicate<Pack> which) {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (Pack p : active) {
+            if (p.name().equals(name) || !which.test(p)) continue;
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(file(p).toFile())) {
+                out.put(p.name(), z.stream().filter(e -> !e.isDirectory()).map(ZipEntry::getName).collect(java.util.stream.Collectors.toSet()));
+            } catch (IOException e) {
+                LOG.warn("Almighty packs: {} is not read ({})", p.name(), e.getMessage());
+            }
+        }
+        return out;
+    }
+
+    /** The most text {@code read} returns of one pack; past it a file shows its size. */
+    static final int MAX_READ_BACK = 256 << 10;
+
+    /**
+     * {@code pack {action: "read"}}: an active pack with its {@code files}: text as text, a picture, a sound or what no
+     * longer fits as {@code {bytes}}, its size. Enough to add to a pack another conversation made ({@code keep}).
+     */
+    public JsonObject read(String name) throws RpcException {
+        Pack p = active(name);
+        if (p == null) throw RpcException.notFound("No active pack " + name);
+        JsonObject files = new JsonObject();
+        int left = MAX_READ_BACK;
+        try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(file(p).toFile())) {
+            for (ZipEntry e : z.stream().filter(e -> !e.isDirectory()).sorted(java.util.Comparator.comparing(ZipEntry::getName)).toList()) {
+                String path = e.getName();
+                byte[] text = null;
+                if ((path.endsWith(".json") || path.endsWith(".mcmeta") || path.endsWith(".txt")) && e.getSize() <= left) {
+                    try (var in = z.getInputStream(e)) {
+                        text = in.readNBytes(left + 1);   // the size is the zip's own word
+                    }
+                }
+                if (text != null && text.length <= left) {
+                    left -= text.length;
+                    files.addProperty(path, new String(text, StandardCharsets.UTF_8));
+                } else files.add(path, one("bytes", new com.google.gson.JsonPrimitive(e.getSize())));
+            }
+        } catch (IOException e) {
+            throw new RpcException(500, "io", "The pack could not be read: " + e.getMessage());
+        }
+        JsonObject out = describe(p);
+        out.add("files", files);
+        return out;
+    }
+
+    private static JsonObject one(String key, JsonElement value) {
+        JsonObject o = new JsonObject();
+        o.add(key, value);
+        return o;
     }
 
     /** {@code pack {action: "remove"}}: the pack is no longer active (its file stays: an undo may push it again). */
@@ -395,9 +511,16 @@ public final class Packs {
 
     /**
      * A pack built from files ({@code path → text}, or {@code {base64}} for images and sounds): entries in name order
-     * with no timestamps, so the same files make the same SHA-1.
+     * with no timestamps, so the same files make the same SHA-1. Without {@code pack.mcmeta} it gets the running
+     * version's, as a GM datapack does: the format number is the server's to know.
      */
-    public static byte[] zip(JsonObject files) throws RpcException {
+    static byte[] zip(JsonObject files) throws RpcException {
+        return zip(entries(files, false));
+    }
+
+    /** {@code files} as paths and bytes; with {@code removes} a JSON null is a path to take out (null here). */
+    public static Map<String, byte[]> entries(JsonObject files, boolean removes) throws RpcException {
+        if (files.isEmpty()) throw RpcException.badRequest("files: at least one, path → text or {base64}");
         Map<String, byte[]> entries = new TreeMap<>();
         for (Map.Entry<String, JsonElement> e : files.entrySet()) {
             String path = e.getKey();
@@ -405,6 +528,10 @@ public final class Packs {
                 throw RpcException.badRequest("files: " + path + " is not a path inside a pack (lowercase letters, digits, _ . - /)");
             }
             JsonElement v = e.getValue();
+            if (v.isJsonNull() && removes) {
+                entries.put(path, null);
+                continue;
+            }
             byte[] bytes;
             if (v.isJsonPrimitive()) bytes = v.getAsString().getBytes(StandardCharsets.UTF_8);
             else if (v.isJsonObject() && v.getAsJsonObject().has("base64")) {
@@ -416,6 +543,14 @@ public final class Packs {
             } else throw RpcException.badRequest("files: " + path + ": text, or {base64}");
             entries.put(path, bytes);
         }
+        return entries;
+    }
+
+    /** The pack of these files (a null one left out). */
+    public static byte[] zip(Map<String, byte[]> files) throws RpcException {
+        Map<String, byte[]> entries = new TreeMap<>(files);
+        entries.values().removeIf(java.util.Objects::isNull);
+        if (!entries.containsKey("pack.mcmeta")) entries.put("pack.mcmeta", DataPacks.Formats.resourceMeta().getBytes(StandardCharsets.UTF_8));
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (ZipOutputStream z = new ZipOutputStream(out)) {
             for (Map.Entry<String, byte[]> e : entries.entrySet()) {

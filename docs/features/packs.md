@@ -38,6 +38,12 @@ The game master can put a resource pack on every player or on named ones, option
 player may decline an optional pack; declining a required one disconnects them. A player who joins later gets every pack
 that is on for them; bots get none. Undoing the change takes the pack off again.
 
+It can also draw a pack itself. With a pack for the look and the sound, and a [rule](scripts-and-rules.md) for what the
+thing does, it makes items such as a sword that calls lightning: no mod, no command from you. The pack holds pictures,
+models and sounds that players' games already know how to show, so nothing needs installing. A player who declines it
+still holds a working item, without its own look and sound. When a pack has a mistake that players' games would hide in
+their logs, such as a broken picture or a missing file, the game master is told at once.
+
 On a dedicated server, players download packs from the game port itself: the server answers HTTP there and gives each
 player the address they joined with, so you open no other port. Where players cannot reach the game port over HTTP
 (behind Velocity or BungeeCord, a Minecraft-only tunnel, a CDN), set `packs.public_url` to a place that serves
@@ -72,6 +78,7 @@ How effect kinds and profiles decide: [Rights by effect](../admin/permissions.md
 - "Make a datapack that adds a recipe for saddles from leather."
 - "Reload the datapacks."
 - "Give everyone the medieval resource pack, optional."
+- "Make me a lightning sword."
 - "Restart the server."
 
 ## Settings

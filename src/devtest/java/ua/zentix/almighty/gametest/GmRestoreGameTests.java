@@ -211,7 +211,14 @@ public final class GmRestoreGameTests {
             own.release();
             ids[0] = newest(gm);
             ids[1] = command(gm, null, "setblock " + xyz(built) + " minecraft:pink_wool", "give f7bob minecraft:poisonous_potato 3",
-                    "summon minecraft:pig " + xyz(bob.player().blockPosition()));
+                    "summon minecraft:pig " + xyz(bob.player().blockPosition()), "summon minecraft:pig " + xyz(bob.player().blockPosition()));
+            // #575: he names one of the two pigs, which is his doing: his restore leaves it.
+            var pigs = level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
+                    x -> Mc.tags(x).contains(Journal.summonTag(ids[1])));
+            var tag = new net.minecraft.world.item.ItemStack(Items.NAME_TAG);
+            tag.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, Component.literal("Porky"));
+            bob.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, tag);
+            Gt.click(bob.player(), pigs.get(0));
             List<Affected.Entry> list = Affected.of(gm, bob.player(), Affected.MAX);
             check(list.size() == 1 && list.get(0).id() == ids[1], "only the prank is listed: " + list.stream().map(Affected.Entry::id).toList()
                     + " (own " + ids[0] + ")");
@@ -235,8 +242,10 @@ public final class GmRestoreGameTests {
                 .thenWaitUntil(() -> check(level.getBlockState(built).is(Blocks.OAK_PLANKS), "his planks are not back yet"))
                 .thenExecute(() -> {
                     check(count(bob.player(), Items.POISONOUS_POTATO) == 0, "the potatoes are taken back");
-                    check(level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
-                            x -> Mc.tags(x).contains(Journal.summonTag(ids[1])) && !x.isRemoved()).isEmpty(), "the pig summoned at him is gone");
+                    var left = level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
+                            x -> Mc.tags(x).contains(Journal.summonTag(ids[1])) && !x.isRemoved());
+                    check(left.size() == 1 && left.get(0).hasCustomName(), "the pig summoned at him is gone, the one he named stays: " + left);
+                    left.forEach(net.minecraft.world.entity.Entity::discard);
                     leave(h, bob);
                 })
                 .thenSucceed();

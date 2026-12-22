@@ -44,6 +44,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
+- What a player asked for goes on after they leave the server, with their rights: a script job, a rule and an
+  operator's build no longer stop or wait because the player went offline. Commands run from where the player
+  left; one that means the player themself (`@s`) does nothing and says so ([Rules and
+  scripts](../features/scripts-and-rules.md#while-the-player-is-away)).
+- An undo keeps a summoned creature that a player has changed since: tamed, named, dyed, sheared, fed, leashed. One that
+  only lived is still removed ([Undo](../features/building.md#undo)).
+- A bot belongs to the player it was made for: only they, or someone with `almighty.undo.any`, may have it removed
+  ([Bots](../features/bots.md)). A game master session may also remove the bots it made itself, whoever they were for.
+  Before, anyone's request to the same agent removed it. Removing another agent's bot needs `almighty.undo.any` too, no
+  longer `almighty.bots.admin`.
 - A bot in creative flight stops where `walk_to` sends it, height included, at most about 0.3 blocks off. It used to glide
   3 to 11 blocks past and ignore the height. Its result is read once it is at rest. In flight, whole-number coordinates
   mean the middle of the block.

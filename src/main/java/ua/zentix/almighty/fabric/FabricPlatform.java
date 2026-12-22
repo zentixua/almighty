@@ -83,35 +83,51 @@ final class FabricPlatform implements Platform {
     }
 
     @Override
-    public Boolean permission(UUID player, ServerPlayer online, Node node) {
-        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
-        String name = Almighty.ID + "." + node.nodeName();
-        boolean fallback = Nodes.byDefault(player, node);
+    public boolean permissionPlugin() {
+        return FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD);
+    }
+
+    /** An offline player's answer, once the permission mod has loaded them; none in time is a failure, never "unset". */
+    private static <T> T loaded(java.util.concurrent.CompletableFuture<T> answer) {
         try {
-            if (online != null) return me.lucko.fabric.api.permissions.v0.Permissions.check(online, name, fallback);
-            // Never wait on the server thread (stability audit M10): an offline player's answer counts once the
-            // permission mod has it (LuckPerms loads the user in the background); until then the ladder decides.
-            return me.lucko.fabric.api.permissions.v0.Permissions.check(player, name, fallback).getNow(null);
-        } catch (Exception | LinkageError e) {
-            return null;
+            return answer.get(10, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted", e);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            throw new IllegalStateException("the permission mod did not answer for an offline player", e);
         }
     }
-    /** LuckPerms meta {@code almighty.quota.<counter>} through the API's options (no zone contexts on Fabric). */
+
     @Override
-    public Integer quota(ServerPlayer online, String counter) {
-        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
+    public Boolean permission(UUID player, ServerPlayer online, Node node) {
+        if (!permissionPlugin()) return null;
+        String name = Almighty.ID + "." + node.nodeName();
+        boolean fallback = Nodes.byDefault(player, node);
+        if (online == null) return loaded(me.lucko.fabric.api.permissions.v0.Permissions.check(player, name, fallback));
         try {
-            return me.lucko.fabric.api.permissions.v0.Options.get(online, "almighty.quota." + counter, (Integer) null, Integer::valueOf);
-        } catch (RuntimeException e) {
+            return me.lucko.fabric.api.permissions.v0.Permissions.check(online, name, fallback);
+        } catch (RuntimeException | LinkageError e) {
             return null;
         }
     }
 
+    /** LuckPerms meta {@code almighty.quota.<counter>} through the API's options (no zone contexts on Fabric). */
+    @Override
+    public Integer quota(UUID player, ServerPlayer online, String counter) {
+        String v = option(player, online, "quota." + counter);
+        try {
+            return v == null ? null : Integer.valueOf(v);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
 
     /** LuckPerms meta {@code almighty.<key>} (F15: role, max_level). */
     @Override
-    public String option(ServerPlayer online, String key) {
-        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
+    public String option(UUID player, ServerPlayer online, String key) {
+        if (!permissionPlugin()) return null;
+        if (online == null) return loaded(me.lucko.fabric.api.permissions.v0.Options.get(player, "almighty." + key)).orElse(null);
         try {
             return me.lucko.fabric.api.permissions.v0.Options.get(online, "almighty." + key, (String) null, s -> s);
         } catch (RuntimeException | LinkageError e) {
@@ -121,14 +137,18 @@ final class FabricPlatform implements Platform {
 
     /** {@code almighty.kind.<kind>}: an explicit value only (the API's DEFAULT is unset: the profile decides). */
     @Override
-    public Boolean kind(ServerPlayer online, String kind) {
-        if (!FabricLoader.getInstance().isModLoaded(PERMISSIONS_MOD)) return null;
+    public Boolean kind(UUID player, ServerPlayer online, String kind) {
+        if (!permissionPlugin()) return null;
+        if (online == null) return explicit(loaded(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(player, "almighty.kind." + kind)));
         try {
-            net.fabricmc.fabric.api.util.TriState v = me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, "almighty.kind." + kind);
-            return v == net.fabricmc.fabric.api.util.TriState.DEFAULT ? null : v.get();
+            return explicit(me.lucko.fabric.api.permissions.v0.Permissions.getPermissionValue(online, "almighty.kind." + kind));
         } catch (RuntimeException | LinkageError e) {
             return null;
         }
+    }
+
+    private static Boolean explicit(net.fabricmc.fabric.api.util.TriState v) {
+        return v == net.fabricmc.fabric.api.util.TriState.DEFAULT ? null : v.get();
     }
 
     /** Fabric negotiates mod channels per connection; a bot's in-memory connection takes only vanilla packets. */

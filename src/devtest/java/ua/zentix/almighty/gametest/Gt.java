@@ -251,6 +251,24 @@ final class Gt {
         //?}
     }
 
+    /** A horse tamed as riding it does in the end ({@code RunAroundLikeCrazyGoal}): it has an owner. */
+    static void tame(Entity horse, ServerPlayer by) {
+        //? if >=26.1 {
+        /*((net.minecraft.world.entity.animal.equine.AbstractHorse) horse).tameWithName(by);
+        *///?} else {
+        ((net.minecraft.world.entity.animal.horse.AbstractHorse) horse).tameWithName(by);
+        //?}
+    }
+
+    /** A player's click on an entity, as their client's packet runs it (26.x: with the point clicked). */
+    static void click(ServerPlayer player, Entity entity) {
+        //? if >=26.1 {
+        /*player.interactOn(entity, net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.phys.Vec3.ZERO);
+        *///?} else {
+        player.interactOn(entity, net.minecraft.world.InteractionHand.MAIN_HAND);
+        //?}
+    }
+
     /** Make a profile an operator at a level. */
     static void op(MinecraftServer server, GameProfile profile, int level) {
         //? if >=26.1 {

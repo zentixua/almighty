@@ -261,6 +261,7 @@ public final class GmServer {
         rules.paused(pause::all);
         // One agent paused: all its rules stop; pause of all keeps the owner's (rules.paused above).
         rules.agentPaused(pause::pausedAlone);
+        this.absent = new ua.zentix.almighty.act.Absent(server);
         this.inbox = new Inbox(server, streams, tickets, () -> bridge == null ? null : bridge.agents());
         // F12: a message the server did not pass on is an audit line too (the owner's record of what was not heard).
         inbox.onDrop((p, reason, input) -> audit.dropped(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()), p.getUUID(), reason, input));
@@ -1292,6 +1293,13 @@ public final class GmServer {
 
     public ua.zentix.almighty.policy.Roles roles() {
         return roles;
+    }
+
+    private final ua.zentix.almighty.act.Absent absent;
+
+    /** Players who left while work they asked for goes on (#693). */
+    public ua.zentix.almighty.act.Absent absent() {
+        return absent;
     }
 
     private final ua.zentix.almighty.feed.LiftedNotices lifted = new ua.zentix.almighty.feed.LiftedNotices();

@@ -54,7 +54,9 @@ public interface Platform {
 
     /**
      * The server's permission handler for a player and node: {@code true}/{@code false}, or null when no handler
-     * answers (the node is unregistered or there is no handler); the caller then uses the role ladder.
+     * answers (the node is unregistered or there is no handler); the caller then uses the role ladder. {@code online}
+     * null, here and below: the player is offline, and a plugin may load them from its storage first, so this waits (never
+     * call it so on the server thread) and throws when no answer comes in time.
      */
     Boolean permission(UUID player, ServerPlayer online, Node node);
 
@@ -63,24 +65,29 @@ public interface Platform {
         return null;
     }
 
-    /** The integer node {@code almighty.quota.<counter>} for an online player; null: no handler answers. */
-    default Integer quota(ServerPlayer online, String counter) {
+    /** Whether a permission plugin may know more of a player than the role ladder does. */
+    default boolean permissionPlugin() {
+        return false;
+    }
+
+    /** The integer node {@code almighty.quota.<counter>}; null: no handler answers. */
+    default Integer quota(UUID player, ServerPlayer online, String counter) {
         return null;
     }
 
     /**
-     * A permission plugin's option {@code almighty.<key>} for an online player ({@code role}, {@code max_level}; LuckPerms
-     * meta); null when unset or no plugin answers.
+     * A permission plugin's option {@code almighty.<key>} ({@code role}, {@code max_level}; LuckPerms meta); null when
+     * unset or no plugin answers.
      */
-    default String option(ServerPlayer online, String key) {
+    default String option(UUID player, ServerPlayer online, String key) {
         return null;
     }
 
     /**
-     * The node {@code almighty.kind.<kind>} for an online player (F15): the plugin's value, or the profile's default
+     * The node {@code almighty.kind.<kind>} (F15): the plugin's value, or the profile's default
      * where the plugin falls back to it; null when no plugin answers.
      */
-    default Boolean kind(ServerPlayer online, String kind) {
+    default Boolean kind(UUID player, ServerPlayer online, String kind) {
         return null;
     }
 

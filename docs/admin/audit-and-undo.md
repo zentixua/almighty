@@ -10,7 +10,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   hold what the change put there; anything changed since stays. A change also records the items it gave online players
   or took from them (their inventory slots) and the mobs and other entities it summoned, tagged `almighty.c<change>`: an
   undo takes a gift back (only the gift's own count, if more of the item came since), gives taken items back and removes
-  the summoned entities that are loaded. Nothing else about a player is undone: a teleported player stays where they
+  the summoned entities that are loaded, except those a player changed since
+  ([Undo](../features/building.md#undo)). Nothing else about a player is undone: a teleported player stays where they
   were sent, and effects, experience and game mode stay as the change left them. So below the owner, teleporting,
   pranking, giving effects to or changing the game mode of another player needs the owner's yes first; your own teleport
   or effects, and going to another player, do not. Mobs and other entities a command killed, moved or rewrote (`kill`,

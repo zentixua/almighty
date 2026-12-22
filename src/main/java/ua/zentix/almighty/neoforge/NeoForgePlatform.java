@@ -47,7 +47,6 @@ public final class NeoForgePlatform implements Platform {
     private final GameEvents events = new NeoForgeEvents();
     /** The {@link Node}s as NeoForge permission nodes; the default resolver is the role ladder. */
     private final Map<Node, PermissionNode<Boolean>> nodes = new EnumMap<>(Node.class);
-    private final ua.zentix.almighty.policy.OfflineAnswers offline = ua.zentix.almighty.policy.OfflineAnswers.background();
 
     /** The dynamic context {@code almighty:zone}: a grant scoped to one policy zone (plan 4.3). */
     static final net.neoforged.neoforge.server.permission.nodes.PermissionDynamicContextKey<String> ZONE =
@@ -106,22 +105,34 @@ public final class NeoForgePlatform implements Platform {
         }
     }
 
+    /** The handler's answer for a player, loaded from its storage when they are offline. */
+    private static <T> T ask(UUID player, ServerPlayer online, PermissionNode<T> node) {
+        return online != null ? PermissionAPI.getPermission(online, node) : PermissionAPI.getOfflinePermission(player, node);
+    }
+
     @Override
-    public Integer quota(ServerPlayer online, String counter) {
+    public Integer quota(UUID player, ServerPlayer online, String counter) {
         PermissionNode<Integer> pn = quotas.get(counter);
         if (pn == null) return null;
         try {
-            return PermissionAPI.getPermission(online, pn);
+            return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         } catch (LinkageError e) {
             return broken(e);
         }
     }
 
+    /** No answer is "nothing set" for a player who is here; for one who is away it is thrown, never taken for one. */
+    private static <T> T unanswered(ServerPlayer online, RuntimeException e) {
+        if (online == null) throw e;
+        return null;
+    }
+
     /** NeoForge's own handler answers every node with its default: only a real plugin has anything to say here. */
     private static boolean pluginActive() {
-        return !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler());
+        var active = PermissionAPI.getActivePermissionHandler(); // null before the server starts
+        return active != null && !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(active);
     }
 
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
@@ -132,30 +143,35 @@ public final class NeoForgePlatform implements Platform {
      * The permission plugin was built for another version of NeoForge's permission API and cannot answer (LuckPerms
      * 5.5.95 on 26.4.1: {@code AbstractMethodError}, which would stop the server). What it would have refused is unknown,
      * so its answer is the least: the role is guest ({@link #option}) and the rest is unset, which the guest's ladder
-     * decides. Owners come from the policy and keep their rights. Only for a player online: the role of an offline one
-     * is never asked of a plugin and stays the ladder's. Logged once per handler.
+     * decides. Owners come from the policy and keep their rights. The same for a player who is away
+     * (#693): leaving makes nobody more than a guest. Logged once per handler.
      */
     private <T> T broken(LinkageError e) {
         String handler = String.valueOf(PermissionAPI.getActivePermissionHandler());
         if (!handler.equals(brokenHandler)) {
             brokenHandler = handler;
-            LOG.error("The permission plugin {} does not fit this NeoForge version and cannot answer: until it is updated or removed, every online player who is not an owner has only a guest's rights with the game master", handler, e);
+            LOG.error("The permission plugin {} does not fit this NeoForge version and cannot answer: until it is updated or removed, every player who is not an owner has only a guest's rights with the game master", handler, e);
         }
         return null;
     }
 
     @Override
-    public String option(ServerPlayer online, String key) {
+    public boolean permissionPlugin() {
+        return pluginActive();
+    }
+
+    @Override
+    public String option(UUID player, ServerPlayer online, String key) {
         if (!pluginActive()) return null;
         try {
-            if (key.equals("role")) return PermissionAPI.getPermission(online, role);
+            if (key.equals("role")) return ask(player, online, role);
             if (key.equals("max_level")) {
-                Integer v = PermissionAPI.getPermission(online, maxLevel);
+                Integer v = ask(player, online, maxLevel);
                 return v == null || v < 0 ? null : Integer.toString(v);
             }
             return null;
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         } catch (LinkageError e) {
             broken(e);
             return key.equals("role") ? "guest" : null;
@@ -163,14 +179,14 @@ public final class NeoForgePlatform implements Platform {
     }
 
     @Override
-    public Boolean kind(ServerPlayer online, String kind) {
+    public Boolean kind(UUID player, ServerPlayer online, String kind) {
         PermissionNode<Boolean> pn = kinds.get(kind);
         if (pn == null || !pluginActive()) return null;
         try {
             // Unset in the plugin, the node's default resolver answers: the profile's default, the same as no answer.
-            return PermissionAPI.getPermission(online, pn);
+            return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         } catch (LinkageError e) {
             return broken(e);
         }
@@ -238,21 +254,11 @@ public final class NeoForgePlatform implements Platform {
     @Override
     public Boolean permission(UUID player, ServerPlayer online, Node node) {
         PermissionNode<Boolean> pn = nodes.get(node);
-        // An offline player's answer never waits on the server thread (stability audit M10): a handler may load the
-        // user from storage first (LuckPerms does). There it is asked in the background and cached (OfflineAnswers).
-        // NeoForge's own handler answers from the default resolver (the ladder) at once and stays direct.
         try {
-            // Only the server thread uses the cache: bridge threads (the gate) may wait for the handler as before.
-            net.minecraft.server.MinecraftServer server = net.neoforged.neoforge.server.ServerLifecycleHooks.getCurrentServer();
-            if (online == null && server != null && server.isSameThread()
-                    && !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler())) {
-                return offline.get(player, pn.getNodeName(), ua.zentix.almighty.policy.Policies.CHANGES.get(),
-                        () -> Boolean.TRUE.equals(PermissionAPI.getOfflinePermission(player, pn)));
-            }
-            return Boolean.TRUE.equals(online != null ? PermissionAPI.getPermission(online, pn) : PermissionAPI.getOfflinePermission(player, pn));
+            return Boolean.TRUE.equals(ask(player, online, pn));
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             // No handler yet or nodes not gathered: the ladder answers.
-            return null;
+            return unanswered(online, e);
         } catch (LinkageError e) {
             return broken(e);
         }

@@ -66,7 +66,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `bots` | none | Every bot | `bot {action: "list"}` | `observe.world` |
 | `bot` | `name`, `after?` | One bot's state and the mail after that number | `bot {action: "state"}` | `observe.world` |
 | `bot.spawn` | `name`, `pos?`, `yaw?`, `pitch?`, `gamemode?`, `skin?`, `marker?`, `auto_respawn?` | The bot | `bot {action: "spawn"}` | `bots` (`bots.admin` for creative, spectator, a skin or no marker) |
-| `bot.remove` | `name` | `removed` | `bot {action: "remove"}` | `bots` |
+| `bot.remove` | `name` | `removed` | `bot {action: "remove"}` | `bots` (`undo.any` for a bot made for someone else) |
 | `bot.act` | `name`, `actions`, `replace?`, `wait?` | The program's result, or its job | `bot {action: "act"}` | `bots` (`bots.admin` with a `payload` step) |
 
 How bots move and see: [Tools: bot](../reference/tools.md#bot).

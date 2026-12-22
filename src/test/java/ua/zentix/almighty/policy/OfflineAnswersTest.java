@@ -85,4 +85,20 @@ class OfflineAnswersTest {
         queued.remove(0).run();
         assertEquals(Boolean.TRUE, answers.get(bob, "almighty.build", 1, () -> true));
     }
+
+    /** A plugin built for another permission API (LuckPerms on NeoForge 26.4.1): the ask ends and is made again later. */
+    @Test
+    void aPluginThatCannotAnswerIsAskedAgain() {
+        answers.get(bob, "almighty.build", 0, () -> false);
+        queued.remove(0).run();
+        now.addAndGet(OfflineAnswers.FRESH_MS);
+        answers.get(bob, "almighty.build", 0, () -> {
+            throw new AbstractMethodError("built for another API");
+        });
+        queued.remove(0).run();
+        assertEquals(Boolean.FALSE, answers.get(bob, "almighty.build", 0, () -> true), "the known no stays");
+        assertEquals(1, queued.size(), "and it is asked again");
+        queued.remove(0).run();
+        assertEquals(Boolean.TRUE, answers.get(bob, "almighty.build", 0, () -> true));
+    }
 }

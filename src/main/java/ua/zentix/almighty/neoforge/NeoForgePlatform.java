@@ -132,7 +132,8 @@ public final class NeoForgePlatform implements Platform {
      * The permission plugin was built for another version of NeoForge's permission API and cannot answer (LuckPerms
      * 5.5.95 on 26.4.1: {@code AbstractMethodError}, which would stop the server). What it would have refused is unknown,
      * so its answer is the least: the role is guest ({@link #option}) and the rest is unset, which the guest's ladder
-     * decides. Owners come from the policy and keep their rights. Logged once per handler.
+     * decides. Owners come from the policy and keep their rights. Only for a player online: the role of an offline one
+     * is never asked of a plugin and stays the ladder's. Logged once per handler.
      */
     private <T> T broken(LinkageError e) {
         String handler = String.valueOf(PermissionAPI.getActivePermissionHandler());

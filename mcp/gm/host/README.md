@@ -29,7 +29,7 @@ release's own file (CI only dry-runs that).
 Node.js 22.12 or newer, Linux for boxes, and bubblewrap, socat and ripgrep (below: without root too). The Agent SDK
 brings its own Claude Code and the sandbox runtime comes with the host's packages.
 Without `--config` the first run sets the host up (`src/setup.ts`): it finds the server in the current folder or
-`--server`, asks in the terminal for what is missing (address and token, an API key, dollars an hour) and saves it in
+`--server`, asks in the terminal for what is missing (address and token, what pays for the model, dollars an hour) and saves it in
 `~/.almighty-gm-host` for this user only. Installing it on a server (one command, the package, boxes, credentials, the systemd unit): [Install the GM
 host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
@@ -189,7 +189,7 @@ unattended runs.
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
   state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its
   workspace), and a credential the relays can add (an API key, a gateway
-  token or a `claude setup-token` token; a cloud provider or a bare `claude login` cannot be relayed). Any failure: no
+  token or a `claude setup-token` token; a cloud provider or a bare `claude auth login` cannot be relayed). Any failure: no
   boxes (table above), with the failed step and its fix.
 
 **Prerequisites** (bubblewrap, socat, ripgrep, user namespaces, with and without root): [Install the GM

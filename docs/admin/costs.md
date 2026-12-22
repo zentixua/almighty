@@ -24,7 +24,7 @@ own sign-in. Its minds are Claude Code processes and sign in as Claude Code does
 | Pay with | Do this |
 |---|---|
 | API credits ([Claude Console](https://platform.claude.com)) | Create a key and set `ANTHROPIC_API_KEY` |
-| Your Claude subscription (Pro, Max, Team, Enterprise) | `claude setup-token` once and set `CLAUDE_CODE_OAUTH_TOKEN`, or `claude login` as the host's user (not under the systemd unit) |
+| Your Claude subscription (Pro, Max, Team, Enterprise) | `claude setup-token` once and set `CLAUDE_CODE_OAUTH_TOKEN`, or `claude auth login` as the host's user (not under the systemd unit) |
 | Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Claude Code's own variables, such as `CLAUDE_CODE_USE_BEDROCK=1` |
 
 An API key in the environment wins over a subscription token. `--check` and the host's first log line say which one

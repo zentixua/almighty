@@ -55,7 +55,7 @@ macOS, which have no boxes, it says so and only names the credential.
 
 Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, a cloud provider's variables such as `CLAUDE_CODE_USE_BEDROCK=1`, or the user's
-`claude login` ([Credentials](../install/gm-host.md#credentials)).
+`claude auth login` ([Credentials](../install/gm-host.md#credentials)).
 
 ## Models
 

@@ -42,7 +42,7 @@ test('the shipped example file is valid', () => {
 test('credentials are Claude Code\'s: the API key wins over a subscription token', () => {
   assert.match(authMode({ ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't' }), /API credits/);
   assert.match(authMode({ CLAUDE_CODE_OAUTH_TOKEN: 't' }), /subscription/);
-  assert.match(authMode({}), /claude login/);
+  assert.match(authMode({}), /claude auth login/);
 });
 
 test('envelopes: player, rule, mind, other sources as events; redelivery names what was already done', () => {

@@ -26,7 +26,7 @@ description = '''An AI game master for your Minecraft server. A server-side brid
 [[dependencies.almighty]]
 modId = "neoforge"
 type = "required"
-versionRange = "[${neo_version},)"
+versionRange = "[${neo_version_min},)"
 ordering = "NONE"
 side = "BOTH"
 

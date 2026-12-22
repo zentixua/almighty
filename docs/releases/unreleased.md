@@ -28,6 +28,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Bots have the pick step: the pick-block key on what they look at, and in creative an item by name from the creative
   inventory. A new item is allowed and counted against the hourly quota as `give` is, and so is one a creative bot
   clones in a menu, which was not checked before.
+- Who changed what in the world: "who emptied my chest?" is answered from the log of Ledger (Fabric) or Neo-Ledger
+  (NeoForge), if the server has it. Players may ask about themselves and their own claim, admins about everyone
+  ([World history](../features/compatibility.md#world-history)). Nothing to install otherwise.
 
 ## Changed
 
@@ -49,3 +52,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's click with `at` lands on the block, face or creature it names. Points on an edge or corner of a block used
   to miss up to a third of the time, and a click at an empty or hidden place went to whatever was behind it; now such a
   click is not made and its result says why. With nothing at all in reach a use is still made, for throwing and shooting.
+- Bots join servers that run LuckPerms, and have the permissions given to them there. Before, LuckPerms kicked a bot
+  on Fabric while the game master was told it had joined, and on NeoForge ignored its permissions. A bot now passes
+  the step where mods load a player's data; a mod that refuses it there makes the spawn fail with that mod's reason.
+  On NeoForge 1.21.1 [use LuckPerms 5.4.149 or 5.4.150](../admin/luckperms.md#neoforge-1211); on NeoForge 26.4.1 bots
+  join, but LuckPerms [does not work with Almighty there yet](../admin/luckperms.md#neoforge-2641).

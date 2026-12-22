@@ -21,6 +21,7 @@ import ua.zentix.almighty.gametest.GmPacksGameTests;
 import ua.zentix.almighty.gametest.GmBotGameTests;
 import ua.zentix.almighty.gametest.GmBotFlightGameTests;
 import ua.zentix.almighty.gametest.GmBotHandsGameTests;
+import ua.zentix.almighty.gametest.GmBotLoginGameTests;
 import ua.zentix.almighty.gametest.GmBotWalkGameTests;
 import ua.zentix.almighty.gametest.GmConfirmGameTests;
 import ua.zentix.almighty.gametest.GmConsistencyGameTests;
@@ -53,6 +54,7 @@ import ua.zentix.almighty.gametest.GmScopeGameTests;
 import ua.zentix.almighty.gametest.GmStreamsGameTests;
 import ua.zentix.almighty.gametest.GmClaimGameTests;
 import ua.zentix.almighty.gametest.GmConsentGameTests;
+import ua.zentix.almighty.gametest.GmHistoryGameTests;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -78,12 +80,12 @@ public final class GmTestRegistry {
     private GmTestRegistry() {}
 
     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
-    private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class, GmBotFlightGameTests.class, GmBotHandsGameTests.class, GmBotWalkGameTests.class,
+    private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class, GmBotFlightGameTests.class, GmBotHandsGameTests.class, GmBotLoginGameTests.class, GmBotWalkGameTests.class,
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
-            GmReferenceGameTests.class, GmOwnerCommandGameTests.class);
+            GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class);
 
     // One test: its id, method, 1.21.1 attributes and namespace.
     public record Entry(Identifier id, Method method, GameTest test, String namespace) {
@@ -109,7 +111,14 @@ public final class GmTestRegistry {
     public static synchronized List<Entry> entries() {
         if (entries != null) return entries;
         List<Entry> out = new ArrayList<>();
-        for (Class<?> c : CLASSES) {
+        List<Class<?>> classes = new ArrayList<>(CLASSES);
+        // Only a node whose GameTests run with the real logger has this class (stonecutter.gradle).
+        try {
+            classes.add(Class.forName("ua.zentix.almighty.gametest.GmLedgerGameTests"));
+        } catch (ClassNotFoundException e) {
+            // No logger here.
+        }
+        for (Class<?> c : classes) {
             GameTestHolder holder = c.getAnnotation(GameTestHolder.class);
             String namespace = holder == null ? Almighty.ID : holder.value();
             List<Method> methods = new ArrayList<>();

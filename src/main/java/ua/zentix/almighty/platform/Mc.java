@@ -92,6 +92,17 @@ public final class Mc {
         return foldedCount == 1 ? folded : null;
     }
 
+    //? if >=26.1 {
+    /*// Ledger hands a player over as the game's own pair there.
+    public static String name(net.minecraft.server.players.NameAndId who) {
+        return who.name();
+    }
+
+    public static UUID id(net.minecraft.server.players.NameAndId who) {
+        return who.id();
+    }
+
+    *///?}
     public static String name(GameProfile profile) {
         //? if >=26.1 {
         /*return profile.name();

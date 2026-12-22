@@ -20,7 +20,21 @@ public final class Docs {
     /** The ref of this jar's docs. */
     public static final String REF = ref(Docs.class.getResourceAsStream("/assets/almighty/docs.properties"));
 
+    /** The logging mod's file this jar was built and tested with ({@code compat_ledger} of its node); null: it has none. */
+    public static final String LOGGER = property("ledger");
+
     private Docs() {}
+
+    private static String property(String key) {
+        try (InputStream in = Docs.class.getResourceAsStream("/assets/almighty/docs.properties")) {
+            Properties p = new Properties();
+            if (in != null) p.load(in);
+            String v = p.getProperty(key, "").strip();
+            return v.isEmpty() ? null : v;
+        } catch (IOException e) {
+            return null;
+        }
+    }
 
     /**
      * The URL of a docs page for a reader in {@code language} (a Minecraft locale such as {@code ru_ru}; null: English).

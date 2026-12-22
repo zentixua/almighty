@@ -6,7 +6,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   holds the loader: `AlmightyNeoForge` (`@Mod` entry: sets the `Platform`, routes NeoForge events to the core's plain
   methods `FeedListeners.on*`, `Bots.tabName|displayName|onLogin`, the commands' `register(dispatcher)` and the
   lifecycle hooks in `Almighty`), `NeoForgeConfig` (binds `GmConfig`'s declared `Setting`s to a `ModConfigSpec`),
-  `NeoForgePlatform` (paths, mod list, mod config values, permission nodes, the bot connection hooks) and
+  `NeoForgePlatform` (paths, mod list, mod config values, permission nodes, the bot connection hooks, a bot's pre-login step `preLogin`) and
   `NeoForgeEvents` + `EventTypes` (the rules' bus and FML scan data; a player event's place is its block, interaction
   or attack target, never the acting player, whose position is only where a rule's commands run, `GameEvents.actor`). `platform/` is the seam: `Platform` (one per
   loader, `Platform.get()`; absent in unit tests, so callers there use `Platform.present()`), `GameEvents` (events

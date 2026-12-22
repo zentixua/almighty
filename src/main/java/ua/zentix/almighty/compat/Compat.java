@@ -1,5 +1,6 @@
 package ua.zentix.almighty.compat;
 
+import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.bot.VehicleDriver;
 //? if ia
@@ -36,6 +37,38 @@ public final class Compat {
         //? if cpa
         /*if (Platform.get().isModLoaded(ua.zentix.almighty.compat.cpa.CommonProtectionClaims.MOD_ID)) s.add(new ua.zentix.almighty.compat.cpa.CommonProtectionClaims());*/
         return new ua.zentix.almighty.world.Claims(s);
+    }
+
+    /** The world's history as the installed logging mod keeps it (#744); without one it has no source. */
+    public static ua.zentix.almighty.world.WorldHistory history(MinecraftServer server) {
+        //? if ledger {
+        if (logs(server) && Platform.get().isModLoaded(ua.zentix.almighty.compat.ledger.LedgerHistory.MOD_ID)) {
+            return new ua.zentix.almighty.world.WorldHistory(new ua.zentix.almighty.compat.ledger.LedgerHistory());
+        }
+        //?}
+        return new ua.zentix.almighty.world.WorldHistory(null);
+    }
+
+    /** Both loggers open their database only on a dedicated server; GameTest's server is one. */
+    private static boolean logs(MinecraftServer server) {
+        return server.isDedicatedServer() || server instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
+    /**
+     * Why there is no history here and what the owner can install. Neo-Ledger is named by its file: four builds carry
+     * one version number, two of them with bugs that crashed servers.
+     */
+    public static String noHistory(MinecraftServer server) {
+        String none = "No block logging mod is at work here, so nobody can say who changed what here (what the game master itself did is in its journal). ";
+        if (!logs(server)) return none + "The mods that keep such a log work only on a dedicated server, not in a single-player or LAN world";
+        String file = ua.zentix.almighty.Docs.LOGGER;
+        if (file == null) return none + "None that Almighty reads has a build for this Minecraft version and loader yet";
+        //? if neoforge {
+        return none + "The owner can add Neo-Ledger, with Kotlin for Forge: on CurseForge take exactly file " + file
+                + " (several builds share its version number, and some of them crash servers). Only what happens after that is logged";
+        //?} else {
+        /*return none + "The owner can add Ledger, with Fabric Language Kotlin (both on Modrinth). Only what happens after that is logged";
+        *///?}
     }
 
     /** Regions the installed mods declare unsafe to load or build in (E2.9): Sable's ship plots. */

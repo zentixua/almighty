@@ -564,6 +564,17 @@ public final class Journal {
             return cx >= box[0] && cz >= box[1] && cx <= box[2] && cz <= box[3];
         }
 
+        /** Whether it meets the chunks {@code minX, minZ} to {@code maxX, maxZ} of {@code d}. */
+        public boolean meets(String d, int minX, int minZ, int maxX, int maxZ) {
+            if (!dim.equals(d)) return false;
+            if (chunks == null) return box[0] <= maxX && box[2] >= minX && box[1] <= maxZ && box[3] >= minZ;
+            for (long c : chunks) {
+                var p = Mc.chunkPos(c);
+                if (Mc.chunkX(p) >= minX && Mc.chunkX(p) <= maxX && Mc.chunkZ(p) >= minZ && Mc.chunkZ(p) <= maxZ) return true;
+            }
+            return false;
+        }
+
         /** Each chunk of it (a box visits every chunk inside: callers bound it). */
         public void forEach(java.util.function.BiConsumer<Integer, Integer> chunk) {
             if (chunks != null) {

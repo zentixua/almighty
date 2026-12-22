@@ -104,10 +104,19 @@ again (a new click for `attack`/`use`).
   event selects the class. `PlayerListMixin` (`@WrapOperation` on that `new`, MixinExtras) creates `BotPlayer` only
   for bots, leaving others untouched, like Carpet: a narrow mixin rather than bot relogin or our own `respawn` copy.
   No other mixins.
-- Connection: `new Connection(SERVERBOUND)` + `EmbeddedChannel(BotSink, connection)` (active in the constructor),
+- Connection: `BotConnection` (a `Connection(SERVERBOUND)`) + `EmbeddedChannel(BotSink, connection)` (active in the constructor),
   then `NetworkRegistry.configureMockConnection`: NEOFORGE connection type with every mod channel (otherwise mod
   packets to bots would fail). Login: `placeNewPlayer` with `CommonListenerCookie(…, ConnectionType.NEOFORGE)`.
   Register the bot in `Bots` before login (tab names and login events already know the bot).
+- Before `placeNewPlayer` a bot passes the loader's pre-login step (`Platform.preLogin`, #760), where mods load a player's
+  data off the server thread or refuse them (LuckPerms does both). NeoForge: `RegisterConfigurationTasksEvent` is posted
+  for a real configuration listener (`neoforge/BotConfiguration`) and the mods' tasks run in order; NeoForge's own tasks
+  are skipped (they negotiate with a client), and tasks that send something to the client get 1 s in all (at least
+  0.2 s each), since nobody answers. Fabric: `ServerLoginConnectionEvents.QUERY_START` with a real login listener (`fabric/BotLogin`), its
+  `waitFor` futures awaited. Fabric's `ServerConfigurationConnectionEvents` are deliberately not fired: a bot negotiates
+  no channels, so registry sync and mods that require a client would refuse it as a vanilla client. No server-thread
+  wait; 30 s at most (`Bots.LOGIN_WAIT`). `BotConnection.ended` carries the reason when a mod disconnects the bot,
+  there or in a join event; one login per name runs at a time; the spawn then fails with it and nothing stays in the player list.
 - `EmbeddedEventLoop.inEventLoop()` is always true: writes run immediately on the server thread. `BotSink` must
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.

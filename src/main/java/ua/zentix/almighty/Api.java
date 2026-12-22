@@ -67,7 +67,7 @@ public final class Api {
      * apart from ordinary calls.
      */
     public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "bot.act", "bot.spawn", "pending"));
+            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
@@ -99,7 +99,7 @@ public final class Api {
 
     /** Methods without effects on the world, whatever their parameters. */
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
-            "status", "players", "player", "entities", "blocks", "map", "look", "see", "jobs", "job", "areas",
+            "status", "players", "player", "entities", "blocks", "map", "look", "see", "history", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes",
             // The host protocol (C5) moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
             "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
@@ -165,6 +165,7 @@ public final class Api {
             return ApiViews.view(gm, a, () -> ApiViews.map(server, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
         });
         m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("look")))));
+        m.put("history", new ApiHistory(gm)::history);
         m.put("build", a -> ApiBuild.build(gm, a));
         // WP5: one file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.who(a)));

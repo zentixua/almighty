@@ -17,6 +17,9 @@ A bot in creative flies when told to. Sent to a place in flight, it goes there i
 told, height included, at most about 0.3 blocks off. Something in the way stops it, and the game master is told so: a
 flying bot does not look for a way round.
 
+Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
+the spawn fail with that mod's reason, and no half-joined bot stays behind.
+
 A bot in creative flies when told to. Sent to a place in flight, it goes there in a straight line and stops where it was
 told, height included, at most about 0.3 blocks off. Something in the way stops it, and the game master is told so: a
 flying bot does not look for a way round.

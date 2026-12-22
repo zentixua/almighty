@@ -13,6 +13,10 @@ can read:
 - the world: blocks, entities, maps and views;
 - players: names, UUIDs, positions, health and inventories (other players' only with `almighty.observe.players`,
   admin by default, see [Permission nodes](../reference/permission-nodes.md));
+- who changed what, where and when, if the server has a [logging mod](../features/compatibility.md#world-history). With
+  `almighty.observe.players` that is everyone's history. Any player can ask for their own, and for what happened to
+  blocks and containers inside a claim they belong to. That includes what others did there before it was claimed, and
+  every member of the claim who may build in it sees it;
 - public chat, the commands players type, joins and leaves, deaths and advancements;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 

@@ -118,15 +118,15 @@ Read streams from your cursor: the durable log of what happened, each event stam
 
 ## view
 
-Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): read it again later to see exactly what changed (whose blocks are new in a plot). eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {"kind": "map", "center": [0, 0], "size": 128}; {"kind": "blocks", "start": [10, 64, 10], "end": [20, 70, 20]}; {"kind": "eye", "who": "Alex"}.
+Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): read it again later to see exactly what changed (whose blocks are new in a plot). eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {"kind": "map", "center": [0, 0], "size": 128}; {"kind": "blocks", "start": [10, 64, 10], "end": [20, 70, 20]}; {"kind": "eye", "who": "Alex"}; {"kind": "history", "start": [10, 60, 10], "end": [20, 75, 20], "since": 86400}.
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `kind` | string | required; one of `map`, `look`, `blocks`, `eye` |
+| `kind` | string | required; one of `map`, `look`, `blocks`, `eye`, `history` |
 | `center` | array | map: [x, z] the map is centred on |
 | `size` | integer | default `128`; map: width in blocks |
-| `start` | array | map: corner [x, z]; look and blocks: corner [x, y, z] (blocks: up to 64 per axis) |
-| `end` | array | map: corner [x, z]; look and blocks: corner [x, y, z] |
+| `start` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks: up to 64 per axis) |
+| `end` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] |
 | `below` | integer | map: look under a ceiling from this height (caves, the Nether) |
 | `marks` | array | map: your own markers [{label, x, z}] |
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
@@ -143,6 +143,10 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `fov` | number | eye: field of view (70 by default) |
 | `distance` | integer | eye: how far the view ray and picture reach, in blocks (96 by default) |
 | `radius` | integer | eye: list entities within this many blocks (48 by default, up to 128) |
+| `since` | integer | history: from this many seconds back (3600: the last hour, 86400: the last day) |
+| `until` | integer | history: up to this many seconds back (0 by default: now) |
+| `by` | string | history: only this player's doings (a name, offline too), or a cause: @tnt, @creeper, @command |
+| `page` | string | history: the next of the answer before, with the same start, end, dimension and by and no since |
 
 ## build
 

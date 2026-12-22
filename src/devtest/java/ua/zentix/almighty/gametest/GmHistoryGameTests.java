@@ -227,8 +227,8 @@ public final class GmHistoryGameTests {
         h.succeed();
     }
 
-    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time). */
-    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 1_000_000)
+    /** One call at a time per mind (another mind of the same agent has its own), and none waits for the logger longer than its limit (10 s of real time; an idle test server has run a million ticks in less). */
+    @GameTest(template = "floor", batch = "gm_history_wait", timeoutTicks = 20_000_000)
     public static void oneCallAtATimeAndNeverForever(GameTestHelper h) throws RpcException {
         GmServer gm = gm(h);
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));

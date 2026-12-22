@@ -55,7 +55,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmHistoryUndoGameTests {
     private GmHistoryUndoGameTests() {}
 
-    private static final int LONG = 1_000_000;
+    private static final int LONG = 20_000_000;
 
     /** One logged row: a block ({@code step}) or items ({@code count} above 0: taken out by Thief, below: put in). */
     private static final class Logged {

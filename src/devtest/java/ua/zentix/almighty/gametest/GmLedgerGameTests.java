@@ -46,7 +46,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 public final class GmLedgerGameTests {
     private GmLedgerGameTests() {}
 
-    private static final int LONG = 1_000_000;
+    private static final int LONG = 20_000_000;
 
     /** Asks again until the logger has written what the test did ({@code done}), then checks the answer. */
     private static final class Asking {

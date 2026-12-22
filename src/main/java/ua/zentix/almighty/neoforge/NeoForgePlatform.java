@@ -279,6 +279,11 @@ public final class NeoForgePlatform implements Platform {
     }
 
     @Override
+    public java.util.concurrent.CompletableFuture<Void> preLogin(net.minecraft.server.MinecraftServer server, Connection connection, GameProfile profile, ClientInformation info) {
+        return BotConfiguration.run(server, connection, cookie(profile, info));
+    }
+
+    @Override
     public void playerLoaded(ServerPlayer player) {
         //? if >=26.1 {
         /*net.neoforged.neoforge.event.EventHooks.firePlayerLoadingEvent(player, player.level().getServer().getPlayerList(), player.getStringUUID());

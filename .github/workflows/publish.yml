@@ -98,6 +98,10 @@ jobs:
                 fabric) echo 'ftb-chunks(optional){curseforge:ftb-chunks-fabric}#(ignore:modrinth)' ;;
                 *) echo 'ftb-chunks(optional){curseforge:ftb-chunks-forge}#(ignore:modrinth)' ;;
               esac
+              # Not Neo-Ledger: several files share its version number and some crash servers, so a launcher must not
+              # pick one (docs/features/compatibility.md names the file).
+              [ -z "$(prop compat_ledger)" ] || [ "$loader" != fabric ] ||
+                echo 'ledger(optional){modrinth:ledger}#(ignore:curseforge)'
             })
             jq -nc --arg f "$(basename "$f")" --arg g "$game" --arg l "$loader" --arg j "$java" --arg d "$deps" \
               '{file: $f, game: $g, loader: $l, java: $j, dependencies: $d}'

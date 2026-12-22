@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Only what CurseMaven serves is checked (Neo-Ledger, build.neoforge.gradle): the only third-party proxy among the
+     repositories. A new compat_ledger on a NeoForge node needs its SHA-256 here (sha256sum of CurseForge's own file). -->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
+                       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>false</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!curse\.maven$).*" regex="true"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="curse.maven" name="neo-ledger-1848178" version="10511436">
+         <artifact name="neo-ledger-1848178-10511436.jar">
+            <sha256 value="8ecc88fa4c63af3bc7561855a08f1ba5762da5d59cb8251a1f95012f0b9c1248" origin="CurseForge, 1.21.1, SHA-1 6797237521facb6cbf0f04102796d4e62075a7df"/>
+         </artifact>
+      </component>
+      <component group="curse.maven" name="neo-ledger-1848178" version="10511241">
+         <artifact name="neo-ledger-1848178-10511241.jar">
+            <sha256 value="a3616b0ce5ff62d64ec4d903150125dad0f560c566b39ec7c4a546d79537ffd7" origin="CurseForge, 26.1.2"/>
+         </artifact>
+      </component>
+      <component group="curse.maven" name="neo-ledger-1848178" version="10511422">
+         <artifact name="neo-ledger-1848178-10511422.jar">
+            <sha256 value="8e91b8632048bf007a6942f6d3207e7d022b06c94d00c408be1cd515cfd3c323" origin="CurseForge, 26.3"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>

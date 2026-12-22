@@ -6,6 +6,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.Connection;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -19,6 +20,7 @@ import ua.zentix.almighty.policy.Node;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * What the common core needs from the mod loader (NeoForge, Fabric): paths, the mod list, the event bus for rules,
@@ -98,8 +100,16 @@ public interface Platform {
     CommonListenerCookie cookie(GameProfile profile, ClientInformation info);
 
     /**
+     * The loader's step between a player's connection and their place in the world, for a bot: mods load the player's
+     * data there, off the server thread, or refuse them (NeoForge: the tasks of {@code RegisterConfigurationTasksEvent};
+     * Fabric: {@code ServerLoginConnectionEvents.QUERY_START}). Server thread, never blocking it; completes on any thread
+     * once what mods attached is done, exceptionally when it failed. A refusal is the connection closed with its reason.
+     */
+    CompletableFuture<Void> preLogin(MinecraftServer server, Connection connection, GameProfile profile, ClientInformation info);
+
+    /**
      * The loader's "player data loaded" event for a player about to log in (NeoForge: {@code PlayerEvent.LoadFromFile}).
-     * 1.21.1's login fires it itself; 26.x fires it in its pre-login step, which bots skip ({@code Bots}).
+     * 1.21.1's login fires it itself; 26.x fires it in vanilla's {@code PrepareSpawnTask}, which bots skip ({@code Bots.place}).
      */
     void playerLoaded(ServerPlayer player);
 

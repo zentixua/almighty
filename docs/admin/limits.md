@@ -132,4 +132,11 @@ Scripts in `config/almighty/scripts/<name>.groovy` run by name for anyone with `
 them with `/almighty script approve <name>`, and only until the file changes. An approved script runs with full
 rights: it is your code.
 
+## World history
+
+Where the server has a [logging mod](../features/compatibility.md#world-history), who did what is players' own data:
+reading everyone's needs `almighty.observe.players` (admin by default). Without it a player gets their own history, and
+in a box wholly inside a claim they belong to, what anyone did to blocks and containers. A mind (or an agent without
+minds) reads one history call at a time and waits at most 10 seconds for the logging mod.
+
 See also: [`policy.toml`](../reference/policy.md) · [How permissions work](permissions.md)

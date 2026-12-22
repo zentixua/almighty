@@ -67,6 +67,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   reload from disk runs in wall time; no GM lease: other tests count GM tickets and release all areas).
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
+- Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
+  refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a second spawn, a
+  player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
+  LuckPerms itself is not in the run: checked on real servers (#762).
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave (stairs,
   water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a pause, a claimed door, exact points, real
   distances for `within`, standing on an edge, the Nether, portals, riding, a cancelled search that never runs, and a goal
@@ -90,6 +94,11 @@ The unit tests and GameTests behind the promises in the other architecture pages
   Sable on 1.21.1 only, Immersive Aircraft on 1.21.1 and 26.1.2 (both loaders), neither on 26.3 or 26.4.1 (its four tests are
   `//? if ia`). Mods send custom packets on player login, so test mock players need all mod channels
   (`Platform.configureMockConnection`: NeoForge's `NetworkRegistry.configureMockConnection`; nothing on Fabric), like bots.
+- World history: `ApiHistoryTest` (folding, the cursor), `ToolsTest.viewHistoryRoutes`; GameTest `GmHistoryGameTests` with a
+  source standing in for the logger (own rows, own claim, refusals, no logger, one call at a time, the time limit,
+  another interface), and `GmLedgerGameTests` with the real one on the nodes that set `test_ledger` (Neo-Ledger on 1.21.1,
+  Ledger on 26.3 Fabric): names, counts, TNT lit by a player. The logger writes on its own threads while GameTest ticks
+  without pauses: wait for its answer (`Asking`), never a number of ticks.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

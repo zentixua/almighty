@@ -35,6 +35,7 @@ final class Brief {
                 case "command" -> commands(result.getAsJsonArray());
                 case "function" -> function(result.getAsJsonObject());
                 case "entities" -> entities(result.getAsJsonObject());
+                case "history" -> history(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
                 default -> null;
@@ -130,6 +131,23 @@ final class Brief {
         for (var e : counts.entrySet()) types.put(e.getKey().replace("minecraft:", ""), e.getValue().getAsInt());
         if (total == 0) return "No entities there (loaded places only).";
         return total + (total == 1 ? " entity: " : " entities: ") + tally(types) + ".";
+    }
+
+    /** Who did the most in it, and how to read on. */
+    private static String history(JsonObject h) {
+        JsonArray entries = array(h, "entries");
+        if (entries == null) return null;
+        StringBuilder out = new StringBuilder();
+        if (entries.isEmpty()) out.append("Nothing logged there in that time");
+        else {
+            Map<String, Integer> who = new LinkedHashMap<>();
+            for (JsonElement e : entries) who.merge(string(e.getAsJsonObject(), "who", "?"), 1, Integer::sum);
+            out.append(entries.size()).append(entries.size() == 1 ? " entry" : " entries").append(", newest first (").append(tally(who)).append(")");
+        }
+        if (h.has("next")) out.append("; older ones: the same call with page = next");
+        JsonArray own = array(h, "own_changes");
+        if (own != null) out.append("; the game master itself changed blocks in these chunks (own_changes)");
+        return out.append('.').toString();
     }
 
     /** A job's description (build, undo, views, area preparation): its id and state. */

@@ -894,6 +894,25 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * The people a call carries whose own rights do not hold {@code node}, for a method that lets one see what is theirs
+     * ({@code history}); empty: every one of them holds it. Null among them: nobody asked (the agent at its floor), or
+     * someone this server cannot verify, so that a taken name reads nothing of the real player's.
+     */
+    public java.util.List<UUID> lacking(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node) throws RpcException {
+        java.util.List<UUID> out = new java.util.ArrayList<>();
+        if (caller.agent() == null) return out;
+        Rights r = rights(caller, params);
+        java.util.List<Rights> all = new java.util.ArrayList<>(r.with());
+        all.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), java.util.List.of(), r.mind()));
+        for (Rights one : all) {
+            if (holds(one, node, null)) continue;
+            UUID p = one.ticket() == null ? null : one.ticket().player();
+            out.add(p != null && Identity.verified(p) ? p : null);
+        }
+        return out;
+    }
+
+    /**
      * How many live minds these rights may have opened (gm-sessions WP3): the {@code minds.open} row of the table for the
      * subject (the requester under the ceiling, else the floor unasked); unbounded when no row says.
      */

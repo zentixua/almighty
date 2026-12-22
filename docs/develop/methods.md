@@ -30,6 +30,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
+| `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
 | `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting

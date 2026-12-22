@@ -29,11 +29,13 @@ public final class ResultBudget {
     /** The largest budget any tool may have: Claude Code's 25,000-token cap at about 4 characters a token, with room. */
     static final int MAX = 80_000;
     /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note). */
-    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "events", 30_000, "rules", 30_000, "pack", 60_000);
+    static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "events", 30_000, "history", 40_000, "rules", 30_000,
+            "pack", 60_000);
     /** How to read what a cut left out, by bridge method; others get {@link #NARROW}. */
     static final Map<String, String> REST = Map.of(
             "events", "read on with events {after: next} (next is the last event shown)",
             "blocks", "read a smaller box (start, end)",
+            "history", "ask for a smaller box or a shorter time (next would skip what was cut)",
             "entities", "narrow it: type, a smaller radius or box, or limit",
             "file", "file list a deeper path, or file search {path, query}",
             "jobs", "job {id} reads one job",

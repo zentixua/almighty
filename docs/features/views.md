@@ -16,6 +16,7 @@ about what is where.
 | Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
 | Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. |
 | Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |
+| History | Who placed, broke, took or put what in a box, and when, from the log of a [logging mod](compatibility.md#world-history) the server has: players, explosions, commands. |
 
 ![A top-down map of the same airfield with a chunk grid](../images/views-map.png)
 
@@ -29,8 +30,8 @@ the block text). For a place where no player is, the game master loads it in the
 | Node | Default role | Allows |
 |---|---|---|
 | [`almighty.observe.world`](../reference/permission-nodes.md) | guest | Maps, side views, block text, a bot's eyes and a free camera |
-| [`almighty.observe.self`](../reference/permission-nodes.md) | guest | The requesting player's own eyes |
-| [`almighty.observe.players`](../reference/permission-nodes.md) | admin | Another player's eyes, and where other players are: their markers on a map, players seen from a free camera or through a player's own eyes |
+| [`almighty.observe.self`](../reference/permission-nodes.md) | guest | The requesting player's own eyes and their own history; in a box wholly inside a claim they belong to, the history of blocks and containers by anyone |
+| [`almighty.observe.players`](../reference/permission-nodes.md) | admin | Another player's eyes, and where other players are: their markers on a map, players seen from a free camera or through a player's own eyes; everyone's history |
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
 
 Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a player's
@@ -41,6 +42,7 @@ own eyes see.
 - "Show me a map of spawn."
 - "Look at my house from the south: is the roof finished?"
 - "What do I see right now?"
+- "Who emptied my chest last night?"
 - "Find the village west of here and tell me how far it is."
 
 The pictures go to the game master's agent, not to the players; it answers in chat with what it saw. The tools behind
@@ -66,6 +68,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - Block text: at most 64 blocks along each side, 32,768 blocks in all.
 - Eyes: a picture of 224 × 126 by default, up to 480 × 270; sight 96 blocks by default, up to 256; creatures listed
   within 48 blocks, up to 128.
+- History: only since the logging mod was installed; about 100 entries in one answer (a whole explosion is a few), then
+  the next page. The game master's own builds are not in the log: the answer names those changes beside it.
 
 See also: [Building and undo](building.md) · [Bots](bots.md) · [Performance](../admin/performance.md) ·
 [Tools](../reference/tools.md#view)

@@ -13,6 +13,9 @@ places and uses blocks and items, opens chests and other menus, writes signs, dr
 default). Mods see a player, so their events, advancements and permissions work for it as for anyone. A mod's own keys
 and buttons that send the mod's packets work too.
 
+Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
+the spawn fail with that mod's reason, and no half-joined bot stays behind.
+
 A bot in creative flies when told to. Sent to a place in flight, it goes there in a straight line and stops where it was
 told, height included, at most about 0.3 blocks off. Something in the way stops it, and the game master is told so: a
 flying bot does not look for a way round.

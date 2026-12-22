@@ -84,8 +84,15 @@ loom {
 
 // A fresh GameTest world each run, as in CI. The action holds only the directory, not the project (configuration cache).
 def gameTestWorld = rootProject.file("run/${project.name}/gametest/world")
+def ledgerConfig = rootProject.file("run/${project.name}/gametest/config/ledger.toml")
 tasks.matching { it.name == 'runGametest' }.configureEach {
     doFirst { if (gameTestWorld.exists() && !gameTestWorld.deleteDir()) throw new GradleException("cannot delete the GameTest world " + gameTestWorld) }
+    // Ledger logs every position a /fill looks at, matched or not, and the tests' fills give it millions of rows: ours
+    // would come after them, minutes later. (GmLedgerGameTests asks for a command's row on NeoForge.)
+    doFirst {
+        ledgerConfig.parentFile.mkdirs()
+        ledgerConfig.text = '[actions]\nsourceBlacklist = ["command"]\n'
+    }
 }
 tasks.register('runGameTestServer') {
     group = 'verification'
@@ -115,6 +122,14 @@ dependencies {
         compileOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
         devtestRuntimeOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
     }
+    if (project.findProperty('compat_ledger')) {
+        compileOnly "maven.modrinth:ledger:${compat_ledger}"
+        compileOnly "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:${kotlin_coroutines_version}"
+    }
+    if (project.findProperty('test_ledger')) {
+        devtestRuntimeOnly "maven.modrinth:ledger:${compat_ledger}"
+        devtestRuntimeOnly "maven.modrinth:fabric-language-kotlin:${test_ledger}"
+    }
     if (project.findProperty('compat_opac')) compileOnly "maven.modrinth:open-parties-and-claims:${compat_opac}"
     if (project.findProperty('compat_cpa')) {
         compileOnly "eu.pb4:common-protection-api:${compat_cpa}"
@@ -143,6 +158,7 @@ processResources {
         mod_version: mod_version, mod_license: mod_license, mod_authors: mod_authors, mod_url: mod_url,
         // At least the Fabric API built against (its version without the "+<game>" build part).
         fabric_api_min: fabric_api_version.split('\\+')[0], docs_ref: docs_ref,
+        compat_ledger: project.findProperty('compat_ledger') ?: '',
     ]
     inputs.properties replaceProperties
     filesMatching('fabric.mod.json') { expand replaceProperties }

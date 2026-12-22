@@ -27,6 +27,9 @@ const note = (mind: string, delivery: string, text: string, source = { kind: 'ru
 const stop = (mind: string, id: string): Stop =>
   ({ kind: 'stop', mind, stop: id, by: 'Alex', time: T, text: 'Turned off: rule waves, 1 job.' });
 
+/** The control socket is a Unix socket file with a mode of its own; Windows has neither (off by default there too). */
+const UNIX = { skip: process.platform === 'win32' && 'no Unix sockets on Windows' };
+
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
 
@@ -628,7 +631,7 @@ test('a mind past compact_at_tokens is compacted once after that turn; a subagen
   await stopAll();
 });
 
-test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', async () => {
+test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', UNIX, async () => {
   const { bridge, claude, host, dir, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'first line answered');
@@ -655,7 +658,7 @@ test('the control socket asks a live mind for /compact, after what it holds; onl
   await stopAll();
 });
 
-test('the control socket replaces only an old socket and refuses a path Linux would cut', async () => {
+test('the control socket replaces only an old socket and refuses a path Linux would cut', UNIX, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alm-ctl-'));
   const host = { compact: () => true };
   const file = path.join(dir, 'state.json');
@@ -705,7 +708,7 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
   assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
-  assert.ok(full.cwd!.endsWith('/minds/full/work'));
+  assert.ok(full.cwd!.endsWith(path.join('minds', 'full', 'work')));
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
   assert.ok(quiet.disallowedTools!.includes('WebFetch') && quiet.disallowedTools!.includes('WebSearch'), 'no web without web');

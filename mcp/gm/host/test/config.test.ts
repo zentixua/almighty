@@ -35,7 +35,7 @@ test('a model passes to Claude Code as the mod names it; none: no option, so Cla
 });
 
 test('the shipped example file is valid', () => {
-  const example = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..', 'host.example.toml');
+  const example = path.resolve(import.meta.dirname, '..', '..', 'host.example.toml');
   assert.doesNotThrow(() => loadConfig(example, {}));
 });
 

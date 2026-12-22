@@ -1,8 +1,8 @@
 # GM toolkit (Python, Node) and, side by side, for every Stonecutter node (versions/<node>: game version and loader)
 # the mod build, unit tests and GameTest; one jar per node in the artifacts. Manual run on main with release=true: the checks, the
 # load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the last release's gate file),
-# then a GitHub release v<mod_version> with every node's jar, the GM host (almighty-gm-host-<mod_version>.tar.gz,
-# packed by the toolkit job), the gate file and notes from
+# then a GitHub release v<mod_version> with every node's jar, the GM host (the npm package
+# almighty-gm-host-<mod_version>.tgz, packed by the toolkit job), the gate file and notes from
 # docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
 # checks 1-6) is a manual release step, not a job: it costs money.
 name: build
@@ -108,15 +108,48 @@ jobs:
         working-directory: mcp/gm/host
         run: npm ci && npm test
 
-      # The release asset almighty-gm-host-<mod_version>.tar.gz (docs/install/gm-host.md), packed and checked on every
-      # run; the release job attaches it. Named gm-host so the release's almighty-* jar download leaves it out.
+      # The release asset almighty-gm-host-<mod_version>.tgz (docs/install/gm-host.md), packed and checked on every run;
+      # the release job attaches it. Named gm-host so the release's almighty-* jar download leaves it out.
       - name: Pack the GM host
-        run: scripts/pack_gm_host.sh "$(sed -n 's/^mod_version=//p' gradle.properties)" build/gm-host
+        working-directory: mcp/gm/host
+        run: npm run pack
+      # What an owner gets: that file installed into an empty folder outside the checkout, then `--check` with every box
+      # check and a restart on stub minds. Once with this Node's own npm, once with npm 12 and its stricter defaults.
+      - name: The packed GM host, installed
+        working-directory: mcp/gm/host
+        run: |
+          npm run test:packed
+          npx -y npm@12 run test:packed
       - uses: actions/upload-artifact@v6
         with:
           name: gm-host
-          path: build/gm-host/*.tar.gz
+          path: mcp/gm/host/pack/*.tgz
           if-no-files-found: error
+
+  # The GM host on Windows: its tests (what needs a box or a Unix socket is skipped there, with the reason beside it),
+  # then the very file the toolkit job packed.
+  windows:
+    name: GM host on Windows
+    needs: toolkit
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mcp/gm/host
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/gm/host/package-lock.json
+      - uses: actions/download-artifact@v7
+        with:
+          name: gm-host
+          path: mcp/gm/host/pack
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:packed
 
   # Starts beside the toolkit, not after it: the nodes need only the plan.
   build:
@@ -174,11 +207,11 @@ jobs:
             run/${{ matrix.node }}/gametest/logs/
           if-no-files-found: ignore
 
-  # One required check for branch protection, whatever the node list: the plan, the toolkit and every node (the nodes
+  # One required check for branch protection, whatever the node list: the plan, the toolkit, the Windows job and every node (the nodes
   # skipped only when the plan found nothing the Gradle build reads).
   checks:
     name: Сборка и тесты
-    needs: [plan, toolkit, build]
+    needs: [plan, toolkit, windows, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -186,10 +219,11 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           MOD: ${{ needs.plan.outputs.mod }}
           TOOLKIT: ${{ needs.toolkit.result }}
+          WINDOWS: ${{ needs.windows.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT build=$BUILD"
-          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] &&
+          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT windows=$WINDOWS build=$BUILD"
+          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] && [ "$WINDOWS" = success ] &&
             { [ "$BUILD" = success ] || { [ "$MOD" = false ] && [ "$BUILD" = skipped ]; }; }
 
   # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the
@@ -313,5 +347,5 @@ jobs:
           { sed -e '/^English · \[Русский\](/d' -e "s#](\.\./#]($base/docs/#g" -e "s#blob/main/#blob/v$v/#g" "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
           pre=""; case $v in *-*) pre=--prerelease ;; esac
-          gh release create "v$v" build/libs/*.jar build/gm-host/*.tar.gz loadtest/loadtest.json --target "$GITHUB_SHA" \
+          gh release create "v$v" build/libs/*.jar build/gm-host/*.tgz loadtest/loadtest.json --target "$GITHUB_SHA" \
             --title "Almighty $v" --notes-file notes.md $pre

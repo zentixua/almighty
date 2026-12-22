@@ -109,6 +109,9 @@ public interface Platform {
     /** The loader's entity-interaction hook, as the server runs it for a client's "interact at"; null = not handled. */
     InteractionResult interactEntityAt(Player player, Entity entity, Vec3 at, InteractionHand hand);
 
+    /** The entity {@code e} is a part of (an ender dragon's; on NeoForge also a mod's {@code PartEntity}), else {@code e} itself. */
+    Entity whole(Entity e);
+
     /** Chat text after the loader's chat decorator (as for a player's chat message); null if a listener canceled it. */
     Component decorateChat(ServerPlayer player, Component text);
 

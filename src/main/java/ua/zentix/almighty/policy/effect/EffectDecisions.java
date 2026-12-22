@@ -873,6 +873,40 @@ public final class EffectDecisions {
         }
     }
 
+    /**
+     * An item a creative bot takes out of nothing ({@code pick}, a menu's clone, #690), decided as the {@code give} that would hand it that
+     * item: its kind in the effect tables at the bot's place, the owner's {@code confirm_first}, the content limits (never
+     * given items, spawn eggs, components beyond survival) and the hourly item quota, charged here. The refusal, or null.
+     * Creative is a game mode, not a right: without this a creative bot would hold what its requester may not be given.
+     * Server thread, as the bot's step runs.
+     */
+    public String botItem(String agent, java.util.UUID requester, net.minecraft.server.level.ServerPlayer bot, net.minecraft.world.item.ItemStack stack) {
+        // The console's and in-process callers' bots act with the owner's rights (Bots.refusal).
+        if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
+        var subject = gm.gate().subject(agent, requester);
+        if (subject.role() == ua.zentix.almighty.policy.Role.OWNER) return null;
+        var give = gm.effects().table().lookup(java.util.List.of("give"));
+        String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);
+        var pos = bot.blockPosition();
+        String why = gm.gate().actorRefusal(agent, requester, kind, ua.zentix.almighty.policy.Node.BOTS, ua.zentix.almighty.world.Dims.id(Mc.level(bot)),
+                new int[]{pos.getX(), pos.getY(), pos.getZ()});
+        // A zone closed to commands is closed to what stands in for one.
+        if (why == null) why = gm.gate().actorRefusal(agent, requester, null, ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.world.Dims.id(Mc.level(bot)),
+                new int[]{pos.getX(), pos.getY(), pos.getZ()});
+        if (why != null) return why;
+        // As in a rule: nobody can be asked while the step runs.
+        java.util.Set<String> first = gm.gate().asks().confirmFirst();
+        if (first.contains(kind) || first.contains("give")) return "the owner wants items confirmed each time (confirm_first): give it with a command, which asks";
+        try {
+            String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+            var takes = ua.zentix.almighty.policy.ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
+            gm.gate().charge(agent, requester, takes);
+            return null;
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+    }
+
     /** Whether a command stores its result ({@code execute store}), read on its parse (#591), not its text. */
     private boolean stores(String command) {
         var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);

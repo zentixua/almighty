@@ -18,6 +18,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   game offers `/almighty pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player; only level-4
   operators, the console and verified owners can run them. An owner subcommand in the console is typed directly there,
   not through `execute as`.
+- Bots have the pick step: the pick-block key on what they look at, and in creative an item by name from the creative
+  inventory. A new item is allowed and counted against the hourly quota as `give` is, and so is one a creative bot
+  clones in a menu, which was not checked before.
 
 ## Changed
 
@@ -36,3 +39,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot belongs to the player it was made for: only they, or someone with `almighty.undo.any`, may have it removed
   ([Bots](../features/bots.md)). Before, anyone's request to the same agent removed it. Removing another agent's bot
   needs `almighty.undo.any` too, no longer `almighty.bots.admin`.
+- A bot's click with `at` lands on the block, face or creature it names. Points on an edge or corner of a block used
+  to miss up to a third of the time, and a click at an empty or hidden place went to whatever was behind it; now such a
+  click is not made and its result says why. With nothing at all in reach a use is still made, for throwing and shooting.

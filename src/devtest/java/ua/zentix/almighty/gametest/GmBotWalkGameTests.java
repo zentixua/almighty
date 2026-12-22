@@ -410,6 +410,27 @@ public final class GmBotWalkGameTests {
         });
     }
 
+    /** Magma on the floor of a lake pulls a swimmer down faster than it rises: it swims out sideways. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_pulled", timeoutTicks = 4000, skyAccess = true)
+    public static void outOfAWhirlpool(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
+        box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
+        for (int x = 19; x <= 21; x++) for (int z = 13; z <= 15; z++) h.setBlock(new BlockPos(x, 3, z), Blocks.MAGMA_BLOCK);
+        for (int x = 19; x <= 21; x++) for (int z = 13; z <= 15; z++) for (int y = 4; y <= 13; y++) {
+            h.setBlock(new BlockPos(x, y, z), Blocks.BUBBLE_COLUMN.defaultBlockState().setValue(net.minecraft.world.level.block.BubbleColumnBlock.DRAG_DOWN, true));
+        }
+        walk(h, "whirlpool", spawn(h, "GmWalkPulled", 20.5, 11, 14.5, "survival"), to(h, 14, 14, 14, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /** From under a ledge the bot comes up beside it. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_ledge", timeoutTicks = 4000, skyAccess = true)
+    public static void fromUnderALedge(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 36, 13, 24);
+        box(h, Blocks.WATER, 16, 4, 6, 32, 13, 22);
+        box(h, Blocks.STONE, 27, 11, 6, 32, 11, 22);
+        walk(h, "ledge", spawn(h, "GmWalkLedge", 28.5, 9, 14.5, "survival"), "{\"wait\":5}," + to(h, 14, 14, 14, ""), GmBotWalkGameTests::arrived);
+    }
+
     /** Under a roof there is no way up, and no paths under water: said while the bot still has air. */
     @GameTest(template = "floor", batch = "gm_bot_walk_roof", timeoutTicks = 4000, skyAccess = true)
     public static void underARoofedWaterSaysSo(GameTestHelper h) {

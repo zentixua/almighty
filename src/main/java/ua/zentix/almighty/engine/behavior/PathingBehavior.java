@@ -26,6 +26,7 @@ import ua.zentix.almighty.engine.api.utils.BetterBlockPos;
 import ua.zentix.almighty.engine.api.utils.Helper;
 import ua.zentix.almighty.engine.api.utils.IPlayerContext;
 import ua.zentix.almighty.engine.api.utils.PathCalculationResult;
+import ua.zentix.almighty.engine.api.utils.Rotation;
 import ua.zentix.almighty.engine.api.utils.input.Input;
 import ua.zentix.almighty.engine.pathing.calc.AStarPathFinder;
 import ua.zentix.almighty.engine.pathing.calc.AbstractNodeCostSearch;
@@ -34,6 +35,9 @@ import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.path.PathExecutor;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.pathing.Favoring;
+
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -79,6 +83,10 @@ public final class PathingBehavior {
     private static final int STALLED = 100;
     /** How much the engine's estimate of the way left (in ticks of walking) must fall to count as nearer: about 4 blocks. */
     private static final double NEARER = 20;
+    /** Blocks each way in which open water is looked for by a body that does not rise. */
+    private static final int SIDEWAYS = 4;
+    /** Ticks of swimming there in one go under water. */
+    private static final int ASIDE = 120;
     /** Ticks under water without rising: there is a roof. */
     private static final int NOT_RISING = 40;
 
@@ -90,7 +98,7 @@ public final class PathingBehavior {
     private AStarPathFinder search;
     private Future<PathCalculationResult> result;
     private PathExecutor current;
-    private int lost, noNearer, sunkTicks, searches, furthest, stalled;
+    private int lost, noNearer, sunkTicks, aside, searches, furthest, stalled;
     /** The goal moved: search again while walking on. */
     private boolean renew;
     /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
@@ -195,6 +203,8 @@ public final class PathingBehavior {
         copy = null;
         current = null;
         renew = wide = moved = false;
+        sunkTicks = aside = 0;
+        highest = Double.NEGATIVE_INFINITY;
         lost = noNearer = 0;
         nearest = Double.MAX_VALUE;
         lostAt = null;
@@ -273,18 +283,54 @@ public final class PathingBehavior {
     private String prepare() {
         boolean sunk = ctx.player().isUnderWater();
         baritone.getInputOverrideHandler().setInputForceState(Input.JUMP, sunk);
+        baritone.getInputOverrideHandler().setInputForceState(Input.MOVE_FORWARD, false);
         if (sunk) {
             double y = ctx.player().getY();
-            if (y > highest + 0.05) {
+            // Over magma the water pulls down faster than a swimmer rises, and a ledge does not let up: out sideways first.
+            Rotation out = sunkTicks > NOT_RISING / 4 || BlockStateInterface.getBlock(ctx, ctx.playerFeet()) == Blocks.BUBBLE_COLUMN ? openWater() : null;
+            if (out != null && ++aside <= ASIDE) {
+                baritone.getLookBehavior().target = out;
+                baritone.getInputOverrideHandler().setInputForceState(Input.MOVE_FORWARD, true);
+                // It rises from there.
+                highest = y;
+            } else if (y > highest + 0.05) {
                 highest = y;
                 sunkTicks = 0;
             } else if (++sunkTicks > NOT_RISING) return "under water with no way up";
             return null;
         }
         highest = Double.NEGATIVE_INFINITY;
-        sunkTicks = 0;
+        sunkTicks = aside = 0;
         if (ctx.player().onGround() || ctx.player().isInWater()) search();
         return null;
+    }
+
+    /** The way to the nearest still water open to the air, straight and near; null without one. */
+    private Rotation openWater() {
+        BetterBlockPos feet = ctx.playerFeet();
+        if (opens(feet)) return null;
+        BetterBlockPos best = null;
+        for (int dx = -SIDEWAYS; dx <= SIDEWAYS; dx++) for (int dz = -SIDEWAYS; dz <= SIDEWAYS; dz++) {
+            BetterBlockPos to = new BetterBlockPos(feet.x + dx, feet.y, feet.z + dz);
+            if (to.equals(feet) || best != null && best.distSqr(feet) <= to.distSqr(feet) || !opens(to)) continue;
+            int steps = Math.max(Math.abs(dx), Math.abs(dz));
+            boolean straight = true;
+            for (int i = 1; i < steps && straight; i++) {
+                straight = MovementHelper.isWater(BlockStateInterface.get(ctx, feet.offset(Math.round((float) dx * i / steps), 0, Math.round((float) dz * i / steps))));
+            }
+            if (straight) best = to;
+        }
+        if (best == null) return null;
+        double x = best.x + 0.5 - ctx.player().getX(), z = best.z + 0.5 - ctx.player().getZ();
+        return new Rotation((float) Math.toDegrees(Math.atan2(z, x)) - 90, 0);
+    }
+
+    /** Still water from here up to the air. */
+    private boolean opens(BetterBlockPos cell) {
+        BlockState at = BlockStateInterface.get(ctx, cell);
+        if (!MovementHelper.isWater(at)) return false;
+        while (MovementHelper.isWater(at) && at.getBlock() != Blocks.BUBBLE_COLUMN) at = BlockStateInterface.get(ctx, cell = cell.above());
+        return at.isAir();
     }
 
     /** Some more of the copy; the search once it is whole. */

@@ -31,7 +31,9 @@ again (a new click for `attack`/`use`).
   - Start-up: the first bot's spawn loads the engine's classes and block tables on that thread (`Warm`), else the first
     walk costs tens of ms of one tick.
   - Keys are compared with `controls.held()`, not with what the step pressed: a paused scope lifts them all.
-  - Water: a path starts at the surface, so a sunken bot holds jump first; not rising for 40 ticks is a roof.
+  - Water: a path starts at the surface, so a sunken bot holds jump first; not rising for 40 ticks is a roof. Under a ledge,
+    or in the bubble column over magma that drags down faster than a swimmer rises, it first swims to the nearest open water
+    within 4 blocks.
   - Doors: the only click is on a block with the `open` property under the crosshair. The first refused one ends the step
     with the refusal (`Bot.takeRefusal`).
   - Modded blocks: vanilla's `isPathfindable` lets anything but a full cube pass, so a shape higher than 0.6 counts as solid

@@ -248,6 +248,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(owner);
         };
         h.onEachTick(() -> {
+            if (!asked.isDone()) GmScriptGameTests.pace(5);
             if (h.getTick() == 1990 && !asked.isDone()) restore.run();
         });
         Policy noOwner = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"");
@@ -319,6 +320,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(member);
         };
         h.onEachTick(() -> {
+            if (waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) GmScriptGameTests.pace(5);
             if (h.getTick() == 3990 && waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) restore.run();
         });
         h.succeedWhen(() -> {
@@ -368,6 +370,7 @@ public final class GmPacksGameTests {
             server.getPlayerList().remove(admin);
         };
         h.onEachTick(() -> {
+            if (!run.isDone()) GmScriptGameTests.pace(5);
             if (h.getTick() == 1990 && !run.isDone()) restore.run();
         });
         h.succeedWhen(() -> {
@@ -452,6 +455,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(p);
         };
         h.onEachTick(() -> {
+            if (!run.isDone()) GmScriptGameTests.pace(5);
             if (h.getTick() == 11990 && !run.isDone()) restore.run();
         });
         h.succeedWhen(() -> {

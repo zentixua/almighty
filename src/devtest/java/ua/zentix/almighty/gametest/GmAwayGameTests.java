@@ -109,7 +109,7 @@ public final class GmAwayGameTests {
                 }
             }
             for (BlockPos p : List.of(at, at.west(), far.above(2))) if (!level.getBlockState(p).is(Blocks.GOLD_BLOCK)) wrong.add("no gold at " + p + ", she left at " + at);
-            var pigs = level.getEntities(net.minecraft.world.entity.EntityType.PIG, new net.minecraft.world.phys.AABB(at).inflate(3), e -> true);
+            var pigs = level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(at).inflate(3), e -> Mc.tags(e).contains("away_pig"));
             if (pigs.size() != 1 || !Mc.tags(pigs.get(0)).contains("away_near")) wrong.add("a pig where she left: " + pigs);
             pigs.forEach(net.minecraft.world.entity.Entity::discard);
             // Nothing happens, and the result says why.

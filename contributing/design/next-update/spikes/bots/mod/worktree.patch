@@ -1,0 +1,161 @@
+diff --git a/build.fabric.gradle b/build.fabric.gradle
+index 2e269def..4742e355 100644
+--- a/build.fabric.gradle
++++ b/build.fabric.gradle
+@@ -20,6 +20,7 @@ apply from: rootProject.file('gradle/adventure.gradle')
+ // On Fabric the tests are their own mod (src/fabric/devtest/fabric.mod.json, id almighty_gametest): a production
+ // fabric.mod.json cannot name test entry points.
+ sourceSets {
++    main.java.srcDir file('engine') // SPIKE
+     devtest {
+         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+         runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+diff --git a/build.neoforge.gradle b/build.neoforge.gradle
+index a669a510..509aad2f 100644
+--- a/build.neoforge.gradle
++++ b/build.neoforge.gradle
+@@ -16,6 +16,7 @@ apply from: rootProject.file('gradle/adventure.gradle')
+ 
+ // GameTest is for Gradle runs only; not included in the jar.
+ sourceSets {
++    main.java.srcDir file('engine') // SPIKE
+     devtest {
+         compileClasspath += sourceSets.main.output
+         runtimeClasspath += sourceSets.main.output
+@@ -67,7 +68,8 @@ neoForge {
+             // Companion mods (IA planes) come from devtestRuntimeOnly.
+             sourceSet = sourceSets.devtest
+             gameDirectory = rootProject.file("run/${project.name}/gametest")
+-            systemProperty 'neoforge.enabledGameTestNamespaces', 'almighty'
++            systemProperty 'engine.log', 'true'
++            systemProperty 'neoforge.enabledGameTestNamespaces', minecraft_version.startsWith('1.21.1') ? 'enginespike' : 'almighty'
+         }
+         configureEach {
+             logLevel = org.slf4j.event.Level.INFO
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/v26/GmTestRegistry.java b/src/devtest/java/ua/zentix/almighty/gametest/v26/GmTestRegistry.java
+index 1a6ab4ca..9806ac2e 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/v26/GmTestRegistry.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/v26/GmTestRegistry.java
+@@ -74,12 +74,7 @@ public final class GmTestRegistry {
+     private GmTestRegistry() {}
+ 
+     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
+-    private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class,
+-            GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmGrantGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class,
+-            GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class,
+-            GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
+-            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
+-            GmReferenceGameTests.class);
++    private static final List<Class<?>> CLASSES = List.of(ua.zentix.almighty.gametest.GmEngineGameTests.class);
+ 
+     // One test: its id, method, 1.21.1 attributes and namespace.
+     public record Entry(Identifier id, Method method, GameTest test, String namespace) {
+diff --git a/src/main/java/ua/zentix/almighty/bot/Bots.java b/src/main/java/ua/zentix/almighty/bot/Bots.java
+index 6020fa2f..97cf189d 100644
+--- a/src/main/java/ua/zentix/almighty/bot/Bots.java
++++ b/src/main/java/ua/zentix/almighty/bot/Bots.java
+@@ -507,7 +507,9 @@ public final class Bots {
+         java.util.function.ToLongFunction<Bot> cost = testCost;
+         long[] extra = {0};
+         ua.zentix.almighty.work.Budget budget = new ua.zentix.almighty.work.Budget(() -> System.nanoTime() + extra[0], budgetNanos());
+-        turns.run(online, budget::left, bot -> {
++        long all0 = System.nanoTime();
++        int ran = turns.run(online, budget::left, bot -> {
++            long one0 = System.nanoTime(), oneC = java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime();
+             // A bot acts like a player: what it mines, places or moves is not journaled and not undoable (undo reverts only
+             // what the GM's own operations recorded); acts that touch others' things or spread ask as their acts are decided.
+             // A bot that left is noticed at its next turn: its leave event may come a few ticks late while bots take turns.
+@@ -516,7 +518,12 @@ public final class Bots {
+                 gone(bot, true);
+             }
+             if (cost != null) extra[0] += cost.applyAsLong(bot);
++            Probe.add("one bot's tick", System.nanoTime() - one0);
++            Probe.add("one bot's tick, CPU", java.lang.management.ManagementFactory.getThreadMXBean().getCurrentThreadCpuTime() - oneC);
+         });
++        Probe.add("all bots, one tick", System.nanoTime() - all0);
++        if (Boolean.getBoolean("engine.probe") && tickNow() % 100 == 0) { Probe.listen(); com.mojang.logging.LogUtils.getLogger().info("[probe] {} bots {}", online.size(), Probe.report()); Probe.reset(); }
++        if (ran < online.size()) Probe.add("ticks over the budget", System.nanoTime() - all0);
+     }
+ 
+     /** Bot ticks in turns within the budget (#654). */
+diff --git a/src/main/java/ua/zentix/almighty/bot/Steps.java b/src/main/java/ua/zentix/almighty/bot/Steps.java
+index 898eb7b8..6b2cd22b 100644
+--- a/src/main/java/ua/zentix/almighty/bot/Steps.java
++++ b/src/main/java/ua/zentix/almighty/bot/Steps.java
+@@ -167,9 +167,12 @@ final class Steps {
+             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
+         }
+         if (a.has("walk_to")) {
++            if (a.raw().get("walk_to").isJsonPrimitive()) return new PathWalk(null, Target.parse(a, "walk_to"), a.bool("sprint", true), a.integer("max_ticks", 1200, 1, MAX_WAIT));
+             JsonArray to = a.array("walk_to");
+             if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z] or [x, y, z]");
+             double[] v = numbers(a, "walk_to", to.size());
++            if (a.bool("path", false)) return new PathWalk(v, null, a.bool("sprint", true), a.integer("max_ticks", 1200, 1, MAX_WAIT));
++            if (a.bool("fly_exact", false)) return new FlyTo(v, a.number("within", 0.6, 0.1, 8), a.bool("sprint", false), a.integer("max_ticks", 1200, 1, MAX_WAIT));
+             return new WalkTo(v[0], v.length == 3 ? v[2] : v[1], a.bool("sprint", false), a.number("within", 0.6, 0.1, 8), a.integer("max_ticks", 1200, 1, MAX_WAIT));
+         }
+         throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
+@@ -582,6 +585,63 @@ final class Steps {
+         }
+     }
+ 
++    /** SPIKE #689: fly to a point and stand still there: a key is let go when the glide left covers the rest. */
++    private static final class FlyTo implements Step {
++        private final double[] to;
++        private final double within;
++        private final boolean sprint;
++        private final int maxTicks;
++        private int ticks, still;
++
++        FlyTo(double[] to, double within, boolean sprint, int maxTicks) {
++            this.to = to;
++            this.within = within;
++            this.sprint = sprint;
++            this.maxTicks = maxTicks;
++        }
++
++        @Override
++        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
++            Vec3 v = p.getDeltaMovement(), at = p.position();
++            // Where the bot comes to rest with every key up: vanilla's flight drag is 0.91 a tick across, 0.6 up and down.
++            double gx = v.x / 0.09, gz = v.z / 0.09, gy = v.y / 0.4;
++            double dx = to[0] - at.x - gx, dz = to[2] - at.z - gz, dy = to[1] - at.y - gy;
++            double flat = Math.sqrt(dx * dx + dz * dz);
++            double left = at.distanceTo(new Vec3(to[0], to[1], to[2]));
++            boolean rest = v.horizontalDistance() < 0.01 && Math.abs(v.y) < 0.01;
++            if (rest && left <= within || ++ticks > maxTicks || rest && ++still > 60) {
++                cancel(bot, p);
++                out.addProperty("do", "walk_to");
++                out.addProperty("reached", left <= within);
++                out.addProperty("distance_left", Math.round(left * 100) / 100.0);
++                out.addProperty("ticks", ticks);
++                out.add("pos", Observe.vec(p.position()));
++                return true;
++            }
++            if (flat > 0.27) {
++                rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
++                key(bot, p, Controls.Key.FORWARD, true);
++                key(bot, p, Controls.Key.SPRINT, sprint && flat > 6);
++            } else {
++                key(bot, p, Controls.Key.FORWARD, false);
++                key(bot, p, Controls.Key.SPRINT, false);
++            }
++            key(bot, p, Controls.Key.JUMP, dy > 0.2);
++            key(bot, p, Controls.Key.SNEAK, dy < -0.2);
++            return false;
++        }
++
++        private static void key(Bot bot, ServerPlayer p, Controls.Key k, boolean on) {
++            if (on) bot.controls.press(p, k, new JsonObject());
++            else bot.controls.release(p, k);
++        }
++
++        @Override
++        public void cancel(Bot bot, ServerPlayer p) {
++            for (Controls.Key k : List.of(Controls.Key.FORWARD, Controls.Key.SPRINT, Controls.Key.JUMP, Controls.Key.SNEAK)) bot.controls.release(p, k);
++        }
++    }
++
+     /** Item for a step result: id and count; null if empty. */
+     static JsonElement item(ItemStack stack) {
+         if (stack.isEmpty()) return com.google.gson.JsonNull.INSTANCE;

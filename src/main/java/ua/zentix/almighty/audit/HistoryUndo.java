@@ -93,16 +93,13 @@ public final class HistoryUndo {
         Main main = new Main(caller, change);
         return main.run(() -> {
             saving();
-            synchronized (this) {
-                if (!last.isDone()) throw RpcException.conflict(logger + " is still marking the rows of another rollback: try again in a moment");
-            }
             if (limited) {
                 String claimed = gm.claimRefusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not rolled back: " + claimed);
             }
             gm.consistency().claim(caller, params, !limited, List.of(new Consistency.Box("undo", q.dim(), lo, hi)));
             return null;
-        }).thenCompose(v -> counted(logger, q, false)).thenCompose(n -> ours(change.id, q) ? CompletableFuture.completedFuture(n)
+        }).thenCompose(v -> free(logger)).thenCompose(v -> counted(logger, q, false)).thenCompose(n -> ours(change.id, q) ? CompletableFuture.completedFuture(n)
                 : counted(logger, q, true).thenCompose(already -> already == 0 ? CompletableFuture.completedFuture(n) : CompletableFuture.failedFuture(
                         RpcException.conflict(already + " of the rows there were rolled back before, not by this game master (" + logger + "'s own command)."
                                 + " Undoing this rollback would make them stand again, and their items come back twice: take a smaller box, a"
@@ -125,6 +122,17 @@ public final class HistoryUndo {
                     // Nothing was written yet: the rows go back before the refusal is said.
                     return giveBackAll(change.id, q).<HistoryItems>thenCompose(x -> CompletableFuture.failedFuture(e));
                 }).thenCompose(f -> f)).thenCompose(job -> gm.await(job, waitSeconds));
+    }
+
+    /** The marks of other rollbacks and undos are written: until then the counts say nothing. A stuck logger is said, not queued on. */
+    private CompletableFuture<Void> free(String logger) {
+        CompletableFuture<?> before;
+        synchronized (this) {
+            before = last;
+        }
+        return before.handle((v, e) -> (Void) null).orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
+            throw new CompletionException(RpcException.conflict(logger + " is still marking the rows of another rollback: try again in a moment"));
+        });
     }
 
     private CompletableFuture<Long> counted(String logger, WorldHistory.Query q, boolean rolledBack) {

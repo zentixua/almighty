@@ -558,13 +558,17 @@ public final class GmHistoryUndoGameTests {
     public static void tooManyRowsMarkNothing(GameTestHelper h) {
         GmServer gm = gm(h);
         Log log = log(h);
-        CompletableFuture<JsonElement> none = rollback(gm, log.lo, log.hi, 0);
-        check(refused(none).status() == 404, "nothing logged: " + refused(none).getMessage());
-        log.extra = 100_000_000;
-        RpcException many = refused(rollback(gm, log.lo, log.hi, 0));
-        check(many.status() == 409 && many.getMessage().contains("100000000"), "how many: " + many.getMessage());
-        check(log.takes == 0, "nothing marked");
-        h.succeed();
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 0));
+        h.startSequence().thenWaitUntil(() -> refused(f.getLast())).thenExecute(() -> {
+            check(refused(f.getLast()).status() == 404, "nothing logged: " + refused(f.getLast()).getMessage());
+            log.extra = 100_000_000;
+            f.add(rollback(gm, log.lo, log.hi, 0));
+        }).thenWaitUntil(() -> refused(f.getLast())).thenExecute(() -> {
+            RpcException many = refused(f.getLast());
+            check(many.status() == 409 && many.getMessage().contains("100000000"), "how many: " + many.getMessage());
+            check(log.takes == 0, "nothing marked");
+        }).thenSucceed();
     }
 
     /** Below the owner no fire, fluid, explosive or block never built for others comes back, but what stood before the fire does. */
@@ -663,7 +667,9 @@ public final class GmHistoryUndoGameTests {
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
             check(log.standing() == 0, "their rows stay rolled back: " + log.standing() + " " + f.getLast().join());
             level.setBlock(at[3], chest, Block.UPDATE_CLIENTS);
-            RpcException none = refused(rollback(gm, log.lo, log.hi, 0));
+            f.add(rollback(gm, log.lo, log.hi, 0));
+        }).thenWaitUntil(() -> refused(f.getLast())).thenExecute(() -> {
+            RpcException none = refused(f.getLast());
             check(none.status() == 404 && diamonds(level, at) == 0, "nothing twice: " + none.getMessage());
         }).thenSucceed();
     }
@@ -706,10 +712,13 @@ public final class GmHistoryUndoGameTests {
         LOGS.add(alone);
         log.block(a, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null).marked = true;
         alone.block(b, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
-        RpcException e = refused(rollback(gm, lo, hi, 0));
-        check(e.status() == 409 && e.getMessage().contains("take a smaller box") && log.takes == 0, "why, and what to do: " + e.getMessage());
-        CompletableFuture<JsonElement> back = rollback(gm, b, b, 50);
-        h.startSequence().thenWaitUntil(() -> done(back)).thenExecute(() -> check(h.getLevel().getBlockState(b).is(Blocks.OAK_PLANKS), "the box without them")).thenSucceed();
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, lo, hi, 0));
+        h.startSequence().thenWaitUntil(() -> refused(f.getLast())).thenExecute(() -> {
+            RpcException e = refused(f.getLast());
+            check(e.status() == 409 && e.getMessage().contains("take a smaller box") && log.takes == 0, "why, and what to do: " + e.getMessage());
+            f.add(rollback(gm, b, b, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> check(h.getLevel().getBlockState(b).is(Blocks.OAK_PLANKS), "the box without them")).thenSucceed();
     }
 
     /** A rollback the journal holds only in part cannot be taken back whole, so its rows stay rolled back. */
@@ -875,5 +884,37 @@ public final class GmHistoryUndoGameTests {
         script.release();
         check(refused(f).status() == 409 && refused(f).getMessage().contains("not part of a script") && log.takes == 0, "refused: " + refused(f).getMessage());
         h.succeed();
+    }
+
+    /** The logger's marks are written one rollback after another: a second one waits its turn instead of being refused. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aSecondRollbackWaitsItsTurn(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), b = h.absolutePos(new BlockPos(6, 2, 2));
+        LOGS.remove(log);
+        Log one = new Log(a), two = new Log(b);
+        LOGS.add(one);
+        LOGS.add(two);
+        for (Log l : List.of(one, two)) l.block(l.lo, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        one.gate = new CompletableFuture<>();
+        HistoryUndo turns = new HistoryUndo(gm);
+        List<Journal.Change> changes = new ArrayList<>();
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        java.util.function.Consumer<BlockPos> ask = p -> {
+            Journal.Change change = gm.journal().begin("internal", "undo", null);
+            changes.add(change);
+            WorldHistory.Query q = new WorldHistory.Query(Dims.id(level), p, p, Instant.now().minusSeconds(600), Instant.now(), null, null);
+            f.add(Journal.with(change, () -> turns.rollback(Caller.INTERNAL, new JsonObject(), q, 50)));
+        };
+        ask.accept(a);
+        h.startSequence().thenWaitUntil(() -> check(one.takes == 1, "the first is marking")).thenExecute(() -> ask.accept(b)).thenIdle(5).thenExecute(() -> {
+            check(!f.getLast().isDone() && two.takes == 0, "the second waits: " + f.getLast());
+            one.gate.complete(null);
+        }).thenWaitUntil(() -> f.forEach(GmHistoryUndoGameTests::done)).thenExecute(() -> {
+            changes.forEach(Journal.Change::release);
+            check(level.getBlockState(a).is(Blocks.OAK_PLANKS) && level.getBlockState(b).is(Blocks.OAK_PLANKS), "both are back");
+        }).thenSucceed();
     }
 }

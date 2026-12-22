@@ -58,7 +58,8 @@ and, for the seam, [core.md](../../contributing/architecture/core.md) ("Common c
   loads now (its lines are refused when they run). Loom below 1.20 cannot set 26.4.1 up.
   NeoForge's `CommandEvent` gives the source and the text (`getExecutionContext`, `ParseBox.Result.commandString`), and
   HUD layers register through `RegisterHudLayersEvent`. NeoForge has only betas for 26.4.1: raise `neo_version` to the
-  release build once it is out and drop the beta notes in README, install, FAQ and the store text.
+  release build once it is out and drop the beta notes in README, install, FAQ and the store text. Its permission API
+  changed in 26.4.1.4-beta: a plugin built for the old one throws `AbstractMethodError` (`NeoForgePlatform.broken`).
 - Fabric: Fabric API's GameTest server reports itself dedicated; the bridge checks for `GameTestServer` itself.
   Player join and leave come from `ServerPlayerEvents.JOIN`/`LEAVE` (`PlayerList.placeNewPlayer` end, `remove`
   start, as NeoForge's logged-in/out events; connection events never fire for bots or test players). A rule's

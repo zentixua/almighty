@@ -122,7 +122,7 @@ installed.
 
 ## FAQ
 
-**NeoForge or Fabric?** Both, from 26.1.2. Minecraft 1.21.1 is NeoForge only. NeoForge for 26.4.1 is itself a beta.
+**NeoForge or Fabric?** Both, from 26.1.2. Minecraft 1.21.1 is NeoForge only. NeoForge for 26.4.1 is itself a beta, and LuckPerms does not work there yet.
 
 **Does it include an AI?** No. You bring the AI app, with its own subscription or a local model. The mod is the
 bridge between the app and your server.

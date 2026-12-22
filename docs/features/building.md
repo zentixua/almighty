@@ -50,6 +50,31 @@ place, effects, experience and game mode, `setblock` and `fill` in `destroy` mod
 a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
 owner's yes first. The full list is in [Audit, undo and the stop button](../admin/audit-and-undo.md).
 
+### Roll back what others did
+
+Where the server has a [logging mod](compatibility.md#world-history), the game master can also put back what others did:
+"Roll back what Steve did around the town hall in the last hour." Broken blocks come back with their state and
+contents, blocks placed go, and what was taken from containers is in them again.
+
+- What someone built on the place since stays, and the answer counts it.
+- Items are never taken from players. What a thief carried off is back in the chest, and the thief still has theirs: the
+  answer names who took what, so you can ask for it. Items dropped on the ground stay too.
+- A place goes back to what stood there before that time. A chest a griefer placed, filled and broke in between does not
+  come back.
+- A full container that still stands there now is left as it is, even one the griefer placed.
+- Below the owner, fire, fluids, explosives and blocks never built for others (command blocks, spawners, bedrock) do not
+  come back, and the answer counts them. Waterlogged blocks come back dry.
+- It is one change like any other: undo it by its number, and the world is as it was before the rollback.
+- While the world's saving is off (`save-off`, a running backup) it is refused: the log could not be written.
+- If the server stops half way, the game master's list of changes and the server's log say so, and undoing that change
+  puts everything back as it was before the rollback.
+
+A container someone used, emptied or broke after the rollback stays as it is when you undo it.
+
+Undoing a rollback also gives its rows back to the logging mod. Rows that mod's own `/ledger rollback` rolled back would
+then stand again too, so a box and time that holds such rows is refused: choose a smaller one, or restore them first.
+Do not use `/ledger rollback` on a place the game master has rolled back.
+
 ### Restore
 
 A player something was done to can put their own part back without asking anyone. `/gm restore` (the `/gm` menu's `[Done
@@ -63,7 +88,7 @@ changed since stays, and the player who asked for the change is not told.
 |---|---|---|
 | [`almighty.build`](../reference/permission-nodes.md) | member | Build, and undo one's own changes |
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Keep places loaded ahead of a build |
-| [`almighty.undo.any`](../reference/permission-nodes.md) | admin | Undo other agents' and players' changes |
+| [`almighty.undo.any`](../reference/permission-nodes.md) | admin | Undo other agents' and players' changes; roll back what others did |
 
 Every player may undo a change made at their own request and restore their own part of any change. Undoing an undo
 (putting a change back) is the owner's. Below the owner, a build runs only on chunks the requesting player may build in
@@ -75,6 +100,7 @@ when a claim mod is installed ([Other mods](compatibility.md)), and counts towar
 - "Build a small stone tower next to me."
 - "Undo that." or [`/gm undo`](../reference/commands.md#gm-undo): undo your latest change.
 - [`/almighty undo <change>`](../reference/commands.md#almighty-undo): undo one change by its number from the receipt.
+- "Roll back what Steve broke at my house today." (an admin, with a logging mod)
 - [`/gm restore`](../reference/commands.md#gm-restore) and [`/almighty restore
   <change>`](../reference/commands.md#almighty-restore): put your part back.
 - [`/almighty undo since <time>`](../reference/commands.md#almighty-undo-since): undo every change since a time, newest
@@ -87,7 +113,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 | Key | Default | Meaning |
 |---|---|---|
 | `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos and pictures, in ms (0.5 to 20) |
-| `work.build_max_blocks` | `2000000` | Most block positions in one build |
+| `work.build_max_blocks` | `2000000` | Most block positions in one build, and logged rows in one rollback |
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |

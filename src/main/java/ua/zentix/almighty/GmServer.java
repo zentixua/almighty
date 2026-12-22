@@ -104,6 +104,7 @@ public final class GmServer {
     /** Deciding commands, builds and rules by effect. */
     private final ua.zentix.almighty.policy.effect.EffectDecisions effectDecisions;
     /** Reverting what the journal recorded: undo, a victim's restore, undo since. */
+    private final ua.zentix.almighty.audit.HistoryUndo historyUndo;
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
@@ -559,6 +560,7 @@ public final class GmServer {
                     : new ua.zentix.almighty.stream.Streams.Source(by.mind() != null ? "mind" : "agent", by.mind() != null ? by.mind() : by.agent());
             streams.append("file/" + path, source, typed(action, d));
         });
+        this.historyUndo = new ua.zentix.almighty.audit.HistoryUndo(this);
         this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
         // A mind's drop: file:<path> hides that file or folder from it (WP5's hook), beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
@@ -1254,6 +1256,10 @@ public final class GmServer {
 
     public Bots bots() {
         return bots;
+    }
+
+    public ua.zentix.almighty.audit.HistoryUndo historyUndo() {
+        return historyUndo;
     }
 
     public ua.zentix.almighty.world.WorldHistory history() {

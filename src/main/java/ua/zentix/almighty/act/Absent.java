@@ -99,8 +99,17 @@ public final class Absent {
             if (!seen.add(n)) continue;
             List<String> at = new ArrayList<>(path);
             at.add(n.getName());
-            if (CommandTree.mayUse(n, source)) denied(n, source, at, seen, out);
+            if (mayUse(n, source)) denied(n, source, at, seen, out);
             else out.add(at);
+        }
+    }
+
+    /** A mod's requirement may ask a permission plugin that cannot answer (Ledger's does): what throws has not said yes. */
+    private static boolean mayUse(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
+        try {
+            return CommandTree.mayUse(node, source);
+        } catch (RuntimeException | LinkageError e) {
+            return false;
         }
     }
 

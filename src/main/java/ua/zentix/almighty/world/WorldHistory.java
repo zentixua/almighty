@@ -1,13 +1,19 @@
 package ua.zentix.almighty.world;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -18,7 +24,41 @@ public final class WorldHistory {
     private static final Logger LOG = LogUtils.getLogger();
 
     /** Which rows: a box in one dimension (corners inclusive), a time window (inclusive), one player and one cause; null: any. */
-    public record Query(String dim, BlockPos from, BlockPos to, Instant since, Instant until, UUID player, String source) {}
+    public record Query(String dim, BlockPos from, BlockPos to, Instant since, Instant until, UUID player, String source) {
+        /** As the journal keeps it beside a rollback's change ({@code audit/HistoryUndo}). */
+        public JsonObject json() {
+            JsonObject o = new JsonObject();
+            o.addProperty("dimension", dim);
+            JsonArray box = new JsonArray();
+            for (int v : new int[] {from.getX(), from.getY(), from.getZ(), to.getX(), to.getY(), to.getZ()}) box.add(v);
+            o.add("box", box);
+            o.addProperty("since", since.toEpochMilli());
+            o.addProperty("until", until.toEpochMilli());
+            if (player != null) o.addProperty("player", player.toString());
+            if (source != null) o.addProperty("source", source);
+            return o;
+        }
+
+        public static Query of(JsonObject o) {
+            JsonArray b = o.getAsJsonArray("box");
+            return new Query(o.get("dimension").getAsString(), new BlockPos(b.get(0).getAsInt(), b.get(1).getAsInt(), b.get(2).getAsInt()),
+                    new BlockPos(b.get(3).getAsInt(), b.get(4).getAsInt(), b.get(5).getAsInt()), Instant.ofEpochMilli(o.get("since").getAsLong()),
+                    Instant.ofEpochMilli(o.get("until").getAsLong()), o.has("player") ? UUID.fromString(o.get("player").getAsString()) : null,
+                    o.has("source") ? o.get("source").getAsString() : null);
+        }
+
+        /** The same rows at one position. */
+        public Query at(BlockPos pos) {
+            return new Query(dim, pos, pos, since, until, player, source);
+        }
+
+        /** Whether one recorded change can be in both (whoever made it: the safe answer for {@code audit/HistoryUndo}). */
+        public boolean overlaps(Query o) {
+            return dim.equals(o.dim) && !since.isAfter(o.until) && !o.since.isAfter(until)
+                    && from.getX() <= o.to.getX() && o.from.getX() <= to.getX() && from.getY() <= o.to.getY() && o.from.getY() <= to.getY()
+                    && from.getZ() <= o.to.getZ() && o.from.getZ() <= to.getZ();
+        }
+    }
 
     /**
      * One recorded change. {@code action}: the logger's own word ({@code block-break}, {@code item-remove} …);
@@ -37,11 +77,46 @@ public final class WorldHistory {
     /** One page of the logger's rows, newest first; pages count from 1 and their size is the logger's own. */
     public record Page(List<Row> rows, int page, int pages) {}
 
+    /** One block row to take back, {@code order} growing as the logger wrote them: its states and what its block entity held; {@code data} null: nothing. A state is null when its mod is gone. */
+    public record BlockStep(long order, BlockPos pos, BlockState before, BlockState after, CompoundTag data) {}
+
+    /** One container row to take back, done by the logger's own code on the server thread, whose chunks must be ready. */
+    public interface ItemStep {
+        /** Its place among the block rows ({@link BlockStep#order}); what a broken container spilled has that break's. */
+        long order();
+
+        BlockPos pos();
+
+        /** What it moved, and the player it was taken by; null: put in, or nobody the logger knows. */
+        String item();
+
+        int count();
+
+        String takenBy();
+
+        /** False: it did not fit, or what it would take out is gone. */
+        boolean apply(MinecraftServer server);
+    }
+
+    /**
+     * What a rollback has to do, each oldest first. Rows it cannot take back: {@code drops} (items dropped and picked up) and {@code other} (kills, signs edited …).
+     */
+    public record Taken(List<BlockStep> blocks, List<ItemStep> items, int drops, int other) {}
+
     /** One logging mod. Its futures complete on the mod's own threads. */
     public interface Source {
         String name();
 
         CompletableFuture<Page> read(Query query, int page);
+
+        /** Rows of {@code query} that stand, or with {@code rolledBack} those rolled back already; those logged up to now included. */
+        CompletableFuture<Long> count(Query query, boolean rolledBack);
+
+        /** Those rows, marked in the logger as rolled back: neither it nor we take them again. */
+        CompletableFuture<Taken> take(Query query);
+
+        /** Marks every row of {@code query} as standing again. */
+        CompletableFuture<Void> giveBack(Query query);
     }
 
     private volatile Source source;
@@ -65,9 +140,27 @@ public final class WorldHistory {
 
     /** One page of what the logging mod recorded; fails when there is none. */
     public CompletableFuture<Page> read(Query query, int page) {
+        return ask(s -> s.read(query, page));
+    }
+
+    /** {@link Source#count}. */
+    public CompletableFuture<Long> count(Query query, boolean rolledBack) {
+        return ask(s -> s.count(query, rolledBack));
+    }
+
+    /** {@link Source#take}. */
+    public CompletableFuture<Taken> take(Query query) {
+        return ask(s -> s.take(query));
+    }
+
+    /** {@link Source#giveBack}. */
+    public CompletableFuture<Void> giveBack(Query query) {
+        return ask(s -> s.giveBack(query));
+    }
+
+    private <T> CompletableFuture<T> ask(Function<Source, CompletableFuture<T>> call) {
         Source s = source;
-        return s == null ? CompletableFuture.failedFuture(new IllegalStateException("no logging mod"))
-                : guarded(s, () -> s.read(query, page));
+        return s == null ? CompletableFuture.failedFuture(new IllegalStateException("no logging mod")) : guarded(s, () -> call.apply(s));
     }
 
     /**

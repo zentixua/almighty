@@ -1,6 +1,6 @@
 ---
 name: history
-description: "Who did this" from the server's block log (Ledger, Neo-Ledger) - how to ask, what is logged, what is not.
+description: "Who did this" from the server's block log (Ledger, Neo-Ledger) - how to ask, what is logged, what is not, and rolling it back.
 ---
 
 # Who changed what
@@ -29,6 +29,24 @@ What it cannot say:
 - Anything from before the logger was installed, or that its owner has purged.
 - What the game master itself built: `own_changes` lists those changes; `build {undo: id}` takes one back.
 - Edits by tools like WorldEdit, and what some mods' machines move.
+
+## Rolling it back
+
+`build {undo_history: {start, end, since, until, by}}` puts back what those rows recorded, at an admin's request. Read
+the same box with `view` first and say what will come back; name the player (`by`) unless everything there should go
+back. A smaller box and a shorter time are safer than large ones.
+
+- What changed since stays (`blocks.changed_since`): read that count, and say so when all is not as it was.
+- `returned_though_taken_by`: these items are in their containers again, and the thief still has them too. Tell the
+  admin who and how many: asking for them back is people's business. Dropped items stay with whoever picked them up.
+- It is one change: `build {undo_change: id}` takes it back. `half_done` means it was cut off: undo that change, then
+  roll back again.
+- Refused because rows there were rolled back before with the logger's own command (`/ledger rollback`): take a box, a
+  time or one player without them.
+- `blocks.left_out_below_owner`: fire, fluids, explosives and blocks never built for others; the owner's own request
+  brings those back.
+
+## Who may ask
 
 A player may ask about their own doings anywhere, and about everything in a box inside their own claim (blocks and
 containers); the rest is for admins. A log says what happened, not why: tell a player what is recorded and leave

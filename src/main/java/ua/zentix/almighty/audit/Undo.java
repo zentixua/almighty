@@ -24,8 +24,6 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class Undo {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
-    /** A revert splits into at most this many pieces of consecutive writes (pieces in reverse order, each bottom up); more: by region. */
-    static final int REVERT_PIECES = 64;
     private final GmServer gm;
     private final MinecraftServer server;
     private final Journal journal;
@@ -360,7 +358,7 @@ public final class Undo {
                 throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
             }
             // A change that wrote only documents (E4.3) or rules (E5.2) has those to put back and no block record.
-            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+            if (r.empty() && (only != null || !documents.has(id) && !ruleUndo.has(id) && !meta.has("history"))) throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
             rec = r;
             // Block entities it edited whose block it did not write too (E3.3): a write there holds the data before the
             // edit itself. Found here, off the server thread, by long keys (a change can hold millions of writes).
@@ -378,13 +376,6 @@ public final class Undo {
                 editsToRestore.removeIf(e -> writtenEdit.containsKey(e.dim()) && writtenEdit.get(e.dim()).contains(e.pos()));
             }
 
-            // Pieces of consecutive writes, each within one dimension and 128×128 blocks: a change spread over the map is
-            // reverted piece by piece, each leasing only its own chunks; the pieces run one after another from the
-            // last writes back (a block beside a piece edge, such as redstone wire, may rewrite itself when its
-            // neighbour changes), each bottom up (BuildJob.Snapshot.bottomUp, #587).
-            List<List<Integer>> groups = new ArrayList<>();
-            List<Integer> piece = null;
-            int minX = 0, maxX = 0, minZ = 0, maxZ = 0, pieceDim = -1;
             if (only != null && !only.own().isEmpty()) built(rec, only);
             List<Integer> kept = new ArrayList<>();
             // Hole 8 (E0.10): a block whose mod is gone is skipped and named (missing_mod), the rest reverts. The owner's
@@ -403,37 +394,7 @@ public final class Undo {
             if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()) {
                 throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
             }
-            for (int i : kept) {
-                long pp = rec.pos()[i];
-                int x = net.minecraft.core.BlockPos.getX(pp), z = net.minecraft.core.BlockPos.getZ(pp);
-                boolean fits = piece != null && rec.dim()[i] == pieceDim && Math.max(maxX, x) - Math.min(minX, x) < 128
-                        && Math.max(maxZ, z) - Math.min(minZ, z) < 128;
-                if (!fits) {
-                    piece = new ArrayList<>();
-                    groups.add(piece);
-                    pieceDim = rec.dim()[i];
-                    minX = maxX = x;
-                    minZ = maxZ = z;
-                }
-                piece.add(i);
-                minX = Math.min(minX, x);
-                maxX = Math.max(maxX, x);
-                minZ = Math.min(minZ, z);
-                maxZ = Math.max(maxZ, z);
-            }
-            if (groups.size() > REVERT_PIECES) {
-                // Writes alternating between far places (thousands of runs): bound the pieces by area instead, one per
-                // dimension and 128×128-block region, newest last write first. Exact order then holds within a region.
-                Map<String, List<Integer>> byRegion = new LinkedHashMap<>();
-                for (int i : kept) {
-                    long pp = rec.pos()[i];
-                    String k = rec.dim()[i] + "/" + (net.minecraft.core.BlockPos.getX(pp) >> 7) + "/" + (net.minecraft.core.BlockPos.getZ(pp) >> 7);
-                    byRegion.computeIfAbsent(k, x -> new ArrayList<>()).add(i);
-                }
-                groups = new ArrayList<>(byRegion.values());
-                groups.sort(java.util.Comparator.comparingInt(g -> g.get(g.size() - 1)));
-            }
-            java.util.Collections.reverse(groups);
+            List<List<Integer>> groups = RevertPieces.of(kept, i -> rec.dim()[i], i -> rec.pos()[i]);
             // The pieces' arrays too, here (a bridge thread, or a background one for /almighty undo), not on the server
             // thread: a 2-million-position change is grouped without holding a tick (stability audit M2).
             pieces = new ArrayList<>();
@@ -464,7 +425,19 @@ public final class Undo {
         }
         final int skippedFinal = missingSkipped;
         final List<JournalFiles.Edited> edits = editsToRestore;
+        final List<List<Integer>> editPieces = !meta.has("history") ? List.of()
+                : RevertPieces.of(java.util.stream.IntStream.range(0, edits.size()).boxed().toList(), i -> 0, i -> edits.get(i).pos());
+        String partial = partialReason(id);
+        // What became of a rollback's rows in the logging mod (nothing to wait for in any other change).
+        CompletableFuture<Integer> marks = new CompletableFuture<>();
         CompletableFuture<JsonObject> result = gm.onMain(() -> {
+            // A rollback of the logging mod's rows: undoing it marks them again, which waits while saving is off.
+            JsonObject history = only == null ? meta.getAsJsonObject("history") : null;
+            if (history != null) {
+                gm.historyUndo().saving();
+                // Its own entry says what became of the rows, whatever else it did.
+                if (Journal.current() != null) Journal.current().keep();
+            }
             List<Job> started = new ArrayList<>();
             try {
                 for (Object[] part : pieces) {
@@ -476,8 +449,17 @@ public final class Undo {
                     ua.zentix.almighty.building.BuildJob job = ua.zentix.almighty.building.BuildJob.revert(level, areas, id, (long[]) part[1],
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
                             (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
+                    if (history != null) job.strict();
                     if (!started.isEmpty()) job.after(started.get(started.size() - 1));
                     started.add(jobs.submit(job));
+                }
+                if (history != null && !edits.isEmpty()) {
+                    // A rollback is of one dimension.
+                    String dim = edits.getFirst().dim();
+                    net.minecraft.server.level.ServerLevel level = PlayerSnapshot.level(server, dim);
+                    if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
+                    started.add(jobs.submit(new HistoryEdits(gm, level, Journal.current(), started.stream().map(j -> (ua.zentix.almighty.building.BuildJob) j).toList(),
+                            edits, editPieces, rec.contents().get(dim))));
                 }
             } catch (RpcException | RuntimeException e) {
                 // All or nothing: a piece that cannot start (no chunk budget) cancels the pieces already queued.
@@ -511,7 +493,7 @@ public final class Undo {
             // Block entities it edited without writing their block (E3.3): each back while it holds what the change left;
             // one in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             int editsPut = 0, editsConflict = 0, editsUnloaded = 0;
-            if (only == null) {
+            if (only == null && history == null) {
                 for (JournalFiles.Edited e : edits) {
                     switch (restoreEdit(e)) {
                         case 1 -> editsPut++;
@@ -532,8 +514,35 @@ public final class Undo {
             long by = now == null ? 0 : now.id;
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(started.stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
-                if (whole && started.stream().allMatch(j -> j.state() == Job.State.DONE)) journal.undone(id, by);
-                reverting.remove(id);
+                boolean reached = whole && started.stream().allMatch(j -> j.state() == Job.State.DONE);
+                if (history == null) {
+                    if (reached) journal.undone(id, by);
+                    reverting.remove(id);
+                    return;
+                }
+                // The containers it filled or placed full; those a cut-off undo put back earlier are no one's change.
+                java.util.Set<Long> back = HistoryUndo.positions(history, "restored"), boxes = boxes(rec, edits);
+                for (long at : boxes) {
+                    if (started.stream().anyMatch(j -> j instanceof ua.zentix.almighty.building.BuildJob b ? b.boxBack(at) : ((HistoryEdits) j).back().contains(at))) back.add(at);
+                }
+                if (!reached) {
+                    gm.historyUndo().partly(id, history, back);
+                    reverting.remove(id);
+                    marks.complete(-1);
+                } else {
+                    // Undone only when the log says so too; otherwise it can be undone again.
+                    java.util.Set<Long> kept = kept(boxes, back);
+                    // No logger: its database keeps the marks, so they are kept here too.
+                    boolean all = !history.has("given") && (gm.history().name() == null
+                            || partial != null && List.of("failed", "truncated", "unrecorded").contains(partial));
+                    gm.historyUndo().reverted(id, history, by, kept, all).whenComplete((v, e) -> {
+                        if (e == null) journal.undone(id, by);
+                        else LOG.warn("Almighty: change {} was put back, but not its rows in the server's log; undo it again: {}", id, e.toString());
+                        reverting.remove(id);
+                        if (e == null) marks.complete(all ? Integer.MAX_VALUE : kept.size());
+                        else marks.completeExceptionally(e);
+                    });
+                }
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());
@@ -564,8 +573,7 @@ public final class Undo {
         });
         // E3.8 (ADR-2): every revert result says what it restored, kept and missed; blocks once their pieces finished
         // (the pieces run one after another, so waiting for the last waits for all), else pending.
-        String partial = partialReason(id);
-        return result.thenCompose(o -> {
+        CompletableFuture<JsonElement> said = result.thenCompose(o -> {
             JsonArray jobs = o.getAsJsonArray("jobs");
             if (jobs.isEmpty() || waitSeconds == 0) {
                 if (jobs.isEmpty()) {
@@ -588,10 +596,48 @@ public final class Undo {
             }).thenCompose(j -> gm.await(j, waitSeconds))
                     .thenCompose(last -> gm.onMain(() -> jobDescriptions(jobs))).thenApply(ds -> {
                         if (!ds.isEmpty()) o.add("job", ds.get(0));
+                        for (JsonObject d : ds) if (d.has("block_entities")) o.add("block_entities", d.get("block_entities"));
                         o.add("report", ua.zentix.almighty.audit.RevertReport.of(o, ds, partial));
                         return (JsonElement) o;
                     }).whenComplete((v, e) -> replied.complete(null));
         });
+        if (only != null || !meta.has("history") || waitSeconds == 0) return said;
+        // The log's side of it, which ends a moment after the last block.
+        return said.thenCompose(o -> marks.copy().orTimeout(waitSeconds, java.util.concurrent.TimeUnit.SECONDS).handle((v, e) -> {
+            o.getAsJsonObject().addProperty("log", e != null ? "its rows are not yet back in the server's log"
+                            + (e instanceof java.util.concurrent.TimeoutException ? "" : ": undo it again (" + e.getMessage() + ")")
+                    : v < 0 ? "not undone yet: part of it could not be reached, so its rows still count as rolled back; undo it again"
+                    : v == Integer.MAX_VALUE ? "its rows still count as rolled back in the server's log: not all of what it wrote is known, or there is no logging mod now"
+                    : "its rows are in the server's log again as they were before it"
+                            + (v == 0 ? "" : ", but not those at " + v + " containers someone changed since: what those rows gave is with them"));
+            return o;
+        }));
+    }
+
+    /** The containers a rollback left something in, or moved something out of. */
+    private static java.util.Set<Long> boxes(JournalFiles.Records rec, List<JournalFiles.Edited> edits) {
+        java.util.Set<Long> boxes = new java.util.HashSet<>();
+        for (var byPos : rec.contents().values()) {
+            for (var e : byPos.long2IntEntrySet()) if (e.getIntValue() != 0) boxes.add(e.getLongKey());
+        }
+        for (JournalFiles.Edited e : edits) boxes.add(e.pos());
+        return boxes;
+    }
+
+    /**
+     * Those of {@code boxes} the undo of a rollback did not put {@code back}, since someone changed, emptied or took them,
+     * each with those beside it: the row of a double chest names one half while its items may lie in the other.
+     */
+    private static java.util.Set<Long> kept(java.util.Set<Long> boxes, java.util.Set<Long> back) {
+        java.util.Set<Long> kept = new java.util.TreeSet<>(boxes);
+        kept.removeAll(back);
+        for (long at : List.copyOf(kept)) {
+            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+                long beside = net.minecraft.core.BlockPos.of(at).relative(side).asLong();
+                if (boxes.contains(beside)) kept.add(beside);
+            }
+        }
+        return kept;
     }
 
     /** The descriptions of a revert's block jobs still in the history (server thread). */

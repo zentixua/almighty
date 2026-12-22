@@ -185,6 +185,11 @@ public final class Journal {
         /** Positions this change's build writes left a full container at ({@link #left}): an emptying later is recorded. */
         private final java.util.Set<String> leftFull = new java.util.HashSet<>();
 
+        /** Whether some of its writes are not in its file. */
+        boolean lost() {
+            return failed || truncated;
+        }
+
         /** Why this change is not fully undoable ({@code failed}, {@code truncated}), or null. */
         public String partial() {
             return failed ? "failed" : truncated ? "truncated" : unrecorded ? "unrecorded" : scripted ? "script" : unrestorable ? "effects" : null;
@@ -284,6 +289,19 @@ public final class Journal {
         private final Map<String, int[][]> bounds = new LinkedHashMap<>();
         /** Kept in the index though it wrote no record: what it did is listed beside it (documents, actions). */
         private boolean keep;
+        private boolean keptForHistory;
+
+        /** Keep it, and start its file now: a crash before its first record still lists it. */
+        void keepNow() {
+            keptForHistory = !keep;
+            keep = true;
+            try {
+                open();
+                out.flush();
+            } catch (IOException e) {
+                failed(e);
+            }
+        }
 
         /** Keep this change though its call writes no record (its documents or actions are listed beside it). */
         public void keep() {
@@ -777,8 +795,8 @@ public final class Journal {
         if (e == null) return;
         if (c.count == 0 && !c.keep && !c.failed) {
             // Nothing written: nothing on disk either (the index never saved it as open with records).
-            index.remove(c.id);
-            lines.remove(c.id);
+            // but for a rollback that gave its rows back: its file was begun first (keepNow).
+            drop(c.id);
             return;
         }
         // A change whose first write already failed recorded nothing, yet its call wrote: it stays listed as failed
@@ -1078,6 +1096,42 @@ public final class Journal {
         return out;
     }
 
+    /**
+     * What change {@code id} did to a logging mod's rows ({@link HistoryUndo}), kept in its index entry; null: nothing
+     * after all, and a change kept only for that goes. {@code wait}: until it is on disk (never on the server thread),
+     * so that a crash right after finds it.
+     */
+    public synchronized void history(long id, JsonObject history, boolean wait) {
+        JsonObject e = index.get(id);
+        if (e == null) return;
+        if (history != null) {
+            e.add("history", history);
+        } else {
+            e.remove("history");
+            for (Change c : active) {
+                if (c.id == id && c.keptForHistory) c.keep = false;
+            }
+            if (!e.has("open") && e.get("method").getAsString().equals("undo") && e.get("positions").getAsLong() == 0) {
+                bytes -= bytesOf(e);
+                drop(id);
+                dirty = true;
+            }
+        }
+        touch(id);
+        save(wait);
+    }
+
+    /** Take a change off the list, with its file. */
+    private void drop(long id) {
+        index.remove(id);
+        lines.remove(id);
+        try {
+            Files.deleteIfExists(dir.resolve(id + ".bin"));
+        } catch (IOException e) {
+            LOG.warn("Almighty journal: cannot delete change {}: {}", id, e.toString());
+        }
+    }
+
     /** Whether change {@code id} is undone (its own summons gone): a target it summoned never comes back after that. */
     public synchronized boolean undone(long id) {
         JsonObject e = index.get(id);
@@ -1216,6 +1270,11 @@ public final class Journal {
                     // Open at the last stop or crash: what reached the file is undoable.
                     e.remove("open");
                     e.addProperty("interrupted", true);
+                }
+                if (e.get("history") instanceof JsonObject h && !e.has("undone_by") && !h.get("state").getAsString().equals("done")) {
+                    // A rollback of a logging mod's rows cut off by the stop: said in the list and in the log.
+                    h.addProperty("half_done", HistoryUndo.halfDone(id));
+                    LOG.warn("Almighty: a rollback of the world's history was cut off when the server stopped, and is half done: {}", HistoryUndo.halfDone(id));
                 }
                 index.put(id, e);
                 next = Math.max(next, id + 1);

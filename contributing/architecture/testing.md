@@ -98,7 +98,11 @@ The unit tests and GameTests behind the promises in the other architecture pages
   source standing in for the logger (own rows, own claim, refusals, no logger, one call at a time, the time limit,
   another interface), and `GmLedgerGameTests` with the real one on the nodes that set `test_ledger` (Neo-Ledger on 1.21.1,
   Ledger on 26.3 Fabric): names, counts, TNT lit by a player. The logger writes on its own threads while GameTest ticks
-  without pauses: wait for its answer (`Asking`), never a number of ticks.
+  without pauses: wait for its answer (`Asking`), never a number of ticks. Rolling back: `GmHistoryUndoGameTests` with a log
+  of its own, one test per fault of the first draft (both halves of a double chest, saving off, a late mark, a rollback
+  stopped before and after its first write, overlapping rollbacks, a container in an unloaded chunk) or found in review
+  (a chest placed and broken in between, chests emptied or broken before the undo, rows the logger's own command
+  turned), `HistoryJournalTest` (cut off by a stop), and the robbery with the real mod in `GmLedgerGameTests`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

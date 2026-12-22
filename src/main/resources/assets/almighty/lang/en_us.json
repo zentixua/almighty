@@ -154,6 +154,7 @@
   "almighty.fact.file": "change the file %s",
   "almighty.fact.undo_change": "undo an earlier change",
   "almighty.fact.undo_job": "undo an earlier change",
+  "almighty.fact.undo_history": "roll back what was logged in %s",
   "almighty.fact.bot_spawn": "bring in the bot %s",
   "almighty.fact.bot_act": "control the bot %s",
   "almighty.fact.bot_remove": "remove the bot %s",

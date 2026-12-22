@@ -64,6 +64,7 @@ class CeilingsTest {
             Map.entry("audit/Affected.MAX", OUTPUT + " (changes a player's listing shows)"),
             Map.entry("audit/Affected.MAX_CHECKS", TICK + " (positions checked for one listing)"),
             Map.entry("audit/CommandRecord.MAX_POSITIONS", HEAP + " (positions one command's record copies)"),
+            Map.entry("audit/HistoryUndo.LIMIT_MS", "a guard: how long a rollback waits for the logging mod to mark its rows"),
             Map.entry("audit/Journal.EDITED_MAX", HEAP + " (block entities one change saves; beyond, its undo says partial)"),
             Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),
             Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),

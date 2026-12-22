@@ -31,6 +31,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Changed
 
+- Bots find their way. `walk_to` on foot goes round walls, up hills and stairs, through doors, over water and down
+  ladders, and says why when it cannot; it used to walk straight and stop at the first wall. The height counts now
+  (`[x, y, z]`), and whole numbers mean the middle of the block. The way is found by the walking core of
+  [Baritone](https://github.com/cabaletta/baritone), which is in the jar.
 - The GM host is one npm package, `almighty-gm-host-<version>.tgz`, instead of an archive to unpack, and also runs on
   Windows, where minds have no boxes ([Install the GM host](../install/gm-host.md)).
 - On Windows and macOS `--check` says that there are no boxes instead of failing.

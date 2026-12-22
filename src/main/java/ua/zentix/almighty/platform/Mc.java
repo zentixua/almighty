@@ -232,6 +232,15 @@ public final class Mc {
         //?}
     }
 
+    /** Take a hotbar slot in hand, as {@code selectedSlot}. */
+    public static void selectSlot(net.minecraft.world.entity.player.Inventory inventory, int slot) {
+        //? if >=26.1 {
+        /*inventory.setSelectedSlot(slot);
+        *///?} else {
+        inventory.selected = slot;
+        //?}
+    }
+
     /** The player's own respawn point (bed, anchor, {@code /spawnpoint}); null if none. */
     public static BlockPos respawnPos(ServerPlayer player) {
         //? if >=26.1 {

@@ -2,6 +2,7 @@
 paths:
   - "src/main/java/ua/zentix/almighty/bot/**"
   - "src/main/java/ua/zentix/almighty/compat/**"
+  - "src/main/java/ua/zentix/almighty/engine/**"
   - "src/main/java/ua/zentix/almighty/view/EyeView.java"
   - "src/main/java/ua/zentix/almighty/world/Rays.java"
   - "src/devtest/java/ua/zentix/almighty/gametest/GmBotGameTests.java"

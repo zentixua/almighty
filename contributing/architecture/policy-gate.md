@@ -50,10 +50,12 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
   the ceiling. A requester who is away (#693, `act/Absent`): the same decision, with a source that has their name but no
   entity, from the dimension and place vanilla saved as they left (zones and claims are asked about it), and their op level from
-  the ops list. Before anything is decided `act/NeedsPlayer` reads each command's parse: what needs their entity (`@s`, an
-  entity argument left out), place or look (`~`, `^`, `@p`, a distance without `x= y= z=`, a place left out) that `execute`
-  did not supply, speaks in their name (`as_others`), rolls or searches for them (`loot`, `locate`, `random roll`), or does not show whom it acts
-  for (`mods`, a mod's own table entry, a condition by function or predicate) is a 409 with the detail `away`. So is a call
+  the ops list. Vanilla answers the rest: `~`, `^` and distances count from where they left, `@s` and a target left out are nobody, and
+  the result's `hint` says that they are offline. `EffectReader` judges both as theirs all the same (`attribute @s … base set` is
+  `self.creative`, of nobody a `read`), and `CommandWalk` reads on past `as|at @s`. Only what would do something else than while
+  they are here is a 409 with the detail `away` before anything runs (`Absent.elsewhere`): a nearest player or entity
+  counted from their place (`clear @p` would clear a bystander), `execute unless` about them (true of nobody), `anchored
+  eyes`. A function's own lines and a mod's own selectors are not read. The same 409 answers a call
   while a permission plugin has not answered for them; its denials of command nodes are kept as they leave (`Absent.left`), since it
   is asked nothing for a source without a player. No bounded wait for their return: two absent players would hold both script
   threads. `confirm_first` for an absent requester is the same 409. GameTest `GmAwayGameTests`. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets

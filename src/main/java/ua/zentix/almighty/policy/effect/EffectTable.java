@@ -156,26 +156,18 @@ public final class EffectTable {
     private final Map<String, Boolean> kindLane;
     private final Map<String, Boolean> kindHolds;
     private final Map<String, Boolean> kindClaims;
-    /** Paths the game's own table names, whatever file overrides them. */
-    private final java.util.Set<String> vanilla;
 
     EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable) {
-        this(paths, kindUndoable, Map.of(), Map.of(), Map.of(), java.util.Set.of());
+        this(paths, kindUndoable, Map.of(), Map.of(), Map.of());
     }
 
     EffectTable(Map<String, Entry> paths, Map<String, Undoable> kindUndoable, Map<String, Boolean> kindLane, Map<String, Boolean> kindHolds,
-                Map<String, Boolean> kindClaims, java.util.Set<String> vanilla) {
+                Map<String, Boolean> kindClaims) {
         this.paths = Map.copyOf(paths);
         this.kindUndoable = Map.copyOf(kindUndoable);
         this.kindLane = Map.copyOf(kindLane);
         this.kindHolds = Map.copyOf(kindHolds);
         this.kindClaims = Map.copyOf(kindClaims);
-        this.vanilla = java.util.Set.copyOf(vanilla);
-    }
-
-    /** Whether {@code m} is a command of the game's own ({@code data/minecraft/almighty/effects}), whose arguments are known to say all it acts on. */
-    public boolean vanilla(Match m) {
-        return vanilla.contains(m.prefix());
     }
 
     /**
@@ -307,7 +299,6 @@ public final class EffectTable {
      */
     public static EffectTable parse(Map<String, String> files, List<String> errors) {
         Map<String, Entry> out = new LinkedHashMap<>();
-        java.util.Set<String> vanilla = new java.util.HashSet<>();
         Map<String, Undoable> kinds = new LinkedHashMap<>();
         Map<String, Boolean> lane = new LinkedHashMap<>(), holds = new LinkedHashMap<>(), claims = new LinkedHashMap<>();
         files.forEach((name, text) -> {
@@ -348,13 +339,12 @@ public final class EffectTable {
                     // them out keeps them (the volume bound, the quota and the journal's recording stay on).
                     if (earlier != null) entry = entry.keeping(earlier);
                     out.put(path, entry);
-                    if (name.startsWith("minecraft:")) vanilla.add(path);
                 } catch (IllegalArgumentException e) {
                     errors.add(name + ": " + path + ": " + e.getMessage());
                 }
             }
         });
-        return new EffectTable(out, kinds, lane, holds, claims, vanilla);
+        return new EffectTable(out, kinds, lane, holds, claims);
     }
 
     /** A top-level {@code {"<kind>": true|false}} object (lane, holds, claims): later files override per kind. */

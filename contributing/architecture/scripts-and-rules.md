@@ -160,8 +160,8 @@ fire asks `Guard` (`rules/RuleActions`) again: no `almighty.rules` (or another r
 (06.12 P1, `Rule.hold`, state `held`, a `rule.held` event; `scope/Held` tells the person and the owners and admins
 once): it skips its fires and goes on by itself when the right comes back (`rule.resumed`), or acts as whoever
 adopts it (`/gm adopt <scope>`, `Rule.adopt`: only if the adopter holds what it needs); a refusal of what it ran for
-the creator's rights (`Guard.TURNS_OFF`) holds it until the policy or roles change; one that needs
-the creator themself while they are away (detail `away`, [policy-gate](policy-gate.md)) skips the fire and is no error (#693); a cancel only
+the creator's rights (`Guard.TURNS_OFF`) holds it until the policy or roles change; one refused
+because the creator is away (detail `away`, [policy-gate](policy-gate.md)) skips the fire and is no error (#693); a cancel only
 where the creator may build (`build`, zones, claims; an event without a block or entity place needs the owner at
 add time); say with `speak.reply` or `speak.all`; commands as the creator (their own source and level under the
 ceiling, the agent at its floor's level at the event's place), through the deny list and `CommandZones`; on a

@@ -28,8 +28,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 ## Fixed
 
 - What a player asked for goes on after they leave the server, with their rights: a script job, a rule and an
-  operator's build no longer stop or wait because the player went offline. A command that needs the player themself
-  (`@s`, `~`) is refused with the reason, and a rule skips it until they are back ([Rules and
+  operator's build no longer stop or wait because the player went offline. Commands run from where the player
+  left; one that means the player themself (`@s`) does nothing and says so ([Rules and
   scripts](../features/scripts-and-rules.md#while-the-player-is-away)).
 - An undo keeps a summoned creature that a player has changed since: tamed, named, dyed, sheared, fed, leashed. One that
   only lived is still removed ([Undo](../features/building.md#undo)).

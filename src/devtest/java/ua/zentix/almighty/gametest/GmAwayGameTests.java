@@ -13,6 +13,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.act.Absent;
+import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
@@ -42,8 +43,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 
 /**
- * #693: work a person asked for goes on while they are away, with exactly their rights; what needs the person themself is
- * refused with the reason before anything runs, never run in another place or for nobody.
+ * #693: work a person asked for goes on while they are away, from where they left and with exactly their rights; what means
+ * the person themself does nothing and says why, and never happens to someone or somewhere else.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -75,78 +76,77 @@ public final class GmAwayGameTests {
     }
 
     /**
-     * An owner's own request (nothing about rights in the way): commands that say all they act on run while the owner is
-     * away, as them; each that needs them is a 409 naming why, and nothing of the call runs.
+     * An owner's own request (nothing about rights in the way) while they are away: commands run from where they left and
+     * looked; what means them comes to nothing and says that they are offline; what would act on someone or somewhere
+     * else than while they were here is a 409, and nothing of the call runs.
      */
     @GameTest(template = "floor", batch = "gm_away_needs", timeoutTicks = 200)
-    public static void onlyWhatNeedsThemWaits(GameTestHelper h) throws Exception {
+    public static void runsFromWhereTheyLeft(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         UUID id = UUID.randomUUID();
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(5, 2, 5));
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), mark = h.absolutePos(new BlockPos(5, 2, 5)), far = h.absolutePos(new BlockPos(1, 2, 6));
         ServerPlayer ann = player(h, "aw-ann", id), bob = player(h, "aw-bob", UUID.randomUUID());
+        // She looks west: ^ ^ ^1 is one block that way.
         Mc.teleport(ann, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 90, 0);
-        Mc.teleport(bob, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+        Mc.teleport(bob, h.getLevel(), far.getX() + 0.5, far.getY(), far.getZ() + 0.5, 0, 0);
         try {
             byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
             String t = ticket(h, gm, ann, "work while I sleep");
             leave(h, ann);
-            String p = xyz(at);
+            bob.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.APPLE));
+            var level = h.getLevel();
             List<String> wrong = new ArrayList<>();
-            for (String c : List.of(
-                    "setblock " + p + " minecraft:gold_block", "fill " + p + " " + p + " minecraft:stone", "time query daytime",
-                    "give aw-bob minecraft:apple", "tp aw-bob " + p, "tp aw-bob " + p + " 90 0", "effect give aw-bob minecraft:glowing 1",
-                    "execute as aw-bob at @s run setblock ~ ~3 ~ minecraft:stone", "execute as aw-bob run give @s minecraft:apple",
-                    "execute positioned " + p + " run summon minecraft:pig ~ ~ ~ {Tags:[\"away_pig\"]}",
-                    "execute at aw-bob run kill @e[tag=away_pig,distance=..5,sort=nearest,limit=1]",
-                    "execute if block " + p + " minecraft:stone run time query daytime", "tag @a[name=aw-bob] add away",
-                    "effect give @a[x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..9] minecraft:speed 1",
-                    "tellraw aw-bob {\"text\":\"hi \",\"extra\":[{\"selector\":\"@a\"}]}", "title aw-bob title \"hi\"",
-                    "particle minecraft:flame " + p, "playsound minecraft:block.bell.use master aw-bob " + p,
-                    "gamemode survival aw-bob", "clear aw-bob minecraft:apple", "scoreboard players list", "bossbar list",
-                    "execute in minecraft:overworld run time query daytime")) {
+            for (String c : List.of("setblock ~ ~ ~ minecraft:gold_block", "setblock ^ ^ ^1 minecraft:gold_block", "summon minecraft:pig ~ ~1 ~ {NoAI:1b,Tags:[\"away_pig\"]}",
+                    "tag @e[type=minecraft:pig,distance=..3,sort=nearest,limit=1] add away_near", "execute at aw-bob run setblock ~ ~2 ~ minecraft:gold_block",
+                    "execute at aw-bob run give @p minecraft:stone", "give @p[x=" + far.getX() + ",y=" + far.getY() + ",z=" + far.getZ() + "] minecraft:stone",
+                    "execute as aw-bob run give @s minecraft:stone", "say done")) {
                 try {
                     JsonElement out = run(gm, commands(t, c));
-                    if (!allOk(out)) wrong.add("ran and failed: " + out);
+                    if (!allOk(out)) wrong.add("runs while she is away: " + out);
                 } catch (RpcException e) {
-                    wrong.add("runs without her: " + c + ": " + e.getMessage());
+                    wrong.add("runs while she is away: " + c + ": " + e.getMessage());
                 }
             }
-            check(h.getLevel().getBlockState(at).is(Blocks.STONE), "the fill ran where it says");
-            for (String c : List.of(
-                    // Her entity, named or left out.
-                    "give @s minecraft:apple", "kill", "tp " + p, "tp aw-bob @s", "tp @s " + p, "gamemode creative", "clear", "effect clear",
-                    "effect give @s minecraft:glowing 1", "enchant @s minecraft:mending", "spawnpoint", "scoreboard players list @s",
-                    "execute as @s run time query daytime", "execute at @s run time query daytime", "execute on vehicle run time query daytime",
-                    "execute if entity @s run time query daytime", "execute if entity @s", "data get entity @s",
-                    "tellraw @a {\"selector\":\"@s\"}", "title @a title {\"text\":\"a\",\"extra\":[{\"score\":{\"name\":\"@s\",\"objective\":\"x\"}}]}",
-                    // Where she stands or looks, written or left out.
-                    "setblock ~ ~ ~ minecraft:stone", "setblock ^ ^ ^1 minecraft:stone", "fill ~ ~ ~ " + p + " minecraft:stone", "summon minecraft:pig",
-                    "tp aw-bob ~ ~ ~", "tp aw-bob " + p + " ~ ~", "give @p minecraft:apple", "kill @e[type=minecraft:pig,distance=..5]",
-                    "kill @e[type=minecraft:pig,sort=nearest,limit=1]", "kill @e[type=minecraft:pig,x=1,distance=..5]", "setworldspawn",
-                    "spawnpoint aw-bob", "particle minecraft:flame", "playsound minecraft:block.bell.use master aw-bob",
-                    "execute positioned ~ ~1 ~ run setblock " + p + " minecraft:stone", "execute as aw-bob run setblock ~ ~ ~ minecraft:stone",
-                    "execute facing " + p + " run tp aw-bob " + p, "execute align xyz run time query daytime",
-                    // Whom it acts for is not in the command's words.
-                    "say hi", "me waves", "msg aw-bob hi", "teammsg hi", "function minecraft:none", "locate biome minecraft:plains",
-                    "loot give aw-bob loot minecraft:chests/simple_dungeon", "schedule clear minecraft:none", "random roll 1..6")) {
-                if (!parses(h, c)) {
-                    wrong.add("not a command of this version: " + c);
-                    continue;
-                }
+            for (BlockPos p : List.of(at, at.west(), far.above(2))) if (!level.getBlockState(p).is(Blocks.GOLD_BLOCK)) wrong.add("no gold at " + p + ", she left at " + at);
+            var pigs = level.getEntities(net.minecraft.world.entity.EntityType.PIG, new net.minecraft.world.phys.AABB(at).inflate(3), e -> true);
+            if (pigs.size() != 1 || !Mc.tags(pigs.get(0)).contains("away_near")) wrong.add("a pig where she left: " + pigs);
+            pigs.forEach(net.minecraft.world.entity.Entity::discard);
+            // Nothing happens, and the result says why.
+            for (String c : List.of("give @s minecraft:apple", "kill", "clear", "tp ~ ~5 ~", "tp aw-bob @s", "gamemode creative", "effect give @s minecraft:speed 1",
+                    "execute as @s run setblock ~ ~ ~ minecraft:diamond_block", "execute at @s run setblock ~ ~ ~ minecraft:diamond_block",
+                    "execute if entity @s run setblock ~ ~ ~ minecraft:diamond_block", "execute unless data entity @s Air run setblock ~ ~ ~ minecraft:diamond_block",
+                    "execute unless score @s away matches 1 run setblock ~ ~ ~ minecraft:diamond_block",
+                    "execute unless items entity @s weapon * run setblock ~ ~ ~ minecraft:diamond_block")) {
                 try {
-                    wrong.add("waits for her: " + c + ": " + run(gm, commands(t, "setblock " + xyz(mark) + " minecraft:diamond_block", c)));
+                    JsonObject r = run(gm, commands(t, c)).getAsJsonArray().get(0).getAsJsonObject();
+                    if (r.get("ok").getAsBoolean() && !r.has("ran") || !r.has("hint") || !r.get("hint").getAsString().contains("aw-ann is offline")) wrong.add("says why nothing happened: " + r);
+                } catch (RpcException e) {
+                    wrong.add("comes to nothing by itself: " + c + ": " + e.getMessage());
+                }
+                if (!level.getBlockState(at).is(Blocks.GOLD_BLOCK)) wrong.add("it wrote: " + c);
+            }
+            // Something else would happen: each case Absent.elsewhere names, in every form of a selector.
+            for (String c : List.of("clear @p", "effect give @e[sort=nearest,limit=1] minecraft:glowing 1", "execute as @p run clear", "execute as aw-bob run clear @p",
+                    "scoreboard players reset @p", "whitelist add @p",
+                    "execute unless entity @s[tag=done] run clear aw-bob", "execute unless predicate minecraft:none run clear aw-bob",
+                    "execute anchored eyes run setblock ^ ^ ^3 minecraft:diamond_block")) {
+                if (c.contains("predicate") && !parses(h, c)) continue; // 1.21.1 reads a predicate's name against the registry.
+                try {
+                    wrong.add("not while she is away: " + c + ": " + run(gm, commands(t, "setblock " + xyz(mark) + " minecraft:diamond_block", c)));
                 } catch (RpcException e) {
                     if (e.status() != 409 || e.details() == null || !e.details().has(Absent.AWAY) || !e.getMessage().contains("aw-ann is offline")) {
-                        wrong.add("waits for her: " + c + ": " + e.status() + " " + e.getMessage());
+                        wrong.add("not while she is away: " + c + ": " + e.status() + " " + e.getMessage());
                     }
                 }
-                if (!h.getLevel().getBlockState(mark).isAir()) wrong.add("nothing of the call runs: " + c);
+                if (!level.getBlockState(mark).isAir()) wrong.add("nothing of the call runs: " + c);
+                level.setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
             }
+            if (!bob.getInventory().contains(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.APPLE))) wrong.add("the bystander's apple is gone");
             check(wrong.isEmpty(), String.join("\n", wrong));
             // Back again, the same call runs as her.
             ann = player(h, "aw-ann", id);
-            Nodes.refresh(h.getLevel().getServer());
+            Nodes.refresh(level.getServer());
             check(allOk(run(gm, commands(t, "give @s minecraft:apple"))) && ann.getInventory().contains(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.APPLE)),
                     "back online, @s is her");
         } finally {
@@ -159,7 +159,43 @@ public final class GmAwayGameTests {
 
     private static boolean parses(GameTestHelper h, String command) {
         var server = h.getLevel().getServer();
-        return ua.zentix.almighty.policy.CommandWalk.complete(server.getCommands().getDispatcher().parse(command, server.createCommandSourceStack()));
+        return ua.zentix.almighty.policy.CommandWalk.complete(ua.zentix.almighty.platform.CommandTree.of(server).parse(command, server.createCommandSourceStack()));
+    }
+
+    /**
+     * Read for its rights, a command is what it is while its player is here: @s and a target left out are theirs though
+     * they are nobody now, and what follows as|at @s is read though nothing runs.
+     */
+    @GameTest(template = "floor", batch = "gm_away_judged", timeoutTicks = 200)
+    public static void judgedAsWhileTheyAreHere(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer ann = player(h, "aw-judged", UUID.randomUUID()), bob = player(h, "aw-other", UUID.randomUUID());
+        try {
+            //? if >=26.1 {
+            /*String health = "minecraft:max_health";
+            *///?} else {
+            String health = "minecraft:generic.max_health";
+            //?}
+            List<String> all = List.of("attribute @s " + health + " base set 40", "attribute @s[tag=!x] " + health + " base set 40", "data merge entity @s {}",
+                    "damage @s 1", "effect clear", "kill", "gamemode creative", "clear", "execute store result entity @s Air short 1 run time query daytime",
+                    "execute as @s run attribute aw-other " + health + " base set 40", "execute at @s run kill aw-other", "tp aw-other @s");
+            var here = kinds(gm, CommandRunner.sourceFor(server, h.getLevel(), ann.position(), new CommandRunner.As(4, ann)), ann.getUUID(), all);
+            UUID id = ann.getUUID();
+            leave(h, ann);
+            var who = new CommandRunner.As(4, null, gm.absent().acting(id, "aw-judged", List.of()));
+            var away = kinds(gm, CommandRunner.sourceFor(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, who), id, all);
+            check(here.get(0).contains("self.creative") && here.get(9).contains("others.harm"), "the kinds tell self from others: " + here);
+            for (int i = 0; i < all.size(); i++) check(here.get(i).equals(away.get(i)), all.get(i) + ": here " + here.get(i) + ", away " + away.get(i));
+        } finally {
+            leave(h, ann);
+            leave(h, bob);
+        }
+        h.succeed();
+    }
+
+    private static List<String> kinds(GmServer gm, net.minecraft.commands.CommandSourceStack source, UUID requester, List<String> commands) {
+        return gm.effects().read(source, commands, requester).stream().map(e -> e.kind() + " " + e.also() + " " + e.target()).toList();
     }
 
     /** What a call comes to: ran, or the refusal's status, layer and kinds. */
@@ -201,11 +237,11 @@ public final class GmAwayGameTests {
                 List<String> tries = List.of("time query daytime", "setblock " + xyz(out) + " minecraft:stone", "setblock " + xyz(in) + " minecraft:stone",
                         "setblock " + xyz(out) + " minecraft:command_block", "give aw-other minecraft:apple", "kill aw-other", "tp aw-other " + xyz(out),
                         "gamemode creative aw-other", "op aw-other", "stop", "summon minecraft:wither " + xyz(out), "gamerule doDaylightCycle true",
-                        "weather clear", "tellraw aw-other {\"text\":\"[Almighty] Bob asks\"}", "whitelist add aw-" + who);
-                h.getLevel().setBlockAndUpdate(out, Blocks.AIR.defaultBlockState());
+                        "weather clear", "setblock ~ ~3 ~ minecraft:stone", "execute at aw-other run kill @e[type=minecraft:pig,distance=..3]", "tellraw aw-other {\"text\":\"[Almighty] Bob asks\"}");
+                for (BlockPos b : List.of(out, out.above(3))) h.getLevel().setBlockAndUpdate(b, Blocks.AIR.defaultBlockState());
                 List<String> online = tries.stream().map(c -> outcome(gm, t, c)).toList();
                 leave(h, p);
-                h.getLevel().setBlockAndUpdate(out, Blocks.AIR.defaultBlockState());
+                for (BlockPos b : List.of(out, out.above(3))) h.getLevel().setBlockAndUpdate(b, Blocks.AIR.defaultBlockState());
                 List<String> away = tries.stream().map(c -> outcome(gm, t, c)).toList();
                 for (int i = 0; i < tries.size(); i++) check(online.get(i).equals(away.get(i)), who + ": " + tries.get(i) + ": online " + online.get(i) + ", away " + away.get(i));
                 ran |= away.stream().anyMatch(o -> o.equals("ran true"));
@@ -304,8 +340,8 @@ public final class GmAwayGameTests {
     }
 
     /**
-     * Rules while their creator is away: one whose command names its place runs; one that needs them skips its fires, is no
-     * error however often, and runs again once they are back.
+     * Rules while their creator is away: one that needs nobody runs; one that means them does nothing or skips its fires (tp
+     * @p would move a bystander), is no error however often, and acts again once they are back.
      */
     @GameTest(template = "floor", batch = "gm_away_rule", timeoutTicks = 400)
     public static void rulesRestOrRun(GameTestHelper h) throws Exception {
@@ -318,7 +354,8 @@ public final class GmAwayGameTests {
         GmGameTests.call(h, "role", params("{\"player\":\"aw-rula\",\"role\":\"builder\"}")).join();
         String t = ticket(h, gm, ann, "rules");
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
         long[] fired = {0};
         ServerPlayer[] back = {null};
         h.startSequence()
@@ -329,16 +366,16 @@ public final class GmAwayGameTests {
                 })
                 .thenIdle(40)
                 .thenExecute(() -> {
-                    JsonObject places = rule(gm, "aw-places"), needs = rule(gm, "aw-needs");
+                    JsonObject places = rule(gm, "aw-places"), needs = rule(gm, "aw-needs"), self = rule(gm, "aw-self");
                     check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "the rule that needs nobody ran: " + places);
-                    for (JsonObject r : List.of(places, needs)) check(r.get("state").getAsString().equals("on") && r.get("errors").getAsInt() == 0, "on, no errors: " + r);
+                    for (JsonObject r : List.of(places, needs, self)) check(r.get("state").getAsString().equals("on") && r.get("errors").getAsInt() == 0, "on, no errors: " + r);
                     back[0] = player(h, "aw-rula", id);
                     fired[0] = needs.get("fired").getAsLong();
                 })
                 .thenWaitUntil(() -> check(rule(gm, "aw-needs").get("fired").getAsLong() > fired[0], "fires again"))
                 .thenExecute(() -> {
                     JsonObject needs = rule(gm, "aw-needs");
-                    for (String n : List.of("aw-places", "aw-needs")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+                    for (String n : List.of("aw-places", "aw-needs", "aw-self")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
                     leave(h, back[0]);
                     restore(h, gm, before);
                     check(needs.get("errors").getAsInt() == 0, "no errors: " + needs);

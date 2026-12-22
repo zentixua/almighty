@@ -151,7 +151,8 @@ public final class GmSummonGameTests {
                 long gone = all.values().stream().filter(Entity::isRemoved).count();
                 JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", change[0])).join().getAsJsonObject();
                 JsonObject en = r.getAsJsonObject("entities");
-                check(!en.has("kept") && en.get("removed").getAsInt() == all.size() - gone, "all that only lived are removed: " + r);
+                var left = all.entrySet().stream().filter(e -> !e.getValue().isRemoved()).map(e -> e.getKey() + " " + e.getValue()).toList();
+                check(!en.has("kept") && en.get("removed").getAsInt() == all.size() - gone, "all that only lived are removed: " + r + ", left " + left);
                 check(gone == 0, "none was lost before the undo: " + gone);
             } catch (ua.zentix.almighty.bridge.RpcException e) {
                 throw new GameTestAssertException("call failed: " + e.getMessage());

@@ -121,7 +121,8 @@ public final class NeoForgePlatform implements Platform {
 
     /** NeoForge's own handler answers every node with its default: only a real plugin has anything to say here. */
     private static boolean pluginActive() {
-        return !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(PermissionAPI.getActivePermissionHandler());
+        var active = PermissionAPI.getActivePermissionHandler(); // null before the server starts
+        return active != null && !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(active);
     }
 
     @Override

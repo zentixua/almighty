@@ -49,14 +49,14 @@ master run it by name, until the file changes. It runs as your code, with your r
 ### While the player is away
 
 Work a player asked for goes on after they leave the server: scripts, rules, builds and commands keep running with that
-player's own rights, read anew each time (their role, operator level, zones, limits and claims), and count as done from
-the place they left at. What needs the player there waits for them:
+player's own rights, read anew each time (their role, operator level, zones, limits and claims), and from the
+place they left at: `~`, `^` and distances count from there. What needs the player there waits for them:
 
-- a command that means them or the spot they stand on (`@s` or a target left out, `~`, `^`, `@p`, a distance), speaks in
-  their name, or does not show whom it acts for (a function, another mod's command) is refused with the reason, and
-  nothing of the call runs;
-- a rule skips a fire that would need them, which is not an error and does not switch it off, and acts again once they
-  are back;
+- `@s` or a target left out is nobody: such a command does nothing, and its result says that the player is offline;
+- a command that would now do something else is refused with the reason, and nothing of the call runs: `@p` (while the
+  player is here, that is themself), `execute unless entity @s` and other `unless` conditions about them, `anchored eyes`.
+  The lines inside a data pack function are not checked for this;
+- a rule skips such a fire, which is not an error and does not switch it off, and acts again once they are back;
 - a question only they can answer (`confirm_first`) is refused.
 
 With a permission plugin, what it says about the player is remembered as they leave. After a server restart, their

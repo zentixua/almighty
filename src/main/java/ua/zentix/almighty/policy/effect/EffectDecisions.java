@@ -60,14 +60,14 @@ public final class EffectDecisions {
     }
 
     /**
-     * Whom {@code commands} run as: the player who asked, or, while they are away, them without their entity where each
-     * of the commands can do without it (#693; else a 409 that says why); nobody ({@code id} null): the GM. The level is
+     * Whom {@code commands} run as: the player who asked, or, while they are away, them without their entity
+     * (#693, {@link ua.zentix.almighty.act.Absent#acting}); nobody ({@code id} null): the GM. The level is
      * decided later ({@link ua.zentix.almighty.act.CommandRunner.As#at}). Before anything is decided or run.
      */
     private ua.zentix.almighty.act.CommandRunner.As who(java.util.UUID id, String name, java.util.List<String> commands) throws RpcException {
         net.minecraft.server.level.ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
         return new ua.zentix.almighty.act.CommandRunner.As(0, p, id == null || p != null ? null
-                : gm.absent().acting(id, name, commands, gm.effects().table()));
+                : gm.absent().acting(id, name, commands));
     }
 
     /**

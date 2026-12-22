@@ -290,6 +290,10 @@ public final class CommandWalk {
             java.util.Collection<CommandSourceStack> next;
             try {
                 next = modifier.apply(ctx.copyFor(src));
+                // as|at @s without an entity (#693: its player is away) runs nothing: what follows is still read, as what
+                // it would do, so a check never takes it for nothing.
+                if (next.isEmpty() && src.getEntity() == null && c.getArguments().values().stream()
+                        .anyMatch(a -> a.getResult() instanceof net.minecraft.commands.arguments.selector.EntitySelector s && s.isSelfSelector())) next = List.of(src);
             } catch (CommandSyntaxException e) {
                 next = List.of(); // vanilla drops a source its subcommand fails for (no entity, an unloaded position)
             }

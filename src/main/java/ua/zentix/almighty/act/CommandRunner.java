@@ -341,6 +341,9 @@ public final class CommandRunner {
                     && globalCheck.changesGlobal(source, text)) {
                 guarded.unrecorded();
             }
+            if (who.away() != null && (!result.get("ok").getAsBoolean() || result.has("ran"))) {
+                result.addProperty("hint", who.away().name() + " is offline: @s and a target left out are nobody. Name the target, or wait until they are back.");
+            }
             if (!result.get("ok").getAsBoolean() && who.level() < 4) {
                 // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a
                 // permission level, not a typo, so the agent asks the right person instead of retrying the syntax.
@@ -422,7 +425,7 @@ public final class CommandRunner {
         }
         if (who.away() != null) {
             Absent.Player p = who.away();
-            return Mc.source(capture, p.pos(), Vec2.ZERO, p.level(), who.level(), p.name(), Component.literal(p.name()), server, null);
+            return Mc.source(capture, p.pos(), p.rotation(), p.level(), who.level(), p.name(), Component.literal(p.name()), server, null);
         }
         String name = GmConfig.name();
         return Mc.source(capture, pos, Vec2.ZERO, level, who.level(), name, Component.literal(name), server, null);

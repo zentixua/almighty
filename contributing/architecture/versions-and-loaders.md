@@ -22,6 +22,13 @@ Game-version differences live in `platform/Mc` (vanilla across versions: profile
 spawn, NBT, chunk positions, text events, interaction results, registries), in plain renames in `stonecutter.gradle`
 (`ResourceLocation`→`Identifier` …; only renames whose new name never appears in the 1.21.1 source, as a replacement
 also runs in reverse) and in a few local conditions (tickets in `world/Areas`, bot packets, `BuildJob` placement).
+Commands go through `platform/CommandTree`: registering ours, reading a parse, running one. From 26.4 vanilla turns the
+registered tree into two of its own that parse with permissions only, never with who typed the command, so a requirement
+of ours that asks who (`CommandTree.asks`: owner, console, first owner) is checked when the command runs, against its
+source, for every such node on the path, and never inside a function (`GmOwnerCommandGameTests`). A bare
+`requires(s -> …)` of ours stops the start there. `CommandTree.of` is the vanilla tree read back with a source, for the
+policy code that walks a parse. A few argument values changed class without a compile error (`Mc.dimensionId`,
+`Mc.mobEffects`, `Mc.inlineValue`): the policy code reads them only through these.
 Compat modules exist per node: `compat_<mod>` in the node's properties sets the constant (`//? if ia`) and Stonecutter
 leaves `compat/<mod>/` out where the mod has no build. GameTests: on 26.x the same test classes are registered by
 `gametest/v26/GmTestRegistry` (Stonecutter points the 1.21.1 annotation imports at look-alikes there; one

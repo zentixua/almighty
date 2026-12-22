@@ -600,6 +600,10 @@ public final class GmDecideGameTests {
                 var e = gm.effects().read(source, java.util.List.of(c), alex.getUUID()).get(0);
                 check(!e.spreads() && !e.unrestorable(), c + " stays ordinary building: spreads " + e.spreads() + ", owner decides " + e.unrestorable());
             }
+            // The dimension it names is the one read: the same place in the Nether is not loaded, so the lava here is not found in it.
+            var elsewhere = gm.effects().read(source, java.util.List.of("clone from minecraft:the_nether " + xyz(lava) + " " + xyz(lava)
+                    + " to minecraft:overworld " + xyz(to)), alex.getUUID()).get(0);
+            check(!elsewhere.spreads(), "clone from the Nether reads the Nether, not the lava here: " + elsewhere.plain());
             // The scan is bounded: a box past the per-call bound is not read and counts as spreading.
             check(ua.zentix.almighty.policy.ContentLimits.scanSource(h.getLevel(), stone, stone.offset(1000, 100, 1000), null, new boolean[2])
                     == ua.zentix.almighty.policy.ContentLimits.COPIES_SPREADING, "a box past the bound counts as spreading");

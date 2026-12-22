@@ -924,4 +924,48 @@ public final class Mc {
         return !level.dimensionType().respawnAnchorWorks();
         //?}
     }
+
+    /**
+     * The dimension id a parsed dimension argument holds: vanilla's parse gives an id until 26.4 and a
+     * {@code ResourceKey} from it on. Null when the value is no dimension.
+     */
+    public static net.minecraft.resources.ResourceLocation dimensionId(Object parsed) {
+        if (parsed instanceof net.minecraft.resources.ResourceLocation id) return id;
+        //? if >=26.4 {
+        /*if (parsed instanceof net.minecraft.resources.ResourceKey<?> key && key.isFor(net.minecraft.core.registries.Registries.DIMENSION)) {
+            return key.identifier();
+        }
+        *///?}
+        return null;
+    }
+
+    /**
+     * The mob effects a parsed argument names, empty when it names none: one {@code Holder} until 26.4; from it on a
+     * result that is one effect or every effect of a tag ({@code effect give Bob #ns:tag}).
+     */
+    @SuppressWarnings("unchecked")
+    public static java.util.List<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>> mobEffects(Object parsed) {
+        java.util.List<net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>> effects = new java.util.ArrayList<>();
+        java.util.function.Consumer<net.minecraft.core.Holder<?>> add = h -> {
+            if (h.value() instanceof net.minecraft.world.effect.MobEffect) effects.add((net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect>) h);
+        };
+        if (parsed instanceof net.minecraft.core.Holder<?> h) add.accept(h);
+        //? if >=26.4 {
+        /*if (parsed instanceof net.minecraft.commands.arguments.ResourceOrTagArgument.Result<?> r) {
+            r.unwrap().ifLeft(add::accept).ifRight(tag -> tag.forEach(add::accept));
+        }
+        *///?}
+        return effects;
+    }
+
+    /**
+     * Whether a parsed argument is a value written inline in the command (a loot table, predicate or item modifier as
+     * SNBT), not a registered one's id: a {@code Holder} that is no reference, which 26.4 hands out wrapped.
+     */
+    public static boolean inlineValue(Object parsed) {
+        //? if >=26.4 {
+        /*if (parsed instanceof net.minecraft.commands.arguments.ValidationWrapper<?> w) return w.getRegisteredNameIfPresent().isEmpty();
+        *///?}
+        return parsed instanceof net.minecraft.core.Holder<?> h && !(h instanceof net.minecraft.core.Holder.Reference<?>);
+    }
 }

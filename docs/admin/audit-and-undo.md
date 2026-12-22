@@ -54,6 +54,8 @@ See what the game master did and for whom, undo it, and stop it at once.
 - `/almighty undo since <time> [agent | all] [force]` undoes every change since a time (`30m`, `1h30m`, or a time of day
   such as `12.30`), newest first.
 - `/almighty cancel <job | all>` ends a job, or every job, now.
+- On Minecraft 26.4.1 the game offers `pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player. Only
+  operators of level 4, the console and verified owners can run them; for anyone else they are an unknown command.
 
 Every command: [Commands](../reference/commands.md#for-operators-of-level-4-and-the-console).
 

@@ -83,7 +83,7 @@ public final class GmOwnerCommandGameTests {
             CommandNode<CommandSourceStack> almighty = CommandTree.of(server).getRoot().getChild("almighty");
             Set<String> found = new TreeSet<>();
             for (var child : almighty.getChildren()) {
-                if (child.canUse(server.createCommandSourceStack()) && !child.canUse(op)) found.add(child.getName());
+                if (CommandTree.mayUse(child, server.createCommandSourceStack()) && !CommandTree.mayUse(child, op)) found.add(child.getName());
             }
             check(found.equals(new TreeSet<>(OWNER_ONLY)), "the owner-only subcommands: " + found);
         } finally {
@@ -154,6 +154,11 @@ public final class GmOwnerCommandGameTests {
                     ran(source, how + "function almighty_test:owner");
                     check(gm.policies().current() == owned, source.getTextName() + ": /" + how + "function made an owner");
                 }
+                // The stopping subcommands too (before 26.4 the server's function-permission-level decided at load).
+                //? if >=26.4 {
+                /*ran(source, "function almighty_test:pause");
+                check(!gm.pause().paused("gm"), source.getTextName() + ": a function paused the GM");
+                *///?}
                 ran(source, "function almighty_test:plain");
                 check(server.getScoreboard().getObjective("oc_ran") != null, source.getTextName() + ": an ordinary function runs");
                 server.getScoreboard().removeObjective(server.getScoreboard().getObjective("oc_ran"));
@@ -164,5 +169,69 @@ public final class GmOwnerCommandGameTests {
             server.getPlayerList().remove(mallory);
         }
         h.succeed();
+    }
+
+    /**
+     * What an agent's call is decided on is what runs: an owner subcommand after {@code execute …} refuses the whole
+     * line before any of it runs (from 26.4 the game itself would run the execute part first: summon, store, a
+     * condition's function), in {@code command} and {@code function} alike.
+     */
+    @GameTest(template = "floor", batch = "gm_owner_commands_agent")
+    public static void agentRunsNoPartOfAnOwnerLine(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "oc-owner4", owner);
+        ResourceLocation stored = ResourceLocation.fromNamespaceAndPath("almighty_test", "oc_stored");
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            String t = GmDecideGameTests.ticket(h, gm, artem, "do it");
+            java.util.List<String> ran = new java.util.ArrayList<>();
+            for (String line : List.of("execute summon minecraft:armor_stand run almighty grants",
+                    "execute store result storage almighty_test:oc_stored v int 1 run almighty grants",
+                    "execute store success storage almighty_test:oc_stored v int 1 run almighty pause",
+                    "execute if function almighty_test:plain run almighty grants")) {
+                for (String method : List.of("command", "function")) {
+                    var p = GmDecideGameTests.commands(t, line);
+                    if (method.equals("function")) p.add("lines", p.remove("commands"));
+                    try {
+                        GmDecideGameTests.run(gm, method, p);
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        // Refused: what this test wants, as long as nothing ran.
+                    }
+                    boolean stand = false;
+                    for (var e : h.getLevel().getAllEntities()) stand |= e instanceof net.minecraft.world.entity.decoration.ArmorStand && e.tickCount == 0;
+                    if (stand) ran.add(method + ": summon");
+                    if (!server.getCommandStorage().get(stored).isEmpty()) ran.add(method + ": store");
+                    if (server.getScoreboard().getObjective("oc_ran") != null) ran.add(method + ": the condition's function");
+                    clear(server, stored);
+                }
+            }
+            check(ran.isEmpty(), "part of a refused line ran: " + ran);
+            // Read as the player it would run as, not the console: the policy sees the owner subcommand the game parses.
+            //? if >=26.4 {
+            /*CommandSourceStack bot = Mc.withLevel(player(h, "oc-bot4", UUID.randomUUID()).createCommandSourceStack(), 4);
+            try {
+                String why = ua.zentix.almighty.policy.DenyList.botCommand(CommandTree.of(server), bot, "execute summon minecraft:armor_stand run almighty grants");
+                check(why != null, "a bot's line whose execute part would run is read whole and refused");
+            } finally {
+                server.getPlayerList().remove(server.getPlayerList().getPlayerByName("oc-bot4"));
+            }
+            *///?}
+        } finally {
+            clear(server, stored);
+            GmDecideGameTests.restore(h, gm, before);
+            server.getPlayerList().remove(artem);
+        }
+        h.succeed();
+    }
+
+    private static void clear(net.minecraft.server.MinecraftServer server, ResourceLocation stored) {
+        var console = server.createCommandSourceStack().withSuppressedOutput();
+        server.getCommands().performPrefixedCommand(console, "kill @e[type=minecraft:armor_stand]");
+        server.getCommandStorage().set(stored, new net.minecraft.nbt.CompoundTag());
+        var objective = server.getScoreboard().getObjective("oc_ran");
+        if (objective != null) server.getScoreboard().removeObjective(objective);
     }
 }

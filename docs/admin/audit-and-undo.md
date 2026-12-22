@@ -55,7 +55,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   such as `12.30`), newest first.
 - `/almighty cancel <job | all>` ends a job, or every job, now.
 - On Minecraft 26.4.1 the game offers `pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player. Only
-  operators of level 4, the console and verified owners can run them; for anyone else they are an unknown command.
+  operators of level 4, the console and verified owners can run them; for anyone else, and inside a datapack function, they
+  are an unknown command.
 
 Every command: [Commands](../reference/commands.md#for-operators-of-level-4-and-the-console).
 

@@ -27,8 +27,8 @@ import java.util.function.Predicate;
  * <ul>
  * <li>a requirement of ours that asks <b>who typed</b> the command ({@link #asks}) runs when the command does, for every
  * such node on its path; the parse checks only its permission level, which alone never lets the command through;</li>
- * <li>inside a function it also has to hold for a source nobody typed, because up to 26.3 a function with such a
- * command did not load (its lines are parsed for no one), and on 26.4 it does;</li>
+ * <li>such a command never runs inside a function: up to 26.3 a function with one does not load at the default
+ * function level (its lines are parsed for no one), and on 26.4 it does, so its line is refused;</li>
  * <li>what reads a parse ({@code policy/CommandWalk}, the effect tables, the deny list) needs one that carries its
  * source, so {@link #of} converts vanilla's parse tree back into a dispatcher of command sources.</li>
  * </ul>
@@ -119,6 +119,15 @@ public final class CommandTree {
         //?}
     }
 
+    /** Whether {@code source} may run this node of {@link #of}: its requirement and, from 26.4, who typed it. */
+    public static boolean mayUse(com.mojang.brigadier.tree.CommandNode<CommandSourceStack> node, CommandSourceStack source) {
+        //? if >=26.4 {
+        /*Predicate<CommandSourceStack> who = WHO.get(node.getRequirement());
+        if (who != null && !who.test(source)) return false;
+        *///?}
+        return node.canUse(source);
+    }
+
     /** An argument node's vanilla type ({@code DimensionArgument}, …), whatever Brigadier type carries it. */
     public static Object type(ArgumentCommandNode<CommandSourceStack, ?> node) {
         ArgumentType<?> type = node.getType();
@@ -156,8 +165,8 @@ public final class CommandTree {
                         net.minecraft.server.permissions.PermissionLevel.byId(level))));
     }
 
-    // One of our commands behind the questions of its path (who typed it): asked of the source it runs with, and in a
-    // function of a source nobody typed as well.
+    // One of our commands behind the questions of its path (who typed it): asked of the source it runs with. Never in a
+    // function: nobody typed its lines.
     private record Guarded(com.mojang.brigadier.Command<CommandSourceStack> command, List<Predicate<CommandSourceStack>> who)
             implements net.minecraft.commands.execution.CustomCommandExecutor.CommandAdapter<CommandSourceStack> {
         @Override
@@ -173,7 +182,7 @@ public final class CommandTree {
             CommandSourceStack from = !modifiers.isReturn() ? source : source.withCallback(
                     net.minecraft.commands.CommandResultCallback.chain(source.callback(), control.currentFrame().returnValueConsumer()));
             // Depth 0 is the command as it was typed; a function's lines are deeper, whoever called it.
-            if (control.currentFrame().depth() > 0 && !allowed(who, from.withSource(net.minecraft.commands.CommandSource.NULL))) {
+            if (control.currentFrame().depth() > 0) {
                 from.handleError(unknown(), modifiers.isForked(), control.tracer());
                 from.callback().onFailure();
                 return;
@@ -258,15 +267,15 @@ public final class CommandTree {
         }
     }
 
-    // Vanilla's parse tree back into one of command sources, with who-questions where our nodes ask them. Its commands
+    // Vanilla's parse tree back into one of command sources. Its commands
     // and redirects are the registered ones, which vanilla passed through an unchecked cast.
     private static final class Reader extends net.minecraft.commands.CommandBox.NodeConverter<net.minecraft.commands.ParseContext, CommandSourceStack> {
         @Override
         protected Predicate<CommandSourceStack> convert(Predicate<net.minecraft.commands.ParseContext> requirement) {
-            Predicate<CommandSourceStack> level = requirement instanceof net.minecraft.server.permissions.PermissionProviderCheck<?> check
+            // The level only, as vanilla parses: a line whose last command fails its who-question still runs its execute part
+            // there (summon, store), so the policy has to read it whole. The check object stays the same (mayUse).
+            return requirement instanceof net.minecraft.server.permissions.PermissionProviderCheck<?> check
                     ? check.cast() : s -> requirement.test(net.minecraft.commands.ParseContext.of(s));
-            Predicate<CommandSourceStack> who = WHO.get(requirement);
-            return who == null ? level : level.and(who);
         }
 
         @SuppressWarnings("unchecked")

@@ -23,6 +23,11 @@ pick-block key works as it does for you, and a bot in creative also takes items 
 item a creative bot picks or clones in a menu follows the rules for giving items: the same [never-given items and hourly
 quota](../admin/limits.md#quotas) apply.
 
+Sent to a place, a bot finds the way as you would: round walls, up hills and stairs, over water, down ladders, and
+through doors and gates that a hand opens. It breaks and places nothing on the way, keeps out of lava, fire and portals,
+and leaves the doors it opened open. When it cannot get there, the game master is told why: no way without digging, a
+door that a claim or a zone keeps closed, water with a roof over it. On horseback or in a boat it goes straight instead.
+
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
 vehicle, the open menu, and the chat, whispers and titles it received.
 
@@ -84,7 +89,10 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - `bot_minutes` in `[quotas]` of `policy.toml` (240): minutes per hour the bots an agent spawned below the owner may be
   online; then a running bot is removed and new ones are refused ([Quotas](../admin/limits.md#quotas)).
 - A bot's name is 3 to 16 Latin letters, digits or `_`, and cannot be the name of a player who is online.
-- A bot sent to a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
+- A bot on foot looks about 80 blocks ahead at a time, only over ground the server has loaded, and searches again as it
+  walks. It does not swim under water, dig or build to get through, and does not look for another way round a door it may
+  not open.
+- A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission

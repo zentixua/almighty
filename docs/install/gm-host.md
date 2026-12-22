@@ -3,132 +3,129 @@
 English · [Русский](../ru/install/gm-host.md)
 
 The GM host runs the game master's minds: one Claude Code session for each player who talks to it, and one for each
-game, so players are answered in parallel. This page installs it next to a server that already runs Almighty ([install
-the mod](server.md) first). What minds are and how lines reach them: [Game master mode](../features/game-master.md).
+game, so players are answered in parallel. This page starts it for a server that already runs Almighty ([install the
+mod](server.md) first). What minds are and how lines reach them: [Game master mode](../features/game-master.md).
 
-## Before you begin
+## Start it with one command
 
-- The server with Almighty (the bridge on, `config/almighty/token` written at first start).
-- A machine for the host: the server's own or another one that reaches the bridge ([Hosting](../admin/hosting.md)).
-  Linux; on Windows and macOS the host runs too, but minds have no [boxes](#boxes) there.
-  [Node.js](https://nodejs.org) <!-- generated:host-node -->22.12<!-- /generated --> or newer.
-- Claude credentials: API credits or a Claude subscription (below).
-- The same release of the host as of the mod: a host from another release can expect methods your mod does not have.
+1. On the server's machine, install [Node.js](https://nodejs.org) <!-- generated:host-node -->22.12<!-- /generated -->
+   or newer (Linux, Windows or macOS). The server must have run once with Almighty.
+2. In a terminal, in the server's folder, run the command below with your mod's version. `/almighty minds` in the server
+   console prints it ready to copy:
 
-## Get the host for your release
+   ```sh
+   npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
+   ```
 
-The host is an npm package, `almighty-gm-host-<version>.tgz`, attached to the release: built, with the plugin, the
-example settings and the systemd units. It is not on the npm registry. Install it into a folder of its own:
+   It downloads about 210 MB the first time. Where PowerShell refuses to run scripts, type `npx.cmd` instead of `npx`.
+3. Answer two questions: a Claude API key ([create one](https://platform.claude.com/settings/keys)) and the most
+   dollars the game master may spend in an hour (5 suggested). The host saves the answers for your user only, in
+   `.almighty-gm-host` in your home folder, and starts.
+4. When it says `connected to the server`, it works: write `/gm hello` in the game, and the game master answers in
+   chat. `/almighty minds` in the server console says `host connected`.
 
-```sh
-mkdir -p /srv/almighty-gm-host && cd /srv/almighty-gm-host
-curl -fLO https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
-npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
-```
+The game master answers while this window is open; Ctrl+C stops it. The same command starts it again without questions.
+To keep it running on Linux, [run it as a service](#run-it-as-a-service).
 
-npm downloads about 210 MB, mostly Claude Code itself. No package needs an install script, so none is run. On Windows,
-use any new folder and download the file with the browser or `curl.exe`; where PowerShell refuses to run scripts, type
-`npm.cmd` and `npx.cmd`.
-
-To try the host without installing it, one command downloads and runs it. Its `host.toml` needs only
-`url` and `token_file` ([example](https://github.com/zentixua/almighty/blob/main/mcp/gm/host/host.example.toml)):
-
-```sh
-npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz --config host.toml
-```
-
-npm 12 and later refuse a package given by its address unless you allow it, hence `--allow-remote=root`.
-
-To build it yourself, clone the release's tag, never `main` (it documents and serves the next release). The host is then
-in `/srv/almighty/mcp/gm/host`, and `node dist/src/main.js` there stands for `npx almighty-gm-host` below:
-
-```sh
-git clone --branch v<version> --depth 1 https://github.com/zentixua/almighty /srv/almighty
-cd /srv/almighty/mcp/gm/host && npm ci && npm run build
-```
+- **The server is on another machine.** Run the command in any folder: it also asks for the bridge's address and the
+  token (the server's `config/almighty/token`). Open a tunnel first ([Hosting](../admin/hosting.md#the-gm-host-on-another-machine)).
+- **A second server on the same machine.** The saved settings are for one server; in another's folder the command stops
+  and says so. Give the second a [`host.toml`](../reference/gm-host.md#hosttoml) of its own, with its own `state_dir`:
+  add `--config <file>`.
+- **To change an answer,** edit `host.toml` or `host.env` in `.almighty-gm-host`, or delete that folder to be asked
+  again.
 
 ## Boxes
 
 On Linux each mind runs in a box of its own: its Claude Code with every tool sees only its own workspace, and the
-bridge is its only way into the game ([your app's own tools](../admin/safety.md#your-apps-own-tools)). A box needs
-bubblewrap, socat and ripgrep, and unprivileged user namespaces:
+bridge is its only way into the game ([your app's own tools](../admin/safety.md#your-apps-own-tools)). Boxes need an
+ordinary user (not root), an API key or token ([Credentials](#credentials)) and three programs:
 
 ```sh
 sudo apt install bubblewrap socat ripgrep    # Debian and Ubuntu
 ```
 
-Without root: `apt-get download bubblewrap socat ripgrep`, then `dpkg -x <file>.deb ~/.local/pkg` for each and link
-`~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin` (bubblewrap must not be setuid; the host finds
-`~/.local/bin` itself). User namespaces are the machine admin's: on Ubuntu 23.10 and later
-`sysctl kernel.apparmor_restrict_unprivileged_userns=0`, and where the `bwrap-userns-restrict` AppArmor profile is
-loaded, unload it (`apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict`); elsewhere
-`kernel.unprivileged_userns_clone=1`. Where you cannot have them, run the host on another machine and point it at the
-bridge over TLS.
+Ubuntu 23.10 and later also has to allow bubblewrap to make user namespaces. This is the profile [Claude Code's docs
+give](https://code.claude.com/docs/en/sandbox-troubleshooting):
 
-On Windows and macOS boxes are not available: the host says so when it starts, and minds keep only the bridge: they see,
-build and run rules and bots in the game, without a shell, files or web pages of their own. (`isolation = "none"` in
-`host.toml` gives minds whose rights include `engine` the full toolset without a box, with this user's access to the
-machine.)
+```sh
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+EOF
+sudo systemctl reload apparmor
+```
+
+Where the `bwrap-userns-restrict` profile is loaded, unload it (`apparmor_parser -R
+/etc/apparmor.d/bwrap-userns-restrict`). On other systems that forbid user namespaces: `sysctl -w
+kernel.unprivileged_userns_clone=1`. Without root: `apt-get download bubblewrap socat ripgrep`, then `dpkg -x <file>.deb
+~/.local/pkg` for each and link `~/.local/pkg/usr/bin/{bwrap,socat,rg}` into `~/.local/bin`.
+
+Without boxes, as on Windows and macOS, the host says so when it starts and names the reason, and minds keep the bridge:
+they see, build and run rules and bots in the game, without a shell, files or web pages of their own. (`isolation =
+"none"` in `host.toml` gives minds whose rights include `engine` the full toolset without a box, with this user's access
+to the machine.)
 
 ## Credentials
+
+The first run asks for an API key. If you leave it empty, it names the sign-in Claude Code found on this machine and
+uses that, without boxes. A credential already in the environment is used and not asked for.
 
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as. In Claude
 Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway token (`ANTHROPIC_AUTH_TOKEN`), an API key
 (`ANTHROPIC_API_KEY`, Claude Console credits), a subscription token (`CLAUDE_CODE_OAUTH_TOKEN` from
 `claude setup-token`), then that user's `claude login`. Boxed minds need one the host can add for them:
-`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` in the host's environment (no box ever holds
-it). `--check` and the host's first log line say which one applies, never the secret. Which to choose: [Who
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (no box ever holds it). The host's first log
+line says which one applies, never the secret. Which to choose: [Who
 pays](../admin/costs.md#choose-how-to-pay-for-the-model).
-
-## Configure and check
-
-1. Copy the example settings: `cp node_modules/almighty-gm-host/host.example.toml host.toml`.
-2. Set `token_file` to the server's `config/almighty/token` (the `gm` agent's token, written at the server's first
-   start), and `budget_usd_per_hour` to what the minds may spend together in an hour. Every key:
-   [GM host settings](../reference/gm-host.md).
-3. Check everything without a model call:
-
-   ```sh
-   npx almighty-gm-host --config host.toml --check
-   ```
-
-   It checks the bridge, the host protocol, the base instruction, the plugin, a test box and, for boxes, the
-   credential, and names anything missing with its fix. Without boxes it only says which credential would be used.
-4. Start it: `npx almighty-gm-host --config host.toml`.
 
 ## Run it as a service
 
-`almighty-gm-host.service`, in `node_modules/almighty-gm-host/`, is an example systemd unit, hardened like the server's
-own: a user of its own, the system read-only, the server's files out of reach (the token comes in as a credential),
-memory and tasks bounded, first for the out-of-memory killer, cores apart from the server.
+On Linux with systemd the host starts with the machine, as a user of its own that cannot reach the server's files. As
+root:
 
-1. Copy it to `/etc/systemd/system/` and check its paths: `WorkingDirectory` and `ExecStart` (the folder you installed
-   into, `/srv/almighty-gm-host` above), `LoadCredential` (the server's `config/almighty/token`), `InaccessiblePaths`
-   (the server folder) and `CPUAffinity` (cores the server does not use).
-2. Put `host.toml` in `/etc/almighty/` and the credential in `/etc/almighty/host.env` (`ANTHROPIC_API_KEY=…` or
-   `CLAUDE_CODE_OAUTH_TOKEN=…`), mode 600. The unit has no `claude login` of its own.
-3. `systemctl daemon-reload && systemctl enable --now almighty-gm-host`; its log: `journalctl -u almighty-gm-host`.
+1. Install the package into a folder of its own:
+
+   ```sh
+   mkdir -p /srv/almighty-gm-host /etc/almighty && cd /srv/almighty-gm-host
+   curl -fLO https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
+   npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
+   cp node_modules/almighty-gm-host/host.example.toml /etc/almighty/host.toml
+   cp node_modules/almighty-gm-host/*.service node_modules/almighty-gm-host/*.timer /etc/systemd/system/
+   ```
+
+2. In `/etc/almighty/host.toml` set `budget_usd_per_hour` ([every key](../reference/gm-host.md)). Put the credential in
+   `/etc/almighty/host.env` (`ANTHROPIC_API_KEY=…` or `CLAUDE_CODE_OAUTH_TOKEN=…`), mode 600; the unit has no
+   `claude login` of its own.
+3. In `/etc/systemd/system/almighty-gm-host.service` check `LoadCredential` (the server's `config/almighty/token`),
+   `InaccessiblePaths` (the server's folder), `CPUAffinity` (cores the server does not use) and the memory limits.
+4. Stop a host you started by hand (one host per server), then run
+   `systemctl daemon-reload && systemctl enable --now almighty-gm-host`.
+
+`journalctl -u almighty-gm-host` says `each mind runs in a box of its own`, or `NO BOXES` with the reason.
+
+To build the host yourself, clone the release's tag, never `main` (it documents and serves the next release), into
+`/srv/almighty`; in `/srv/almighty/mcp/gm/host` run `npm ci && npm run build`, and use `node dist/src/main.js` there.
 
 ## Keep Claude Code current
 
-The minds run the Claude Code that comes inside the host's Agent SDK package, and the host accepts any `0.3` release of
-it. `almighty-gm-host-update.timer` updates it once a day and restarts the host only when something new was installed;
-every mind resumes where it was, and lines sent meanwhile are answered after the restart. An SDK `0.4` comes with an
-Almighty release.
+The minds run the Claude Code that comes inside the host's Agent SDK package. Under systemd
+`almighty-gm-host-update.timer`, which you copied with the unit, updates it once a day and restarts the host only when
+something new was installed; every mind resumes where it was. Turn it on with
+`systemctl enable --now almighty-gm-host-update.timer`; its last run: `journalctl -u almighty-gm-host-update`. The host
+accepts any `0.3` release of the SDK; `0.4` comes with an Almighty release.
 
-1. Copy `almighty-gm-host-update.service` and `almighty-gm-host-update.timer` from the same place to
-   `/etc/systemd/system/` and check the host folder in `WorkingDirectory` and `ReadWritePaths`. The update unit writes
-   the host folder; the host's own unit stays read-only.
-2. `systemctl daemon-reload && systemctl enable --now almighty-gm-host-update.timer`; its last run:
-   `journalctl -u almighty-gm-host-update`.
-
-Without systemd, run `npm update --omit=dev --ignore-scripts @anthropic-ai/claude-agent-sdk` in the host folder once a
-day (cron) and restart the host when it reports changed packages. The timer is for the installed package; in a git
-checkout, run `git checkout -- package-lock.json` before moving to the next tag, then `npm ci && npm run build`.
+Without systemd, a new Almighty release brings a newer Claude Code with it.
 
 ## Check that it works
 
 `/almighty minds` in the server console says `host connected`. A player's first `/gm` line opens their companion mind,
-which answers in chat. If the host says no box can be built, `/almighty minds` names the reason and the fix too.
+which answers in chat. If minds have no boxes, `/almighty minds` names the reason and the fix. To check everything
+without a model call, add `--check` to the command.
 
 Next: [size the machine](../admin/performance.md#host-size) and [set a budget](../admin/costs.md#set-a-budget).

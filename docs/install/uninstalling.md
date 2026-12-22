@@ -18,7 +18,7 @@ Undo needs the mod: once the jar is gone, nothing the game master built can be u
 ## Stop the agents
 
 1. `/almighty stop` ends everything the agents run: minds' work, rules, jobs, bots and areas.
-2. Stop the GM host. Under systemd:
+2. Stop the GM host: Ctrl+C in its window. Under systemd:
 
    ```sh
    systemctl disable --now almighty-gm-host
@@ -50,8 +50,9 @@ Almighty again. Every file: [Files](../reference/files.md).
 ## Revoke the keys
 
 - The model credential the GM host used: delete the key in the [Claude Console](https://platform.claude.com) or end the
-  subscription token, and remove `/etc/almighty/host.env`, `host.toml`, the host's folder (`/srv/almighty-gm-host`)
-  and its `state_dir` (`/var/lib/almighty-gm-host`).
+  subscription token. Then remove the host's settings and state: in the home folder of the user who ran the command,
+  `.almighty-gm-host` and `.local/state/almighty-gm-host`; of a service, `/etc/almighty`, `/srv/almighty-gm-host` and
+  `/var/lib/almighty-gm-host`.
 - The voice key: `/almighty voice key clear` in the server console before you remove the mod (or delete
   `config/almighty/voice.key`), then delete the key in your ElevenLabs account.
 

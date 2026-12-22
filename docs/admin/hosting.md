@@ -15,6 +15,20 @@ the bridge without opening the bridge to the internet:
 | Free hosting such as Aternos | Not supported: it offers only mods from its own library and no extra ports. |
 | Cloud agent apps (claude.ai, ChatGPT on the web, cloud agents) | A public HTTPS address in front of the bridge: see below and [cloud.md](../connect/cloud.md). |
 
+## The GM host on another machine
+
+The [GM host](../install/gm-host.md) can run on your own computer for a server elsewhere, for example where the hosting
+has no Node.js. With SSH, open a tunnel and leave it open:
+
+```sh
+ssh -N -L 25650:127.0.0.1:25650 you@server
+```
+
+Then start the host on your computer in any folder that is not a server's: press Enter for the address
+`http://127.0.0.1:25650` and paste the token from the server's `config/almighty/token`. It is saved for your user only.
+While your computer is off, the game master does not answer. Without SSH the bridge needs its own HTTPS (below); give the
+host that address.
+
 ## A public HTTPS address
 
 Cloud apps connect from their makers' servers, so they need a public HTTPS address. Keep the bridge on loopback and

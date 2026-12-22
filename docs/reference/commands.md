@@ -238,7 +238,8 @@ Reread `policy.toml` and the agent token files. A file with a mistake is refused
 
 **Who:** level-4 operators, the console.
 
-The game master's minds: whether the GM host is connected (and if it builds no boxes, why), and for each mind who opened
+The game master's minds: whether the GM host is connected (if not, the one command that starts it, with this mod's
+version; in game a click copies it), why it builds no boxes if it does not, and for each mind who opened
 it, its model, what waits in its inbox and what it spent.
 
 ### /almighty log

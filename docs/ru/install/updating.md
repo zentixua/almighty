@@ -22,6 +22,9 @@
 
 ## Обновите хост ведущего
 
+Если вы запускаете его одной командой: остановите его (Ctrl+C) и выполните команду с новой версией, её выводит
+`/almighty minds`. Ваши ответы и сессии разумов останутся. Если он работает службой:
+
 1. Остановите хост: `systemctl stop almighty-gm-host`.
 2. Поставьте новый пакет поверх старого в ту же папку; `host.toml` и `host.env` останутся:
 
@@ -48,8 +51,9 @@
 ## Перенесите хост ведущего с 1.0.0-alpha.4
 
 До 1.0.0-alpha.4 включительно хост был архивом, распакованным в `/srv/almighty`; теперь это пакет npm в своей папке.
-Меняются только эта папка и пути в юнитах: имена юнитов, `/etc/almighty` и состояние в `/var/lib/almighty-gm-host`
-остаются, поэтому каждый разум продолжит свою сессию. От root, когда сервер уже на новом моде:
+Кроме того, в его юните были три настройки, из-за которых разумы не получали [коробок](gm-host.md#коробки). Имена
+юнитов, `/etc/almighty` и состояние в `/var/lib/almighty-gm-host` остаются, поэтому каждый разум продолжит свою сессию.
+От root, когда сервер уже на новом моде:
 
 ```sh
 systemctl stop almighty-gm-host almighty-gm-host-update.timer
@@ -59,19 +63,23 @@ npm install --prefix . --ignore-scripts ./almighty-gm-host-<версия>.tgz
 cd /etc/systemd/system
 sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
   -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
+sed -i -E '/^Protect(KernelTunables|KernelLogs|Hostname)=/d' almighty-gm-host.service
 grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.toml
 ```
 
-Строка `sed` меняет только пути, поэтому ваши правки в юнитах сохранятся. Строка `grep` не должна ничего вывести: всё,
-что она выводит, ещё называет старую папку, поэтому сначала исправьте или удалите это (`plugin_dir` в `host.toml`
-удалите). Затем:
+Первая строка `sed` меняет только пути, вторая удаляет три настройки, поэтому ваши правки в юнитах сохранятся. Строка
+`grep` не должна ничего вывести: всё, что она выводит, ещё называет старую папку, поэтому сначала исправьте или удалите
+это (`plugin_dir` в `host.toml` удалите). Затем:
 
 ```sh
 systemctl daemon-reload
 systemctl start almighty-gm-host almighty-gm-host-update.timer
+sleep 10; journalctl -u almighty-gm-host -n 20 -o cat | grep -i box
 ```
 
-Если таймера обновления у вас нет, уберите из этих строк оба его юнита.
+Последняя строка должна вывести `each mind runs in a box of its own`. `NO BOXES` называет, чего ещё не хватает
+([Коробки](gm-host.md#коробки)); ведущий тем временем работает и без них. Если таймера обновления у вас нет, уберите из
+этих строк оба его юнита.
 
 Когда `/almighty minds` в консоли сервера пишет `host connected`, удалите старую папку: `rm -r /srv/almighty` (сначала
 посмотрите, нет ли там чего-то вашего). Хосту, который вы запускаете сами, нужны только новый пакет и его `host.toml`:

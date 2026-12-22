@@ -290,4 +290,70 @@ final class Gt {
         //?}
         return out;
     }
+
+    // Another mod at a player's login (GmBotLoginGameTests).
+
+    /** Work a mod attaches to the loader's pre-login step for the player {@code id}; {@code refuse} disconnects them. */
+    interface PreLogin {
+        java.util.concurrent.CompletableFuture<?> on(java.util.UUID id, java.util.function.Consumer<net.minecraft.network.chat.Component> refuse);
+    }
+
+    /** By player name: pre-login work, and a reason to disconnect them as they join. Names of one test only. */
+    static final java.util.Map<String, PreLogin> PRE_LOGIN = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.Map<String, String> JOIN_REFUSAL = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Pre-login work that is a question to the client: it ends with the answer (NeoForge tasks). */
+    static final PreLogin ASKS_CLIENT = (id, refuse) -> new java.util.concurrent.CompletableFuture<>();
+    private static boolean listening;
+
+    /** Register the listeners behind {@link #PRE_LOGIN} and {@link #JOIN_REFUSAL}, once (Fabric's stay for good). */
+    static void listenToLogins() {
+        if (listening) return;
+        listening = true;
+        //? if fabric {
+        /*net.fabricmc.fabric.api.networking.v1.ServerLoginConnectionEvents.QUERY_START.register((login, server, sender, sync) -> {
+            // The profile as a permission mod reads it: from the listener's own field (its name differs by version).
+            GameProfile profile = null;
+            for (java.lang.reflect.Field f : login.getClass().getDeclaredFields()) {
+                if (f.getType() != GameProfile.class) continue;
+                f.setAccessible(true);
+                try {
+                    profile = (GameProfile) f.get(login);
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            PreLogin work = PRE_LOGIN.get(profile.name());
+            if (work != null) sync.waitFor(work.on(profile.id(), login::disconnect));
+        });
+        net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register((game, sender, server) -> {
+            String reason = JOIN_REFUSAL.get(game.player.getScoreboardName());
+            if (reason != null) game.disconnect(net.minecraft.network.chat.Component.literal(reason));
+        });
+        *///?} else {
+        net.neoforged.fml.ModList.get().getModContainerById(ua.zentix.almighty.Almighty.ID).orElseThrow().getEventBus()
+                .addListener(net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent.class, e -> {
+            GameProfile profile = ((net.minecraft.server.network.ServerConfigurationPacketListenerImpl) e.getListener()).getOwner();
+            PreLogin work = PRE_LOGIN.get(ua.zentix.almighty.platform.Mc.name(profile));
+            if (work == null) return;
+            var type = new net.minecraft.server.network.ConfigurationTask.Type(net.minecraft.resources.ResourceLocation.parse("almighty_test:login"));
+            e.register(new net.minecraft.server.network.ConfigurationTask() {
+                @Override
+                public void start(java.util.function.Consumer<net.minecraft.network.protocol.Packet<?>> send) {
+                    if (work == ASKS_CLIENT) send.accept(new net.minecraft.network.protocol.common.ClientboundPingPacket(760));
+                    work.on(ua.zentix.almighty.platform.Mc.id(profile), e.getListener()::disconnect)
+                            .whenComplete((ok, x) -> e.getListener().finishCurrentTask(type));
+                }
+
+                @Override
+                public Type type() {
+                    return type;
+                }
+            });
+        });
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, e -> {
+            String reason = JOIN_REFUSAL.get(e.getEntity().getScoreboardName());
+            if (reason != null) ((ServerPlayer) e.getEntity()).connection.disconnect(net.minecraft.network.chat.Component.literal(reason));
+        });
+        //?}
+    }
 }

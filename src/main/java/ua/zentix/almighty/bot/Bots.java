@@ -137,14 +137,14 @@ public final class Bots {
                 .thenCompose(textures -> gm.onMain(() -> {
                     check(spec, caller);
                     if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
-                    return prepare(spec);
-                }).thenCompose(ready -> ready).thenCompose(lease -> gm.onMain(() -> {
-                    Bot bot;
+                    return login(spec, textures.orElse(null));
+                })).thenCompose(login -> login).thenCompose(bot -> gm.onMain(() -> prepare(spec))
+                .thenCompose(ready -> ready).thenCompose(lease -> gm.onMain(() -> {
                     try {
                         check(spec, caller);
                         // A stop of its scope while the bot was on its way: it never logs in.
                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
-                        bot = place(spec, textures.orElse(null));
+                        place(bot, spec);
                         bot.spawner = by;
                         bot.scope = scope;
                     } catch (RpcException | RuntimeException e) {
@@ -154,9 +154,61 @@ public final class Bots {
                     // The player's own ticket retains chunks afterward; it is queued, so keep the lease a little longer.
                     if (lease != null) held.add(new Held(bot, lease, tickNow() + HOLD_AFTER));
                     JsonObject out = bot.describe(0);
-                    if (spec.skinOf() != null && textures.isEmpty()) out.addProperty("skin", "skin \"" + spec.skinOf() + "\" not found: default skin");
+                    if (spec.skinOf() != null && Mc.properties(bot.profile).get("textures").isEmpty()) out.addProperty("skin", "skin \"" + spec.skinOf() + "\" not found: default skin");
                     return out;
-                })));
+                })).whenComplete((out, e) -> {
+                    // Passed the login but never joined: its connection closes, which tells mods holding its data.
+                    if (e != null) gm.onMain(() -> {
+                        bot.disconnect(Component.literal("failed to join"));
+                        return null;
+                    });
+                }));
+    }
+
+    /** How long mods may hold a bot's login, in seconds: as long as vanilla gives a player's (600 ticks). */
+    static final int LOGIN_WAIT = 30;
+
+    /**
+     * A new bot through the loader's pre-login step ({@code Platform.preLogin}), where mods load a player's data off the
+     * server thread before the player is in the world, or refuse them: the refusal fails the spawn with its reason.
+     * Server thread.
+     */
+    private CompletableFuture<Bot> login(Spec spec, Property textures) {
+        Bot bot = new Bot(this, Mc.profile(uuid(spec.name()), spec.name(), textures), spec.marker(), spec.autoRespawn());
+        CompletableFuture<Void> steps;
+        try {
+            steps = ua.zentix.almighty.platform.Platform.get().preLogin(gm.server(), bot.connection(), bot.profile, clientInformation());
+        } catch (RuntimeException e) {
+            steps = CompletableFuture.failedFuture(e);
+        }
+        return CompletableFuture.anyOf(steps, bot.connection().ended()).orTimeout(LOGIN_WAIT, TimeUnit.SECONDS)
+                .handle((ok, e) -> gm.onMain(() -> {
+                    refused(bot);
+                    if (e == null) return bot;
+                    Throwable why = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+                    bot.disconnect(Component.literal("failed to join"));
+                    if (why instanceof java.util.concurrent.TimeoutException) {
+                        throw RpcException.unavailable("Bot " + spec.name() + " did not join: a mod held its login for over " + LOGIN_WAIT + " s");
+                    }
+                    LOG.warn("GM: a mod failed in the login of bot {}", spec.name(), why);
+                    throw RpcException.unavailable("Bot " + spec.name() + " did not join: a mod failed in its login (" + why + ")");
+                })).thenCompose(joined -> joined);
+    }
+
+    /** Throws when the server or a mod closed the bot's connection during its login: the reason a player would read. */
+    private static void refused(Bot bot) throws RpcException {
+        Component reason = bot.connection().ended().getNow(null);
+        if (reason != null) throw RpcException.conflict("Bot " + bot.name + " was refused at login: " + reason.getString());
+    }
+
+    /** Like an ordinary client: all skin layers, right hand, listed among server players. */
+    private static ClientInformation clientInformation() {
+        //? if >=26.1 {
+        /*return new ClientInformation("en_us", 8, ChatVisiblity.FULL, true, 0x7F, HumanoidArm.RIGHT, false, true,
+                net.minecraft.server.level.ParticleStatus.ALL);
+        *///?} else {
+        return new ClientInformation("en_us", 8, ChatVisiblity.FULL, true, 0x7F, HumanoidArm.RIGHT, false, true);
+        //?}
     }
 
     /**
@@ -248,16 +300,12 @@ public final class Bots {
         }
     }
 
-    private Bot place(Spec spec, Property textures) throws RpcException {
+    private void place(Bot bot, Spec spec) throws RpcException {
+        // Closed since its pre-login step (a mod's late refusal).
+        refused(bot);
         MinecraftServer server = gm.server();
-        GameProfile profile = Mc.profile(uuid(spec.name()), spec.name(), textures);
-        // Like an ordinary client: all skin layers, right hand, listed among server players.
-        //? if >=26.1 {
-        /*ClientInformation info = new ClientInformation("en_us", 8, ChatVisiblity.FULL, true, 0x7F, HumanoidArm.RIGHT, false, true,
-                net.minecraft.server.level.ParticleStatus.ALL);
-        *///?} else {
-        ClientInformation info = new ClientInformation("en_us", 8, ChatVisiblity.FULL, true, 0x7F, HumanoidArm.RIGHT, false, true);
-        //?}
+        GameProfile profile = bot.profile;
+        ClientInformation info = clientInformation();
         CommonListenerCookie cookie = ua.zentix.almighty.platform.Platform.get().cookie(profile, info);
         ServerLevel level = spec.dimension() != null ? Dims.level(server, spec.dimension()) : server.overworld();
         //? if >=26.1 {
@@ -284,7 +332,6 @@ public final class Bots {
         // dimension with a sky it would search by loading chunks synchronously in the tick.
         ServerPlayer player = new BotPlayer(server, server.overworld(), profile, info);
         //?}
-        Bot bot = new Bot(this, profile, spec.marker(), spec.autoRespawn());
         bot.meter = spec.meter();
         // Before login: the tab name is computed during login, and the event must already know the bot.
         byName.put(key(spec.name()), bot);
@@ -315,6 +362,13 @@ public final class Bots {
             // Login wrote the bot to the profile cache: name to UUID; commands by name (/op, /whitelist) would find the bot.
             cache.restore();
         }
+        if (!bot.online()) {
+            // Refused by a join listener: the server took the player off its list, then login went on and put it back.
+            bot.closed();
+            if (server.getPlayerList().getPlayer(player.getUUID()) == player) server.getPlayerList().remove(player);
+            forget(bot);
+            refused(bot);
+        }
         ServerPlayer p = bot.player();
         if (spec.gamemode() != null) p.setGameMode(spec.gamemode());
         if (spec.pos() != null) {
@@ -328,7 +382,6 @@ public final class Bots {
         Mc.level(p).getChunkSource().move(p);
         bot.settle();
         LOG.info("GM: bot {} joined{}", spec.name(), spec.marker() ? "" : " without the marker");
-        return bot;
     }
 
     /**

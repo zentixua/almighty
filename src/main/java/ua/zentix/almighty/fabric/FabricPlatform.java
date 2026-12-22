@@ -144,6 +144,11 @@ final class FabricPlatform implements Platform {
         //?}
     }
 
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> preLogin(net.minecraft.server.MinecraftServer server, Connection connection, GameProfile profile, ClientInformation info) {
+        return BotLogin.run(server, connection, profile);
+    }
+
     /** Fabric has no "player data loaded" event: mods' player data (attachments) loads with the player's own data. */
     @Override
     public void playerLoaded(ServerPlayer player) {}

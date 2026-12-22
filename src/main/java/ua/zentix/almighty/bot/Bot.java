@@ -6,7 +6,6 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.Connection;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.BundlePacket;
@@ -72,11 +71,12 @@ public final class Bot {
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
+    final GameProfile profile;
     final String name;
     final UUID uuid;
     final boolean marked;
     private final Bots bots;
-    private final Connection connection;
+    private final BotConnection connection = new BotConnection();
     private final EmbeddedChannel channel;
     private final BotSink sink = new BotSink();
     final Controls controls = new Controls(this);
@@ -128,18 +128,18 @@ public final class Bot {
 
     Bot(Bots bots, GameProfile profile, boolean marked, boolean autoRespawn) {
         this.bots = bots;
+        this.profile = profile;
         this.name = Mc.name(profile);
         this.uuid = Mc.id(profile);
         this.marked = marked;
         this.autoRespawn = autoRespawn;
-        this.connection = new Connection(PacketFlow.SERVERBOUND);
         // Register the channel immediately: Connection receives channelActive with the "embedded" address.
         this.channel = new EmbeddedChannel(sink, connection);
         // Like the loader's GameTest: both ends speak the loader with all mod channels; otherwise the bot cannot receive mod packets.
         ua.zentix.almighty.platform.Platform.get().configureMockConnection(connection);
     }
 
-    Connection connection() {
+    BotConnection connection() {
         return connection;
     }
 

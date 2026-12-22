@@ -74,8 +74,8 @@ public final class OfflineAnswers {
                     try {
                         v = ask.get();
                         ok = true;
-                    } catch (RuntimeException ignored) {
-                        // No handler yet or nodes not gathered: keep what we had.
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // No handler yet, nodes not gathered, or a plugin built for another API: keep what we had.
                     }
                     synchronized (e) {
                         if (ok) e.last = v;

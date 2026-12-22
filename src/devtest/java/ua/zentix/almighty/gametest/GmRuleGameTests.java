@@ -191,9 +191,14 @@ public final class GmRuleGameTests {
             }
             BUILDING_DEDICATED.set(true);
             try {
-                var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, e.getBuildContext());
+                //? if >=26.4 {
+                /*var dedicated = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+                net.minecraft.commands.Commands.registerVanillaCommands(dedicated, net.minecraft.commands.Commands.CommandSelection.DEDICATED, e.getBuildContext());
+                *///?} else {
+                var dedicated = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.DEDICATED, e.getBuildContext()).getDispatcher();
+                //?}
                 var root = e.getDispatcher().getRoot();
-                for (var child : dedicated.getDispatcher().getRoot().getChildren()) {
+                for (var child : dedicated.getRoot().getChildren()) {
                     if (root.getChild(child.getName()) == null) root.addChild(child);
                 }
             } finally {

@@ -112,7 +112,7 @@ models all work. For a server on a VPS or a hosting panel, see
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ or Fabric Loader 0.20.1+ with Fabric API 0.167.0+ · Java 25**
 
-**Minecraft 26.4.1 · Fabric Loader 0.20.1+ with Fabric API 0.170.0+ · Java 25**
+**Minecraft 26.4.1 · NeoForge 26.4.1.5-beta+ or Fabric Loader 0.20.1+ with Fabric API 0.170.0+ · Java 25**
 <!-- /generated -->
 
 Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice to the game master. No other mods are required (on Fabric, only Fabric API). Immersive
@@ -122,7 +122,7 @@ installed.
 
 ## FAQ
 
-**NeoForge or Fabric?** Both on 26.1.2 and 26.3. Minecraft 1.21.1 is NeoForge only, 26.4.1 Fabric only.
+**NeoForge or Fabric?** Both, from 26.1.2. Minecraft 1.21.1 is NeoForge only. NeoForge for 26.4.1 is itself a beta, and LuckPerms does not work there yet.
 
 **Does it include an AI?** No. You bring the AI app, with its own subscription or a local model. The mod is the
 bridge between the app and your server.

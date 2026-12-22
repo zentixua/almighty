@@ -192,11 +192,21 @@ public final class GmOwnerCommandGameTests {
                     "execute store result storage almighty_test:oc_stored v int 1 run almighty grants",
                     "execute store success storage almighty_test:oc_stored v int 1 run almighty pause",
                     "execute if function almighty_test:plain run almighty grants")) {
-                for (String method : List.of("command", "function")) {
+                // "rule": where a rule's or a script's command ends up, past the call's own deny check.
+                for (String method : List.of("command", "function", "rule")) {
                     var p = GmDecideGameTests.commands(t, line);
                     if (method.equals("function")) p.add("lines", p.remove("commands"));
                     try {
-                        GmDecideGameTests.run(gm, method, p);
+                        if (method.equals("rule")) {
+                            try {
+                                ua.zentix.almighty.act.CommandRunner.runAs(server, h.getLevel(), h.absoluteVec(new net.minecraft.world.phys.Vec3(2, 2, 2)),
+                                        List.of(line), ua.zentix.almighty.act.CommandRunner.As.GM);
+                            } catch (IllegalArgumentException e) {
+                                // Refused by the deny list there.
+                            }
+                        } else {
+                            GmDecideGameTests.run(gm, method, p);
+                        }
                     } catch (ua.zentix.almighty.bridge.RpcException e) {
                         // Refused: what this test wants, as long as nothing ran.
                     }

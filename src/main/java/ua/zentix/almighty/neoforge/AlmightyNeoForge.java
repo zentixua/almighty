@@ -66,7 +66,11 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.LOWEST, (PlayerEvent.PlayerChangedDimensionEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) FeedListeners.onDimension(p, e.getFrom(), e.getTo());
         });
+        //? if >=26.4 {
+        /*bus.addListener(EventPriority.LOWEST, (CommandEvent e) -> FeedListeners.onCommand(e.getExecutionContext(), e.getParseResults().commandString()));
+        *///?} else {
         bus.addListener(EventPriority.LOWEST, (CommandEvent e) -> FeedListeners.onCommand(e.getParseResults().getContext().getSource(), e.getParseResults().getReader().getString()));
+        //?}
         bus.addListener((RegisterCommandsEvent e) -> {
             GmCommand.register(e.getDispatcher());
             SignInCommand.register(e.getDispatcher());

@@ -11,7 +11,7 @@ No. Almighty adds no blocks, items or entities, so vanilla clients join as usual
 
 ## Which Minecraft versions and loaders?
 
-1.21.1 on NeoForge; 26.1.2 and 26.3 on NeoForge and on Fabric; 26.4.1 on Fabric. See [Requirements](../install/README.md#requirements).
+1.21.1 on NeoForge; 26.1.2, 26.3 and 26.4.1 on NeoForge and on Fabric. NeoForge for 26.4.1 is itself a beta. See [Requirements](../install/README.md#requirements).
 Forge, Quilt, Paper and Spigot are not supported.
 
 ## Does it work in single-player or on LAN?

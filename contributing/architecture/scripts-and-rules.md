@@ -28,7 +28,8 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`, #745:
   without it an owner's script wrote files at the unasked floor; the person is on the calls' `Caller.asked`, not a ticket in their
   parameters: nothing to reuse, no second receipt; it lasts as long as the script, their role and the ceiling read at each
-  call, and a `for` in such a call is refused), and the method touches the world on the server thread through `GmServer.onMain`, whose
+  call, and a `for` in such a call is refused; whoever allowed
+  the script, the console too, lends it `gm.sync`, not their rights in its calls, and an owner's own `gm.sync` ends with their role), and the method touches the world on the server thread through `GmServer.onMain`, whose
   queue drains between ticks and at tick end within `work.ms_per_tick` (shared with jobs, at least one call per tick).
   `gm.command(...)` is `gm.call('command', [commands: ...])`; `gm.emit(data)`, `gm.sleep(ms)`. Values in and out are
   plain data. Variables: `gm`, `args`, `out` (`println`); an approved script also `requester`. No `server`, no

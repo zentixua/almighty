@@ -560,9 +560,14 @@ public final class Api {
         if (named) vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
         // An approved script's calls are the owner's (INTERNAL), a mind's its turn's people's; any other's are for whom
         // it was asked for, with the rights they hold at each call.
+        var again = named ? null : ua.zentix.almighty.policy.Confirmations.running();
+        // The console runs an allowed call in-process: its script is still the agent's that asked.
+        ua.zentix.almighty.bridge.Caller by = again == null ? a.caller() : again.caller.withRequester(a.caller().requester());
         ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL
-                : a.caller().withAsked(a.caller().mind() != null ? null : asked(gm, a));
-        boolean sync = named || ownerCall;
+                : by.withAsked(by.mind() != null ? null : asked(gm, a));
+        // gm.sync: the owner's code, approved by name or just now; else only while whoever it runs for is an owner.
+        java.util.function.BooleanSupplier sync = named || again != null || calls.agent() == null ? () -> named || ownerCall
+                : () -> ownerNow(gm, calls);
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
@@ -584,11 +589,21 @@ public final class Api {
         });
     }
 
+    private static boolean ownerNow(GmServer gm, ua.zentix.almighty.bridge.Caller caller) {
+        try {
+            var r = gm.gate().rights(caller, new JsonObject());
+            return r.owner() && !gm.effectDecisions().unaskedOwner(r);
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+
     /** Whom an agent's script is for: the person of its ticket, or of the request an approval runs again; null: unasked. */
     private static ua.zentix.almighty.bridge.Caller.Asked asked(GmServer gm, Args a) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
         if (again != null) {
-            // Its ticket may have ended while it waited; whoever approved it lent this call their rights, not its script.
+            // Its ticket may have ended while it waited; whoever approved it, the console too, lent this call their rights,
+            // not the calls its script makes.
             return again.requester == null ? null : new ua.zentix.almighty.bridge.Caller.Asked(again.requester, again.requesterName);
         }
         String line = a.string("for", null);

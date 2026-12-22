@@ -72,12 +72,12 @@ public final class ScriptCalls {
     private final GmServer gm;
     private final Caller caller;
     private final ScriptJob job;
-    /** Whether {@link #sync} is allowed: the owner's code (an owner's call, the console, an approved script). */
-    private final boolean owner;
+    /** Whether {@link #sync} is allowed now: the owner's code (an owner's call, the console, an approved script). */
+    private final java.util.function.BooleanSupplier owner;
     private final long syncMs;
     private final Consumer<JsonElement> emit;
 
-    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, boolean owner, long syncMs, Consumer<JsonElement> emit) {
+    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<JsonElement> emit) {
         this.gm = gm;
         this.caller = caller;
         this.job = job;
@@ -225,7 +225,7 @@ public final class ScriptCalls {
      */
     public Object sync(Closure<?> block) {
         offServerThread("gm.sync");
-        if (!owner) {
+        if (!owner.getAsBoolean()) {
             throw new CallError("gm.sync is the owner's: game objects are touched directly only by the owner's code; use gm.call('<tool>', [...])");
         }
         job.ready();

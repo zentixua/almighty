@@ -230,7 +230,8 @@ public final class GmPacksGameTests {
         String write = "gm.call('file', [action: 'write', path: 'packs/e66-script', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}'])";
         String line = ticket(h, gm, owner, "make me a pack");
         JsonObject p = new JsonObject();
-        p.addProperty("code", "def out = []; for (int i = 0; i < 600; i++) { try { out << " + write + ".name } catch (e) { out << e.message; break }; gm.sleep(50) }; out");
+        // gm.sync goes with the owner's role too.
+        p.addProperty("code", "gm.sync { 1 }; def out = []; for (int i = 0; i < 600; i++) { try { out << " + write + ".name } catch (e) { out << e.message; break }; gm.sleep(50) }; try { gm.sync { out << 'synced' } } catch (e) { out << e.message }; out");
         p.addProperty("for", line);
         p.addProperty("timeout_s", 60);
         var asked = gm.dispatch().invoke(GM, "script", p);
@@ -273,13 +274,59 @@ public final class GmPacksGameTests {
             JsonObject r = asked.join().getAsJsonObject();
             restore.run();
             com.google.gson.JsonArray out = r.getAsJsonArray("value");
-            String last = out.get(out.size() - 1).getAsString();
-            // Its calls carry no ticket: nothing in the audit to act as the person with, and one receipt, the script's own.
+            check(out.get(out.size() - 1).getAsString().contains("gm.sync is the owner's"), "gm.sync once they are no owner: " + r);
+            String last = out.get(out.size() - 2).getAsString();
+            // Its calls carry no ticket: nothing in the audit to act as the person with.
             var rows = gm.audit().recent(50, e -> e.get("method").getAsString().equals("pack") && e.has("requester")
                     && e.get("requester").getAsString().equals(ownerId.toString()));
             check(!rows.isEmpty(), "the script's calls are recorded as the asker's");
             for (JsonElement e : rows) check(!e.getAsJsonObject().has("ticket") && !e.toString().contains("\\\"for\\\""), "a ticket in the audit: " + e);
             check(out.size() > 2 && last.contains("403") && last.contains("almighty.packs"), "refused with their present rights: " + r);
+        });
+    }
+
+    /** A script the console allows ({@code ask_admin}) runs, and its calls hold what the member who asked may do, no more. */
+    @GameTest(template = "floor", batch = "gm_packs_console", timeoutTicks = 4000)
+    public static void aScriptTheConsoleAllowsIsStillTheAskers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer member = player(h, "pk-member2", UUID.randomUUID());
+        var packs = gm.packs();
+        packs.testBase("http://packs.test/");
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[safety]\nask_admin = [\"script\"]"));
+        JsonObject p = new JsonObject();
+        p.addProperty("code", "try { gm.call('file', [action: 'write', path: 'packs/e66-console', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}']).name } catch (e) { e.message }");
+        p.addProperty("for", ticket(h, gm, member, "run this"));
+        gm.decisions().confirmations().forgetHourForTests();
+        String id = null;
+        try {
+            gm.dispatch().invoke(GM, "script", p);
+        } catch (RpcException e) {
+            check(e.status() == 202, "a member's script waits for an admin: " + e.status() + " " + e.getMessage());
+            id = e.details().get("id").getAsString();
+        }
+        check(id != null, "a member's script ran unasked");
+        var waiting = gm.decisions().confirmations().get(id);
+        check(gm.decisions().decide(waiting.nonce(), null, true).decided(), "the console allows it");
+        Runnable restore = () -> {
+            try {
+                if (packs.active("e66-console") != null) packs.remove("e66-console");
+            } catch (RpcException e) {
+                throw new IllegalStateException(e);
+            }
+            packs.testBase(null);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(member);
+        };
+        h.onEachTick(() -> {
+            if (h.getTick() == 3990 && waiting.state() == ua.zentix.almighty.policy.Confirmations.State.ALLOWED) restore.run();
+        });
+        h.succeedWhen(() -> {
+            check(waiting.state() != ua.zentix.almighty.policy.Confirmations.State.ALLOWED, "the script runs");
+            String r = String.valueOf(waiting.describe());
+            boolean written = packs.active("e66-console") != null;
+            restore.run();
+            check(!written && r.contains("almighty.packs"), "the console's yes gave its calls more than the member has: " + r);
         });
     }
 

@@ -106,6 +106,8 @@ class GateTest {
         assertThrows(RpcException.class, () -> low.check(script, "pack", pack), "the agent's ceiling holds in a script");
         role.set(Role.MEMBER);
         assertEquals("policy", assertThrows(RpcException.class, () -> g.check(script, "pack", pack), "demoted while it runs").code());
+        // As a call that waited for a yes runs again (Confirmations.run).
+        assertThrows(RpcException.class, () -> g.check(script.withRequester(null), "pack", pack), "demoted while it waited");
         // Another person's live ticket, learned or remembered, is not the script's to use.
         String other = Tickets.newId();
         tickets.mint(other, admin, "Ada", "gm", 1, true);

@@ -44,7 +44,7 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
 denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
 `AskUserQuestion`; without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
-`unshare -Ur true`, bwrap, socat, rg, a canary box (no secret file readable, no other loopback port, the relay
+bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
 process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's `/dev/shm` over it, or

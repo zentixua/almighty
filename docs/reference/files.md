@@ -56,7 +56,8 @@ In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the syst
 | `host-state.json` | The last cursor, each mind's session id and live tasks, cost totals, the hour's spend | No | Optional |
 | `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
 | `minds/<name>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
-| `host.toml`, `/etc/almighty/host.env` | The host's settings and its model credential | `host.env`: yes | Yes |
+| `~/.almighty-gm-host/`: `host.toml`, `host.env`, `token` | What the first run saved, for this user only: the settings, the API key, a server token you typed in | `host.env`, `token`: yes | Yes |
+| `/etc/almighty/`: `host.toml`, `host.env` | The same for the systemd unit | `host.env`: yes | Yes |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server. The change journal is
 for undo, not a backup of the world.

@@ -58,7 +58,7 @@ builds every node. Release: bump `mod_version` (`gradle.properties`) and both `p
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
-workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run the toolkit job packs it and runs it installed, and the "GM host on Windows" job runs the same file), the gate file `loadtest.json` (the next release's baseline) and
+workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run the toolkit job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file), the gate file `loadtest.json` (the next release's baseline) and
 the notes followed by the gate's table; the release run builds those jars with `-Pdocs_ref=v<version>`, so their
 links into the docs (`Docs`) open the tag, while every other build links `main`. Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
 `1.0.0` (Release type). The live measurement with real models (`tools/live`: CRITERIA §2b

@@ -142,7 +142,9 @@ jobs:
       matrix:
         include:
           - { system: Windows, runner: windows-latest }
-          - { system: macOS, runner: macos-latest }
+          # Intel: GitHub's arm64 macOS runners were out of capacity (22.12.2026, two runs given up after 16 minutes in
+          # the queue), and the required check waits for this job. The host has no code that depends on the processor.
+          - { system: macOS, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     defaults:

@@ -88,7 +88,7 @@ final class Walk implements Steps.Step {
         PathingBehavior path = engine.getPathingBehavior();
         if (path.idle()) path.setGoal(goal(p));
         String why = path.tick();
-        if (why != null && why.isEmpty() && within < 1 && !p.isInWater()) {
+        if (why != null && why.isEmpty() && within < 1) {
             settling = 0;
             return settle(bot, p, out);
         }
@@ -105,13 +105,15 @@ final class Walk implements Steps.Step {
         return false;
     }
 
-    /** In the right block: straight on to the exact point, sneaking so as not to step off an edge. */
+    /** In the right block: straight on to the exact point, sneaking so as not to step off an edge, and down to the ground. */
     private boolean settle(Bot bot, ServerPlayer p, JsonObject out) {
         double dx = x - p.getX(), dz = z - p.getZ();
-        if (Math.sqrt(dx * dx + dz * dz) <= within) return end(bot, p, out, null);
+        boolean there = Math.sqrt(dx * dx + dz * dz) <= within, water = p.isInWater();
+        if (there && (p.onGround() || water || p.onClimbable())) return end(bot, p, out, null);
         if (++settling > SETTLE) return end(bot, p, out, "in the right block, but no nearer to the point: something is in the way");
         Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
-        keys(bot, p, Set.of(Input.MOVE_FORWARD, Input.SNEAK), false);
+        // In water sneaking would sink it: it floats on.
+        keys(bot, p, there ? Set.of(Input.SNEAK) : Set.of(Input.MOVE_FORWARD, water ? Input.JUMP : Input.SNEAK), false);
         return false;
     }
 

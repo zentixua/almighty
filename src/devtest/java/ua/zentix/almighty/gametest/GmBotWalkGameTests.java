@@ -513,6 +513,7 @@ public final class GmBotWalkGameTests {
             leave(h, "GmWalkCtl");
             check(ChunkLoads.inEngine() > 0, "the detector sees a load made on purpose");
         });
+        double start = h.absoluteVec(new Vec3(10.5, 2, 0)).x;
         for (int count : new int[] {1, 4, 8}) {
             List<CompletableFuture<JsonElement>> runs = new ArrayList<>();
             List<Bot> bots = new ArrayList<>();
@@ -525,19 +526,17 @@ public final class GmBotWalkGameTests {
                 ChunkLoads.reset();
                 for (int x = 0; x <= 2000; x += 16) if (level.getChunkSource().getChunkNow(o.getX() + x >> 4, o.getZ() >> 4) == null) missing[0]++;
                 for (int i = 0; i < count; i++) {
-                    runs.add(act(h, "GmWalkFar" + i, "{\"walk_to\":[" + (o.getX() + 2000) + "," + (o.getZ() + 4 + 6 * i) + "],\"sprint\":true,\"max_ticks\":400}"));
+                    runs.add(act(h, "GmWalkFar" + i, "{\"walk_to\":[" + (o.getX() + 2000) + "," + (o.getZ() + 4 + 6 * i) + "],\"sprint\":true,\"max_ticks\":12000}"));
                 }
             }).thenWaitUntil(() -> {
-                for (int i = 0; i < count; i++) results(runs.get(i), bots.get(i));
-            }).thenExecute(() -> {
-                LOG.info("Almighty #740 far: {} bot(s), {} chunks missing on the line to the goal; the first: {}", count, missing[0], results(runs.get(0), bots.get(0)));
-                double start = h.absoluteVec(new Vec3(10.5, 2, 0)).x;
-                for (Bot bot : bots) {
-                    double way = bot.player().getX() - start;
-                    leave(h, bot.name());
-                    check(way > 40, bot.name() + " walked towards the goal: " + way);
+                // By way, not by ticks: GameTest ticks run as fast as they can, the search takes real time.
+                for (int i = 0; i < count; i++) {
+                    check(!runs.get(i).isDone(), "it goes on: " + runs.get(i));
+                    if (bots.get(i).player().getX() < start + 100) throw new GameTestAssertException("on the way, at " + bots.get(i).player().position());
                 }
-                for (int i = 0; i < count; i++) ended(results(runs.get(i), bots.get(i)), "did not arrive within 400 ticks");
+            }).thenExecute(() -> {
+                LOG.info("Almighty #740 far: {} bot(s), {} chunks missing on the line to the goal, 100 blocks walked by each", count, missing[0]);
+                for (Bot bot : bots) leave(h, bot.name());
                 check(missing[0] >= 50, "the goal lies across chunks that are not there: " + missing[0]);
                 ChunkLoads.none();
             }).thenIdle(20);

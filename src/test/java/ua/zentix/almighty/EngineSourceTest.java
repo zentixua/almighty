@@ -32,16 +32,20 @@ class EngineSourceTest {
         throw new IllegalStateException("run from the project directory");
     }
 
-    /** A call that reads the world, on anything named as a level: {@code world}, {@code level()}, {@code ctx.world()}. */
+    /**
+     * A call that reads a chunk, on anything named as a level: {@code world}, {@code level()}, {@code ctx.world()}. Not
+     * entity queries, which read only loaded sections, nor {@code getHeight()}, the dimension's own.
+     */
     private static final Pattern WORLD_READ = Pattern.compile("\\b(?:world|level|serverLevel)(?:\\(\\))?\\s*\\.\\s*"
-            + "(?:getBlockState|getFluidState|getBlockEntity|getChunk|getChunkAt|getHeight|getHeightmapPos|hasChunk|hasChunkAt|isLoaded|isEmptyBlock|"
-            + "noCollision|getBlockCollisions|getCollisions|clip|getBiome|getMaxLocalRawBrightness|getBrightness|getEntities|getEntitiesOfClass)\\b");
+            + "(?:getBlockState|getFluidState|getBlockEntity|getChunk|getChunkAt|getHeight(?=\\(\\s*[^)\\s])|getHeightmapPos|hasChunk|hasChunkAt|isLoaded|isEmptyBlock|"
+            + "noCollision|getBlockCollisions|getCollisions|clip|getBiome|getMaxLocalRawBrightness|getBrightness)\\b");
     private static final Pattern CLIENT = Pattern.compile("net\\.minecraft\\.client|com\\.mojang\\.blaze3d|\\bLocalPlayer\\b|\\bClientLevel\\b|\\bMinecraft\\.getInstance");
 
     @Test
     void readsNoLevelDirectly() throws IOException {
         assertEquals(List.of(), found(WORLD_READ));
         assertTrue(WORLD_READ.matcher("ctx.world().getBlockState(pos)").find() && WORLD_READ.matcher("level.getChunk(1, 2)").find(), "the pattern sees such reads");
+        assertTrue(WORLD_READ.matcher("world.getHeight(type, x, z)").find() && !WORLD_READ.matcher("world.getHeight()").find(), "a column's height, not the dimension's");
     }
 
     @Test

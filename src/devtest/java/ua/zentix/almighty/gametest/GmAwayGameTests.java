@@ -17,11 +17,13 @@ import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.policy.Tickets;
 import ua.zentix.almighty.work.Job;
 
 import java.util.ArrayList;
@@ -96,11 +98,14 @@ public final class GmAwayGameTests {
             leave(h, ann);
             bob.getInventory().add(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.APPLE));
             var level = h.getLevel();
+            var console = level.getServer().createCommandSourceStack().withSuppressedOutput();
+            level.getServer().getCommands().performPrefixedCommand(console, "scoreboard objectives add away dummy");
             List<String> wrong = new ArrayList<>();
             for (String c : List.of("setblock ~ ~ ~ minecraft:gold_block", "setblock ^ ^ ^1 minecraft:gold_block", "summon minecraft:pig ~ ~1 ~ {NoAI:1b,Tags:[\"away_pig\"]}",
                     "tag @e[type=minecraft:pig,distance=..3,sort=nearest,limit=1] add away_near", "execute at aw-bob run setblock ~ ~2 ~ minecraft:gold_block",
                     "execute at aw-bob run give @p minecraft:stone", "give @p[x=" + far.getX() + ",y=" + far.getY() + ",z=" + far.getZ() + "] minecraft:stone",
-                    "execute as aw-bob run give @s minecraft:stone", "say done")) {
+                    "execute as aw-bob run give @s minecraft:stone", "execute positioned " + xyz(far) + " run give @p minecraft:stone",
+                    "execute store result score aw-bob away run time query daytime", "say done")) {
                 try {
                     JsonElement out = run(gm, commands(t, c));
                     if (!allOk(out)) wrong.add("runs while she is away: " + out);
@@ -128,6 +133,9 @@ public final class GmAwayGameTests {
             }
             // Something else would happen: each case Absent.elsewhere names, in every form of a selector.
             for (String c : List.of("clear @p", "effect give @e[sort=nearest,limit=1] minecraft:glowing 1", "execute as @p run clear", "execute as aw-bob run clear @p",
+                    "execute positioned ~ ~1 ~ run clear @p", "execute align xyz run clear @p", "execute at aw-bob run tag @a[sort=furthest,limit=1,distance=..100] add away_far",
+                    "execute store result score aw-bob away run clear @s minecraft:apple 0", "execute store success score aw-bob away if entity @s",
+                    "execute if predicate minecraft:none run clear aw-bob",
                     "scoreboard players reset @p", "whitelist add @p",
                     "execute unless entity @s[tag=done] run clear aw-bob", "execute unless predicate minecraft:none run clear aw-bob",
                     "execute anchored eyes run setblock ^ ^ ^3 minecraft:diamond_block")) {
@@ -143,6 +151,7 @@ public final class GmAwayGameTests {
                 level.setBlockAndUpdate(mark, Blocks.AIR.defaultBlockState());
             }
             if (!bob.getInventory().contains(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.APPLE))) wrong.add("the bystander's apple is gone");
+            level.getServer().getCommands().performPrefixedCommand(console, "scoreboard objectives remove away");
             check(wrong.isEmpty(), String.join("\n", wrong));
             // Back again, the same call runs as her.
             ann = player(h, "aw-ann", id);
@@ -157,9 +166,30 @@ public final class GmAwayGameTests {
         h.succeed();
     }
 
+    /** A command whose own requirement asks about the player (a permission plugin's, a mod's) stays denied once they left. */
+    @GameTest(template = "floor", batch = "gm_away_denied", timeoutTicks = 200)
+    public static void aDeniedCommandStaysDenied(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        Gt.command(h.getLevel().getServer(), net.minecraft.commands.Commands.literal("aw_denied").requires(CommandTree.asks(0, s -> !s.isPlayer())).executes(c -> 1));
+        ServerPlayer ann = player(h, "aw-denied", id);
+        try {
+            byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
+            String t = ticket(h, gm, ann, "work");
+            leave(h, ann);
+            RpcException e = refused(gm, "command", commands(t, "execute positioned ~ ~1 ~ run aw_denied"));
+            check(e.status() == 403 && e.getMessage().contains("/aw_denied"), "denied as here: " + e.status() + " " + e.getMessage());
+        } finally {
+            restore(h, gm, before);
+            leave(h, ann);
+        }
+        h.succeed();
+    }
+
     private static boolean parses(GameTestHelper h, String command) {
         var server = h.getLevel().getServer();
-        return ua.zentix.almighty.policy.CommandWalk.complete(ua.zentix.almighty.platform.CommandTree.of(server).parse(command, server.createCommandSourceStack()));
+        return ua.zentix.almighty.policy.CommandWalk.complete(CommandTree.of(server).parse(command, server.createCommandSourceStack()));
     }
 
     /**
@@ -179,13 +209,21 @@ public final class GmAwayGameTests {
             //?}
             List<String> all = List.of("attribute @s " + health + " base set 40", "attribute @s[tag=!x] " + health + " base set 40", "data merge entity @s {}",
                     "damage @s 1", "effect clear", "kill", "gamemode creative", "clear", "execute store result entity @s Air short 1 run time query daytime",
-                    "execute as @s run attribute aw-other " + health + " base set 40", "execute at @s run kill aw-other", "tp aw-other @s");
+                    "execute as @s run attribute aw-other " + health + " base set 40", "execute at @s run kill aw-other", "execute positioned as @s run kill aw-other",
+                    "execute rotated as @s run kill aw-other", "execute facing entity @s feet run kill aw-other", "tp aw-other @s", "ride aw-other mount @s");
+            // They stand below the world's floor, where taking someone to them is harm.
+            Mc.teleport(ann, h.getLevel(), ann.getX(), h.getLevel().dimensionType().minY() - 100, ann.getZ(), 0, 0);
             var here = kinds(gm, CommandRunner.sourceFor(server, h.getLevel(), ann.position(), new CommandRunner.As(4, ann)), ann.getUUID(), all);
             UUID id = ann.getUUID();
             leave(h, ann);
             var who = new CommandRunner.As(4, null, gm.absent().acting(id, "aw-judged", List.of()));
             var away = kinds(gm, CommandRunner.sourceFor(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, who), id, all);
             check(here.get(0).contains("self.creative") && here.get(9).contains("others.harm"), "the kinds tell self from others: " + here);
+            check(here.get(13).contains("others.harm"), "to someone below the world: " + here);
+            // Left in a chunk nobody has loaded: not known safe to take someone there.
+            var lost = new CommandRunner.As(4, null, new Absent.Player(id, "aw-judged", h.getLevel(), ann.position().add(200_000, 300, 0), net.minecraft.world.phys.Vec2.ZERO));
+            String far = kinds(gm, CommandRunner.sourceFor(server, h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, lost), id, List.of("tp aw-other ~ ~ ~")).get(0);
+            check(far.contains("others.harm"), "an unloaded place: " + far);
             for (int i = 0; i < all.size(); i++) check(here.get(i).equals(away.get(i)), all.get(i) + ": here " + here.get(i) + ", away " + away.get(i));
         } finally {
             leave(h, ann);
@@ -354,9 +392,9 @@ public final class GmAwayGameTests {
         Mc.teleport(ann, h.getLevel(), at.getX() + 1.5, at.getY(), at.getZ() + 0.5, 0, 0);
         GmGameTests.call(h, "role", params("{\"player\":\"aw-rula\",\"role\":\"builder\"}")).join();
         String t = ticket(h, gm, ann, "rules");
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
-        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));
         long[] fired = {0};
         ServerPlayer[] back = {null};
         h.startSequence()
@@ -437,12 +475,15 @@ public final class GmAwayGameTests {
             check(Nodes.known(op.getUUID()) && Nodes.role(op.getUUID()) == ua.zentix.almighty.policy.Role.MEMBER && !Nodes.holds(op.getUUID(), Node.RULES), "lowered away");
             String away = outcome(gm, t, c);
             check(away.equals(online), "the same outcome: " + online + ", " + away);
+            RpcException b = refused(gm, "build", params("{\"for\":\"%s\",\"palette\":{\"s\":\"minecraft:stone\"},\"blocks\":[]}", gm.tickets().mint(Tickets.newId(), stranger, "aw-stranger", "gm", 0, true).id()));
+            check(b.status() == 409 && b.details().has(Absent.AWAY), "any call of theirs is refused, not guessed: " + b.status() + " " + b.getMessage());
             check(!Nodes.known(stranger) && !Nodes.role(stranger).atLeast(ua.zentix.almighty.policy.Role.ADMIN), "an operator it never answered for does not count as one");
-            // A policy change: its yes is asked again, its no holds meanwhile, and the call waits instead of guessing.
+            // A policy change: its yes is asked again, its no holds meanwhile, and a running job goes on.
             gm.policies().set(gm.policies().current());
-            check(!Nodes.known(op.getUUID()) && !Nodes.holds(op.getUUID(), Node.RULES), "its no holds");
-            RpcException e = refused(gm, "command", commands(t, c));
-            check(e.status() == 409 && e.details().has(Absent.AWAY), "refused, not guessed: " + e.status() + " " + e.getMessage());
+            check(Nodes.known(op.getUUID()) && !Nodes.holds(op.getUUID(), Node.RULES), "its no holds");
+            h.setBlock(new BlockPos(2, 2, 2), Blocks.AIR);
+            away = outcome(gm, t, c);
+            check(away.equals(online), "over a policy change too: " + online + ", " + away);
         } finally {
             Platform.set(real);
             Gt.deop(server, op.getGameProfile());

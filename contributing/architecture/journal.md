@@ -123,7 +123,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   where they do it: `PlayerMixin` compares its saved data around each click on a tagged entity (`Fingerprints.touching`, vanilla and
   modded `interact` alike), and a difference puts the tag `almighty.touched` on it, saved with it. A hash of the whole
   saved data would change by living (age, health, position, brain), and which keys do is each mob's own affair. Not seen: a
-  trade, another player's command, a modded taming that ends ticks later without `OwnableEntity`. A bot's click counts as a
+  trade, another player's command, a modded taming that ends ticks later without `OwnableEntity`, and on 1.21.1 what a modded mob does in `interactAt` (a
+  packet of its own there) without its items changing. A bot's click counts as a
   player's. `GmSummonGameTests` holds both sides. Undo
   (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and

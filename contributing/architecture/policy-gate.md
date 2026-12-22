@@ -52,12 +52,13 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   entity, from the dimension and place vanilla saved as they left (zones and claims are asked about it), and their op level from
   the ops list. Vanilla answers the rest: `~`, `^` and distances count from where they left, `@s` and a target left out are nobody, and
   the result's `hint` says that they are offline. `EffectReader` judges both as theirs all the same (`attribute @s … base set` is
-  `self.creative`, of nobody a `read`), and `CommandWalk` reads on past `as|at @s`. Only what would do something else than while
-  they are here is a 409 with the detail `away` before anything runs (`Absent.elsewhere`): a nearest player or entity
-  counted from their place (`clear @p` would clear a bystander), `execute unless` about them (true of nobody), `anchored
-  eyes`. A function's own lines and a mod's own selectors are not read. The same 409 answers a call
-  while a permission plugin has not answered for them; its denials of command nodes are kept as they leave (`Absent.left`), since it
-  is asked nothing for a source without a player. No bounded wait for their return: two absent players would hold both script
+  `self.creative`, of nobody a `read`), counts a place in an unloaded chunk as deadly to take someone to, and `CommandWalk` reads on past `as|at @s`. Only what would do something else than while
+  they are here is a 409 with the detail `away` before anything runs (`Absent.elsewhere`): a nearest or furthest
+  selector that finds someone in their stead (`clear @p` would clear a bystander), `execute unless entity @s` (true of nobody), a predicate or
+  function condition, `execute store` of a command about `@s` (vanilla stores 0), `anchored eyes`. A function's own lines, a mod's own
+  selectors and a stored command with its target left out are not read. The same 409 answers any call
+  while a permission plugin has not answered for them (`Gate.rights`; `Nodes` holds nothing for them until then, a rule skips its fires); the command nodes
+  it or a mod denies them are kept by path as they leave (`Absent.left`), since both are asked nothing for a source without a player. No bounded wait for their return: two absent players would hold both script
   threads. `confirm_first` for an absent requester is the same 409. GameTest `GmAwayGameTests`. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
   `needs_level` and a `hint` in its result (`CommandRunner.levelNeeded`: the lowest level at which it parses).
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a

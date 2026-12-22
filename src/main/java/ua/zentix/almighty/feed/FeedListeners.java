@@ -81,7 +81,7 @@ public final class FeedListeners {
 
     /**
      * A player is leaving and nothing of theirs is gone yet: what a permission plugin says of them is kept for the work
-     * they leave behind (#693). Before {@link #onLogout} and every other mod's, a permission plugin's own included.
+     * they leave behind (#693). Before {@link #onLogout}, and before a permission plugin lets go of them.
      */
     public static void onLeaving(ServerPlayer p) {
         ua.zentix.almighty.policy.Nodes.left(p);

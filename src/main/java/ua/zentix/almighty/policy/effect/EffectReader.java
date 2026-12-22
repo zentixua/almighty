@@ -308,7 +308,12 @@ public final class EffectReader {
                         Whom words = new Whom(!s.usesSelector());
                         for (CommandSourceStack src : at.sources()) {
                             try {
-                                if (away && self(s, src)) seen[EffectTable.Target.SELF.ordinal()] = true;
+                                if (away && self(s, src)) {
+                                    seen[EffectTable.Target.SELF.ordinal()] = true;
+                                    // As a destination (tp Bob @s) they are where they left (G105 below).
+                                    if ((name.equals("destination") || name.equals("vehicle"))
+                                            && deadly(src.getLevel(), BlockPos.containing(src.getPosition()), true)) belowWorld[0] = true;
+                                }
                                 for (Entity e : s.findEntities(src)) {
                                     words.add(e, requester, isBot);
                                     // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>)
@@ -357,10 +362,10 @@ public final class EffectReader {
                             List<CommandSourceStack> forks = at.sources();
                             int n = forks.size();
                             for (int i = Math.max(0, n - MAX_TARGET_PLACES); i < n && !belowWorld[0]; i++) {
-                                // G116: only an absolute place may be unknown; a relative one (~, ^) starts where an
-                                // online entity stands, whose chunk is loaded.
-                                boolean absolute = !c.isXRelative() && !c.isYRelative() && !c.isZRelative();
-                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)), absolute)) belowWorld[0] = true;
+                                // G116: an absolute place may be unknown; a relative one (~, ^) starts where an online
+                                // entity stands, whose chunk is loaded, or where its player left (#693): unknown too.
+                                boolean unknownIsDeadly = !c.isXRelative() && !c.isYRelative() && !c.isZRelative() || away && forks.get(i).getEntity() == null;
+                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)), unknownIsDeadly)) belowWorld[0] = true;
                             }
                         }
                     } else if (v instanceof String) {

@@ -18,6 +18,7 @@ import net.minecraft.nbt.NbtOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.LevelResource;
 import net.minecraft.world.phys.Vec2;
@@ -33,7 +34,7 @@ import ua.zentix.almighty.policy.effect.EffectReader;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -58,12 +59,10 @@ public final class Absent {
     /** A player who is away: who they are, where they left and which way they looked. */
     public record Player(UUID id, String name, ServerLevel level, Vec3 pos, Vec2 rotation) {}
 
-    /** What a permission plugin denied a player of the command tree when they left. */
-    private record Denied(Object commands, Set<CommandNode<CommandSourceStack>> nodes) {}
-
     private final MinecraftServer server;
     private final Map<UUID, Player> places = kept();
-    private final Map<UUID, Denied> denied = kept();
+    /** The command nodes a permission plugin or a mod denied each player as they left, by path: a reload builds a new tree. */
+    private final Map<UUID, List<List<String>>> denied = kept();
 
     public Absent(MinecraftServer server) {
         this.server = server;
@@ -81,24 +80,28 @@ public final class Absent {
     }
 
     /**
-     * A player leaves. A permission plugin may answer a command's own requirement for a player (LuckPerms' {@code
-     * command.give}), and asks nobody for a source without one: what it denies them at vanilla's highest level is kept, so
-     * leaving gives nobody a command the plugin took. One walk of the tree, as vanilla does for each player who joins.
+     * A player leaves. A permission plugin, or a mod, may answer a command's own requirement for a player (LuckPerms' {@code
+     * command.give}), and asks nobody for a source without one: what they are denied at vanilla's highest level is kept, so
+     * leaving gives nobody a command. One walk of the tree, as vanilla does for each player who joins.
      */
     public void left(ServerPlayer player) {
         places.remove(player.getUUID());
-        denied.remove(player.getUUID());
-        if (!Platform.get().permissionPlugin()) return;
         CommandSourceStack source = Mc.withLevel(player.createCommandSourceStack(), 4);
-        Set<CommandNode<CommandSourceStack>> nodes = Collections.newSetFromMap(new IdentityHashMap<>()), seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        ArrayDeque<CommandNode<CommandSourceStack>> next = new ArrayDeque<>(CommandTree.of(server).getRoot().getChildren());
-        while (!next.isEmpty()) {
-            CommandNode<CommandSourceStack> n = next.poll();
+        Set<CommandNode<CommandSourceStack>> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        List<List<String>> out = new ArrayList<>();
+        denied(CommandTree.of(server).getRoot(), source, List.of(), seen, out);
+        denied.put(player.getUUID(), out);
+    }
+
+    private static void denied(CommandNode<CommandSourceStack> node, CommandSourceStack source, List<String> path,
+            Set<CommandNode<CommandSourceStack>> seen, List<List<String>> out) {
+        for (var n : node.getChildren()) {
             if (!seen.add(n)) continue;
-            if (n.canUse(source)) next.addAll(n.getChildren());
-            else nodes.add(n);
+            List<String> at = new ArrayList<>(path);
+            at.add(n.getName());
+            if (CommandTree.mayUse(n, source)) denied(n, source, at, seen, out);
+            else out.add(at);
         }
-        denied.put(player.getUUID(), new Denied(server.getCommands(), nodes));
     }
 
     /** The absent player {@code commands} run as; a 409 where one of them would not do what it does while they are here. */
@@ -117,7 +120,7 @@ public final class Absent {
             // Not a whole command: refused where every command is, as for a player who is here.
             if (walked == null) continue;
             if (wrong[0] != null) throw away(name, "/" + CommandWalk.unslash(c) + ": " + wrong[0]);
-            if (Platform.get().permissionPlugin()) allowed(id, name, walked.parsed().getContext());
+            allowed(id, name, walked.parsed().getContext());
         }
         return who;
     }
@@ -126,21 +129,23 @@ public final class Absent {
      * What an argument would do to someone or somewhere else because its player is away, or null:
      * <ul>
      * <li>{@code clear @p}: the nearest player is themself while they are here, and a bystander once they left;</li>
-     * <li>{@code execute unless entity @s[tag=done] run …}: true of nobody, whatever is true of them; {@code unless
-     * predicate|function} asks about them out of sight;</li>
+     * <li>{@code execute unless entity @s[tag=done] run …}: true of nobody, whatever is true of them; a predicate or
+     * function asks about them out of sight, and may turn the answer round;</li>
+     * <li>{@code execute store result score Bank money run clear @s diamond 0}: of nobody, vanilla stores 0;</li>
      * <li>{@code execute anchored eyes run setblock ^ ^ ^3 …}: without an entity vanilla counts from the feet.</li>
      * </ul>
      */
     private static String elsewhere(Player who, Object value, String text, CommandWalk.Step at) {
-        boolean unless = at.inExecute() && "unless".equals(at.beforeLast());
-        if (at.sources().stream().anyMatch(s -> s.getEntity() == null)) {
-            if (unless && ("predicate".equals(at.last()) || "function".equals(at.last()))
-                    || unless && "entity".equals(at.last()) && value instanceof EntitySelector s && s.isSelfSelector()) {
-                return "whether unless holds for them is known only while they are here";
+        EntitySelector s = value instanceof EntitySelector e ? e : null;
+        if (at.sources().stream().anyMatch(x -> x.getEntity() == null)) {
+            boolean unless = "unless".equals(at.beforeLast()), condition = at.inExecute() && (unless || "if".equals(at.beforeLast()));
+            boolean self = s != null && s.isSelfSelector();
+            if (condition && ("predicate".equals(at.last()) || "function".equals(at.last())) || condition && unless && self && "entity".equals(at.last())) {
+                return "whether the condition holds for them is known only while they are here";
             }
+            if (self && at.literals().contains("store") && (condition || !at.inExecute())) return "@s is nobody now, and 0 would be stored";
             if (value == EntityAnchorArgument.Anchor.EYES && "anchored".equals(at.last())) return "their eyes are where they are: use the feet";
         }
-        EntitySelector s = value instanceof EntitySelector e ? e : null;
         if (text.startsWith("@") && (value instanceof GameProfileArgument.Result || value instanceof ScoreHolderArgument.Result)) {
             // These keep their selector to themselves: vanilla's parser reads it again.
             try {
@@ -149,24 +154,45 @@ public final class Absent {
                 return null;
             }
         }
-        if (s == null || s.getMaxResults() == Integer.MAX_VALUE || !EffectReader.mayHitPlayers(s)
-                || ((EntitySelectorAccess) s).almighty$order() != EntitySelectorParser.ORDER_NEAREST) return null;
-        var from = ((EntitySelectorAccess) s).almighty$position();
-        return at.sources().stream().noneMatch(x -> x.getLevel() == who.level() && from.apply(x.getPosition()).equals(who.pos())) ? null
-                : text + " is themself while they are here, and would be someone else now: name the target";
+        if (s == null || !EffectReader.mayHitPlayers(s)) return null;
+        for (CommandSourceStack src : at.sources()) {
+            if (instead(who, s, src)) return text + " could be themself while they are here, and is someone else now: name the target";
+        }
+        return null;
     }
 
-    /** Refuse a command the permission plugin denies the player, by what it denied when they left. */
+    /** Whether a limited {@code @p} or {@code @e[sort=nearest|furthest]} finds someone it would not if its player stood where they left. */
+    private static boolean instead(Player who, EntitySelector s, CommandSourceStack src) {
+        var order = ((EntitySelectorAccess) s).almighty$order();
+        boolean nearest = order == EntitySelectorParser.ORDER_NEAREST;
+        if (!nearest && order != EntitySelectorParser.ORDER_FURTHEST || s.isWorldLimited() && src.getLevel() != who.level()) return false;
+        List<? extends Entity> found;
+        try {
+            found = s.findEntities(src);
+        } catch (CommandSyntaxException e) {
+            return false;
+        }
+        // Fewer than it may pick: they would only have been one more.
+        if (found.size() < s.getMaxResults()) return false;
+        Vec3 from = ((EntitySelectorAccess) s).almighty$position().apply(src.getPosition());
+        double theirs = who.pos().distanceToSqr(from);
+        return found.stream().anyMatch(e -> nearest ? theirs <= e.distanceToSqr(from) : theirs >= e.distanceToSqr(from));
+    }
+
+    /** Refuse a command the player was denied as they left; with a permission plugin, one known only while they are online. */
     private void allowed(UUID id, String name, CommandContextBuilder<CommandSourceStack> context) throws RpcException {
-        Denied d = denied.get(id);
-        if (d == null || d.commands() != server.getCommands()) {
+        List<List<String>> paths = denied.get(id);
+        if (paths == null) {
+            if (!Platform.get().permissionPlugin()) return;
             throw away(name, "which commands the permission plugin denies them is read only while they are online");
         }
+        Set<CommandNode<CommandSourceStack>> nodes = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (List<String> path : paths) nodes.add(CommandTree.of(server).findNode(path));
         for (var c = context; c != null; c = c.getChild()) {
             for (var n : c.getNodes()) {
-                if (d.nodes().contains(n.getNode())) {
-                    throw new RpcException(403, "policy", "Not allowed: the server's permission plugin denies " + name + " /"
-                            + n.getNode().getName() + "; whoever runs that plugin can allow it");
+                if (nodes.contains(n.getNode())) {
+                    throw new RpcException(403, "policy", "Not allowed: the server denied " + name + " /" + n.getNode().getName()
+                            + " when they left (its permission plugin, or the command's own mod); whoever runs the server can allow it");
                 }
             }
         }

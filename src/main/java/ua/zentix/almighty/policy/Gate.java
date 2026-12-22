@@ -514,6 +514,19 @@ public final class Gate implements Dispatch.Check {
     }
 
     public Rights rights(Caller caller, JsonObject params) throws RpcException {
+        Rights r = read(caller, params);
+        answered(r);
+        for (Rights w : r.with()) answered(w);
+        return r;
+    }
+
+    /** #693: a person who is away and whom the permission plugin has not answered for yet is refused, not guessed. */
+    private static void answered(Rights r) throws RpcException {
+        if (r.ticket() == null || Nodes.known(r.ticket().player())) return;
+        throw ua.zentix.almighty.act.Absent.away(r.ticket().name(), "the permission plugin has not answered for them yet: try again in a moment");
+    }
+
+    private Rights read(Caller caller, JsonObject params) throws RpcException {
         String agent = caller.name();
         Confirmations.Pending running = Confirmations.running();
         if (running != null && running.kind == Confirmations.Kind.ADMIN && running.decider != null) {

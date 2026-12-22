@@ -342,7 +342,7 @@ public final class CommandRunner {
                 guarded.unrecorded();
             }
             if (who.away() != null && (!result.get("ok").getAsBoolean() || result.has("ran"))) {
-                result.addProperty("hint", who.away().name() + " is offline: @s and a target left out are nobody. Name the target, or wait until they are back.");
+                result.addProperty("hint", who.away().name() + " is offline: @s and a target left out are nobody. If this meant them, name the target or wait until they are back.");
             }
             if (!result.get("ok").getAsBoolean() && who.level() < 4) {
                 // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a

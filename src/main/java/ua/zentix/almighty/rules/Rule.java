@@ -124,6 +124,11 @@ final class Rule {
             // adopts it; a refusal of what it ran (sticky) waits for a change of the policy or roles first.
             String lost = creatorLacks(tick);
             if (lost != null) {
+                if (creator.player() != null && !ua.zentix.almighty.policy.Nodes.known(creator.player())) {
+                    // Away, and the permission plugin has not answered for them yet (#693): nothing is lost, ask again.
+                    ownerChecked = false;
+                    return Fired.SKIPPED;
+                }
                 hold(creator.describe() + " may no longer have this rule: " + lost, false);
                 return Fired.SKIPPED;
             }

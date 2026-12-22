@@ -89,7 +89,7 @@ may act for.
 **Meaning:** the call cannot run in the state things are in: the player it acts for is offline and it needs them,
 or its idempotency `key` was already used for a different call.
 
-**What to do:** the message says what needs the player (`@p`, an `unless` condition about them, their yes to a question).
+**What to do:** the message says what needs the player (`@p`, a condition about them, their yes to a question).
 Name the target, and the command runs while they are away; or wait for them to come back. For a used
 `key`, use a new one for a new call.
 

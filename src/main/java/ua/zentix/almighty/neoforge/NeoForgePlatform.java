@@ -115,8 +115,14 @@ public final class NeoForgePlatform implements Platform {
         try {
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         }
+    }
+
+    /** No answer is "nothing set" for a player who is here; for one who is away it is thrown, never taken for one. */
+    private static <T> T unanswered(ServerPlayer online, RuntimeException e) {
+        if (online == null) throw e;
+        return null;
     }
 
     /** NeoForge's own handler answers every node with its default: only a real plugin has anything to say here. */
@@ -141,7 +147,7 @@ public final class NeoForgePlatform implements Platform {
             }
             return null;
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         }
     }
 
@@ -153,7 +159,7 @@ public final class NeoForgePlatform implements Platform {
             // Unset in the plugin, the node's default resolver answers: the profile's default, the same as no answer.
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
-            return null;
+            return unanswered(online, e);
         }
     }
 
@@ -223,7 +229,7 @@ public final class NeoForgePlatform implements Platform {
             return Boolean.TRUE.equals(ask(player, online, pn));
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             // No handler yet or nodes not gathered: the ladder answers.
-            return null;
+            return unanswered(online, e);
         }
     }
 

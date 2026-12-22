@@ -71,20 +71,24 @@ public final class Nodes {
     }
 
     /**
-     * Whether a player's rights can be read whole now: online, or away with no permission plugin or one that answered for
-     * them since the policy or a role last changed.
+     * Whether a player's rights can be read now: online, or away with no permission plugin or one that has answered for
+     * them. Until it has (after a restart), {@link Gate#rights} refuses their calls and they hold nothing it could deny.
      */
     public static boolean known(UUID id) {
-        return online.containsKey(id) || away(id).current();
+        if (online.containsKey(id)) return true;
+        var a = away(id);
+        return a.current() || a.value() != null;
     }
 
     /**
-     * What the plugin says of a node or kind for a player who is away; null: nothing, the ladder or the profile decides. A
-     * last known "no" holds while a policy or role change has it asked again: never wider than the plugin said.
+     * What the plugin says of a node or kind for a player who is away; null: nothing, the ladder or the profile decides. No
+     * answer yet is a "no", and a last known "no" holds while a policy or role change has it asked again: never wider than
+     * the plugin said.
      */
     private static Boolean away(UUID id, java.util.function.Function<PluginValues, Boolean> of) {
         var a = away(id);
-        Boolean last = a.value() == null ? null : of.apply(a.value());
+        if (a.value() == null) return a.current() ? null : Boolean.FALSE;
+        Boolean last = of.apply(a.value());
         return a.current() || Boolean.FALSE.equals(last) ? last : null;
     }
 

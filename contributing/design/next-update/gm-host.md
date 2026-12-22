@@ -16,12 +16,15 @@ the answers and starts. Later runs for the same server ask nothing. The command 
 Linux was run, so the docs name Windows and macOS only once their CI jobs are green. While no host is connected the
 server names the command, with the right version (before the npm publish: the release's command below).
 
-**From the GitHub release alone, without npm publishing** (run on npm 12 with the spike package and `--help`): download
-the file into the server's folder first. npm 12 refuses the URL itself (`EALLOWREMOTE`, run).
+**From the GitHub release alone, without npm publishing.** npm 12 refuses a bare tarball URL (`EALLOWREMOTE`); #750
+(merged) found that one flag allows it, on npm 10.9.9 and 12.2.3 (run there, against a server that redirects like
+GitHub):
 
 ```sh
-npx -y -p ./almighty-gm-host-<version>.tgz almighty-gm-host
+npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
 ```
+
+Or download the file first: `npx -y -p ./almighty-gm-host-<version>.tgz almighty-gm-host`.
 
 npm 12 also skips dependencies' install scripts. The package needs none: it installs and starts with them off (run).
 
@@ -89,31 +92,16 @@ new dependency. The mod's jar does not grow.
 3. **The box as today.** Kept where it can be built. Where not, minds keep the bridge, and the reason is in the host's
    first lines, in `/almighty minds` and in each mind's instruction (this path works already, run below).
 4. **The server says it.** `/almighty minds` with no host connected prints the command with the mod's own version. Until
-   the package is on npm it links the install page: `npx almighty-gm-host@<version>` would be a 404.
-5. **Autostart on Linux: today's systemd units, shipped in the package.** No `service` command. Unit names,
-   `/etc/almighty` and the state folder stay; only the program's path changes:
-   - `/srv/almighty`, filled by `npm install --omit=dev ./almighty-gm-host-<version>.tgz`;
-   - host unit: `WorkingDirectory=/srv/almighty`, `ExecStart=/usr/bin/node
-     /srv/almighty/node_modules/almighty-gm-host/dist/src/main.js --config /etc/almighty/host.toml`;
-   - update unit: `WorkingDirectory=` and `ReadWritePaths=/srv/almighty`, its command unchanged. In this layout it moved
-     the SDK from 0.3.352 to 0.3.355 on npm 10 and 12 (run). systemd itself and boxes under the unit: not run, one
-     manual start before release.
+   the package is on npm it prints the release command above: `npx almighty-gm-host@<version>` would be a 404.
+5. **Autostart on Linux: the systemd units, shipped in the package** (merged in #750): unit names, `/etc/almighty` and
+   the state folder stay, the program lives in a folder of its own, `/srv/almighty-gm-host`. No `service` command: the
+   owner's home, where setup saves, is closed to the unit (`ProtectHome`), so services keep `/etc/almighty/host.toml`.
    Windows (`schtasks /Create /SC ONLOGON`) and macOS (a LaunchAgent) get a documented line only after one real try.
-6. **Update:** run the command with the new version, or the systemd steps below. **Uninstall:** delete the settings
-   folder, the state folder and the units.
+6. **Update:** run the command with the new version, or the steps in `docs/install/updating.md`. **Uninstall:** delete
+   the settings folder, the state folder and the units.
 
-### Existing alpha.4 installs under systemd
-
-Decided by the lead: no migration code, one section "Update the GM host" in `docs/install/updating.md` (both languages):
-
-1. `systemctl stop almighty-gm-host almighty-gm-host-update.timer`.
-2. If `host.toml` is still in `/srv/almighty/mcp/gm/host`, move it to `/etc/almighty/`. Remove a `plugin_dir` line that
-   points at `/srv/almighty/plugin`: the plugin is inside the package now.
-3. Delete `/srv/almighty/mcp` and `/srv/almighty/plugin` (a git clone: use a new empty folder instead).
-4. `cd /srv/almighty && npm install --omit=dev ./almighty-gm-host-<version>.tgz`.
-5. Copy the units from `node_modules/almighty-gm-host/` to `/etc/systemd/system/`, put your own values back (token path,
-   `InaccessiblePaths`, `CPUAffinity`, memory), `systemctl daemon-reload`, start both.
-6. `/etc/almighty/host.env` and `/var/lib/almighty-gm-host` stay: every mind resumes. Later updates: steps 1, 4, start.
+Existing alpha.4 installs: no migration code. The section "Move the GM host from 1.0.0-alpha.4" in `updating.md`, both
+languages, merged with #750 and replaces the steps the critic drafted (CRITIC.md, H2).
 
 ## Remote server and panels
 
@@ -190,9 +178,8 @@ for containers, `enableWeakerNestedSandbox`, "considerably weakens security" (it
 |---|---|---|
 | `mcp/gm/host/package.json`, `config.ts`, `box.ts` | package contents, two paths, budget from setup | 30 |
 | `mcp/gm/host/src/setup.ts` (new), `main.ts` | first run, `--server`, the second-server check | 180 |
-| the two systemd units | paths as above, inside the package | 6 |
 | `scripts/pack_gm_host.sh` | deleted | -57 |
-| `.github/workflows/build.yml` | pack, check from the packed file; Windows and macOS jobs | 50 |
+| `.github/workflows/build.yml` | a macOS job (the rest merged with #750) | 10 |
 | `command/AlmightyCommand.java` (`minds`) | the command to run when no host is connected | 5 |
 | `docs/install/gm-host.md`, `reference/gm-host.md`, `updating.md`, `uninstalling.md`, `hosting.md`, both languages | mostly shorter | net less |
 
@@ -214,16 +201,16 @@ No new right, no new server setting.
 Size **M**, about 280 lines of code plus tests. No spike result blocks it.
 
 - PR 1: the package, the two paths, the packed-file check, the Windows job. Useful even without publishing.
-- PR 1 is being built as #750. It changes the release file but not `docs/install/`, so **PR 2 must merge before any
-  release**.
-- PR 2: first run, units, the line in `/almighty minds`, docs with the alpha.4 section.
+- PR 1: **merged as #750** (package, paths, packed-file check, Windows job, units, install and update docs).
+- PR 2 (to build): first run with setup, the second-server check, the line in `/almighty minds`, the #637 GameTest, a
+  macOS job, docs.
 - The first publish, only on Artem's word, needs a person: trusted publishing requires that the package exists
   ([npm trust](https://docs.npmjs.com/cli/v12/commands/npm-trust)). Order: drop `private` from the packed copy; Artem
   signs in and runs `npm publish <the release's .tgz> --tag latest` (npm 12 refuses a pre-release without `--tag`, run);
   set the trusted publisher, which expires unless a publish follows within 2 days; from then on CI publishes, with
   `--tag`. Then `/almighty minds` prints the npx command.
 
-Risks: Windows is unproven until PR 1's job runs. Download is about 210 MB, 404 MB unpacked. A PowerShell that forbids
+Risks: Windows has a CI job since #750 (a fake bridge, no real PC, no real model). Download is about 210 MB, 404 MB unpacked. A PowerShell that forbids
 scripts refuses `npx`, hence `npx.cmd` (assumed). `npx` and `npm install <tgz>` check no lock file, unlike today's
 `npm ci`: `@<version>` pins our package, while about 110 others float within their ranges and run as the user who can
 read the `gm` token. An npm name of ours becomes something to protect: publish only from
@@ -239,8 +226,8 @@ CI by trusted publishing, no stored token, two-factor sign-in on the account.
 
 ## Needs Artem's word
 
-1. **Publish `almighty-gm-host` on npm** (the name was free today, 404). Recommend yes: without it there is no single
-   command. Until then the release's `.tgz` works with `npx -p <file> almighty-gm-host`.
+1. **Publish `almighty-gm-host` on npm** (the name was free today, 404). Optional: the release alone already gives one
+   command (#750), npm only makes it shorter. Recommend yes, later, once the host has settled.
 2. **The owner's Claude subscription**, both as a box's `CLAUDE_CODE_OAUTH_TOKEN` and as a plain sign-in without boxes.
    Recommend: the API key as the documented way, nothing new built for subscriptions, and a question to Anthropic
    before the docs promote either further.

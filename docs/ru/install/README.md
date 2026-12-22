@@ -17,8 +17,11 @@
 | 26.1.2 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 или новее | 25 | `almighty-<версия>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 или новее | 25 | `almighty-<версия>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 или новее | 25 | `almighty-<версия>+26.3-fabric.jar` |
+| 26.4.1 | NeoForge 26.4.1.5-beta или новее | 25 | `almighty-<версия>+26.4.1-neoforge.jar` |
 | 26.4.1 | Fabric Loader 0.20.1 или новее, с [Fabric API](https://modrinth.com/mod/fabric-api) 0.170.0 или новее | 25 | `almighty-<версия>+26.4.1-fabric.jar` |
 <!-- /generated -->
+
+NeoForge для Minecraft 26.4.1 сам ещё бета: релизной сборки у его авторов пока нет.
 
 Один jar на каждую версию Minecraft и загрузчик. Игроки заходят с обычным клиентом; тот же jar в клиенте игрока
 добавляет [голос](../players/voice.md). Forge, Quilt, Paper и Spigot не поддерживаются.

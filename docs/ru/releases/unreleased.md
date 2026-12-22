@@ -13,12 +13,13 @@
 
 ## Добавлено
 
-- **Minecraft 26.4.1 на Fabric**, рядом с 1.21.1, 26.1.2 и 26.3: Fabric Loader 0.20.1 или новее, Fabric API 0.170.0
-  или новее, Java 25. У Open Parties and Claims, FTB Chunks и Immersive Aircraft ещё нет сборок для 26.4.1, поэтому
-  там нет и их поддержки; у LuckPerms сборка есть, а приваты читаются через Common Protection API. На 26.4.1 игра
-  подсказывает по Tab `/almighty pause`, `resume`, `stop`, `cancel` и `undo since` каждому игроку; выполнить их могут
-  только операторы уровня 4, консоль и подтверждённые владельцы. Команды владельца в консоли там вводят напрямую, а не
-  через `execute as`.
+- **Minecraft 26.4.1 на Fabric и NeoForge**, рядом с 1.21.1, 26.1.2 и 26.3: Fabric Loader 0.20.1 или новее с Fabric
+  API 0.170.0 или новее либо NeoForge 26.4.1.5-beta или новее; Java 25. NeoForge для 26.4.1 сам ещё бета: релизной
+  сборки у его авторов пока нет, поэтому делайте резервные копии или берите Fabric. У Open Parties and Claims, FTB
+  Chunks и Immersive Aircraft ещё нет сборок для 26.4.1, поэтому там нет и их поддержки; у LuckPerms сборка есть, а
+  приваты читаются через Common Protection API (Fabric). На 26.4.1 игра подсказывает по Tab `/almighty pause`,
+  `resume`, `stop`, `cancel` и `undo since` каждому игроку; выполнить их могут только операторы уровня 4, консоль и
+  подтверждённые владельцы. Команды владельца в консоли там вводят напрямую, а не через `execute as`.
 
 ## Изменено
 

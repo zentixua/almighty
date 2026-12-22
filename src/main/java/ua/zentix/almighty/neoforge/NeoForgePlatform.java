@@ -234,7 +234,11 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public CommonListenerCookie cookie(GameProfile profile, ClientInformation info) {
+        //? if >=26.4 {
+        /*return new CommonListenerCookie(profile, 0, info, false, new net.minecraft.server.network.ClientDebugInfo(), ConnectionType.NEOFORGE);
+        *///?} else {
         return new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE);
+        //?}
     }
 
     @Override

@@ -103,19 +103,27 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
     }
     let key = '';
     if (credential) say(`Models are paid with ${credential}, found in the environment.`);
+    if (!credential) {
+      say('What pays for the model: a Claude API key, or what Claude Code is signed in with on this machine, such as a subscription.');
+    }
     while (!credential && !key) {
-      key = await ask(`Claude API key (create one at ${KEYS}; it stays hidden): `, true);
-      if (key && !/^[\w.-]+$/.test(key)) {
+      key = await ask(`Claude API key (create one at ${KEYS}; it stays hidden), or Enter for Claude Code's sign-in: `, true);
+      if (key.startsWith('sk-ant-oat')) {
+        // Saved as an API key it would only fail at the first line a player writes.
+        say('That is a subscription token, not an API key. Set it as CLAUDE_CODE_OAUTH_TOKEN and run this again, or press Enter.');
+        key = '';
+      } else if (key && !/^[\w.-]+$/.test(key)) {
         say('That is not an API key: a key is one word of letters, digits, "-" and "_".');
         key = '';
       } else if (!key) {
         const found = await signIn().catch(() => undefined);   // it could not look: the key is asked for again
         if (found) {
-          say(`No key. Claude Code found ${found}, and the minds will use it. Boxes need a key, so minds get none.`);
+          say(`Claude Code found ${found}, and the minds will use it. It gives them no boxes, so no shell or files of their own:`);
+          say('those need an API key, or a token from `claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN.');
           say(`Whom a Claude plan may serve: ${LEGAL}`);
           break;
         }
-        say('Claude Code found no other sign-in either, and the game master cannot answer without one.');
+        say('Claude Code is not signed in for this user, and the game master cannot answer without a sign-in or a key.');
       }
     }
     const dollars = budget ?? await askDollars(ask, say);

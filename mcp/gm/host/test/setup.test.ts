@@ -141,14 +141,19 @@ test('without a terminal it asks nothing and names what is missing; a service on
 test('an empty key: named what Claude Code found, or asked again when it found nothing', async () => {
   const found = await run(['', '0'], { cwd: serverFolder(), signIn: async () => 'this user\'s sign-in (Claude Max)' });
   assert.equal(found.error, '');
-  assert.match(found.said, /this user's sign-in \(Claude Max\)[\s\S]*Boxes need a key[\s\S]*legal-and-compliance/);
+  assert.match(found.said, /this user's sign-in \(Claude Max\)[\s\S]*no boxes[\s\S]*legal-and-compliance/);
   assert.equal(loadConfig(found.file, {}).budget_usd_per_hour, 0);
   const broken = await run(['', 'key', '1'], { cwd: serverFolder(), signIn: async () => { throw new Error('no binary'); } });
   assert.equal(broken.error, '', 'a sign-in that cannot be looked up is none');
   const none = await run(['', 'two words', 'key', 'many', '-1', '$4'], { cwd: serverFolder() });
   assert.equal(none.error, '');
-  assert.match(none.said, /cannot answer without one/);
+  assert.match(none.said, /cannot answer without a sign-in or a key/);
   assert.equal(loadConfig(none.file, {}).budget_usd_per_hour, 4);
+  const token = await run(['sk-ant-oat01-abc', '', '1'], { cwd: serverFolder(), signIn: async () => 'this user\'s sign-in (Claude Max)' });
+  assert.equal(token.error, '');
+  assert.match(token.said, /subscription token, not an API key[\s\S]*CLAUDE_CODE_OAUTH_TOKEN/);
+  assert.equal(token.env.ANTHROPIC_API_KEY, undefined, 'a subscription token is never saved as an API key');
+  assert.match(token.asked[0].q, /or Enter for Claude Code's sign-in/, 'both ways to pay are offered');
 });
 
 test('root on Linux hears about boxes before the key question', async () => {

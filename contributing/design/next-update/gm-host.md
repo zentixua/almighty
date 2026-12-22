@@ -11,16 +11,26 @@ In the server's folder, with Node.js 22.12 or newer installed:
 npx almighty-gm-host@<mod version>
 ```
 
-The first run finds the server's address and token by itself, asks two questions (how to pay for the model, the most
-dollars an hour), saves the answers and starts. Later runs ask nothing. The same command works on Windows, Linux and
-macOS. The server names it, with the right version, while no host is connected.
+The first run finds the server's address and token by itself, asks for an API key and the most dollars an hour, saves
+the answers and starts. Later runs for the same server ask nothing. The command is the same on every system; only
+Linux was run, so the docs name Windows and macOS only once their CI jobs are green. While no host is connected the
+server names the command, with the right version (before the npm publish: the release's command below).
+
+**From the GitHub release alone, without npm publishing** (run on npm 12 with the spike package and `--help`): download
+the file into the server's folder first. npm 12 refuses the URL itself (`EALLOWREMOTE`, run).
+
+```sh
+npx -y -p ./almighty-gm-host-<version>.tgz almighty-gm-host
+```
+
+npm 12 also skips dependencies' install scripts. The package needs none: it installs and starts with them off (run).
 
 | Where the host runs | One command | Box (shell, files, open web for minds) |
 |---|---|---|
 | Linux | yes | after `sudo apt install bubblewrap socat ripgrep`, which the host prints when it is missing |
-| Windows, native | yes (PowerShell: `npx.cmd`) | no: minds keep the bridge, and the owner sees why |
+| Windows, native | yes (PowerShell: `npx.cmd`; needs its CI job) | no: minds keep the bridge, and the owner sees why |
 | Windows with WSL2 | yes, inside WSL2 | as on Linux (read; not run) |
-| macOS | yes | no, as today |
+| macOS | yes (assumed; needs its CI job) | no, as today |
 | Self-hosted panel (Pterodactyl, Pelican) | yes, as a second "server" with a Node.js image | no: Wings gives no way to allow it |
 | Paid hosting without Node.js | run it at home against the bridge | depends on the home machine |
 
@@ -67,18 +77,43 @@ new dependency. The mod's jar does not grow.
    - `config/almighty/token` in the current folder, or in `--server <folder>`: address and token file come from there.
      Nothing secret is copied, and the existing rule that boxes cannot read the server's folder applies by itself;
    - otherwise it asks for the bridge's address and the token (hidden input, stored for this user only);
-   - an API key, or Enter for this user's own Claude Code sign-in (no boxes then: a relay cannot use that sign-in);
+   - an API key. A blank answer is not offered as an equal choice: setup then names the sign-in Claude Code found
+     (`authMode`), says that boxes need a key, and links Anthropic's legal page (see Licences);
    - dollars per hour, 5 suggested.
+   A Linux owner running as root is told before the key question that boxes need an ordinary user.
    Without a terminal it asks nothing and fails with what is missing, as today, so services never hang.
+   Settings: `~/.almighty-gm-host/host.toml`; state: `~/.local/state/almighty-gm-host`, as today.
+   **A second server on one machine:** when the token file in the current folder (or `--server`) is not the saved
+   `token_file`, it stops and says: these settings are for server A; for B give `--config <file>` with its own
+   `state_dir`. It never starts a second host on A's state.
 3. **The box as today.** Kept where it can be built. Where not, minds keep the bridge, and the reason is in the host's
    first lines, in `/almighty minds` and in each mind's instruction (this path works already, run below).
-4. **The server says it.** `/almighty minds` with no host connected prints the command with the mod's own version.
-5. **Autostart.** `almighty-gm-host service` prints today's hardened systemd unit with this machine's paths filled in;
-   the owner pipes it to `sudo tee`. Windows and macOS get one documented line each (`schtasks /Create /SC ONLOGON`, a
-   LaunchAgent). No service manager of ours.
-6. **Update:** run the command with the new version. npx keeps the exact version it has, so its Claude Code stays at the
-   install date; the service installs into its own folder and keeps today's daily SDK update. **Uninstall:** delete the
-   settings folder and the service.
+4. **The server says it.** `/almighty minds` with no host connected prints the command with the mod's own version. Until
+   the package is on npm it links the install page: `npx almighty-gm-host@<version>` would be a 404.
+5. **Autostart on Linux: today's systemd units, shipped in the package.** No `service` command. Unit names,
+   `/etc/almighty` and the state folder stay; only the program's path changes:
+   - `/srv/almighty`, filled by `npm install --omit=dev ./almighty-gm-host-<version>.tgz`;
+   - host unit: `WorkingDirectory=/srv/almighty`, `ExecStart=/usr/bin/node
+     /srv/almighty/node_modules/almighty-gm-host/dist/src/main.js --config /etc/almighty/host.toml`;
+   - update unit: `WorkingDirectory=` and `ReadWritePaths=/srv/almighty`, its command unchanged. In this layout it moved
+     the SDK from 0.3.352 to 0.3.355 on npm 10 and 12 (run). systemd itself and boxes under the unit: not run, one
+     manual start before release.
+   Windows (`schtasks /Create /SC ONLOGON`) and macOS (a LaunchAgent) get a documented line only after one real try.
+6. **Update:** run the command with the new version, or the systemd steps below. **Uninstall:** delete the settings
+   folder, the state folder and the units.
+
+### Existing alpha.4 installs under systemd
+
+Decided by the lead: no migration code, one section "Update the GM host" in `docs/install/updating.md` (both languages):
+
+1. `systemctl stop almighty-gm-host almighty-gm-host-update.timer`.
+2. If `host.toml` is still in `/srv/almighty/mcp/gm/host`, move it to `/etc/almighty/`. Remove a `plugin_dir` line that
+   points at `/srv/almighty/plugin`: the plugin is inside the package now.
+3. Delete `/srv/almighty/mcp` and `/srv/almighty/plugin` (a git clone: use a new empty folder instead).
+4. `cd /srv/almighty && npm install --omit=dev ./almighty-gm-host-<version>.tgz`.
+5. Copy the units from `node_modules/almighty-gm-host/` to `/etc/systemd/system/`, put your own values back (token path,
+   `InaccessiblePaths`, `CPUAffinity`, memory), `systemctl daemon-reload`, start both.
+6. `/etc/almighty/host.env` and `/var/lib/almighty-gm-host` stay: every mind resumes. Later updates: steps 1, 4, start.
 
 ## Remote server and panels
 
@@ -143,8 +178,9 @@ for containers, `enableWeakerNestedSandbox`, "considerably weakens security" (it
   with their own credential. Our npm package contains none of it: npm fetches it from Anthropic for the owner. (read)
 - The same page: developers may not "collect, store, or intermediate Claude.ai credentials", nor route requests through
   subscription plans on behalf of users. Our relay adds `CLAUDE_CODE_OAUTH_TOKEN` to a box's calls (`src/relay.ts`).
-  The owner runs it with their own token, but this reads as a grey area at best, and it exists today. So setup asks for
-  an API key, never for a subscription token. See the question below. (read; the reading of the terms is ours)
+  The owner runs it with their own token, but this reads as a grey area at best, and it exists today. The same doubt
+  covers a host **without** boxes on the owner's plan: it answers other players, and plan limits assume "ordinary,
+  individual usage". So setup asks for an API key. See the question below. (read; our reading, not legal advice)
 - Our code is GPL-3.0-only and imports the SDK, which is not free software. Harmless while we ship only our part; a
   second reason against an image.
 
@@ -153,9 +189,10 @@ for containers, `enableWeakerNestedSandbox`, "considerably weakens security" (it
 | Where | What | Lines, roughly |
 |---|---|---|
 | `mcp/gm/host/package.json`, `config.ts`, `box.ts` | package contents, two paths, budget from setup | 30 |
-| `mcp/gm/host/src/setup.ts` (new), `main.ts` | first run, `--server`, `service` | 200 |
+| `mcp/gm/host/src/setup.ts` (new), `main.ts` | first run, `--server`, the second-server check | 180 |
+| the two systemd units | paths as above, inside the package | 6 |
 | `scripts/pack_gm_host.sh` | deleted | -57 |
-| `.github/workflows/build.yml` | pack, check from the packed file, publish step; a Windows job | 50 |
+| `.github/workflows/build.yml` | pack, check from the packed file; Windows and macOS jobs | 50 |
 | `command/AlmightyCommand.java` (`minds`) | the command to run when no host is connected | 5 |
 | `docs/install/gm-host.md`, `reference/gm-host.md`, `updating.md`, `uninstalling.md`, `hosting.md`, both languages | mostly shorter | net less |
 
@@ -166,7 +203,8 @@ No new right, no new server setting.
 - CI installs the packed `.tgz` into an empty folder and runs `--check` against a fake bridge, as a user who may build
   boxes. This would have caught both path faults.
 - `setup.test.ts`: finds a server folder, asks when there is none, second run silent, no terminal means no questions,
-  file modes, budget default.
+  file modes, budget default; another server's folder stops with the message and starts nothing.
+- GameTest for #637: on preset `public` the owner's own mind keeps its powers (the fix has no test).
 - A `windows-latest` job: the host's tests without the box ones, then the packed file against the fake bridge. This is
   the first real evidence for Windows and must be green before the docs name it.
 - By hand once: a real Windows PC with a real key.
@@ -176,17 +214,25 @@ No new right, no new server setting.
 Size **M**, about 280 lines of code plus tests. No spike result blocks it.
 
 - PR 1: the package, the two paths, the packed-file check, the Windows job. Useful even without publishing.
-- PR 2: first run, `service`, the line in `/almighty minds`, docs.
-- Then the first publish, on Artem's word.
+- PR 1 is being built as #750. It changes the release file but not `docs/install/`, so **PR 2 must merge before any
+  release**.
+- PR 2: first run, units, the line in `/almighty minds`, docs with the alpha.4 section.
+- The first publish, only on Artem's word, needs a person: trusted publishing requires that the package exists
+  ([npm trust](https://docs.npmjs.com/cli/v12/commands/npm-trust)). Order: drop `private` from the packed copy; Artem
+  signs in and runs `npm publish <the release's .tgz> --tag latest` (npm 12 refuses a pre-release without `--tag`, run);
+  set the trusted publisher, which expires unless a publish follows within 2 days; from then on CI publishes, with
+  `--tag`. Then `/almighty minds` prints the npx command.
 
 Risks: Windows is unproven until PR 1's job runs. Download is about 210 MB, 404 MB unpacked. A PowerShell that forbids
-scripts refuses `npx`, hence `npx.cmd` (assumed). An npm name of ours becomes something to protect: publish only from
+scripts refuses `npx`, hence `npx.cmd` (assumed). `npx` and `npm install <tgz>` check no lock file, unlike today's
+`npm ci`: `@<version>` pins our package, while about 110 others float within their ranges and run as the user who can
+read the `gm` token. An npm name of ours becomes something to protect: publish only from
 CI by trusted publishing, no stored token, two-factor sign-in on the account.
 
 ## Related issues
 
 - #637 (on `public` the owner's mind gets no box): current code computes powers from the mind's owner
-  (`policy/Gate.java:438`), not from the agent's floor. Looks fixed; read only, needs one GameTest before closing.
+  (`policy/Gate.java:438`), not from the agent's floor. Fixed and closed, but untested: the GameTest goes into PR 2.
 - #696 (boxes may upload anywhere): independent of installing. New fact: `sandbox-runtime` 0.0.84 has read and write
   rules per request (a read is GET or HEAD), so "read anywhere, upload nowhere" is possible without code of ours, at the
   price of the runtime opening TLS inside the box. The host pins 0.0.83, whose README has no such rules. (read)
@@ -195,8 +241,9 @@ CI by trusted publishing, no stored token, two-factor sign-in on the account.
 
 1. **Publish `almighty-gm-host` on npm** (the name was free today, 404). Recommend yes: without it there is no single
    command. Until then the release's `.tgz` works with `npx -p <file> almighty-gm-host`.
-2. **Boxes with a subscription token.** Recommend: API key as the documented way, nothing new built for subscriptions,
-   and a question to Anthropic before the docs promote `CLAUDE_CODE_OAUTH_TOKEN` for boxes any further.
+2. **The owner's Claude subscription**, both as a box's `CLAUDE_CODE_OAUTH_TOKEN` and as a plain sign-in without boxes.
+   Recommend: the API key as the documented way, nothing new built for subscriptions, and a question to Anthropic
+   before the docs promote either further.
 3. **No image of ours.** Recommend agreeing; reopen if owners ask.
 4. **Suggested cap of 5 dollars an hour** in setup. Recommend yes; the owner can type 0.
 

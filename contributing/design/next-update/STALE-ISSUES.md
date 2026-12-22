@@ -1,10 +1,11 @@
 # Stale issues: every open issue against current code
 
-Checked on 2026-12-22 against `main` at `134c1599`. All 50 open issues were read with their comments. Nothing was
-closed, commented on or edited. Marks: (read) code, history or GitHub was read; (assumed) not proven. Nothing was
-built and no test was run. `J/` = `src/main/java/ua/zentix/almighty/`, `R/` = `src/main/resources/`.
+Checked on 2026-12-22 against `main` at `134c1599`. All 50 open issues were read with their comments. The review itself
+closed nothing; the 12 below were closed on GitHub the same day at 13:56 UTC. Marks: (read) code, history or GitHub
+was read; (assumed) not proven. Nothing was built and no test was run. `J/` = `src/main/java/ua/zentix/almighty/`, `R/` = `src/main/resources/`.
 
-Result: **12 to close, 6 partly done (narrow them), 21 still valid, 11 in this update** (none of the 11 is fixed yet).
+Result: **12 to close, 6 partly done (narrow them), 21 still valid, 10 in this update** (none is fixed yet) and one,
+#741, postponed.
 
 ## Close
 
@@ -34,7 +35,7 @@ Evidence, all (read):
   the issue's wish, a game master's name written as a speaker. That remainder is deliberate (its class comment says
   why).
 - **#120.** `J/script/ScriptGuard.java` is a `CompilationCustomizer` with a `ClassCodeVisitorSupport` visitor
-  (line 235), installed in `Scripts.java:108`. Its comment gives the reason `SecureASTCustomizer` does not fit.
+  (line 182), installed in `Scripts.java:108`. Its comment gives the reason `SecureASTCustomizer` does not fit.
 - **#131.** `J/policy/Setup.java:114` suggests a template from the world's facts; `GmServer.java:1354-1386` keeps
   setup open and hints the GM to ask once; `R/data/almighty/almighty/notes/setup.md` is the procedure. The owner's own
   templates are `config/almighty/profiles/<name>.toml`, tone comes from norms, `[style]` and the roles (`chaos.md`,
@@ -93,7 +94,9 @@ Evidence, all (read):
 
 ## In this update
 
-Issues #575, #577, #689, #690, #693, #739, #740, #741, #742, #744, #745: in this update. None is already fixed (read):
+#741 (speech) was postponed by Artem the same day and stays open.
+
+Issues #575, #577, #689, #690, #693, #739, #740, #742, #744, #745: in this update. None is already fixed (read):
 `Fingerprints.held` covers items only (#575, `Undo.java:642`); `Bots.mine` compares only the spawning agent (#577,
 `Bots.java:461`); an offline requester is a 409 (#693, `EffectDecisions.java:402`); `WalkTo` has no y and stops as
 `stuck` (#689, #740, `Steps.java:523`); no creative-slot packet exists (#690).

@@ -57,6 +57,8 @@ Where the server has a [logging mod](compatibility.md#world-history), the game m
 contents, blocks placed go, and what was taken from containers is in them again.
 
 - What someone built on the place since stays, and the answer counts it.
+- What was put into containers in that time is taken out of them and is gone, whoever put it there. Name the player
+  unless everyone's work there should go back.
 - Items are never taken from players. What a thief carried off is back in the chest, and the thief still has theirs: the
   answer names who took what, so you can ask for it. Items dropped on the ground stay too.
 - A place goes back to what stood there before that time. A chest a griefer placed, filled and broke in between does not
@@ -64,12 +66,14 @@ contents, blocks placed go, and what was taken from containers is in them again.
 - A full container that still stands there now is left as it is, even one the griefer placed.
 - Below the owner, fire, fluids, explosives and blocks never built for others (command blocks, spawners, bedrock) do not
   come back, and the answer counts them. Waterlogged blocks come back dry.
-- It is one change like any other: undo it by its number, and the world is as it was before the rollback.
+- It is one change like any other: undo it by its number or as your latest change, and the world is as it was before the
+  rollback.
 - While the world's saving is off (`save-off`, a running backup) it is refused: the log could not be written.
 - If the server stops half way, the game master's list of changes and the server's log say so, and undoing that change
   puts everything back as it was before the rollback.
 
-A container someone used, emptied or broke after the rollback stays as it is when you undo it.
+A block or container someone changed after the rollback stays as it is when you undo it, and a new rollback leaves that
+place alone: what it had put there may already be with someone. A script cannot roll back; ask for it directly.
 
 Undoing a rollback also gives its rows back to the logging mod. Rows that mod's own `/ledger rollback` rolled back would
 then stand again too, so a box and time that holds such rows is refused: choose a smaller one, or restore them first.

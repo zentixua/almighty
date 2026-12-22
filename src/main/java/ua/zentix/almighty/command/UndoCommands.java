@@ -88,7 +88,7 @@ public final class UndoCommands {
             var meta = gm.journal().describe(id);
             if (meta == null || meta.has("undone_by")) continue;
             boolean mine = typed != null && meta.has("requester") && typed.getUUID().toString().equals(meta.get("requester").getAsString())
-                    && !meta.get("method").getAsString().equals("undo");
+                    && !ua.zentix.almighty.audit.Journal.isUndo(meta);
             if (!mine && !level4) {
                 source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang, String.valueOf(shown)));
                 return 0;
@@ -200,7 +200,7 @@ public final class UndoCommands {
             return 0;
         }
         boolean mine = Mc.typedBy(source) instanceof net.minecraft.server.level.ServerPlayer p && meta.has("requester")
-                && p.getUUID().toString().equals(meta.get("requester").getAsString()) && !meta.get("method").getAsString().equals("undo");
+                && p.getUUID().toString().equals(meta.get("requester").getAsString()) && !ua.zentix.almighty.audit.Journal.isUndo(meta);
         if (!mine && !Mc.has(source, 4) && !AlmightyCommand.isPolicyOwner(source)) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.undo.not_yours", lang));
             return 0;

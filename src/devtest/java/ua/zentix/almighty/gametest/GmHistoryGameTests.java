@@ -47,7 +47,7 @@ public final class GmHistoryGameTests {
     private GmHistoryGameTests() {}
 
     // The agent a /gm line's ticket is minted for.
-    private static final Caller GM = agent("gm");
+    static final Caller GM = agent("gm");
 
     private static Caller agent(String name) {
         return new Caller(Agents.of(Map.of(name, "h".repeat(32))).get(name), "test");
@@ -107,7 +107,7 @@ public final class GmHistoryGameTests {
         }
     }
 
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
+    static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm who did this");
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {

@@ -107,7 +107,7 @@ public final class Undo {
         java.util.function.Predicate<String> in = p -> ua.zentix.almighty.scope.ScopePaths.within(p, scope);
         gm.closeRuleChanges(in);
         java.util.function.Predicate<JsonObject> concerned = e -> e.get("scope") instanceof com.google.gson.JsonPrimitive sp
-                && in.test(sp.getAsString()) && !e.has("undone_by") && !REDOES.contains(e.get("method").getAsString()) && select.test(e);
+                && in.test(sp.getAsString()) && !e.has("undone_by") && !Journal.isUndo(e) && select.test(e);
         List<Long> ids = new ArrayList<>();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, e -> concerned.test(e) && !e.has("open"))) ids.add(e.getAsJsonObject().get("id").getAsLong());
         JsonArray stillOpen = new JsonArray();
@@ -120,9 +120,6 @@ public final class Undo {
         summary.add("changes", listed);
         return chain(ids, caller, new JsonObject(), summary);
     }
-
-    /** Changes a scope undo leaves: undoing an undo is a redo, which needs the owner ({@link #revert}). */
-    static final java.util.Set<String> REDOES = java.util.Set.of("undo", "scope.undo");
 
     /**
      * Revert {@code ids} newest first, each after the one before has finished; a change that cannot be reverted is
@@ -274,7 +271,7 @@ public final class Undo {
                 victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
                 if (victim == null) throw refused;
             }
-            if (victim == null && meta.get("method").getAsString().equals("undo")) {
+            if (victim == null && Journal.isUndo(meta)) {
                 // A redo replays what the undo took away, block-entity data and any block included: its content kinds
                 // decide (E2.6), which no row grants by default, so below the owner it is refused as before.
                 Gate.Rights rr = gate.rights(caller, params);
@@ -429,13 +426,14 @@ public final class Undo {
                 : RevertPieces.of(java.util.stream.IntStream.range(0, edits.size()).boxed().toList(), i -> 0, i -> edits.get(i).pos());
         String partial = partialReason(id);
         // What became of a rollback's rows in the logging mod (nothing to wait for in any other change).
-        CompletableFuture<Integer> marks = new CompletableFuture<>();
+        CompletableFuture<String> marks = new CompletableFuture<>();
         CompletableFuture<JsonObject> result = gm.onMain(() -> {
             // A rollback of the logging mod's rows: undoing it marks them again, which waits while saving is off.
             JsonObject history = only == null ? meta.getAsJsonObject("history") : null;
             if (history != null) {
                 gm.historyUndo().saving();
-                // Its own entry says what became of the rows, whatever else it did.
+                HistoryUndo.ownCall(Journal.current());
+                // Its own entry says what became of the rows, even where nothing was left to write.
                 if (Journal.current() != null) Journal.current().keep();
             }
             List<Job> started = new ArrayList<>();
@@ -520,29 +518,12 @@ public final class Undo {
                     reverting.remove(id);
                     return;
                 }
-                // The containers it filled or placed full; those a cut-off undo put back earlier are no one's change.
-                java.util.Set<Long> back = HistoryUndo.positions(history, "restored"), boxes = boxes(rec, edits);
-                for (long at : boxes) {
-                    if (started.stream().anyMatch(j -> j instanceof ua.zentix.almighty.building.BuildJob b ? b.boxBack(at) : ((HistoryEdits) j).back().contains(at))) back.add(at);
-                }
-                if (!reached) {
-                    gm.historyUndo().partly(id, history, back);
+                gm.historyUndo().finish(id, history, by, boxes(rec, edits), started, whole,
+                        partial != null && List.of("failed", "truncated", "unrecorded").contains(partial)).whenComplete((v, e) -> {
                     reverting.remove(id);
-                    marks.complete(-1);
-                } else {
-                    // Undone only when the log says so too; otherwise it can be undone again.
-                    java.util.Set<Long> kept = kept(boxes, back);
-                    // No logger: its database keeps the marks, so they are kept here too.
-                    boolean all = !history.has("given") && (gm.history().name() == null
-                            || partial != null && List.of("failed", "truncated", "unrecorded").contains(partial));
-                    gm.historyUndo().reverted(id, history, by, kept, all).whenComplete((v, e) -> {
-                        if (e == null) journal.undone(id, by);
-                        else LOG.warn("Almighty: change {} was put back, but not its rows in the server's log; undo it again: {}", id, e.toString());
-                        reverting.remove(id);
-                        if (e == null) marks.complete(all ? Integer.MAX_VALUE : kept.size());
-                        else marks.completeExceptionally(e);
-                    });
-                }
+                    if (e == null) marks.complete(v);
+                    else marks.completeExceptionally(e);
+                });
             }));
             JsonArray jobs = new JsonArray();
             for (Job j : started) jobs.add(j.id());
@@ -604,12 +585,8 @@ public final class Undo {
         if (only != null || !meta.has("history") || waitSeconds == 0) return said;
         // The log's side of it, which ends a moment after the last block.
         return said.thenCompose(o -> marks.copy().orTimeout(waitSeconds, java.util.concurrent.TimeUnit.SECONDS).handle((v, e) -> {
-            o.getAsJsonObject().addProperty("log", e != null ? "its rows are not yet back in the server's log"
-                            + (e instanceof java.util.concurrent.TimeoutException ? "" : ": undo it again (" + e.getMessage() + ")")
-                    : v < 0 ? "not undone yet: part of it could not be reached, so its rows still count as rolled back; undo it again"
-                    : v == Integer.MAX_VALUE ? "its rows still count as rolled back in the server's log: not all of what it wrote is known, or there is no logging mod now"
-                    : "its rows are in the server's log again as they were before it"
-                            + (v == 0 ? "" : ", but not those at " + v + " containers someone changed since: what those rows gave is with them"));
+            o.getAsJsonObject().addProperty("log", e == null ? v : "its rows are not yet back in the server's log"
+                    + (e instanceof java.util.concurrent.TimeoutException ? "" : ": undo it again (" + e.getMessage() + ")"));
             return o;
         }));
     }
@@ -622,22 +599,6 @@ public final class Undo {
         }
         for (JournalFiles.Edited e : edits) boxes.add(e.pos());
         return boxes;
-    }
-
-    /**
-     * Those of {@code boxes} the undo of a rollback did not put {@code back}, since someone changed, emptied or took them,
-     * each with those beside it: the row of a double chest names one half while its items may lie in the other.
-     */
-    private static java.util.Set<Long> kept(java.util.Set<Long> boxes, java.util.Set<Long> back) {
-        java.util.Set<Long> kept = new java.util.TreeSet<>(boxes);
-        kept.removeAll(back);
-        for (long at : List.copyOf(kept)) {
-            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                long beside = net.minecraft.core.BlockPos.of(at).relative(side).asLong();
-                if (boxes.contains(beside)) kept.add(beside);
-            }
-        }
-        return kept;
     }
 
     /** The descriptions of a revert's block jobs still in the history (server thread). */

@@ -249,9 +249,21 @@ public final class BuildJob extends Job {
         return this;
     }
 
-    /** With {@link #strict}: whether {@code pos} held what the change left in it, and was put back. */
-    public boolean boxBack(long pos) {
-        return boxesBack != null && boxesBack.contains(pos);
+    /** With {@link #strict}: the containers that held what the change left in them, and were put back. Once it ended. */
+    public it.unimi.dsi.fastutil.longs.LongSet boxesBack() {
+        return boxesBack;
+    }
+
+    /** The positions left as they are, since they changed. Once it ended. */
+    public it.unimi.dsi.fastutil.longs.LongSet conflicts() {
+        return conflictAt == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : conflictAt;
+    }
+
+    /** With {@link #strict}: whether the step here would put items into a container. */
+    private boolean fills(BlockPos pos) {
+        CompoundTag tag = strict ? restore.nbt.get(restoreAt) : null;
+        return tag != null && BlockEntity.loadStatic(pos, Block.stateById(restore.state[restoreAt]), tag, level.registryAccess())
+                instanceof net.minecraft.world.Container box && !box.isEmpty();
     }
 
     private void lease(Areas areas) throws RpcException {
@@ -388,7 +400,8 @@ public final class BuildJob extends Job {
         if (plan == null && restore.expect != null && !poppedHere && (!holds(old, restore.expect[restoreAt])
                 || be instanceof Clearable && !(be instanceof net.minecraft.world.Container) && Block.getId(old) != restore.expect[restoreAt])) {
             // Already as it was before (the world lost the write in a crash, or someone restored it): nothing to do.
-            if (Block.getId(old) == restore.state[restoreAt]) unchanged++;
+            // An empty container in place of a full one is not that: somebody put it there.
+            if (Block.getId(old) == restore.state[restoreAt] && !fills(pos)) unchanged++;
             else conflict(pos);
             return false;
         }

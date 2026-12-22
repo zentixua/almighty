@@ -57,7 +57,7 @@ public final class ReceiptSender {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
             // redo the target (a redo is the owner's).
-            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !"undo".equals(meta.has("method") ? meta.get("method").getAsString() : null)) {
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }

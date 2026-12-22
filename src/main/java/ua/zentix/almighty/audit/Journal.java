@@ -1037,6 +1037,15 @@ public final class Journal {
         return out;
     }
 
+    /**
+     * Whether change {@code c} took back another change, so that undoing it is a redo. A rollback of a logging mod's rows
+     * ({@link HistoryUndo}) comes from the same method and is a change like any other.
+     */
+    public static boolean isUndo(JsonObject c) {
+        String method = c.has("method") ? c.get("method").getAsString() : "";
+        return (method.equals("undo") || method.equals("scope.undo")) && !(c.get("history") instanceof JsonObject h && !h.has("given"));
+    }
+
     /** Whether a change was made for {@code player}'s request. */
     public static boolean madeFor(JsonObject change, UUID player) {
         return change.has("requester") && change.get("requester").getAsString().equals(player.toString());
@@ -1051,7 +1060,7 @@ public final class Journal {
         List<JsonObject> all = new ArrayList<>(index.values());
         for (int i = all.size() - 1; i >= 0; i--) {
             JsonObject c = all.get(i);
-            if (!madeFor(c, player) || c.get("method").getAsString().equals("undo") || c.has("undone_by")) continue;
+            if (!madeFor(c, player) || isUndo(c) || c.has("undone_by")) continue;
             // What the GM wrote in its files (WP5) is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
             if (c.get("method").getAsString().equals("file")) continue;

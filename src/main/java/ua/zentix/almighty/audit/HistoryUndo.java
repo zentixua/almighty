@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
@@ -28,6 +29,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
@@ -56,7 +58,12 @@ public final class HistoryUndo {
 
     private final GmServer gm;
     private final long limitMs;
-    /** Work on the logger's marks, one after another: giving back one rollback's rows also touches the others'. */
+    /** Places an undo keeps marked one by one at most, each a query of the logger; beyond it every row stays marked. */
+    private static final int KEPT_MAX = 1000;
+    /**
+     * Work on the logger's marks, one after another and never on the server thread (it reads the whole journal's index):
+     * giving back one rollback's rows also touches the others'.
+     */
     private CompletableFuture<?> last = CompletableFuture.completedFuture(null);
 
     public HistoryUndo(GmServer gm) {
@@ -81,8 +88,7 @@ public final class HistoryUndo {
         ServerLevel level = Dims.level(gm.server(), q.dim());
         Journal.Change change = Journal.current();
         if (change == null) throw RpcException.conflict("A rollback runs only as a call of its own");
-        JsonObject entry = gm.journal().describe(change.id);
-        if (entry != null && entry.has("history")) throw RpcException.conflict("One rollback a script: its undo is one change");
+        ownCall(change);
         // The later stages run on the logger's and pool threads: the caller and the change go with them.
         Main main = new Main(caller, change);
         return main.run(() -> {
@@ -141,6 +147,17 @@ public final class HistoryUndo {
         return !h.has("given") && !h.get("state").getAsString().equals("taking") && (!e.has("undone_by") || h.has("kept_all"));
     }
 
+    /**
+     * A script's calls share its one change, and the undo of that could not tell what the rollback moved from what the
+     * script itself did to other containers.
+     */
+    static void ownCall(Journal.Change change) throws RpcException {
+        if (change != null && change.joinsCalls) {
+            throw RpcException.conflict("Rolling back what a logging mod recorded, and undoing that, are calls of their own (undo, build),"
+                    + " not part of a script. Nothing was changed");
+        }
+    }
+
     /** While a level's saving is off (save-off, a backup) the logger marks nothing until it is on again. Server thread. */
     void saving() throws RpcException {
         for (ServerLevel l : gm.server().getAllLevels()) {
@@ -153,7 +170,7 @@ public final class HistoryUndo {
 
     private <T> CompletableFuture<T> inTurn(Supplier<CompletableFuture<T>> work) {
         synchronized (this) {
-            CompletableFuture<T> next = last.handle((v, e) -> null).thenCompose(v -> work.get());
+            CompletableFuture<T> next = last.handle((v, e) -> null).thenComposeAsync(v -> work.get());
             last = next;
             return next;
         }
@@ -174,7 +191,7 @@ public final class HistoryUndo {
                 return CompletableFuture.<Void>completedFuture(null);
             }
             boolean late = !decided.compareAndSet(false, true);
-            return unmark(id, q).handle((x, no) -> {
+            return unmark(id, List.of(q)).handle((x, no) -> {
                 returned(id, q, no);
                 if (!late) out.completeExceptionally(failure(logger, e));
                 return (Void) null;
@@ -189,17 +206,18 @@ public final class HistoryUndo {
     }
 
     /**
-     * {@code q}'s rows stand again in the log, except those whose work still stands: our other standing rollbacks', and
+     * The rows of {@code which} stand again in the log, except those whose work still stands: our other standing rollbacks', and
      * those at containers an undo left as they were ({@code kept}). They stay marked, or the next rollback would put the
      * same items back twice.
      */
-    private CompletableFuture<Void> unmark(long id, WorldHistory.Query q) {
-        CompletableFuture<Void> all = gm.history().giveBack(q);
+    private CompletableFuture<Void> unmark(long id, List<WorldHistory.Query> which) {
+        CompletableFuture<Void> all = CompletableFuture.completedFuture(null);
+        for (WorldHistory.Query q : which) all = all.thenCompose(v -> gm.history().giveBack(q));
         List<WorldHistory.Query> standing = new ArrayList<>();
         for (JsonObject e : gm.journal().entries()) {
             if (!(e.get("history") instanceof JsonObject h)) continue;
             WorldHistory.Query other = WorldHistory.Query.of(h);
-            if (!other.overlaps(q)) continue;
+            if (which.stream().noneMatch(other::overlaps)) continue;
             boolean own = e.get("id").getAsLong() == id;
             if (!own && stands(e, h)) standing.add(other);
             else if (h.has("kept")) for (JsonElement p : h.getAsJsonArray("kept")) standing.add(other.at(BlockPos.of(p.getAsLong())));
@@ -214,7 +232,7 @@ public final class HistoryUndo {
     }
 
     private CompletableFuture<Void> giveBackAll(long id, WorldHistory.Query q) {
-        return inTurn(() -> unmark(id, q)).handle((v, e) -> {
+        return inTurn(() -> unmark(id, List.of(q))).handle((v, e) -> {
             returned(id, q, e);
             return null;
         });
@@ -252,7 +270,7 @@ public final class HistoryUndo {
 
     private void half(long id, WorldHistory.Query q) {
         JsonObject h = entry(id, q);
-        h.addProperty("state", "taken");
+        if (!h.get("state").getAsString().equals("giving")) h.addProperty("state", "taken");
         h.addProperty("half_done", halfDone(id));
         gm.journal().history(id, h, false);
         LOG.warn("Almighty: rollback of the world's history, change {}, is half done: {}", id, halfDone(id));
@@ -316,36 +334,89 @@ public final class HistoryUndo {
     }
 
     /**
-     * Change {@code id}, a rollback ({@code h}: its {@code history}) or the undo of one, was reverted by change {@code by}
-     * (0: outside any call): its rows stand in the log again, or are marked again. {@code kept}: containers someone changed
-     * since the rollback; {@code all}: part of what it wrote is not in the journal, or there is no logger to ask, so every
-     * row stays marked.
+     * The end of undoing change {@code id}, a rollback ({@code h}: its {@code history}) or the undo of one, by change
+     * {@code by} (0: outside any call): its rows stand in the log again, or are marked again, and only then is it undone.
+     * What somebody changed since keeps its rows as they are: what those gave is still in the world or with someone, and
+     * the next rollback would put it there a second time. {@code boxes}: the containers it left something in or moved
+     * something out of; {@code lost}: part of what it wrote is not in the journal.
+     *
+     * <p>Which containers were put back is on disk before the logger is asked: should that fail, or the server stop, the
+     * next undo finds them changed, and nobody but this one changed them.
+     *
+     * @return what became of the rows, for the answer
      */
-    CompletableFuture<Void> reverted(long id, JsonObject h, long by, Collection<Long> kept, boolean all) {
-        WorldHistory.Query q = WorldHistory.Query.of(h);
-        boolean given = h.has("given");
-        if (!given) {
-            h.remove("kept");
-            h.remove("restored");
-            h.remove("half_done");
-            if (all) h.addProperty("kept_all", true);
-            if (!kept.isEmpty()) h.add("kept", positions(kept));
-            gm.journal().history(id, h, false);
-        }
-        return inTurn(() -> given ? gm.history().take(q).<Void>thenApply(t -> null)
-                : all ? CompletableFuture.<Void>completedFuture(null) : unmark(id, q)).thenRun(() -> {
-            if (by == 0) return;
-            JsonObject mine = q.json();
-            mine.addProperty("state", "done");
-            if (!given) mine.addProperty("given", true);
-            gm.journal().history(by, mine, false);
-        });
+    CompletableFuture<String> finish(long id, JsonObject h, long by, Set<Long> boxes, List<Job> jobs, boolean whole, boolean lost) {
+        return CompletableFuture.supplyAsync(() -> {
+            WorldHistory.Query q = WorldHistory.Query.of(h);
+            boolean given = h.has("given"), reached = whole && jobs.stream().allMatch(j -> j.state() == Job.State.DONE);
+            Set<Long> back = positions(h, "restored"), kept = new TreeSet<>(boxes);
+            for (Job j : jobs) {
+                if (j instanceof BuildJob b) {
+                    back.addAll(b.boxesBack());
+                    kept.addAll(b.conflicts());
+                } else if (j instanceof HistoryEdits e) {
+                    back.addAll(e.back());
+                }
+            }
+            kept.removeAll(back);
+            // The row of a double chest names one half while its items may lie in the other.
+            for (long at : List.copyOf(kept)) {
+                if (!boxes.contains(at)) continue;
+                for (Direction side : Direction.Plane.HORIZONTAL) {
+                    long beside = BlockPos.of(at).relative(side).asLong();
+                    if (boxes.contains(beside)) kept.add(beside);
+                }
+            }
+            boolean all = kept.size() > KEPT_MAX || !given && (lost || gm.history().name() == null);
+            h.add("restored", positions(back));
+            for (String old : List.of("kept", "kept_all")) h.remove(old);
+            if (reached) h.addProperty("state", "giving");
+            if (reached && !given && all) h.addProperty("kept_all", true);
+            if (reached && !given && !all && !kept.isEmpty()) h.add("kept", positions(kept));
+            gm.journal().history(id, h, true);
+            if (!reached) {
+                return CompletableFuture.completedFuture("not undone yet: part of it could not be reached, so its rows still count as "
+                        + (given ? "standing" : "rolled back") + "; undo it again");
+            }
+            List<WorldHistory.Query> left = kept.stream().map(p -> q.at(BlockPos.of(p))).toList();
+            return inTurn(() -> (given ? gm.history().take(q).thenCompose(t -> all ? CompletableFuture.completedFuture(null) : unmark(id, left))
+                    : all ? CompletableFuture.<Void>completedFuture(null) : unmark(id, List.of(q))).thenRun(() -> {
+                h.remove("restored");
+                h.remove("half_done");
+                h.addProperty("state", "done");
+                gm.journal().history(id, h, false);
+                if (by != 0) {
+                    JsonObject mine = q.json();
+                    mine.addProperty("state", "done");
+                    if (!given) mine.addProperty("given", true);
+                    gm.journal().history(by, mine, false);
+                }
+                // Within its turn: the next one must not take it for standing.
+                gm.journal().undone(id, by);
+            })).handle((v, e) -> {
+                if (e == null) return said(given, all, kept.size());
+                half(id, q);
+                throw e instanceof CompletionException c ? c : new CompletionException(e);
+            });
+        }).thenCompose(f -> f);
     }
 
-    /** An undo of rollback {@code id} did not reach everything: the containers it put back are not someone's change next time. */
-    void partly(long id, JsonObject h, Collection<Long> back) {
-        h.add("restored", positions(back));
-        gm.journal().history(id, h, false);
+    private static String said(boolean given, boolean all, int kept) {
+        if (given) {
+            return "its rows count as rolled back in the server's log again" + (kept == 0 ? "" : all ? ", also those of the " + places(kept)
+                    + " someone changed since, where nothing was put back" : ", but not those at " + places(kept)
+                    + " someone changed since: nothing was put back there");
+        }
+        if (all) {
+            return "its rows still count as rolled back in the server's log: too much of it was changed since, not all of what it wrote is known,"
+                    + " or there is no logging mod now";
+        }
+        return "its rows are in the server's log again as they were before it" + (kept == 0 ? "" : ", but not those at " + places(kept)
+                + " someone changed since: what those rows gave is still there or with someone");
+    }
+
+    private static String places(int n) {
+        return n == 1 ? "1 place" : n + " places";
     }
 
     static Set<Long> positions(JsonObject h, String key) {

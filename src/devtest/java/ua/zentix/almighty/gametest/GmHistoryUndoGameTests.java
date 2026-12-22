@@ -79,6 +79,8 @@ public final class GmHistoryUndoGameTests {
         final BlockPos lo, hi;
         CompletableFuture<Void> gate = CompletableFuture.completedFuture(null);
         long extra;
+        /** The next rows to be given back are not: the logger fails. */
+        boolean failOnce;
         int takes;
 
         /** With another corner its box begins at. */
@@ -176,6 +178,10 @@ public final class GmHistoryUndoGameTests {
         public CompletableFuture<Void> giveBack(WorldHistory.Query q) {
             Log l = of(q);
             if (l == null) return real.giveBack(q);
+            if (l.failOnce) {
+                l.failOnce = false;
+                return CompletableFuture.failedFuture(new IllegalStateException("database is locked"));
+            }
             l.turn(q, true);
             return CompletableFuture.completedFuture(null);
         }
@@ -378,7 +384,7 @@ public final class GmHistoryUndoGameTests {
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
             check(diamonds(level, a, b) == 6 && diamonds(level, other) == 0, "the changed chest stays, the other is emptied: " + f.getLast().join());
             check(one.marked && two.marked && !free.marked, "so do its rows: " + f.getLast().join());
-            check(done(f.getLast()).get("log").getAsString().contains("but not those at 2 containers"), "said: " + f.getLast().join());
+            check(done(f.getLast()).get("log").getAsString().contains("but not those at 2 places"), "said: " + f.getLast().join());
             f.add(rollback(gm, log.lo, log.hi, 50));
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> check(diamonds(level, a, b) == 6 && diamonds(level, other) == 4,
                 "nothing twice: " + diamonds(level, a, b))).thenSucceed();
@@ -692,11 +698,15 @@ public final class GmHistoryUndoGameTests {
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void rowsRolledBackByTheLoggersOwnCommandAreNotTouched(GameTestHelper h) {
         GmServer gm = gm(h);
-        Log log = log(h);
-        BlockPos a = h.absolutePos(new BlockPos(2, 2, 2)), b = h.absolutePos(new BlockPos(6, 2, 2));
+        LOGS.remove(log(h));
+        // Above every other test's box: some reach far over their neighbours, and a rollback of ours there would explain these rows.
+        BlockPos lo = h.absolutePos(new BlockPos(0, 40, 0)), a = lo.offset(2, 0, 2), b = lo.offset(6, 0, 2), hi = lo.offset(8, 0, 8);
+        Log log = new Log(lo), alone = new Log(b);
+        LOGS.add(log);
+        LOGS.add(alone);
         log.block(a, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null).marked = true;
-        log.block(b, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
-        RpcException e = refused(rollback(gm, log.lo, log.hi, 0));
+        alone.block(b, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        RpcException e = refused(rollback(gm, lo, hi, 0));
         check(e.status() == 409 && e.getMessage().contains("take a smaller box") && log.takes == 0, "why, and what to do: " + e.getMessage());
         CompletableFuture<JsonElement> back = rollback(gm, b, b, 50);
         h.startSequence().thenWaitUntil(() -> done(back)).thenExecute(() -> check(h.getLevel().getBlockState(b).is(Blocks.OAK_PLANKS), "the box without them")).thenSucceed();
@@ -722,5 +732,148 @@ public final class GmHistoryUndoGameTests {
             check(level.getBlockState(p).isAir() && log.standing() == 0, "put back, the rows still marked: " + f.getLast().join());
             check(done(f.getLast()).get("log").getAsString().contains("still count as rolled back"), "said: " + f.getLast().join());
         }).thenSucceed();
+    }
+
+    /** The log could not be written at the undo's end: the next undo gives the rows back, and blames nobody for the chests it emptied itself. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void anUndoTheLogMissedIsEndedByTheNext(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos full = h.absolutePos(new BlockPos(2, 2, 2)), filled = h.absolutePos(new BlockPos(6, 2, 2));
+        BlockState air = Blocks.AIR.defaultBlockState(), chest = Blocks.CHEST.defaultBlockState();
+        log.block(full, chest, air, chestWith(level, full, 5));
+        level.setBlock(filled, chest, Block.UPDATE_CLIENTS);
+        log.taken(filled, 4);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        long[] id = {0};
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            id[0] = done(f.getLast()).get("change").getAsLong();
+            log.failOnce = true;
+            f.add(undoChange(gm, id[0]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(done(f.getLast()).get("log").getAsString().contains("undo it again"), "said: " + f.getLast().join());
+            check(log.standing() == 0 && level.getBlockState(full).isAir() && diamonds(level, filled) == 0, "the world is back, the rows are not");
+            JsonObject e = gm.journal().describe(id[0]);
+            check(!e.has("undone_by") && e.getAsJsonObject("history").has("half_done"), "listed as half done: " + e);
+            f.add(undoChange(gm, id[0]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(log.standing() == 2, "both rows stand again: " + f.getLast().join());
+            JsonObject e = gm.journal().describe(id[0]);
+            check(e.has("undone_by") && !e.getAsJsonObject("history").has("half_done"), "and it is undone: " + e);
+        }).thenSucceed();
+    }
+
+    /** docs/features/building.md: the admin who asked for a rollback can undo it, by its number and as their latest change. */
+    @GameTest(template = "floor", batch = "gm_history_undo_admin", timeoutTicks = LONG)
+    public static void anAdminUndoesTheirRollback(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
+        log.block(p, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        var admin = GmGameTests.player(h, "undo-admin", java.util.UUID.randomUUID());
+        var before = gm.policies().current();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
+        check(gm.roles().set(admin.getUUID(), "undo-admin", ua.zentix.almighty.policy.Role.ADMIN, null, ua.zentix.almighty.policy.Role.OWNER, "test") == null, "an admin");
+        String as = ",\"wait\":50,\"for\":\"" + GmHistoryGameTests.ticket(h, gm, admin) + "\"}";
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(asGm(gm, "{\"history\":" + box(log.lo, log.hi) + as));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            check(gm.journal().latestFor(admin.getUUID()).get("id").getAsLong() == id, "their latest change");
+            f.add(asGm(gm, "{\"change\":" + id + as));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(level.getBlockState(p).isAir() && log.standing() == 1, "undone: " + f.getLast().join());
+            gm.roles().set(admin.getUUID(), "undo-admin", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            level.getServer().getPlayerList().remove(admin);
+        }).thenSucceed();
+    }
+
+    private static CompletableFuture<JsonElement> asGm(GmServer gm, String params) {
+        try {
+            return gm.dispatch().invoke(GmHistoryGameTests.GM, "undo", params(params));
+        } catch (RpcException e) {
+            return CompletableFuture.failedFuture(e);
+        }
+    }
+
+    /** An empty chest somebody put where a full one was broken is what was built since: counted so, and not half filled. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void anEmptyChestInPlaceOfAFullOneIsSaid(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
+        log.taken(p, 4);
+        log.block(p, Blocks.CHEST.defaultBlockState(), Blocks.AIR.defaultBlockState(), chestWith(level, p, 5));
+        level.setBlock(p, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+        CompletableFuture<JsonElement> back = rollback(gm, log.lo, log.hi, 50);
+        h.startSequence().thenWaitUntil(() -> done(back)).thenExecute(() -> {
+            JsonObject blocks = done(back).getAsJsonObject("blocks");
+            check(blocks.get("changed_since").getAsInt() == 1 && !blocks.has("already_so"), "not taken for the old one: " + back.join());
+            check(diamonds(level, p) == 0, "left as it is: " + diamonds(level, p));
+        }).thenSucceed();
+    }
+
+    /** A block the rollback brought back and someone mined is with them: no second one after the undo and a new rollback. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aMinedBlockIsNotPutBackTwice(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
+        Logged row = log.block(p, Blocks.DIAMOND_BLOCK.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        // The rollback removes this one and the miner leaves it: its row comes back.
+        BlockPos other = h.absolutePos(new BlockPos(6, 2, 2));
+        level.setBlock(other, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
+        Logged dirt = log.block(other, Blocks.AIR.defaultBlockState(), Blocks.DIRT.defaultBlockState(), null);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(level.getBlockState(p).is(Blocks.DIAMOND_BLOCK), "back: " + f.getLast().join());
+            level.setBlock(p, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            f.add(undoChange(gm, done(f.getLast()).get("change").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> check(row.marked && !dirt.marked, "its row alone stays: " + f.getLast().join())).thenSucceed();
+    }
+
+    /** Undoing the undo rolls back again, except where someone used the chest meanwhile: that row stands, since nothing was put back. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void theUndoOfTheUndoMarksOnlyWhatItPutBack(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos used = h.absolutePos(new BlockPos(2, 2, 2)), free = h.absolutePos(new BlockPos(6, 2, 2));
+        for (BlockPos p : List.of(used, free)) level.setBlock(p, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+        Logged one = log.taken(used, 5), two = log.taken(free, 4);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, id).thenApply(o -> gm.journal().describe(id)));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            ((Container) level.getBlockEntity(used)).setItem(5, new ItemStack(Items.DIRT));
+            f.add(undoChange(gm, done(f.getLast()).get("undone_by").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(diamonds(level, used) == 0 && diamonds(level, free) == 4, "the used chest is left: " + f.getLast().join());
+            check(!one.marked && two.marked, "and its row stands: " + f.getLast().join());
+            check(done(f.getLast()).get("log").getAsString().contains("rolled back in the server's log again, but not those at 1 place"), "said: " + f.getLast().join());
+        }).thenSucceed();
+    }
+
+    /** A script's calls share one change, whose undo could not tell its own container edits from the rollback's. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void noRollbackInsideAScript(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Log log = log(h);
+        log.block(h.absolutePos(new BlockPos(2, 2, 2)), Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        Journal.Change script = gm.journal().begin("internal", "script", null);
+        script.joinsCalls = true;
+        CompletableFuture<JsonElement> f = Journal.with(script, () -> rollback(gm, log.lo, log.hi, 0));
+        script.release();
+        check(refused(f).status() == 409 && refused(f).getMessage().contains("not part of a script") && log.takes == 0, "refused: " + refused(f).getMessage());
+        h.succeed();
     }
 }

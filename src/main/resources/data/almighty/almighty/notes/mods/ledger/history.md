@@ -36,6 +36,7 @@ What it cannot say:
 the same box with `view` first and say what will come back; name the player (`by`) unless everything there should go
 back. A smaller box and a shorter time are safer than large ones.
 
+- It also takes out what anyone put into containers in that time, and that is gone: one more reason to name the player.
 - What changed since stays (`blocks.changed_since`): read that count, and say so when all is not as it was.
 - `returned_though_taken_by`: these items are in their containers again, and the thief still has them too. Tell the
   admin who and how many: asking for them back is people's business. Dropped items stay with whoever picked them up.

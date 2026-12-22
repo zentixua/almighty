@@ -60,6 +60,14 @@ public final class PathingBehavior {
     private static final AtomicBoolean WARMED = new AtomicBoolean();
     /** A search ends after this many milliseconds with the best way so far, or after the second number without one. */
     private static final long SEARCH_MS = 500, SEARCH_LIMIT_MS = 2000;
+    /** Chunks each way of the copy for a near goal: 25 columns, at least 32 blocks each way. */
+    private static final int CLOSE = 2;
+    /** Steps before the end of a way at which it counts as ending. */
+    private static final int ENDING = 5;
+    /** Lost paths this many blocks apart are not one place that holds the bot, when its goal moves. */
+    private static final int ELSEWHERE = 8;
+    /** A way found while walking is of use from at most this many blocks off. */
+    private static final int OFF = 2;
     /** Columns of the copy per tick: at most 0.4 ms once warm. */
     private static final int COLUMNS = 24;
     /** Lost paths, or paths walked to their end, in a row without coming nearer. */
@@ -83,6 +91,16 @@ public final class PathingBehavior {
     private Future<PathCalculationResult> result;
     private PathExecutor current;
     private int lost, noNearer, sunkTicks, searches, furthest, stalled;
+    /** The goal moved: search again while walking on. */
+    private boolean renew;
+    /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
+    private boolean close, wide, small;
+    /** The search under way began while the bot walked, for a goal and a place it may have left since. */
+    private boolean early;
+    /** The goal moved since the last lost path. */
+    private boolean moved;
+    private Goal aimed;
+    private BetterBlockPos lostAt;
     private double nearest = Double.MAX_VALUE, highest = Double.NEGATIVE_INFINITY;
 
     public PathingBehavior(Baritone baritone) {
@@ -95,8 +113,32 @@ public final class PathingBehavior {
         if (WARMED.compareAndSet(false, true)) WORKER.execute(Warm::run);
     }
 
-    public void setGoal(Goal goal) {
+    public void setGoal(Goal goal, boolean close) {
         this.goal = goal;
+        this.close = close;
+    }
+
+    /**
+     * The goal went elsewhere, so no nearer to it says nothing about the way.
+     *
+     * @param again search anew: walking on meanwhile, the new way is taken once found, where the body stands safely
+     */
+    public void moveGoal(Goal goal, boolean close, boolean again) {
+        setGoal(goal, close);
+        renew |= again;
+        nearest = goal.heuristic(ctx.playerFeet());
+        noNearer = 0;
+        moved = true;
+    }
+
+    /** The goal of the last search: where the way walked now leads. Null before the first. */
+    public Goal searched() {
+        return aimed;
+    }
+
+    /** The way walked now is about to end. */
+    public boolean ending() {
+        return current != null && current.getPosition() >= current.getPath().length() - ENDING;
     }
 
     public CalculationContext secretInternalGetCalculationContext() {
@@ -152,6 +194,10 @@ public final class PathingBehavior {
         result = null;
         copy = null;
         current = null;
+        renew = wide = moved = false;
+        lost = noNearer = 0;
+        nearest = Double.MAX_VALUE;
+        lostAt = null;
         baritone.getInputOverrideHandler().clearAllKeys();
         baritone.getLookBehavior().target = null;
     }
@@ -162,7 +208,10 @@ public final class PathingBehavior {
         baritone.getLookBehavior().target = null;
         baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_RIGHT, false);
         if (current != null) return walk();
-        if (atGoal()) return "";
+        if (atGoal()) {
+            cancel();
+            return "";
+        }
         return result == null ? prepare() : found();
     }
 
@@ -173,13 +222,16 @@ public final class PathingBehavior {
 
     private String walk() {
         context = new CalculationContext(baritone, false);
-        current.onTick();
+        boolean safe = current.onTick() && (ctx.player().onGround() || ctx.player().isInWater());
         if (current.getPosition() > furthest) {
             furthest = current.getPosition();
             stalled = 0;
         } else stalled++;
         boolean stuck = stalled > STALLED;
-        if (!current.failed() && !current.finished() && !stuck) return null;
+        if (!current.failed() && !current.finished() && !stuck) {
+            if (renew || copy != null || result != null) renew(safe);
+            return null;
+        }
         // Losing a path is normal; losing it again and again without coming nearer is being stuck.
         double left = goal.heuristic(ctx.playerFeet());
         if (left < nearest - NEARER) {
@@ -190,10 +242,31 @@ public final class PathingBehavior {
         current = null;
         baritone.getInputOverrideHandler().clearAllKeys();
         if (atGoal()) return null;
+        if (failed) {
+            BetterBlockPos feet = ctx.playerFeet();
+            // After someone who never stops, the bot may come no nearer for minutes and still be getting on.
+            if (moved && (lostAt == null || lostAt.distSqr(feet) > ELSEWHERE * ELSEWHERE)) lost = 0;
+            lostAt = feet;
+            moved = false;
+        }
         // Standing still that long counts for two.
         if (failed && (lost += stuck ? 2 : 1) >= LOST) return "stuck: it keeps losing the path here";
         if (!failed && ++noNearer >= NO_NEARER) return "no way found";
         return null;
+    }
+
+    /** The next way is copied and searched for while the bot walks the old one, or it would stand still each time. */
+    private void renew(boolean safe) {
+        if (safe && atGoal()) {
+            cancel();
+        } else if (result == null) {
+            if (ctx.player().onGround() || ctx.player().isInWater()) search();
+        } else if (safe && result.isDone()) {
+            PathExecutor old = current;
+            // None: the old way is walked to its end, and the search from there says why.
+            if (found() != null || current == old) return;
+            baritone.getInputOverrideHandler().clearAllKeys();
+        }
     }
 
     /** Up out of the water first (a path starts at its surface), then the copy, then the search. */
@@ -210,11 +283,22 @@ public final class PathingBehavior {
         }
         highest = Double.NEGATIVE_INFINITY;
         sunkTicks = 0;
-        if (!ctx.player().onGround() && !ctx.player().isInWater()) return null;
+        if (ctx.player().onGround() || ctx.player().isInWater()) search();
+        return null;
+    }
+
+    /** Some more of the copy; the search once it is whole. */
+    private void search() {
         // Begun elsewhere (a teleport, a pause in the middle of it): anew from here.
         int cx = ctx.player().getBlockX() >> 4, cz = ctx.player().getBlockZ() >> 4;
-        if (copy == null || !copy.around(cx, cz)) copy = new BlockStateInterface.Copy(cx, cz, BlockStateInterface.RADIUS);
-        if (!copy.step(ctx.level(), COLUMNS)) return null;
+        if (copy == null || !copy.around(cx, cz)) {
+            small = close && !wide;
+            copy = new BlockStateInterface.Copy(cx, cz, small ? CLOSE : BlockStateInterface.RADIUS);
+        }
+        if (!copy.step(ctx.level(), COLUMNS)) return;
+        renew = false;
+        early = current != null;
+        aimed = goal;
         ctx.copy = copy;
         CalculationContext searched = new CalculationContext(baritone, true);
         ctx.copy = null;
@@ -225,7 +309,6 @@ public final class PathingBehavior {
         search = finder;
         searches++;
         result = WORKER.submit(() -> finder.calculate(SEARCH_MS, SEARCH_LIMIT_MS));
-        return null;
     }
 
     private String found() {
@@ -241,11 +324,24 @@ public final class PathingBehavior {
             search = null;
         }
         if (done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
+        if (small && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) {
+            wide = renew = true;
+            return null;
+        }
         IPath path = done.getPath().orElse(null);
         Helper.LOG.debug("Search {}: {}", done.getType(), path);
+        BetterBlockPos feet = ctx.playerFeet();
+        if (early && (path == null || path.length() < 2 || path.positions().stream().noneMatch(b -> b.distSqr(feet) <= OFF * OFF))) {
+            // For where the goal and the bot were: the present way goes on, and the next search starts from here.
+            renew = path != null;
+            return null;
+        }
         if (path == null || path.length() < 2) return "no way found";
+        // A body pressed against something stays so on a new way.
+        if (current == null) stalled = 0;
         current = new PathExecutor(this, path);
-        furthest = stalled = 0;
+        if (early) current.snipsnapifpossible();
+        furthest = current.getPosition();
         return null;
     }
 }

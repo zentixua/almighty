@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -35,7 +36,8 @@ import java.util.Set;
  * {@code walk_to} on foot (#740): the way there is found by the vendored core of Baritone ({@code engine/}), which each
  * tick says where to look and which keys to hold; {@link Controls} holds them, so the bot moves as any player does. It
  * breaks and places nothing. Doors and gates it opens with its own use click, decided by its rights like any other
- * ({@link Bots#refusal}); a refused one ends the step at the first click.
+ * ({@link Bots#refusal}); a refused one ends the step at the first click. Someone it walks to or follows may move on:
+ * the way is searched again as they do.
  */
 final class Walk implements Steps.Step {
     private static final Map<Input, Controls.Key> KEYS = new EnumMap<>(Map.of(Input.MOVE_FORWARD, Controls.Key.FORWARD,
@@ -48,15 +50,43 @@ final class Walk implements Steps.Step {
     /** A client's delay between two use clicks. */
     private static final int CLICK_DELAY = 4;
 
-    private final double x, z, within;
+    /** Following: a way that is not there now is looked for again this often, and given up after this many times. */
+    private static final int RETRY = 40, RETRIES = 5;
+    /** Ticks between two searches for a target on the move, and when the way is about to end, so the bot need not stop there. */
+    private static final int CHASE = 20, CHASE_ENDING = 8;
+    /** Ticks from naming the goal to walking the way there. */
+    private static final int AHEAD = 15;
+    /** Closer than this a small copy of the blocks around is enough. */
+    private static final double CLOSE = 24;
+    /** Following, this much further off than {@code within} still counts as staying with them. */
+    private static final double SLACK = 3;
+    /** Standing beside them, it goes on once they are this much further off than {@code within}. */
+    private static final double EASE = 1;
+
+    /** The point, or where {@link #whom} stands now. */
+    private double x, z;
     /** NaN: any height. */
-    private final double y;
+    private double y;
+    private final double within;
+    /** Null: the goal is a point. */
+    private final Steps.Target whom;
+    /** Stay with them until {@code maxTicks}. */
+    private final boolean follow;
     private final boolean sprint;
     private final int maxTicks;
     private final Set<Controls.Key> pressed = EnumSet.noneOf(Controls.Key.class);
     private Baritone engine;
     private Level level;
-    private int ticks, settling = -1, clickDelay;
+    private int ticks, settling = -1, clickDelay, chase, wait, retries;
+    /** Where no way was found last; further on, the count of retries starts anew. */
+    private Vec3 failedAt;
+    /** Following: it stands with them. */
+    private boolean beside;
+    private boolean whomSeen;
+    /** What they moved in the last tick. */
+    private Vec3 step = Vec3.ZERO;
+    /** What they stand on, or hang over: the feet of somebody there. */
+    private BlockPos under;
 
     /** {@code to}: [x, z] or [x, y, z]; all whole numbers name a block, its middle is meant, as in the other steps. */
     Walk(double[] to, boolean sprint, double within, int maxTicks) {
@@ -66,6 +96,17 @@ final class Walk implements Steps.Step {
         this.x = to[0] + half;
         this.y = to.length == 3 ? to[1] : Double.NaN;
         this.z = to[to.length - 1] + half;
+        this.sprint = sprint;
+        this.within = within;
+        this.maxTicks = maxTicks;
+        this.whom = null;
+        this.follow = false;
+    }
+
+    /** To a player or an entity, wherever they go meanwhile. */
+    Walk(Steps.Target whom, boolean follow, boolean sprint, double within, int maxTicks) {
+        this.whom = whom;
+        this.follow = follow;
         this.sprint = sprint;
         this.within = within;
         this.maxTicks = maxTicks;
@@ -82,16 +123,61 @@ final class Walk implements Steps.Step {
         }
         if (p.isDeadOrDying()) return end(bot, p, out, "the bot died");
         if (p.level() != level) return end(bot, p, out, "the bot is in another dimension");
-        if (++ticks > maxTicks) return end(bot, p, out, "did not arrive within " + maxTicks + " ticks");
+        Entity target = null;
+        if (whom != null) {
+            if (p.isPassenger() || p.getAbilities().flying) return end(bot, p, out, "the bot walks to someone only on foot: not flying, not riding");
+            try {
+                target = whom.find(p);
+            } catch (Steps.Failed gone) {
+                return end(bot, p, out, gone.getMessage());
+            }
+            if (target == p) return end(bot, p, out, "that is the bot itself");
+            step = whomSeen ? target.position().subtract(x, y, z) : Vec3.ZERO;
+            x = target.getX();
+            y = target.getY();
+            whomSeen = true;
+            z = target.getZ();
+        }
+        if (++ticks > maxTicks) return end(bot, p, out, follow && left(p) <= within + SLACK ? null : "did not arrive within " + maxTicks + " ticks");
+        // They went on while the bot was coming to a stop: after them again.
+        if (target != null && settling >= 0 && left(p) > within + EASE) settling = -1;
         if (settling >= 0) return settle(bot, p, out);
-        if (!near(p)) {
-            keys(bot, p, Set.of(), false);
+        if (!near(p) || wait > 0 && --wait > 0) {
+            keys(bot, p, afloat(p), false);
             return false;
         }
+        if (beside && left(p) <= within + EASE) return stand(bot, p, target);
+        beside = false;
         PathingBehavior path = engine.getPathingBehavior();
-        if (path.idle()) path.setGoal(goal(p));
+        if (target != null && path.getCurrent() != null && left(p) <= within && (p.onGround() || p.isInWater())) {
+            // Caught on the way, which may lead to where they were.
+            path.cancel();
+            if (!follow) return end(bot, p, out, null);
+            retries = 0;
+            beside = true;
+            return stand(bot, p, target);
+        }
+        aim(p, path, target);
         String why = path.tick();
+        if (follow && why != null) {
+            if (why.isEmpty()) {
+                retries = 0;
+                beside = true;
+                return stand(bot, p, target);
+            }
+            if (failedAt != null && failedAt.distanceTo(p.position()) > SLACK) retries = 0;
+            failedAt = p.position();
+            if (++retries >= RETRIES) return end(bot, p, out, why);
+            // They may be in a place without a way for a moment only.
+            path.cancel();
+            wait = RETRY;
+            keys(bot, p, afloat(p), false);
+            return false;
+        }
         if (why != null && why.isEmpty()) {
+            double up = target == null ? 0 : y - under.getY();
+            if (up > within + 1) return end(bot, p, out, "right below them: they are " + Math.round(up) + " blocks up in the air");
+            if (-up > within + 1) return end(bot, p, out, "right above them: they are " + Math.round(-up) + " blocks under water");
             settling = 0;
             return settle(bot, p, out);
         }
@@ -106,6 +192,69 @@ final class Walk implements Steps.Step {
             if (refused != null) return end(bot, p, out, refused);
         }
         return false;
+    }
+
+    /** Beside them, as company stands: facing them. */
+    private boolean stand(Bot bot, ServerPlayer p, Entity target) {
+        Vec3 to = target.getEyePosition().subtract(p.getEyePosition());
+        Steps.rotate(p, (float) (Mth.atan2(to.z, to.x) * Mth.RAD_TO_DEG) - 90.0F, (float) -(Mth.atan2(to.y, to.horizontalDistance()) * Mth.RAD_TO_DEG));
+        keys(bot, p, afloat(p), false);
+        return false;
+    }
+
+    /** The keys of standing still: in water a body without a key sinks, and drowns. */
+    private static Set<Input> afloat(ServerPlayer p) {
+        return p.isInWater() ? Set.of(Input.JUMP) : Set.of();
+    }
+
+    /** Names the goal anew before each search, and for a target that went on since the last one. */
+    private void aim(ServerPlayer p, PathingBehavior path, Entity target) {
+        if (target != null) under = under(target);
+        double left = left(p);
+        chase++;
+        boolean standing = path.getCurrent() == null;
+        if (target == null) {
+            if (path.idle()) path.setGoal(goal(p), left < CLOSE);
+            return;
+        }
+        double moved = path.searched() instanceof Near to ? to.asked.distanceTo(target.position()) : 0;
+        boolean ending = path.ending();
+        if (standing) {
+            // A search under way keeps the goal it began with, and is followed by one for where they are by then.
+            if (moved > 0.5) path.moveGoal(goal(p), left < CLOSE, moved > 2);
+            else path.setGoal(goal(p), left < CLOSE);
+        } else if (chase >= (ending ? CHASE_ENDING : CHASE) && moved > (ending ? 1 : Math.max(2, left / 3))) {
+            path.moveGoal(goal(p), left < CLOSE, true);
+            chase = 0;
+        }
+    }
+
+    /**
+     * The cell to stand in to be with them: under someone in the air (a jump, a flight) the ground or water below, over a
+     * diver the surface, since a bot on foot gets no nearer.
+     */
+    private static BlockPos under(Entity target) {
+        Level level = target.level();
+        BlockPos cell = feet(level, target.getX(), target.getY(), target.getZ());
+        while (!block(level, cell).getFluidState().isEmpty() && !block(level, cell.above()).getFluidState().isEmpty()) cell = cell.above();
+        if (target.onGround()) return cell;
+        while (cell.getY() > Mc.minBuildHeight(level) && free(block(level, cell))) {
+            BlockPos below = cell.below();
+            BlockState next = block(level, below);
+            if (!free(next) && next.getFluidState().isEmpty()) return feet(level, target.getX(), cell.getY(), target.getZ());
+            cell = below;
+        }
+        return cell;
+    }
+
+    /** Air, grass, a torch: a body falls through. */
+    private static boolean free(BlockState state) {
+        return state.isAir() || state.getFluidState().isEmpty() && MovementHelper.canWalkThroughBlockState(state) == Ternary.YES;
+    }
+
+    /** Blocks to the point, or to where they stand. */
+    private double left(ServerPlayer p) {
+        return new Vec3(x - p.getX(), Double.isNaN(y) ? 0 : y - p.getY(), z - p.getZ()).length();
     }
 
     /** In the right block: straight on to the exact point, sneaking so as not to step off an edge, and down to the ground. */
@@ -136,9 +285,22 @@ final class Walk implements Steps.Step {
         return "the door at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + (why == null ? " does not open for the bot" : " stays closed: " + why);
     }
 
-    /** What to search for, asked anew at each search: the block may only be there once its chunk is. */
+    /**
+     * What to search for, asked anew at each search: the block may only be there once its chunk is. For someone on the move
+     * the cell they will be in once the way is found: one that ends where they were never catches up.
+     */
     private Goal goal(ServerPlayer p) {
-        return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), within);
+        Vec3 now = new Vec3(x, y, z);
+        if (under == null) return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), within, now);
+        double pace = step.horizontalDistance();
+        // Faster than any walk: a teleport.
+        if (pace > 0.05 && pace < 1) {
+            double ax = x + step.x * AHEAD, az = z + step.z * AHEAD;
+            BlockPos ahead = new BlockPos(Mth.floor(ax), under.getY(), Mth.floor(az));
+            if (free(block(p.level(), ahead))
+                    && MovementHelper.canWalkOnBlockState(block(p.level(), ahead.below())) == Ternary.YES) return new Near(ax, az, ahead, 1, now);
+        }
+        return new Near(x, z, under, within, now);
     }
 
     /**
@@ -177,9 +339,9 @@ final class Walk implements Steps.Step {
 
     /**
      * The cells in which any point is within the distance of the exact one, and always the point's own cell, from which
-     * {@link #settle} goes on. {@code feet} null: any height.
+     * {@link #settle} goes on. {@code feet} null: any height; {@code asked}: the point, or where they stood when it was named.
      */
-    private record Near(double x, double z, BlockPos feet, double within) implements Goal {
+    private record Near(double x, double z, BlockPos feet, double within, Vec3 asked) implements Goal {
         @Override
         public boolean isInGoal(int px, int py, int pz) {
             int bx = feet == null ? Mth.floor(x) : feet.getX(), bz = feet == null ? Mth.floor(z) : feet.getZ();
@@ -225,11 +387,11 @@ final class Walk implements Steps.Step {
 
     private boolean end(Bot bot, ServerPlayer p, JsonObject out, String reason) {
         cancel(bot, p);
-        double dy = Double.isNaN(y) ? 0 : y - p.getY();
         out.addProperty("do", "walk_to");
         out.addProperty("reached", reason == null);
         if (reason != null) out.addProperty("reason", reason);
-        out.addProperty("distance_left", Math.round(new Vec3(x - p.getX(), dy, z - p.getZ()).length() * 100) / 100.0);
+        // Nobody found from the start: no distance to speak of.
+        if (whom == null || whomSeen) out.addProperty("distance_left", Math.round(left(p) * 100) / 100.0);
         out.add("pos", Observe.vec(p.position()));
         out.addProperty("ticks", Math.min(ticks, maxTicks));
         return true;

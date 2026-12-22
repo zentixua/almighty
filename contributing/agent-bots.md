@@ -38,6 +38,14 @@ again (a new click for `attack`/`use`).
     (`BlockStateInterface.tall`), ladders and scaffolding aside.
   - Stuck: the executor's own time limit starts anew when the body slips back a step, so `PathingBehavior` also counts
     ticks without a further step along the path.
+  - Following (`walk_to` with a name): a new way is searched for when they are a third of the distance (2 blocks at
+    least) from where the present one leads, at most once a second, or every 8 ticks when it is about to end. The copy
+    and the search go on while the old way is walked, and the new one is taken where `PathExecutor` says the body is
+    safe; standing still for each search never caught a walking player. For someone on the move the goal is the cell
+    they will be in 15 ticks on, and the walk ends as soon as the bot is within `within` of them, wherever the way
+    leads. Within 24 blocks the copy is 25 columns; a way that leaves it is searched for again with all 121. Losing
+    paths 8 blocks apart does not add up to being stuck. Beside a swimmer jump stays held: a body without a key sinks
+    and drowns.
   - Riding keeps the straight walk (`Steps.WalkTo`): the engine knows a body on foot.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides

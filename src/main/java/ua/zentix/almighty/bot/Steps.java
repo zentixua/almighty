@@ -173,7 +173,8 @@ final class Steps {
             boolean sprint = a.bool("sprint", false);
             double within = a.number("within", 0.6, 0.1, 8);
             int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
-            return new WalkTo(v, sprint, within, maxTicks).orOnFoot(new Walk(v, sprint, within, maxTicks));
+            // Decided as the step starts: in creative flight, on foot, else (riding) straight.
+            return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v, sprint, within, maxTicks).orOnFoot(new Walk(v, sprint, within, maxTicks)));
         }
         throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }

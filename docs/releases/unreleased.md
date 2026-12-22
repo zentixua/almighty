@@ -41,6 +41,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Fixed
 
+- A bot in creative flight stops where `walk_to` sends it, height included, at most about 0.3 blocks off. It used to glide
+  3 to 11 blocks past and ignore the height. Its result is read once it is at rest. In flight, whole-number coordinates
+  mean the middle of the block.
 - A bot's click with `at` lands on the block, face or creature it names. Points on an edge or corner of a block used
   to miss up to a third of the time, and a click at an empty or hidden place went to whatever was behind it; now such a
   click is not made and its result says why. With nothing at all in reach a use is still made, for throwing and shooting.

@@ -44,6 +44,14 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.
+- In creative flight `walk_to` goes in a straight line to `[x, y, z]`, the feet at `y`, and stops there at rest, at most
+  about 0.3 blocks off across and 0.2 in height. `{"fly": true}` and then `[x, y, z]` takes off by itself. `[x, z]` keeps
+  the height the bot has when the step starts: from the ground, first `{"hold": "jump", "ticks": 8}` and `{"wait": 30}`.
+  Whole numbers mean the middle of that block. It does not fly round anything: name points on the way.
+- In flight `within` only decides whether `reached` is true: below 0.4 it may be false with `this is as near as flight
+  stops`. Other reasons: `stuck` (something is in the way) and the time limit; then too the bot first comes to rest, and
+  `distance_left` and `pos` are read there. If the bot dies, stops flying or changes dimension, they are from that moment.
+  The movement keys are up after a flight, also ones held before it.
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).

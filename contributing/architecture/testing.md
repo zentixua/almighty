@@ -67,6 +67,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   reload from disk runs in wall time; no GM lease: other tests count GM tickets and release all areas).
   Remove the bot at test end. Platform: GameTest structure block is below the template; `absolutePos` counts from
   it, so floor stone is at y=1 and standing height at 2.
+- Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
+  ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
+  tick build on each other, empty cells; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
+  rates (`Almighty #689`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

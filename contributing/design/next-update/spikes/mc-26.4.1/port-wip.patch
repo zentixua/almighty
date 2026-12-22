@@ -1,0 +1,855 @@
+diff --git a/settings.gradle b/settings.gradle
+index 2079c2bd..47868f19 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -19,7 +19,7 @@ stonecutter {
+         mapBuilds { branch, node ->
+             ("build." + node.project.substring(node.project.lastIndexOf("-") + 1) + ".gradle") as String
+         }
+-        versions(['1.21.1-neoforge': '1.21.1', '26.1.2-neoforge': '26.1.2', '26.1.2-fabric': '26.1.2', '26.3-neoforge': '26.3', '26.3-fabric': '26.3'])
++        versions(['1.21.1-neoforge': '1.21.1', '26.1.2-neoforge': '26.1.2', '26.1.2-fabric': '26.1.2', '26.3-neoforge': '26.3', '26.3-fabric': '26.3', '26.4.1-neoforge': '26.4.1', '26.4.1-fabric': '26.4.1'])
+         vcsVersion = '1.21.1-neoforge'
+     }
+ }
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmConsistencyGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmConsistencyGameTests.java
+index ac23fcae..07c84c26 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmConsistencyGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmConsistencyGameTests.java
+@@ -409,7 +409,7 @@ public final class GmConsistencyGameTests {
+         ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
+         String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+         gm.consistency().testHolds(true, held);
+-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
+         dispatcher.register(net.minecraft.commands.Commands.literal("gmtestseason").then(net.minecraft.commands.Commands
+                 .argument("season", com.mojang.brigadier.arguments.StringArgumentType.word()).executes(c -> 1)));
+         dispatcher.register(net.minecraft.commands.Commands.literal("gmtestpaint").then(net.minecraft.commands.Commands
+@@ -485,7 +485,7 @@ public final class GmConsistencyGameTests {
+             var shapes = new java.util.ArrayList<ua.zentix.almighty.policy.CommandZones.Shape>();
+             var source = ua.zentix.almighty.act.CommandRunner.sourceFor(h.getLevel().getServer(), h.getLevel(),
+                     net.minecraft.world.phys.Vec3.ZERO, ua.zentix.almighty.act.CommandRunner.As.GM);
+-            var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
++            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
+             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather thunder", gm.effects().table()));
+             shapes.add(ua.zentix.almighty.policy.CommandZones.shape(dispatcher, source, "weather clear", gm.effects().table()));
+             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmDecideGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmDecideGameTests.java
+index a12ccec6..7f8c1271 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmDecideGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmDecideGameTests.java
+@@ -295,7 +295,7 @@ public final class GmDecideGameTests {
+     public static void modCommandNotRaised(GameTestHelper h) throws Exception {
+         GmServer gm = gm(h);
+         Policy before = gm.policies().current();
+-        h.getLevel().getServer().getCommands().getDispatcher().register(Commands.literal("zzdecidetestadmin")
++        ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).register(Commands.literal("zzdecidetestadmin")
+                 .requires(s -> Mc.has(s, 2)).executes(c -> 1));
+         ServerPlayer alex = player(h, "dc-alex7", UUID.randomUUID());
+         try {
+@@ -1138,7 +1138,7 @@ public final class GmDecideGameTests {
+         Policy before = gm.policies().current();
+         var server = h.getLevel().getServer();
+         String rule = Gt.RULES[2];
+-        int now = server.getCommands().getDispatcher().execute("gamerule " + rule, server.createCommandSourceStack().withSuppressedOutput());
++        int now = ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule, server.createCommandSourceStack().withSuppressedOutput());
+         JsonObject set = params("{\"commands\":[\"gamerule " + rule + " " + now + "\"]}");
+         try {
+             gm.policies().set(Policy.parse("preset = \"private\""));
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmEffectsGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmEffectsGameTests.java
+index 6f037b95..4a34743c 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmEffectsGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmEffectsGameTests.java
+@@ -336,7 +336,7 @@ public final class GmEffectsGameTests {
+     @GameTest(template = "floor", batch = "gm_effects_mod")
+     public static void unknownModCommandIsMods(GameTestHelper h) {
+         GmServer gm = gm(h);
+-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
+         dispatcher.register(Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
+         ServerPlayer alex = player(h, "fx-alex7", UUID.randomUUID());
+         try {
+@@ -352,7 +352,7 @@ public final class GmEffectsGameTests {
+     @GameTest(template = "floor", batch = "gm_effects_greedy")
+     public static void greedyStringHasUnknownTargets(GameTestHelper h) {
+         GmServer gm = gm(h);
+-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
+         dispatcher.register(Commands.literal("almightytestnuke").then(Commands.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
+         ServerPlayer alex = player(h, "fx-alex8", UUID.randomUUID());
+         try {
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmJournalGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmJournalGameTests.java
+index 2dc08380..419c58be 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmJournalGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmJournalGameTests.java
+@@ -622,7 +622,7 @@ public final class GmJournalGameTests {
+         // Someone changes the agent's block afterwards: a conflict, left as it is.
+         h.getLevel().setBlockAndUpdate(q, Blocks.LAPIS_BLOCK.defaultBlockState());
+         // The owner's command parses a duration, a time of day with a dot or quoted with a colon, and force without an agent.
+-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
+         for (String typed : new String[] {"almighty undo since 1h30m since-a", "almighty undo since 12.30 all force",
+                 "almighty undo since \"12:30\" since-a", "almighty undo since 1m force"}) {
+             var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmLadderGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmLadderGameTests.java
+index d2327d05..c76c4b4d 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmLadderGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmLadderGameTests.java
+@@ -471,7 +471,7 @@ public final class GmLadderGameTests {
+                     + "deny = [\"bots\"]"));
+             check(refused(gm, "bot.spawn", params("{\"name\":\"zonebot\"}")).getMessage().contains("Zone spawn"), "no pos: checked at spawn");
+             // An operator (level 4) who is not an owner cannot make owners or agent tokens; the console can.
+-            var almighty = h.getLevel().getServer().getCommands().getDispatcher().getRoot().getChild("almighty");
++            var almighty = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).getRoot().getChild("almighty");
+             var op = Mc.withLevel(builder.createCommandSourceStack(), 4);
+             for (String sub : new String[]{"owner", "agent", "revoke"}) {
+                 check(!almighty.getChild(sub).canUse(op), "an operator who is not an owner: /almighty " + sub);
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmLimitsGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmLimitsGameTests.java
+index 54236c11..e9feabf0 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmLimitsGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmLimitsGameTests.java
+@@ -789,29 +789,29 @@ public final class GmLimitsGameTests {
+             // Two armor stands, so "as every armor stand here" summons two more: 4 > 3.
+             String fan = "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ()
+                     + ",distance=..2] run summon minecraft:armor_stand " + xyz(at);
+-            var takes = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var takes = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan, gm.effects().table()).value();
+             check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
+             // Each fork's own @s and position (the agent's source has no entity): at @s, then relative coordinates.
+-            var relative = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var relative = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
+                             + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~", gm.effects().table()).value();
+             check(relative.summons() == 2, "at @s per fork: " + relative);
+             // Passengers are summons too, and an item entity carries its count.
+-            var riders = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var riders = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:armor_stand " + xyz(at)
+                             + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}", gm.effects().table()).value();
+             check(riders.summons() == 4, "three passengers and the stand: " + riders);
+-            var diamonds = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var diamonds = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
+                             + " {Item:{id:\"minecraft:diamond\",count:99}}", gm.effects().table()).value();
+             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
+             // The box each command writes is the effect table's: fillbiome's 3x3x3 is 27 blocks, a setblock per fork 1.
+-            var biome = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var biome = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "fillbiome " + xyz(at) + " "
+                             + xyz(at.offset(2, 2, 2)) + " minecraft:plains", gm.effects().table()).value();
+             check(biome.blocks() == 27, "fillbiome charges its box: " + biome);
+-            var placed = ua.zentix.almighty.policy.ContentLimits.check(h.getLevel().getServer().getCommands().getDispatcher(),
++            var placed = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
+                     h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
+                             + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone", gm.effects().table()).value();
+             check(placed.blocks() == 2, "a setblock per fork: " + placed);
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmReferenceGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmReferenceGameTests.java
+index c1b55554..cc1c5420 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmReferenceGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmReferenceGameTests.java
+@@ -61,7 +61,7 @@ public final class GmReferenceGameTests {
+ 
+     @GameTest(template = "floor", batch = "gm_reference_commands")
+     public static void everyCommandHasItsHeading(GameTestHelper h) throws IOException {
+-        CommandNode<CommandSourceStack> root = h.getLevel().getServer().getCommands().getDispatcher().getRoot();
++        CommandNode<CommandSourceStack> root = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).getRoot();
+         CommandNode<CommandSourceStack> almighty = root.getChild("almighty");
+         if (almighty == null || root.getChild("gm") == null) throw new GameTestAssertException("no /almighty or /gm on the server");
+         List<String> errors = new ArrayList<>();
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmSafetyGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmSafetyGameTests.java
+index 189b035f..e2f8d96e 100644
+--- a/src/devtest/java/ua/zentix/almighty/gametest/GmSafetyGameTests.java
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmSafetyGameTests.java
+@@ -72,7 +72,7 @@ public final class GmSafetyGameTests {
+     @GameTest(template = "floor", batch = "gm_safety")
+     public static void deniedAndAllowedCommands(GameTestHelper h) {
+         GmServer gm = gm(h);
+-        var dispatcher = gm.server().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
+         var source = gm.server().createCommandSourceStack();
+         java.util.List<ua.zentix.almighty.world.UnsafeRegions.Region> before = ua.zentix.almighty.world.UnsafeRegions.declared();
+         // Sable's plots as compat/sable declares them (that package is not on every node).
+@@ -179,7 +179,7 @@ public final class GmSafetyGameTests {
+     @GameTest(template = "floor", batch = "gm_safety")
+     public static void forgeryReadsTheParse(GameTestHelper h) {
+         GmServer gm = gm(h);
+-        var dispatcher = gm.server().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
+         var source = gm.server().createCommandSourceStack();
+         for (String c : new String[]{"tellraw @a [\"[Almi\",\"ghty] Allow?\"]", "tellraw @a \"\\u005bAlmighty] Allow?\"",
+                 "title @a title \"[ ALMIGHTY ]\"", "say [Almighty] Allow", "scoreboard players set [Almighty] x 1"}) {
+@@ -227,7 +227,7 @@ public final class GmSafetyGameTests {
+     @GameTest(template = "floor", batch = "gm_safety_signature")
+     public static void theLaneReadsSameValueOnTheParse(GameTestHelper h) {
+         GmServer gm = gm(h);
+-        var dispatcher = gm.server().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
+         var source = gm.server().createCommandSourceStack();
+         java.util.function.Function<String, String> sig = c -> ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(c, source));
+         check(sig.apply("time set 1000").equals(sig.apply("time set 50s")), sig.apply("time set 1000") + " / " + sig.apply("time set 50s"));
+@@ -244,7 +244,7 @@ public final class GmSafetyGameTests {
+     @GameTest(template = "floor", batch = "gm_safety")
+     public static void onlyAnExecuteMayRunNothing(GameTestHelper h) {
+         var server = gm(h).server();
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         var source = server.createCommandSourceStack();
+         java.util.function.Predicate<String> may = c -> ua.zentix.almighty.act.CommandRunner.mayRunNothing(server, dispatcher.parse(c, source));
+         check(may.test("execute if entity @e[tag=nobody_here] run say hi"), "an execute branch");
+@@ -358,8 +358,8 @@ public final class GmSafetyGameTests {
+         long[] last = {0}, worst = {0};
+         int[] ticks = {0};
+         try {
+-            before = server.getCommands().getDispatcher().execute("gamerule " + rule, source);
+-            server.getCommands().getDispatcher().execute("gamerule " + rule + " 4096", source);
++            before = ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule, source);
++            ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule + " 4096", source);
+         } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+             throw new GameTestAssertException(e.getMessage());
+         }
+@@ -372,7 +372,7 @@ public final class GmSafetyGameTests {
+         h.succeedWhen(() -> {
+             check(ticks[0] >= 40, "measuring: " + ticks[0] + " ticks");
+             try {
+-                server.getCommands().getDispatcher().execute("gamerule " + rule + " " + before, source);
++                ua.zentix.almighty.platform.CommandTree.of(server).execute("gamerule " + rule + " " + before, source);
+             } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+                 throw new GameTestAssertException(e.getMessage());
+             }
+diff --git a/src/main/java/ua/zentix/almighty/act/ChatActions.java b/src/main/java/ua/zentix/almighty/act/ChatActions.java
+index 845ca3e3..422134d2 100644
+--- a/src/main/java/ua/zentix/almighty/act/ChatActions.java
++++ b/src/main/java/ua/zentix/almighty/act/ChatActions.java
+@@ -344,7 +344,7 @@ public final class ChatActions {
+         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
+         root.then(Commands.literal("act").then(Commands.argument("id", StringArgumentType.word())
+                 .executes(c -> act(c.getSource(), StringArgumentType.getString(c, "id")))));
+-        dispatcher.register(root);
++        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
+     }
+ 
+     /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */
+diff --git a/src/main/java/ua/zentix/almighty/act/CommandRunner.java b/src/main/java/ua/zentix/almighty/act/CommandRunner.java
+index 6965a04a..23f8cd6a 100644
+--- a/src/main/java/ua/zentix/almighty/act/CommandRunner.java
++++ b/src/main/java/ua/zentix/almighty/act/CommandRunner.java
+@@ -159,7 +159,7 @@ public final class CommandRunner {
+ 
+     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
+     static int levelNeeded(MinecraftServer server, CommandSourceStack source, String command, int at) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         if (complete(dispatcher.parse(command, source))) return 0;
+         for (int l = at + 1; l <= 4; l++) {
+             if (complete(dispatcher.parse(command, Mc.withLevel(source, l)))) return l;
+@@ -178,7 +178,7 @@ public final class CommandRunner {
+ 
+     /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
+     public static boolean mayRunNothing(MinecraftServer server, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
+-        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(server.getCommands().getDispatcher(), parsed);
++        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(ua.zentix.almighty.platform.CommandTree.of(server), parsed);
+         if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
+         String last = roots.get(roots.size() - 1);
+         return !last.equals("function") && !last.equals("return");
+@@ -278,7 +278,7 @@ public final class CommandRunner {
+                 continue;
+             }
+             // Hard-limits proposal: forceload add loads its chunks in the background first, never vanilla's synchronous way.
+-            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(server.getCommands().getDispatcher(), asking, command);
++            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(ua.zentix.almighty.platform.CommandTree.of(server), asking, command);
+             if (box != null) {
+                 if (!(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm)) {
+                     throw new IllegalArgumentException("denied: forceload add runs only through the game master's own forceload");
+@@ -294,7 +294,7 @@ public final class CommandRunner {
+             }
+             // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
+             // read on its parse with the source it runs with.
+-            String denied = DenyList.command(server.getCommands().getDispatcher(), source, command);
++            String denied = DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+             if (denied != null) {
+                 LOG.warn("GM: refused /{}: {}", text, denied);
+                 throw new IllegalArgumentException("denied: " + denied);
+@@ -318,7 +318,7 @@ public final class CommandRunner {
+             else LOG.info("GM: /{}", text);
+             CommandSourceStack from = source.withCallback(capture.callback());
+             // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
+-            var parsed = server.getCommands().getDispatcher().parse(text, from);
++            var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
+             Recorder rec = recorder;
+             Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
+             JsonObject result;
+@@ -366,13 +366,13 @@ public final class CommandRunner {
+         CommandSourceStack source = source(server, level, pos, capture, who);
+         // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
+         // whoever calls (the bridge's check before anyone is asked may have timed out).
+-        DenyList.commands(server.getCommands().getDispatcher(), source, "function", args.raw());
++        DenyList.commands(ua.zentix.almighty.platform.CommandTree.of(server), source, "function", args.raw());
+         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
+         CommandFunction<CommandSourceStack> function;
+         InstantiatedFunction<CommandSourceStack> instance;
+         try {
+-            function = CommandFunction.fromLines(id, server.getCommands().getDispatcher(), source, lines);
+-            instance = function.instantiate(macro, server.getCommands().getDispatcher());
++            function = CommandFunction.fromLines(id, ua.zentix.almighty.platform.CommandTree.of(server), source, lines);
++            instance = function.instantiate(macro, ua.zentix.almighty.platform.CommandTree.of(server));
+         } catch (IllegalArgumentException e) {
+             throw RpcException.badRequest("Function failed to parse: " + e.getMessage());
+         } catch (FunctionInstantiationException e) {
+diff --git a/src/main/java/ua/zentix/almighty/act/Reloads.java b/src/main/java/ua/zentix/almighty/act/Reloads.java
+index 998e9213..0864de7e 100644
+--- a/src/main/java/ua/zentix/almighty/act/Reloads.java
++++ b/src/main/java/ua/zentix/almighty/act/Reloads.java
+@@ -58,7 +58,7 @@ public final class Reloads {
+      * …)}: a plain reload.
+      */
+     public static Change asked(MinecraftServer server, CommandSourceStack source, String command) {
+-        return asked(server.getCommands().getDispatcher(), source, command);
++        return asked(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+     }
+ 
+     /** {@link #asked(MinecraftServer, CommandSourceStack, String)} on a given dispatcher (the deny list's read). */
+diff --git a/src/main/java/ua/zentix/almighty/audit/CommandRecord.java b/src/main/java/ua/zentix/almighty/audit/CommandRecord.java
+index 793f996f..37252f2d 100644
+--- a/src/main/java/ua/zentix/almighty/audit/CommandRecord.java
++++ b/src/main/java/ua/zentix/almighty/audit/CommandRecord.java
+@@ -185,7 +185,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
+         if (change == null) return work.get();
+         Plan all = new Plan();
+         try {
+-            var dispatcher = source.getServer().getCommands().getDispatcher();
++            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(source.getServer());
+             for (String line : lines) {
+                 String t = ua.zentix.almighty.policy.FunctionLines.command(line);
+                 if (t == null) continue;
+@@ -264,7 +264,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
+             }
+             sources = next;
+         }
+-        var dispatcher = ctx.getSource().getServer().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(ctx.getSource().getServer());
+         EffectTable t = table.get();
+         EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
+         EffectTable.Recorded how = t.recorded(match);
+diff --git a/src/main/java/ua/zentix/almighty/bot/Steps.java b/src/main/java/ua/zentix/almighty/bot/Steps.java
+index 898eb7b8..f4a7c53f 100644
+--- a/src/main/java/ua/zentix/almighty/bot/Steps.java
++++ b/src/main/java/ua/zentix/almighty/bot/Steps.java
+@@ -454,7 +454,7 @@ final class Steps {
+                 CommandSourceStack source = p.createCommandSourceStack();
+                 // The deny list at run time, as CommandRunner checks every GM command: a bot's command reaches vanilla
+                 // as its player, past the bridge's pre-check (the place it resolves ~ from is the bot's own here).
+-                String denied = ua.zentix.almighty.policy.DenyList.botCommand(server.getCommands().getDispatcher(), source, command);
++                String denied = ua.zentix.almighty.policy.DenyList.botCommand(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
+                 if (denied == null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
+                     denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
+@@ -467,7 +467,7 @@ final class Steps {
+                     }
+                     return true;
+                 }
+-                if (unsigned && SignableCommand.hasSignableArguments(server.getCommands().getDispatcher().parse(command, source))) {
++                if (unsigned && SignableCommand.hasSignableArguments(ua.zentix.almighty.platform.CommandTree.of(server).parse(command, source))) {
+                     out.addProperty("unsigned", true);
+                     server.getCommands().performPrefixedCommand(source, command);
+                 } else {
+diff --git a/src/main/java/ua/zentix/almighty/command/AlmightyCommand.java b/src/main/java/ua/zentix/almighty/command/AlmightyCommand.java
+index f51ed736..b9e2dd06 100644
+--- a/src/main/java/ua/zentix/almighty/command/AlmightyCommand.java
++++ b/src/main/java/ua/zentix/almighty/command/AlmightyCommand.java
+@@ -154,7 +154,7 @@ public final class AlmightyCommand {
+         root.then(owner("friction").executes(c -> friction(c.getSource(), 24))
+                 .then(Commands.argument("hours", IntegerArgumentType.integer(1, 24))
+                         .executes(c -> friction(c.getSource(), IntegerArgumentType.getInteger(c, "hours")))));
+-        dispatcher.register(root);
++        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
+     }
+ 
+     /** {@code /almighty minds}: one line per mind, live first (at most 20): state, opener, model, inbox, spend, held. */
+diff --git a/src/main/java/ua/zentix/almighty/feed/FeedListeners.java b/src/main/java/ua/zentix/almighty/feed/FeedListeners.java
+index 1baef4d7..eaa8300b 100644
+--- a/src/main/java/ua/zentix/almighty/feed/FeedListeners.java
++++ b/src/main/java/ua/zentix/almighty/feed/FeedListeners.java
+@@ -122,7 +122,7 @@ public final class FeedListeners {
+ 
+     /** As {@link #privateCommand(com.mojang.brigadier.CommandDispatcher, ParseResults)} for a command's text, parsed here (server thread). */
+     public static boolean privateCommand(net.minecraft.server.MinecraftServer server, String command) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         return privateCommand(dispatcher, dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command.strip()), server.createCommandSourceStack()));
+     }
+ 
+@@ -131,7 +131,7 @@ public final class FeedListeners {
+         // Only commands typed by the player: a GM command as the player (commandAs) is not their command.
+         if (!(Mc.typedBy(parse.getContext().getSource()) instanceof ServerPlayer p)) return;
+         String command = parse.getReader().getString();
+-        var dispatcher = Mc.server(p).getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(Mc.server(p));
+         if (privateCommand(dispatcher, parse)) return;
+         // A root the player's source may not reach (a permission layer on msg) parses to nothing: read it again with
+         // the server's source, so private words never fall into the feed.
+diff --git a/src/main/java/ua/zentix/almighty/knowledge/Catalog.java b/src/main/java/ua/zentix/almighty/knowledge/Catalog.java
+index 0b08566f..a7b557d0 100644
+--- a/src/main/java/ua/zentix/almighty/knowledge/Catalog.java
++++ b/src/main/java/ua/zentix/almighty/knowledge/Catalog.java
+@@ -97,7 +97,7 @@ public final class Catalog {
+         if (s != null && s.key() == key) return;
+         Map<String, List<Entry>> kinds = new ConcurrentHashMap<>();
+         kinds.put("tags", tags(server.registryAccess()));
+-        kinds.put("commands", commands(server.getCommands().getDispatcher(), server.createCommandSourceStack()));
++        kinds.put("commands", commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack()));
+         kinds.put("config", config());
+         // Loot tables and advancements are data a reload replaces: their ids (and an advancement's title), taken here.
+         kinds.put("loot_tables", lootTables(server));
+diff --git a/src/main/java/ua/zentix/almighty/mcp/signin/SignInCommand.java b/src/main/java/ua/zentix/almighty/mcp/signin/SignInCommand.java
+index 0d01bb9b..88bb191d 100644
+--- a/src/main/java/ua/zentix/almighty/mcp/signin/SignInCommand.java
++++ b/src/main/java/ua/zentix/almighty/mcp/signin/SignInCommand.java
+@@ -47,7 +47,7 @@ public final class SignInCommand {
+                                                 .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true,
+                                                         StringArgumentType.getString(c, "player"))))))));
+         root.then(Commands.literal("connect").requires(s -> Mc.has(s, 4)).executes(c -> connect(c.getSource())));
+-        dispatcher.register(root);
++        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
+     }
+ 
+     private static Mcp mcp(CommandSourceStack source) {
+diff --git a/src/main/java/ua/zentix/almighty/packs/DataPacks.java b/src/main/java/ua/zentix/almighty/packs/DataPacks.java
+index cf9afd38..cd168bd9 100644
+--- a/src/main/java/ua/zentix/almighty/packs/DataPacks.java
++++ b/src/main/java/ua/zentix/almighty/packs/DataPacks.java
+@@ -145,7 +145,7 @@ public final class DataPacks {
+                 for (String line : ua.zentix.almighty.policy.FunctionLines.of(f.getValue().getAsString())) {
+                     String t = ua.zentix.almighty.policy.FunctionLines.command(line);
+                     if (t == null) continue;
+-                    String why = ua.zentix.almighty.policy.DenyList.command(s.getCommands().getDispatcher(), s.createCommandSourceStack(),
++                    String why = ua.zentix.almighty.policy.DenyList.command(ua.zentix.almighty.platform.CommandTree.of(s), s.createCommandSourceStack(),
+                             ua.zentix.almighty.policy.FunctionLines.macro(t) ? t.substring(1) : t);
+                     if (why != null) return path + ": " + why;
+                 }
+diff --git a/src/main/java/ua/zentix/almighty/packs/PackKinds.java b/src/main/java/ua/zentix/almighty/packs/PackKinds.java
+index 843fe047..7089fecc 100644
+--- a/src/main/java/ua/zentix/almighty/packs/PackKinds.java
++++ b/src/main/java/ua/zentix/almighty/packs/PackKinds.java
+@@ -219,7 +219,7 @@ public final class PackKinds {
+ 
+     private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
+                                  Budget budget) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         var table = effects.table();
+         List<String> lines = new ArrayList<>();
+         for (String raw : ua.zentix.almighty.policy.FunctionLines.of(text)) {
+diff --git a/src/main/java/ua/zentix/almighty/platform/CommandTree.java b/src/main/java/ua/zentix/almighty/platform/CommandTree.java
+new file mode 100644
+index 00000000..6faf33c9
+--- /dev/null
++++ b/src/main/java/ua/zentix/almighty/platform/CommandTree.java
+@@ -0,0 +1,148 @@
++package ua.zentix.almighty.platform;
++
++import com.mojang.brigadier.CommandDispatcher;
++import com.mojang.brigadier.arguments.ArgumentType;
++import com.mojang.brigadier.builder.LiteralArgumentBuilder;
++import com.mojang.brigadier.tree.ArgumentCommandNode;
++import net.minecraft.commands.CommandSourceStack;
++import net.minecraft.server.MinecraftServer;
++
++/**
++ * SPIKE (issue #739). The command tree across game versions. Up to 26.3 the server's Brigadier dispatcher is public and
++ * takes any requirement, argument type and suggestion. From 26.4 vanilla keeps a converted tree that parses with a
++ * {@code ParseContext} (permissions and registries, no source), accepts only serializable argument types, permission
++ * checks and server-only suggestions, and hides the dispatcher. Our checks need the source (who typed it), so they run
++ * with the command; our reading (effects, zones, deny list) needs a parse with a source, so the tree is read back.
++ */
++public final class CommandTree {
++    private CommandTree() {}
++
++    /** Registers one of our commands. */
++    public static void register(CommandDispatcher<CommandSourceStack> dispatcher, LiteralArgumentBuilder<CommandSourceStack> root) {
++        //? if >=26.4 {
++        /*dispatcher.getRoot().addChild(converted(root.build(), java.util.List.of()));
++        *///?} else {
++        dispatcher.register(root);
++        //?}
++    }
++
++    /** The server's tree, to parse a command with a source and read it (nothing is executed through it on 26.4). */
++    public static CommandDispatcher<CommandSourceStack> of(MinecraftServer server) {
++        //? if >=26.4 {
++        /*net.minecraft.commands.Commands commands = server.getCommands();
++        Read r = read;
++        if (r == null || r.of.get() != commands) read = r = new Read(new java.lang.ref.WeakReference<>(commands), new Reader().convert(commands.parseBox().dispatcher));
++        return r.tree;
++        *///?} else {
++        return server.getCommands().getDispatcher();
++        //?}
++    }
++
++    /** An argument node's vanilla type ({@code DimensionArgument}, ...). */
++    public static Object type(ArgumentCommandNode<CommandSourceStack, ?> node) {
++        ArgumentType<?> type = node.getType();
++        //? if >=26.4 {
++        /*if (type instanceof WithSource<?> w) return w.argument();
++        if (type instanceof net.minecraft.commands.arguments.SerializableArgument.BrigadierWrapper<?> w) return w.argument();
++        *///?}
++        return type;
++    }
++
++    //? if >=26.4 {
++    /*private record Read(java.lang.ref.WeakReference<net.minecraft.commands.Commands> of, CommandDispatcher<CommandSourceStack> tree) {}
++
++    private static volatile Read read;
++
++    /^* A vanilla argument parsed with a command source: the context vanilla would build from it. ^/
++    private record WithSource<T>(net.minecraft.commands.arguments.SerializableArgument<T> argument)
++            implements net.minecraft.commands.arguments.SerializableArgument.BrigadierWrapper<T> {
++        @Override
++        public T parse(com.mojang.brigadier.StringReader reader) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
++            throw new UnsupportedOperationException("a parse needs its source");
++        }
++
++        @Override
++        public <S> T parse(com.mojang.brigadier.StringReader reader, S source) throws com.mojang.brigadier.exceptions.CommandSyntaxException {
++            return argument.parse(reader, net.minecraft.commands.ParseContext.of((CommandSourceStack) source));
++        }
++    }
++
++    private static final class Reader extends net.minecraft.commands.CommandBox.NodeConverter<net.minecraft.commands.ParseContext, CommandSourceStack> {
++        @Override
++        protected java.util.function.Predicate<CommandSourceStack> convert(java.util.function.Predicate<net.minecraft.commands.ParseContext> requirement) {
++            return requirement instanceof net.minecraft.server.permissions.PermissionProviderCheck<?> check ? check.cast() : s -> true;
++        }
++
++        @SuppressWarnings("unchecked")
++        @Override
++        protected com.mojang.brigadier.Command<CommandSourceStack> convert(com.mojang.brigadier.Command<net.minecraft.commands.ParseContext> command) {
++            return (com.mojang.brigadier.Command<CommandSourceStack>) loosen(command);
++        }
++
++        @SuppressWarnings("unchecked")
++        @Override
++        protected com.mojang.brigadier.RedirectModifier<CommandSourceStack> convert(com.mojang.brigadier.RedirectModifier<net.minecraft.commands.ParseContext> modifier) {
++            return (com.mojang.brigadier.RedirectModifier<CommandSourceStack>) loosen(modifier);
++        }
++
++        @Override
++        protected com.mojang.brigadier.suggestion.SuggestionProvider<CommandSourceStack> convert(
++                com.mojang.brigadier.suggestion.SuggestionProvider<net.minecraft.commands.ParseContext> suggestions) {
++            return null;
++        }
++
++        @Override
++        protected ArgumentType<?> convert(ArgumentType<?> type) {
++            return new WithSource<>(net.minecraft.commands.arguments.SerializableArgument.unwrapOrThrow(type));
++        }
++    }
++
++    private static com.mojang.brigadier.tree.CommandNode<CommandSourceStack> converted(com.mojang.brigadier.tree.CommandNode<CommandSourceStack> node,
++            java.util.List<java.util.function.Predicate<CommandSourceStack>> above) {
++        java.util.List<java.util.function.Predicate<CommandSourceStack>> checks = new java.util.ArrayList<>(above);
++        checks.add(node.getRequirement());
++        com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> out;
++        if (node instanceof ArgumentCommandNode<CommandSourceStack, ?> a) {
++            var arg = com.mojang.brigadier.builder.RequiredArgumentBuilder.<CommandSourceStack, Object>argument(a.getName(), serializable(a.getType()));
++            var ours = a.getCustomSuggestions();
++            if (ours != null) {
++                arg.suggests(net.minecraft.commands.suggestions.SuggestionProviders.serverOnly((server, ctx, b) -> ours.getSuggestions(
++                        new com.mojang.brigadier.context.CommandContext<>(server.createCommandSourceStack(), ctx.getInput(), java.util.Map.of(), null, null,
++                                java.util.List.of(), ctx.getRange(), null, null, false), b)));
++            }
++            out = arg;
++        } else {
++            out = LiteralArgumentBuilder.literal(node.getName());
++        }
++        var command = node.getCommand();
++        if (command != null) {
++            out.executes(c -> {
++                for (var check : checks) {
++                    if (!check.test(c.getSource())) {
++                        throw com.mojang.brigadier.exceptions.CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create();
++                    }
++                }
++                return command.run(c);
++            });
++        }
++        for (var child : node.getChildren()) out.then(converted(child, checks));
++        return out.build();
++    }
++
++    @SuppressWarnings("unchecked")
++    private static <T> ArgumentType<T> serializable(ArgumentType<?> type) {
++        ArgumentType<?> to = switch (type) {
++            case net.minecraft.commands.arguments.SerializableArgument.BrigadierWrapper<?> w -> w;
++            case com.mojang.brigadier.arguments.StringArgumentType s -> switch (s.getType()) {
++                case SINGLE_WORD -> net.minecraft.commands.arguments.StringArgument.word();
++                case QUOTABLE_PHRASE -> net.minecraft.commands.arguments.StringArgument.string();
++                case GREEDY_PHRASE -> net.minecraft.commands.arguments.StringArgument.greedyString();
++            };
++            case com.mojang.brigadier.arguments.IntegerArgumentType i -> net.minecraft.commands.arguments.IntegerArgument.integer(i.getMinimum(), i.getMaximum());
++            case com.mojang.brigadier.arguments.LongArgumentType l -> net.minecraft.commands.arguments.LongArgument.longArg(l.getMinimum(), l.getMaximum());
++            default -> throw new IllegalArgumentException("no serializable form of " + type);
++        };
++        return (ArgumentType<T>) to;
++    }
++    *///?}
++}
+diff --git a/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java b/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
+index 4ebd3141..16745c1d 100644
+--- a/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
++++ b/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
+@@ -42,7 +42,7 @@ public final class EffectDecisions {
+         ua.zentix.almighty.policy.Role role = requester == null ? policy.floor(agent)
+                 : ua.zentix.almighty.policy.Role.min(Nodes.role(requester), ceiling);
+         if (role == ua.zentix.almighty.policy.Role.OWNER) return null;
+-        String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, command);
++        String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+         if (forged != null) return forged;
+         java.util.List<String> cmds = java.util.List.of(command);
+         var list = gm.effects().read(source, cmds, requester);
+@@ -94,7 +94,7 @@ public final class EffectDecisions {
+         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
+         java.util.Set<String> held = new java.util.LinkedHashSet<>(a.kinds());
+         java.util.Map<String, Boolean> inside = new java.util.HashMap<>();
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         // The shape is read as the parse alone sees it (level 4: a level-2 summon parses), with the call's own source.
+         var parseAs = Mc.withLevel(source, 4);
+         for (var e : list) {
+@@ -155,7 +155,7 @@ public final class EffectDecisions {
+     public void ruleZones(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
+                            net.minecraft.commands.CommandSourceStack source, String command) throws RpcException {
+         var subject = gm.creator(c, role);
+-        ua.zentix.almighty.policy.CommandZones.check(server.getCommands().getDispatcher(), source, command, (node, dim, lo, hi) -> {
++        ua.zentix.almighty.policy.CommandZones.check(ua.zentix.almighty.platform.CommandTree.of(server), source, command, (node, dim, lo, hi) -> {
+             String d = gm.gate().zoneDenies(role, c.agent(), c.mind(), node, dim, lo, hi);
+             if (d != null) throw new RpcException(403, "policy", d);
+             // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
+@@ -226,7 +226,7 @@ public final class EffectDecisions {
+         }
+         ua.zentix.almighty.act.CommandRunner.As as = new ua.zentix.almighty.act.CommandRunner.As(d.level(), player);
+         net.minecraft.commands.CommandSourceStack runs = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
+-        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, runs, command, gm.effects().table()).value();
++        ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(server), server, runs, command, gm.effects().table()).value();
+         long explosions = 0;
+         double size = 0;
+         for (var x : list) {
+@@ -259,7 +259,7 @@ public final class EffectDecisions {
+         for (String t : templates) {
+             // The same forgery guard a command call gets below owner, on the template's parse (one with fields that do
+             // not parse yet is read again filled, each time it runs).
+-            String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), at, t);
++            String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(server), at, t);
+             if (forged != null) throw new RpcException(403, "policy", forged);
+             if (ua.zentix.almighty.rules.Declarative.hasFields(t)) continue;
+             decideRule(c, role, level, pos, t);
+@@ -410,7 +410,7 @@ public final class EffectDecisions {
+         // it. Read on each command's parse, before anyone is asked.
+         if (role != ua.zentix.almighty.policy.Role.OWNER) {
+             for (String c : commands) {
+-                String forged = ua.zentix.almighty.policy.Forgery.refusal(server.getCommands().getDispatcher(), source, c);
++                String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(server), source, c);
+                 if (forged != null) throw new RpcException(403, "policy", forged);
+             }
+         }
+@@ -500,7 +500,7 @@ public final class EffectDecisions {
+             // The effects were read with a probe source at level 0, where a level-2 command (give, fill, setblock, clone,
+             // summon) cannot run, so its amounts read as nothing (ContentLimits.check charges only what the source can
+             // run). What it takes is what it takes as it will run: read the amounts again at the decided level (E0.6).
+-            var dispatcher = server.getCommands().getDispatcher();
++            var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+             net.minecraft.commands.CommandSourceStack runs = d.level() == probe.level() ? source
+                     : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
+                     new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
+@@ -858,7 +858,7 @@ public final class EffectDecisions {
+         var subject = gm.gate().subject(agent, requester);
+         if (subject.role() == ua.zentix.almighty.policy.Role.OWNER) return null;
+         try {
+-            ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, source, command, gm.effects().table())
++            ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(server), server, source, command, gm.effects().table())
+                     .within(gm.gate().contentLifted(subject));
+             return null;
+         } catch (RpcException e) {
+@@ -868,7 +868,7 @@ public final class EffectDecisions {
+ 
+     /** Whether a command stores its result ({@code execute store}), read on its parse (#591), not its text. */
+     private boolean stores(String command) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         var parsed = dispatcher.parse(ua.zentix.almighty.policy.CommandWalk.unslash(command), server.createCommandSourceStack());
+         return ua.zentix.almighty.policy.CommandWalk.literals(dispatcher, parsed).contains("store");
+     }
+@@ -948,7 +948,7 @@ public final class EffectDecisions {
+      */
+     public void denyCommands(String method, JsonObject params) throws RpcException {
+         CompletableFuture<Object> checked = gm.onMain(() -> {
+-            DenyList.commands(server.getCommands().getDispatcher(), server.createCommandSourceStack(), method, params);
++            DenyList.commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(), method, params);
+             return null;
+         });
+         try {
+@@ -978,7 +978,7 @@ public final class EffectDecisions {
+         }
+         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+                 new ua.zentix.almighty.bridge.Args(params, caller), as);
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         // E2.6: a content kind a row of the rights table grants these rights is not refused (none by default).
+         var held = gm.gate().contentLifted(r);
+         ua.zentix.almighty.policy.ContentLimits.Amounts total = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
+@@ -1022,7 +1022,7 @@ public final class EffectDecisions {
+             check.zone(ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.world.Dims.id(source.getLevel()), p, p);
+             return;
+         }
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         // Each command of a request starts from where the requester is when it runs, but all are checked from where
+         // they are now: after a command that moves them, relative places are refused (send them in a later call).
+         boolean moved = false;
+diff --git a/src/main/java/ua/zentix/almighty/policy/effect/EffectReader.java b/src/main/java/ua/zentix/almighty/policy/effect/EffectReader.java
+index 5eed14b3..08cf89dd 100644
+--- a/src/main/java/ua/zentix/almighty/policy/effect/EffectReader.java
++++ b/src/main/java/ua/zentix/almighty/policy/effect/EffectReader.java
+@@ -70,7 +70,7 @@ public final class EffectReader {
+      */
+     public static Effect read(MinecraftServer server, CommandSourceStack source, String command, UUID requester, Predicate<String> isBot,
+                               EffectTable table) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
+         String refusal = null;
+         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
+diff --git a/src/main/java/ua/zentix/almighty/policy/effect/Effects.java b/src/main/java/ua/zentix/almighty/policy/effect/Effects.java
+index e91bf3b4..305380fd 100644
+--- a/src/main/java/ua/zentix/almighty/policy/effect/Effects.java
++++ b/src/main/java/ua/zentix/almighty/policy/effect/Effects.java
+@@ -110,7 +110,7 @@ public final class Effects {
+      * skipped), so a refusal can name the command that needs more.
+      */
+     public List<Integer> levelsNeeded(CommandSourceStack source, List<String> commands) {
+-        var dispatcher = server.getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
+         List<Integer> out = new ArrayList<>();
+         for (String c : commands) {
+             String line = ua.zentix.almighty.policy.FunctionLines.command(c);
+diff --git a/src/main/java/ua/zentix/almighty/rules/RuleActions.java b/src/main/java/ua/zentix/almighty/rules/RuleActions.java
+index 334d8b1c..6cc898bc 100644
+--- a/src/main/java/ua/zentix/almighty/rules/RuleActions.java
++++ b/src/main/java/ua/zentix/almighty/rules/RuleActions.java
+@@ -314,7 +314,7 @@ public final class RuleActions implements Guard {
+         if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
+         if (role != Role.OWNER) {
+             // The filled command, not only the template: plain-name fills could still complete a forged prefix.
+-            String forged = ua.zentix.almighty.policy.Forgery.refusal(gm.server().getCommands().getDispatcher(),
++            String forged = ua.zentix.almighty.policy.Forgery.refusal(ua.zentix.almighty.platform.CommandTree.of(gm.server()),
+                     ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, as), command);
+             if (forged != null) throw new RpcException(403, "policy", forged);
+             // E1.2, E1.3 (every world): by effect the filled command is decided as the creator's own request (allowance
+diff --git a/src/main/java/ua/zentix/almighty/voice/VoiceCommand.java b/src/main/java/ua/zentix/almighty/voice/VoiceCommand.java
+index 358cf9e7..dfd357bb 100644
+--- a/src/main/java/ua/zentix/almighty/voice/VoiceCommand.java
++++ b/src/main/java/ua/zentix/almighty/voice/VoiceCommand.java
+@@ -26,7 +26,7 @@ public final class VoiceCommand {
+                         .then(Commands.literal(ElevenLabs.ID).then(Commands.argument("key", StringArgumentType.greedyString())
+                                 .executes(c -> setKey(c.getSource(), StringArgumentType.getString(c, "key")))))
+                         .then(Commands.literal("clear").executes(c -> clearKey(c.getSource())))));
+-        dispatcher.register(root);
++        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
+     }
+ 
+     /** The server console or RCON: no player, no entity, no command block. */
+diff --git a/src/main/java/ua/zentix/almighty/world/Consistency.java b/src/main/java/ua/zentix/almighty/world/Consistency.java
+index a02d121d..8c9076e8 100644
+--- a/src/main/java/ua/zentix/almighty/world/Consistency.java
++++ b/src/main/java/ua/zentix/almighty/world/Consistency.java
+@@ -114,7 +114,7 @@ public final class Consistency {
+         if (!holding(owner) || holds.empty()) return null;
+         CommandZones.Shape s;
+         try {
+-            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
++            s = CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(gm.server()), source, command, gm.effects().table());
+         } catch (RuntimeException e) {
+             return null;
+         }
+@@ -134,7 +134,7 @@ public final class Consistency {
+     public boolean unrecordedGlobal(CommandSourceStack source, String command) {
+         CommandZones.Shape s;
+         try {
+-            s = CommandZones.shape(gm.server().getCommands().getDispatcher(), source, command, gm.effects().table());
++            s = CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(gm.server()), source, command, gm.effects().table());
+         } catch (RuntimeException e) {
+             return false;
+         }
+@@ -212,7 +212,7 @@ public final class Consistency {
+      */
+     public List<CommandZones.Shape> commands(Caller caller, JsonObject params, CommandSourceStack source, List<String> lines,
+                                              boolean owner) throws RpcException {
+-        var dispatcher = gm.server().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
+         var table = gm.effects().table();
+         List<CommandZones.Shape> shapes = new ArrayList<>();
+         List<Box> boxes = new ArrayList<>();
+@@ -383,7 +383,7 @@ public final class Consistency {
+         // Same setting, same value, as the parse reads it (#591); a command that ran parses, its text is the fallback.
+         // Parsed with the server's source: a mod command that requires a player source falls back to its text, which never
+         // equals a signature, so the lane reports an override rather than "same" (it errs towards telling; accepted).
+-        var dispatcher = gm.server().getCommands().getDispatcher();
++        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(gm.server());
+         String same = ua.zentix.almighty.policy.CommandWalk.signature(dispatcher, dispatcher.parse(command, gm.server().createCommandSourceStack()));
+         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
+         JsonObject g = new JsonObject();
+diff --git a/src/main/java/ua/zentix/almighty/world/Globals.java b/src/main/java/ua/zentix/almighty/world/Globals.java
+index 61b688aa..3b05d9af 100644
+--- a/src/main/java/ua/zentix/almighty/world/Globals.java
++++ b/src/main/java/ua/zentix/almighty/world/Globals.java
+@@ -202,7 +202,7 @@ public final class Globals {
+ 
+     /** Whether vanilla's {@code gamerule <rule> <value>} takes a boolean (its argument node's type). */
+     private static boolean isBoolean(MinecraftServer server, String rule) {
+-        CommandNode<CommandSourceStack> node = server.getCommands().getDispatcher().getRoot().getChild("gamerule");
++        CommandNode<CommandSourceStack> node = ua.zentix.almighty.platform.CommandTree.of(server).getRoot().getChild("gamerule");
+         node = node == null ? null : node.getChild(rule);
+         if (node == null) return false;
+         for (CommandNode<CommandSourceStack> child : node.getChildren()) {
+diff --git a/stonecutter.gradle b/stonecutter.gradle
+index dec330c7..6a3ec607 100644
+--- a/stonecutter.gradle
++++ b/stonecutter.gradle
+@@ -1,7 +1,7 @@
+ // Stonecutter controller: the active node is the one src/ is written for (switch with the Stonecutter tasks).
+ plugins {
+-    id 'net.neoforged.moddev' version '2.0.149' apply false
+-    id 'net.fabricmc.fabric-loom' version '1.19.6' apply false
++    id 'net.neoforged.moddev' version '2.0.151' apply false
++    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
+     // Relocates the bundled Adventure (gradle/adventure.gradle).
+     id 'com.gradleup.shadow' version '9.6.1' apply false
+ }
+diff --git a/versions/26.4.1-fabric/gradle.properties b/versions/26.4.1-fabric/gradle.properties
+new file mode 100644
+index 00000000..741dc5ec
+--- /dev/null
++++ b/versions/26.4.1-fabric/gradle.properties
+@@ -0,0 +1,10 @@
++java_version=25
++minecraft_version=26.4.1
++minecraft_version_range=>=26.4.1 <26.5
++fabric_loader_version=0.20.1
++fabric_api_version=0.170.0+26.4.1
++fabric_permissions_version=0.7.2
++night_config_version=3.8.3
++groovy_version=4.0.33
++groovy_range=[4.0.33,5)
++compat_cpa=2.0.0
+diff --git a/versions/26.4.1-neoforge/gradle.properties b/versions/26.4.1-neoforge/gradle.properties
+new file mode 100644
+index 00000000..aa22b096
+--- /dev/null
++++ b/versions/26.4.1-neoforge/gradle.properties
+@@ -0,0 +1,7 @@
++java_version=25
++minecraft_version=26.4.1
++minecraft_version_range=[26.4.1,26.5)
++neo_version=26.4.1.5-beta
++loader_version_range=[4,)
++groovy_version=4.0.33
++groovy_range=[4.0.33,5)

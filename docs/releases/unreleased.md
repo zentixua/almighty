@@ -21,6 +21,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master makes items with their own look, sound and behaviour more surely: it hears at once when a resource pack
   has something players' games could not show, can add to a pack it made before, tells its own item from any other in a
   rule, and a script you ask for keeps your rights in every call it makes. A new manual note shows it how.
+- `status` with the world section names the loader beside the game version.
 
 ## Changed
 

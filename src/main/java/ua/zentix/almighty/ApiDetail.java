@@ -65,7 +65,7 @@ final class ApiDetail {
     static JsonObject status(JsonObject full, Set<String> detail) {
         JsonObject out = new JsonObject();
         for (String k : List.of("seq", "tick", "tick_rate", "frozen", "tps", "tps_60s", "mspt", "mspt_max", "players")) copy(full, out, k);
-        if (detail.contains("world")) for (String k : List.of("version", "levels")) copy(full, out, k);
+        if (detail.contains("world")) for (String k : List.of("version", "loader", "levels")) copy(full, out, k);
         if (full.get("gm") instanceof JsonObject work) out.add("gm", detail.contains("work") ? work : pick(work, WORK_BRIEF));
         if (full.get("rights") instanceof JsonObject rights) out.add("rights", detail.contains("rights") ? rights : pick(rights, RIGHTS_BRIEF));
         if (full.get("style") instanceof JsonObject style && style.has("reply_privately")) out.add("reply_privately", style.get("reply_privately"));

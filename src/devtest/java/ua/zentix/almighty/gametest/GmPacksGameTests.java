@@ -375,4 +375,57 @@ public final class GmPacksGameTests {
         }
         h.succeed();
     }
+
+    /**
+     * The manual's example ({@code notes/making_items.md}) as printed, on this version and loader: its script runs, the
+     * pack has no problems, the item carries the mark, and a hit with it does the damage its rule adds.
+     */
+    @GameTest(template = "floor", batch = "gm_packs_note", timeoutTicks = 1000)
+    public static void theNotesExampleWorks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pk-note", UUID.randomUUID());
+        var packs = gm.packs();
+        packs.testBase("http://packs.test/");
+        String note;
+        try (var in = GmServer.class.getResourceAsStream("/data/almighty/almighty/notes/making_items.md")) {
+            note = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        int from = note.indexOf("```groovy\n") + 10;
+        JsonObject script = new JsonObject();
+        script.addProperty("code", note.substring(from, note.indexOf("```", from)).replace("give Alex ", "give pk-note "));
+        var run = gm.dispatch().invoke(Caller.INTERNAL, "script", script);
+        Runnable restore = () -> {
+            try {
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"lightning-sword\"}"));
+                if (packs.active("items") != null) packs.remove("items");
+            } catch (RpcException ignored) {
+                // The script did not get that far.
+            }
+            packs.testBase(null);
+            h.getLevel().getServer().getPlayerList().remove(p);
+        };
+        h.onEachTick(() -> {
+            if (h.getTick() == 990 && !run.isDone()) restore.run();
+        });
+        h.succeedWhen(() -> {
+            check(run.isDone(), "the script runs");
+            try {
+                JsonObject r = run.join().getAsJsonObject();
+                check(r.has("value") && r.getAsJsonObject("value").get("rule").getAsString().equals("lightning-sword")
+                        && r.getAsJsonObject("value").get("problems").isJsonNull(), "the example: " + r);
+                var sword = p.getMainHandItem();
+                var mark = sword.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                check(mark != null && mark.copyTag().toString().contains("lightning_sword"), "the item in hand: " + sword);
+                // Only now: waiting for the script it would burn in the sun, and a hit just after is not counted.
+                var zombie = h.spawn(Gt.ZOMBIE, 2, 2, 2);
+                float before = zombie.getHealth();
+                Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
+                float now = zombie.getHealth();
+                zombie.discard();
+                check(before - now > 5, "the rule's damage: " + before + " -> " + now);
+            } finally {
+                restore.run();
+            }
+        });
+    }
 }

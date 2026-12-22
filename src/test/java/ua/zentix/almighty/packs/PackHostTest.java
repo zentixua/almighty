@@ -98,4 +98,20 @@ class PackHostTest {
         }
         assertThrows(RpcException.class, () -> Packs.checkZip(out.toByteArray()));
     }
+
+    /** #745, seen on a 26.4.1 client: the whole handshake host went into the pack's address, and no download found it. */
+    @Test
+    void theHostIsTheOneConnectedTo() {
+        assertEquals("play.example.org", host("play.example.org."));
+        assertEquals("play.example.org", host("play.example.org\0FML3\0"));
+        //? if >=26.4 {
+        /*assertEquals("localhost", host("localhost?_o=127.0.0.1%3A25764"));
+        assertEquals("node7.example.org", host("node7.example.org.?_o=play.example.org%3A25565"));
+        *///?}
+    }
+
+    private static String host(String sent) {
+        return PackHost.host(new net.minecraft.network.protocol.handshake.ClientIntentionPacket(1, sent, 25565,
+                net.minecraft.network.protocol.handshake.ClientIntent.LOGIN));
+    }
 }

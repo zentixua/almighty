@@ -21,13 +21,20 @@ answers the mark. The three meet in one name.
   `{item, count, name, data}`, `data` being its `custom_data`; damage shows the `weapon`. A name is no mark: an anvil
   copies it. A right click has the item at `itemStack.data`, a hit at `source.weapon.data`.
 
-## By version (`status {detail: ["world"]}` names it)
+## By version and loader (`status {detail: ["world"]}` names both)
 
 | | 26.x | 1.21.1 |
 |---|---|---|
 | the file that gives the look | `assets/<item>/items/<look>.json` | `overrides` in `assets/minecraft/models/item/<base item>.json`: one file for all items of that base, so `read` the pack first and add to its list, numbers rising |
 | on the item | `item_model="<item>:<look>"` | `custom_model_data=<number>`; a number takes the last override not above it |
 | `custom_name` | `{text:"...",italic:false}` | `'{"text":"...","italic":false}'` |
+
+| `on` | NeoForge | Fabric |
+|---|---|---|
+| a hit | `LivingDamageEvent.Post` | `ServerLivingEntityEvents.AFTER_DAMAGE`, not for the killing blow |
+| a right click | `PlayerInteractEvent.RightClickItem` | `UseItemCallback.EVENT` |
+
+The item's path and `{entity.uuid}`, the one hit or the one who clicked, are the same on both.
 
 ## Example: a lightning sword
 
@@ -53,8 +60,8 @@ def files = [
   'assets/lightning_sword/textures/item/sword.png': [base64: png.toByteArray().encodeBase64().toString()],
   'assets/lightning_sword/models/item/sword.json': json([parent: 'item/handheld', textures: [layer0: 'lightning_sword:item/sword']]),
   'assets/lightning_sword/sounds.json': json([strike: [subtitle: 'Lightning sword strikes', sounds: [[name: 'item/trident/thunder1', pitch: 1.6, volume: 0.8]]]])]
-def give
-if (gm.call('status', [detail: ['world']]).version.startsWith('1.21')) {
+def server = gm.call('status', [detail: ['world']]), give
+if (server.version.startsWith('1.21')) {
   files['assets/minecraft/models/item/diamond_sword.json'] = json([parent: 'item/handheld', textures: [layer0: 'item/diamond_sword'],
     overrides: [[predicate: [custom_model_data: 1], model: 'lightning_sword:item/sword']]])
   give = '''diamond_sword[custom_name='{"text":"Lightning Sword","italic":false}',custom_model_data=1,custom_data={gm_item:"lightning_sword"}]'''
@@ -64,7 +71,8 @@ if (gm.call('status', [detail: ['world']]).version.startsWith('1.21')) {
 }
 def pack = gm.call('file', [action: 'write', path: 'packs/items', text: json([players: 'all', keep: true, prompt: 'The look and sound of new items', files: files])])
 gm.command('give Alex ' + give)
-def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: 'LivingDamageEvent.Post', every: 10,
+def hit = server.loader == 'fabric' ? 'ServerLivingEntityEvents.AFTER_DAMAGE' : 'LivingDamageEvent.Post'
+def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: hit, every: 10,
   when: ['source.weapon.data.gm_item': 'lightning_sword'], then: [
     [command: 'execute at {entity.uuid} run summon lightning_bolt ~ ~-12 ~'],
     [command: 'execute at {entity.uuid} run playsound lightning_sword:strike player @a'],
@@ -77,9 +85,6 @@ def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: 'LivingD
 - For half a second after a hit only what exceeds it hurts: 12 here adds 5 to the sword's 7.
 - `damage ... by <player>` counts as that player's hit with the item in hand, so it would fire the rule again.
 - `every` is one pause for all holders together.
-- Events: a hit is `LivingDamageEvent.Post` on NeoForge, `ServerLivingEntityEvents.AFTER_DAMAGE` on Fabric (not for the
-  killing blow); a right click is `PlayerInteractEvent.RightClickItem` or `UseItemCallback.EVENT`. The
-  fields above are named alike on both.
 
 Taking it back: `build {undo_change: n}` of the script's change removes the rule, the unused item and the pack. A pack added to
 since stays (`files.conflicts`): write the item's files as null with `keep`. A used item counts as changed and stays

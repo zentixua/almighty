@@ -81,6 +81,8 @@ public final class Bot {
     private final BotSink sink = new BotSink();
     final Controls controls = new Controls(this);
     final Vehicles vehicles = new Vehicles(this);
+    /** A drag begun with the middle button, which in creative puts a full new stack in every slot it adds. */
+    boolean cloneDrag;
     boolean autoRespawn;
 
     private final ArrayDeque<Program> programs = new ArrayDeque<>();

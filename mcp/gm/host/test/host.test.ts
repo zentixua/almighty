@@ -27,6 +27,9 @@ const note = (mind: string, delivery: string, text: string, source = { kind: 'ru
 const stop = (mind: string, id: string): Stop =>
   ({ kind: 'stop', mind, stop: id, by: 'Alex', time: T, text: 'Turned off: rule waves, 1 job.' });
 
+/** The acks by delivery id: one turn's acks are calls of their own, sent at once, so they may arrive in any order. */
+const acks = (b: FakeBridge) => b.of('host.ack').sort((x, y) => x.delivery.localeCompare(y.delivery));
+
 /** The control socket is a Unix socket file with a mode of its own; Windows has neither (off by default there too). */
 const UNIX = { skip: process.platform === 'win32' && 'no Unix sockets on Windows' };
 
@@ -80,7 +83,7 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   assert.equal(bridge.of('host.ack').length, 2, 'the note is not acked before its own turn ended');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
-  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2', 'd3']);
+  assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2', 'd3']);
   // A turn that read two people's lines names no addressee, and a note is nobody's line: no reply rides on their acks.
   assert.deepEqual(bridge.of('host.ack').map(a => a.reply), [undefined, undefined, undefined]);
   assert.deepEqual(bridge.of('host.session'), [{ mind: 'alex', session_id: q.sessionId }]);
@@ -99,7 +102,7 @@ test('one person\'s lines handed over in one poll reach the mind as one turn, ea
   assert.match(q.seen[1].text, /^\[player Bea · via chat · 10:02:15 · delivery d3\] hi$/, 'another person: a message of their own');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 2, 'acks');
-  assert.deepEqual(bridge.of('host.ack')[0], { mind: 'alex', delivery: 'd1', also: ['d2'] }, 'two people read: no reply');
+  assert.deepEqual(acks(bridge)[0], { mind: 'alex', delivery: 'd1', also: ['d2'] }, 'two people read: no reply');
   bridge.push(line('alex', 'd4', 'one'), line('alex', 'd5', 'two'));
   await waitFor(() => q.seen.length === 3, 'the next pair as one message');
   q.finish();
@@ -522,7 +525,7 @@ test('stop is confirmed only once everything handed over before it was read too'
   assert.deepEqual(bridge.of('host.stopped'), [], 'not confirmed while d2 is unread');
   q.finish();   // the note's turn
   await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped after d2 was read');
-  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2']);
+  assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2']);
   await stopAll();
 });
 

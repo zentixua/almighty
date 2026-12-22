@@ -9,12 +9,10 @@ import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.NeoForge;
 //? if <26.1
@@ -61,9 +59,17 @@ public final class AlmightyNeoForgeClient {
             /*e.registerCategory(ClientMc.CATEGORY);*/
             e.register(AlmightyClient.TALK);
         });
-        modBus.addListener((RegisterGuiLayersEvent e) -> e.registerAbove(VanillaGuiLayers.OVERLAY_MESSAGE,
+        //? if >=26.4 {
+        /*modBus.addListener((net.neoforged.neoforge.client.event.RegisterHudLayersEvent e) -> e.registerAbove(
+                net.neoforged.neoforge.client.gui.VanillaHudLayers.OVERLAY_MESSAGE,
+                net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "status_line"),
+                graphics -> {
+        *///?} else {
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterGuiLayersEvent e) -> e.registerAbove(
+                net.neoforged.neoforge.client.gui.VanillaGuiLayers.OVERLAY_MESSAGE,
                 net.minecraft.resources.ResourceLocation.fromNamespaceAndPath(Almighty.ID, "status_line"),
                 (graphics, delta) -> {
+        //?}
                     Minecraft mc = Minecraft.getInstance();
                     if (!ClientMc.hudHidden()) StatusLine.render(graphics, mc.font);
                 }));

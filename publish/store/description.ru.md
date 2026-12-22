@@ -109,7 +109,7 @@ Almighty — это управление вашим сервером со сто
 
 **Minecraft 26.3 · NeoForge 26.3.0.118+ или Fabric Loader 0.20.1+ с Fabric API 0.167.0+ · Java 25**
 
-**Minecraft 26.4.1 · Fabric Loader 0.20.1+ с Fabric API 0.170.0+ · Java 25**
+**Minecraft 26.4.1 · NeoForge 26.4.1.5-beta+ или Fabric Loader 0.20.1+ с Fabric API 0.170.0+ · Java 25**
 <!-- /generated -->
 
 Almighty работает на сервере; игроки заходят обычным клиентом. Тот же jar в клиенте необязателен и добавляет голос для ведущего. Другие моды не нужны (на Fabric — только Fabric API). Immersive Aircraft
@@ -119,7 +119,7 @@ Almighty работает на сервере; игроки заходят об�
 
 ## Вопросы
 
-**NeoForge или Fabric?** Оба на 26.1.2 и 26.3. Minecraft 1.21.1 — только NeoForge, 26.4.1 — только Fabric.
+**NeoForge или Fabric?** Оба, начиная с 26.1.2. Minecraft 1.21.1 — только NeoForge. NeoForge для 26.4.1 сам ещё бета, и LuckPerms там пока не работает.
 
 **Внутри есть ИИ?** Нет. ИИ-приложение приносите вы, со своей подпиской или локальной моделью. Мод — мост между
 приложением и вашим сервером.

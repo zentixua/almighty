@@ -12,12 +12,15 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Added
 
-- **Minecraft 26.4.1 on Fabric**, beside 1.21.1, 26.1.2 and 26.3: Fabric Loader 0.20.1 or newer, Fabric API 0.170.0 or
-  newer, Java 25. Open Parties and Claims, FTB Chunks and Immersive Aircraft have no 26.4.1 build yet, so their
-  support is absent there; LuckPerms has a build, and claims are read through the Common Protection API. On 26.4.1 the
-  game offers `/almighty pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player; only level-4
-  operators, the console and verified owners can run them. An owner subcommand in the console is typed directly there,
-  not through `execute as`.
+- **Minecraft 26.4.1 on Fabric and NeoForge**, beside 1.21.1, 26.1.2 and 26.3: Fabric Loader 0.20.1 or newer with
+  Fabric API 0.170.0 or newer, or NeoForge 26.4.1.5-beta or newer; Java 25. NeoForge for 26.4.1 is itself a beta: its
+  makers have no release build yet, so keep backups or use Fabric. Open Parties and Claims, FTB Chunks and Immersive
+  Aircraft have no 26.4.1 build yet, so their support is absent there; on Fabric claims are read through the Common
+  Protection API, on NeoForge no claim mod is supported there yet. LuckPerms works on Fabric; on NeoForge 26.4.1 [it
+  does not yet](../admin/luckperms.md#neoforge-2641), and with it installed players who are not owners have only a
+  guest's rights. On 26.4.1 the game offers `/almighty pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to
+  every player; only level-4 operators, the console and verified owners can run them. An owner subcommand in the
+  console is typed directly there, not through `execute as`.
 - The game master makes items with their own look, sound and behaviour more surely: it hears at once when a resource pack
   has something players' games could not show, can add to a pack it made before, tells its own item from any other in a
   rule, and a script you ask for keeps your rights in every call it makes. A new manual note shows it how.

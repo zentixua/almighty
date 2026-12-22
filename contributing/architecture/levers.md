@@ -63,8 +63,10 @@ The levers that act on the server as a whole.
   `files` with no timestamps, so the same files make the same SHA-1; `pack.mcmeta` at the root, the running version's when `files` has none). A client says
   what it cannot show only in its own log, so `add` answers with `problems` (`PackCheck`, #745: broken pictures and sounds,
   names of files no pack has, the other version's way to give an item a look, a file an older pack has too, which the newest
-  replaces whole); it warns and never refuses. `read` gives an active pack's files back, so a second item goes into the same
-  pack. Vanilla re-sends
+  replaces whole); it warns and never refuses. Overlaps count only
+  among packs someone has together. `keep: true` puts the files into the active pack of that name (null takes one out; its
+  players and prompt stay unless given; a required pack asks for `required` again), so a second item joins the first without its bytes
+  passing through a model; `read` shows a pack's text files, others by size. Vanilla re-sends
   nothing on reconnect, so a joining player gets every pack active for them again (`FeedListeners.onLogin`); bots get
   none. Rows: `almighty.packs` (admin), `almighty.packs.required` (owner: declining a required pack disconnects).
   Hosting (`PackHost`, `contributing/design/resource-pack-hosting.md`): on a dedicated server the game port also answers

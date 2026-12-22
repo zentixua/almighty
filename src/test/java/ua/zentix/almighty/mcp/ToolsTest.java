@@ -85,6 +85,8 @@ class ToolsTest {
                 "pack", "{\"name\":\"sky\",\"action\":\"add\",\"files\":{\"pack.mcmeta\":\"{}\"},\"players\":\"all\"}");
         call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"\"}", "pack", "{\"name\":\"sky\",\"action\":\"remove\"}");
         call("file", "{\"action\":\"list\",\"path\":\"packs/\"}", "pack", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"files\\\":{\\\"a.txt\\\":null},\\\"keep\\\":true}\"}",
+                "pack", "{\"name\":\"sky\",\"action\":\"add\",\"files\":{\"a.txt\":null},\"keep\":true}");
         call("file", "{\"action\":\"read\",\"path\":\"packs/sky\"}", "pack", "{\"action\":\"read\",\"name\":\"sky\"}");
         call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"{\\\"role\\\":\\\"builder\\\",\\\"duration\\\":\\\"3h\\\"}\",\"for\":\"Artem\"}",
                 "role", "{\"player\":\"Petya\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"Artem\"}");

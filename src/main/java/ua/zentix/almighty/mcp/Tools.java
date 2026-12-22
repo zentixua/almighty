@@ -515,8 +515,8 @@ public final class Tools {
      * friction, as when it was called by name), or null for an ordinary file:
      * <ul>
      * <li>{@code packs/<name>}: a resource pack sent to players ({@code pack}); write the text
-     * {@code {"files": {path: text or {"base64": ..}} | "zip_base64": .., "players"?: "all" or names, "required"?,
-     * "prompt"?}}, an empty text removes it; read shows its files, list the packs.</li>
+     * {@code {"files": {path: text or {"base64": ..}} | "zip_base64": .., "keep"? (add to the pack, null takes a
+     * file out), "players"?: "all" or names, "required"?, "prompt"?}}, an empty text removes it; read shows its files, list the packs.</li>
      * <li>{@code rights/roles/<player>}: a player's role ({@code role}); write {@code {"role", "duration"? | "until"?}},
      * an empty text clears it. As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
      * <li>{@code rights/lifts/<kind>}: a time-bound lift of an effect kind or method node for a role and up
@@ -563,7 +563,7 @@ public final class Tools {
                     return new Call("pack", p);
                 }
                 p.addProperty("action", "add");
-                takeOnly(path, body, p, "files", "zip_base64", "players", "required", "prompt");
+                takeOnly(path, body, p, "files", "zip_base64", "keep", "players", "required", "prompt");
                 return new Call("pack", p);
             }
             case ROLES -> {

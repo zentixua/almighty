@@ -10,24 +10,25 @@ description: "Making an item with its own look, sound and behaviour in Almighty 
 An item of your own is a vanilla item with a mark (`custom_data`), a look and sounds from a resource pack, and a rule that
 answers the mark. The three meet in one name.
 
-- **Look and sound**: `file {action: "write", path: "packs/items"}`, with `players: "all"` so that everyone sees the item, not
-  only who asked. Keep every item in this one pack: each write replaces it, and each player's game reloads its resources
-  once per write. To add an item, `read` the pack and write it back with the new files. `problems` in the answer names what
-  players' games would not show; they say it nowhere else. Who declines the pack has a working item that looks like its
-  base (1.21.1) or a purple-black cube (26.x).
+- **Look and sound**: `file {action: "write", path: "packs/items"}`, the text `{"files", "players": "all", "keep": true}`: `all`
+  so that everyone sees the item, not only who asked, and `keep` adds the files to the pack that is there (a null takes one
+  out). Give each item a namespace of its own (`assets/<item>/...`), so that none writes over another's file. Each write
+  reloads every player's resources, a few seconds of loading screen: send an item's files together. `problems` in the answer
+  names what players' games would not show; they say it nowhere else. Who declines the pack has a working item that looks like
+  its base (1.21.1) or a purple-black cube (26.x).
 - **Picture**: 16x16 PNG with transparency, drawn as rows of letters in a script. **Sound**: an event in
-  `assets/gm/sounds.json` made of vanilla sounds with another `pitch` and `volume` needs no sound file; your own must be Ogg
+  `assets/<item>/sounds.json` made of vanilla sounds with another `pitch` and `volume` needs no sound file; your own must be Ogg
   Vorbis.
 - **Behaviour**: a rule whose `when` reads the mark works for whoever holds the item. An event shows an item as
   `{item, count, name, data}`, `data` being its `custom_data`; damage shows the `weapon`. A name is no mark: an anvil
-  copies it.
+  copies it. A right click has the item at `itemStack.data`, a hit at `source.weapon.data`.
 
 ## By version (`status {detail: ["world"]}` names it)
 
 | | 26.x | 1.21.1 |
 |---|---|---|
-| the file that gives the look | `assets/gm/items/<name>.json` | `overrides` in `assets/minecraft/models/item/<base item>.json`, one list for all items of that base, numbers rising |
-| on the item | `item_model="gm:<name>"` | `custom_model_data=<number>`; a number takes the last override not above it |
+| the file that gives the look | `assets/<item>/items/<look>.json` | `overrides` in `assets/minecraft/models/item/<base item>.json`: one file for all items of that base, so `read` the pack first and add to its list, numbers rising |
+| on the item | `item_model="<item>:<look>"` | `custom_model_data=<number>`; a number takes the last override not above it |
 | `custom_name` | `{text:"...",italic:false}` | `'{"text":"...","italic":false}'` |
 
 ## Example: a lightning sword
@@ -51,24 +52,24 @@ out.write('89504e470d0a1a0a'.decodeHex())
 }
 def json = { new com.google.gson.Gson().toJson(it) }
 def files = [
-  'assets/gm/textures/item/lightning_sword.png': [base64: png.toByteArray().encodeBase64().toString()],
-  'assets/gm/models/item/lightning_sword.json': json([parent: 'item/handheld', textures: [layer0: 'gm:item/lightning_sword']]),
-  'assets/gm/sounds.json': json(['lightning_sword.strike': [subtitle: 'Lightning sword strikes', sounds: [[name: 'item/trident/thunder1', pitch: 1.6, volume: 0.8]]]])]
+  'assets/lightning_sword/textures/item/sword.png': [base64: png.toByteArray().encodeBase64().toString()],
+  'assets/lightning_sword/models/item/sword.json': json([parent: 'item/handheld', textures: [layer0: 'lightning_sword:item/sword']]),
+  'assets/lightning_sword/sounds.json': json([strike: [subtitle: 'Lightning sword strikes', sounds: [[name: 'item/trident/thunder1', pitch: 1.6, volume: 0.8]]]])]
 def give
 if (gm.call('status', [detail: ['world']]).version.startsWith('1.21')) {
   files['assets/minecraft/models/item/diamond_sword.json'] = json([parent: 'item/handheld', textures: [layer0: 'item/diamond_sword'],
-    overrides: [[predicate: [custom_model_data: 1], model: 'gm:item/lightning_sword']]])
+    overrides: [[predicate: [custom_model_data: 1], model: 'lightning_sword:item/sword']]])
   give = '''diamond_sword[custom_name='{"text":"Lightning Sword","italic":false}',custom_model_data=1,custom_data={gm_item:"lightning_sword"}]'''
 } else {
-  files['assets/gm/items/lightning_sword.json'] = json([model: [type: 'model', model: 'gm:item/lightning_sword']])
-  give = '''diamond_sword[custom_name={text:"Lightning Sword",italic:false},item_model="gm:lightning_sword",custom_data={gm_item:"lightning_sword"}]'''
+  files['assets/lightning_sword/items/sword.json'] = json([model: [type: 'model', model: 'lightning_sword:item/sword']])
+  give = '''diamond_sword[custom_name={text:"Lightning Sword",italic:false},item_model="lightning_sword:sword",custom_data={gm_item:"lightning_sword"}]'''
 }
-def pack = gm.call('file', [action: 'write', path: 'packs/items', text: json([players: 'all', prompt: 'The look and sound of new items', files: files])])
+def pack = gm.call('file', [action: 'write', path: 'packs/items', text: json([players: 'all', keep: true, prompt: 'The look and sound of new items', files: files])])
 gm.command('give Alex ' + give)
 def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: 'LivingDamageEvent.Post', every: 10,
   when: ['source.weapon.data.gm_item': 'lightning_sword'], then: [
     [command: 'execute at {entity.uuid} run summon lightning_bolt ~ ~-12 ~'],
-    [command: 'execute at {entity.uuid} run playsound gm:lightning_sword.strike player @a'],
+    [command: 'execute at {entity.uuid} run playsound lightning_sword:strike player @a'],
     [command: 'damage {entity.uuid} 12 lightning_bolt']]])
 [problems: pack.problems, rule: rule.name]
 ```
@@ -78,9 +79,10 @@ def rule = gm.call('rule', [action: 'add', name: 'lightning-sword', on: 'LivingD
 - For half a second after a hit only what exceeds it hurts: 12 here adds 5 to the sword's 7.
 - `damage ... by <player>` counts as that player's hit with the item in hand, so it would fire the rule again.
 - `every` is one pause for all holders together.
-- Events: a hit is `LivingDamageEvent.Post` on NeoForge, `ServerLivingEntityEvents.AFTER_DAMAGE` on Fabric; a right click is
-  `PlayerInteractEvent.RightClickItem` or `UseItemCallback.EVENT`.
+- Events: a hit is `LivingDamageEvent.Post` on NeoForge, `ServerLivingEntityEvents.AFTER_DAMAGE` on Fabric (not for the
+  killing blow); a right click is `PlayerInteractEvent.RightClickItem` or `UseItemCallback.EVENT`. The
+  fields above are named alike on both.
 
-Taking it back: `build {undo_change: n}` of the script's change removes the rule, the unused item and, when nothing was
-added to the pack since, the pack. A used item counts as changed and stays (`kept.player_parts`):
-`clear @a *[custom_data~{gm_item:"lightning_sword"}]`, which reaches only those online.
+Taking it back: `build {undo_change: n}` of the script's change removes the rule, the unused item and the pack. A pack added to
+since stays (`files.conflicts`): write the item's files as null with `keep`. A used item counts as changed and stays
+(`kept.player_parts`): `clear @a *[custom_data~{gm_item:"lightning_sword"}]`, which reaches only those online.

@@ -283,8 +283,8 @@ public final class Json {
         var marked = s.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
         if (marked != null && !marked.isEmpty()) {
             Tag tag = marked.copyTag();
-            String shown = tag.toString();
-            out.add("data", shown.length() > MAX_TEXT ? text(shown)
+            // Measured, not written out, on every event a rule listens to: a large one is named by its size.
+            out.add("data", tag.sizeInBytes() > 4 * MAX_TEXT ? new com.google.gson.JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
                     : net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
         }
         return out;

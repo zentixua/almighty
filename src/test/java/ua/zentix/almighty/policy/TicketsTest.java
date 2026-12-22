@@ -89,4 +89,20 @@ class TicketsTest {
         tickets.forget(id);
         org.junit.jupiter.api.Assertions.assertFalse(tickets.isOwn(id, withFor), "a spent ticket");
     }
+
+    /** #745: a script's calls stay the person's past the line's ten minutes, and end with the script. */
+    @Test
+    void aScriptsTicketLivesWhileItRuns() throws Exception {
+        java.util.UUID olga = java.util.UUID.randomUUID();
+        String line = Tickets.newId();
+        tickets.mint(line, olga, "Olga", "gm", 1, true);
+        String held = tickets.hold(line, "gm");
+        tickets.forget(line);
+        now.addAndGet(5 * Tickets.TTL_MS);
+        assertEquals(olga, tickets.check(held, "gm").player());
+        assertEquals(403, assertThrows(RpcException.class, () -> tickets.check(held, "other")).status(), "another agent's");
+        tickets.release(held);
+        assertEquals(403, assertThrows(RpcException.class, () -> tickets.check(held, "gm")).status(), "after the script");
+        assertEquals(403, assertThrows(RpcException.class, () -> tickets.hold(line, "gm")).status(), "a script cannot start on a dead line");
+    }
 }

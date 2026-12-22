@@ -100,6 +100,25 @@ public final class GmPacksGameTests {
             RpcException bad = refusal(gm, params("{\"action\":\"add\",\"name\":\"e66-bad\",\"zip_base64\":\"UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==\",\"players\":\"all\"}"));
             check(bad != null && bad.status() == 400 && bad.getMessage().contains("pack.mcmeta"), "a zip without pack.mcmeta: " + bad);
 
+            // keep: a second item joins the pack, its audience and prompt stay, null takes a file out, a picture shows its size.
+            String b64 = java.util.Base64.getEncoder().encodeToString(new byte[40_000]);
+            gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-meta\",\"keep\":true,\"files\":{\"b.png\":{\"base64\":\"" + b64 + "\"},\"a.txt\":null,\"c.txt\":\"c\"}}")).join();
+            JsonObject kept = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-meta\",\"keep\":true,\"files\":{\"d.txt\":\"d\"}}")).join().getAsJsonObject();
+            held = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"read\",\"name\":\"e66-meta\"}")).join().getAsJsonObject().getAsJsonObject("files");
+            check(kept.get("for").getAsString().equals("all") && held.keySet().equals(java.util.Set.of("pack.mcmeta", "b.png", "c.txt", "d.txt"))
+                    && held.getAsJsonObject("b.png").get("bytes").getAsString().equals("40000"), "added to the pack: " + kept + held);
+            // A zip made by a common tool names its folders too: the next pack is still written.
+            var folders = new java.io.ByteArrayOutputStream();
+            try (var z = new java.util.zip.ZipOutputStream(folders)) {
+                for (String entry : List.of("assets/", "assets/gt/", "pack.mcmeta")) {
+                    z.putNextEntry(new java.util.zip.ZipEntry(entry));
+                    if (entry.endsWith("a")) z.write("{\"pack\":{\"pack_format\":34,\"description\":\"\"}}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    z.closeEntry();
+                }
+            }
+            gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-dirs\",\"players\":\"all\",\"zip_base64\":\""
+                    + java.util.Base64.getEncoder().encodeToString(folders.toByteArray()) + "\"}")).join();
+
             // What a client could not show is in the answer (#745): it says so only in the player's own log.
             JsonObject broken = gm.dispatch().invoke(GM, "pack", params("{\"action\":\"add\",\"name\":\"e66-broken\",\"players\":\"all\",\"files\":{"
                     + "\"a.txt\":\"y\",\"assets/gt/models/item/x.json\":\"{\\\"textures\\\":{\\\"layer0\\\":\\\"gt:item/none\\\"}}\"}}")).join().getAsJsonObject();
@@ -190,7 +209,7 @@ public final class GmPacksGameTests {
     /**
      * #745, the script tool's promise ("as you, each checked against your rights"): the calls of a script an agent runs
      * for a person ({@code for}: their ticket) are that person's too. The owner's script puts a pack on players, which
-     * the agent alone, at a member's floor, may not; without a ticket the script's error names who can allow it.
+     * the agent alone, at a member's floor, may not.
      */
     @GameTest(template = "floor", batch = "gm_packs_script", timeoutTicks = 2000)
     public static void aScriptsCallsAreForWhoAsked(GameTestHelper h) throws Exception {
@@ -256,6 +275,13 @@ public final class GmPacksGameTests {
             p.setItemInHand(hand, sword);
             Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
             check(Gt.fires(gm, after) == 1, "the marked sword did not fire it once: " + Gt.fires(gm, after));
+            // The same mark on a right click: itemStack.
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"name\":\"gt-mark\",\"on\":\"" + Gt.USE_EVENT
+                    + "\",\"when\":{\"itemStack.data.gt_item\":\"storm\"},\"then\":[" + Gt.EMIT + "]}")).join();
+            p.gameMode.useItem(p, h.getLevel(), new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), net.minecraft.world.InteractionHand.OFF_HAND);
+            check(Gt.fires(gm, after) == 1, "a plain stick fired the rule");
+            p.gameMode.useItem(p, h.getLevel(), sword, hand);
+            check(Gt.fires(gm, after) == 2, "a right click with the marked sword did not fire it: " + Gt.fires(gm, after));
         } finally {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"gt-mark\"}")).join();
             plain.discard();

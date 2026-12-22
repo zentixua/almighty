@@ -11,7 +11,8 @@ import java.util.function.LongSupplier;
 
 /**
  * Request tickets (plan 4.6): minted by the server only for a message a player addressed to the game master, bound to
- * (player UUID, agent, feed event, time); it lives {@value #TTL_MS} ms from its message, never extended. A mind never
+ * (player UUID, agent, feed event, time); it lives {@value #TTL_MS} ms from its message, never extended (a script started on
+ * it has its own while it runs: {@link #hold}). A mind never
  * acts on a ticket (P1: its registry tracks whom its turn acts as); a line's ticket only keys that line's receipts. A ticket says who asked; it never
  * raises rights (the gate evaluates the requester's rights live at each call, so an old ticket never widens anything).
  * Unguessable: 128 random bits. Thread-safe: minted on the server thread, checked on bridge threads.
@@ -74,7 +75,7 @@ public final class Tickets {
     }
 
     private boolean alive(Ticket t, long now) {
-        return t.expires() >= now;
+        return t.expires() >= now || held.contains(t.id());
     }
 
     private Ticket mint(String id, UUID player, String name, String agent, long seq, boolean verified, boolean named, long created) {
@@ -83,7 +84,7 @@ public final class Tickets {
             byId.values().removeIf(t -> !alive(t, now));
             // Still full: drop the oldest, so a flood cannot grow the table.
             while (byId.size() >= MAX) {
-                byId.values().stream().min(java.util.Comparator.comparingLong(Ticket::created)).ifPresent(t -> byId.remove(t.id()));
+                byId.values().stream().filter(t -> !held.contains(t.id())).min(java.util.Comparator.comparingLong(Ticket::created)).ifPresent(t -> byId.remove(t.id()));
             }
             own.keySet().removeIf(k -> !byId.containsKey(k));
         }
@@ -114,6 +115,27 @@ public final class Tickets {
             return byId.replace(id, t, moved) ? moved : check(id, agent);
         }
         return t;
+    }
+
+    /** Tickets of running scripts: they live while the script does. */
+    private final java.util.Set<String> held = ConcurrentHashMap.newKeySet();
+
+    /**
+     * A script's own ticket, for the person {@code id} names: a script may outlive the line that asked for it (ten
+     * minutes) or the click whose ticket ends with its answer, and its calls stay that person's (#745). Rights are read
+     * live at each call as ever, and it is nobody's own act ({@link #isOwn}). {@link #release} ends the hold.
+     */
+    public String hold(String id, String agent) throws RpcException {
+        Ticket t = check(id, agent);
+        String own = newId();
+        held.add(own);
+        mint(own, t.player(), t.name(), agent, t.seq(), t.verified(), true, t.created());
+        return own;
+    }
+
+    /** The script ended: its ticket lives on only as long as its line's would (a call of it may wait for a confirmation). */
+    public void release(String id) {
+        if (id != null) held.remove(id);
     }
 
     /** The ticket while it lives (no agent check, nothing changes); null once unknown or expired. */

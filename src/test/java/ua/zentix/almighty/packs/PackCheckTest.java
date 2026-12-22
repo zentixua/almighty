@@ -32,7 +32,7 @@ class PackCheckTest {
     }
 
     private static List<String> check(Map<String, byte[]> files, boolean definitions) {
-        return PackCheck.problems(files, Map.of(), ns -> ns.equals("create"), definitions);
+        return PackCheck.problems(files, Map.of(), Set.of(), ns -> ns.equals("create"), definitions);
     }
 
     private static void says(Map<String, byte[]> files, boolean definitions, String... words) {
@@ -96,13 +96,25 @@ class PackCheckTest {
     void aFileAnotherPackHasIsNamed() {
         var f = wand();
         f.put(STICK, b("{\"overrides\":[]}"));
-        List<String> p = PackCheck.problems(f, Map.of("sword", Set.of(STICK, SOUNDS, "pack.mcmeta")), ns -> false, false);
+        List<String> p = PackCheck.problems(f, Map.of("sword", Set.of(STICK, SOUNDS, "pack.mcmeta")), Set.of(), ns -> false, false);
         assertEquals(1, p.size(), p::toString);
         assertTrue(p.get(0).contains(STICK) && p.get(0).contains("pack sword"), p::toString);
         // A model of another pack counts as there.
         f = wand();
         f.remove(TEXTURE);
-        assertEquals(List.of(), PackCheck.problems(f, Map.of("sword", Set.of(TEXTURE)), ns -> false, true));
+        assertEquals(List.of(), PackCheck.problems(f, Map.of(), Set.of(TEXTURE, "assets/", "assets/gm/"), ns -> false, true));
+    }
+
+    /** The worked example of the making_items note compiles and passes the script guard, as an agent would send it. */
+    @Test
+    void theNotesExampleIsAScript() throws Exception {
+        String note;
+        try (var in = PackCheckTest.class.getResourceAsStream("/data/almighty/almighty/notes/making_items.md")) {
+            note = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        int from = note.indexOf("```groovy\n") + 10;
+        String code = note.substring(from, note.indexOf("```", from));
+        ua.zentix.almighty.script.Scripts.compile("note", code, 50, true).close();
     }
 
     /** A zip bomb is not inflated: past the bound nothing is checked, and that is said. */

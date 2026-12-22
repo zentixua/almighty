@@ -49,13 +49,17 @@ final class PackCheck {
 
     /** A pack's files by path, the content null for a file past {@value #MAX_FILE} bytes; null for a pack past {@value #MAX_READ}. */
     static Map<String, byte[]> files(byte[] zip) {
+        return files(zip, MAX_FILE);
+    }
+
+    static Map<String, byte[]> files(byte[] zip, int maxFile) {
         Map<String, byte[]> out = new TreeMap<>();
         long left = MAX_READ;
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
                 if (e.isDirectory()) continue;
-                byte[] bytes = in.readNBytes(MAX_FILE + 1);
-                boolean large = bytes.length > MAX_FILE;
+                byte[] bytes = in.readNBytes(maxFile + 1);
+                boolean large = bytes.length > maxFile;
                 left -= bytes.length;
                 // The rest of a large file inflates to nowhere, within what is left.
                 if (large) for (byte[] sink = new byte[8192]; left > 0; ) {
@@ -75,17 +79,21 @@ final class PackCheck {
     /**
      * The problems of a pack, in words that name the file and the way.
      *
-     * @param others      the paths in each other active pack, by its name
+     * @param others      the paths in each other active pack someone has beside this one, by its name
+     * @param present     the paths in the packs everyone with this one has too
      * @param mods        whether a namespace is a mod's, whose files the client has
      * @param definitions whether this version reads item definitions ({@code items/*.json}, 26.x) instead of a model's
      *                    {@code overrides} (1.21.1)
      */
-    static List<String> problems(Map<String, byte[]> files, Map<String, Set<String>> others, Predicate<String> mods, boolean definitions) {
+    static List<String> problems(Map<String, byte[]> files, Map<String, Set<String>> others, Set<String> present, Predicate<String> mods, boolean definitions) {
         if (files == null) return List.of("over " + (MAX_READ >> 20) + " MB unpacked: its files were not checked");
         Set<String> known = new HashSet<>(files.keySet());
-        others.values().forEach(known::addAll);
+        known.addAll(present);
         Set<String> namespaces = new HashSet<>();
-        for (String path : known) if (path.startsWith("assets/")) namespaces.add(path.split("/")[1]);
+        for (String path : known) {
+            String[] parts = path.split("/");
+            if (parts.length > 2 && parts[0].equals("assets")) namespaces.add(parts[1]);
+        }
         namespaces.removeIf(ns -> ns.equals("minecraft") || mods.test(ns));   // the client has files there of its own
         Set<String> out = new LinkedHashSet<>();
         for (Map.Entry<String, byte[]> e : files.entrySet()) {

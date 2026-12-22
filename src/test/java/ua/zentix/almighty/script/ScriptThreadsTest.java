@@ -125,4 +125,13 @@ class ScriptThreadsTest {
             release.countDown();
         }
     }
+
+    /** #745: a refusal a script does not catch ends it with its message alone, so the message names who can allow it. */
+    @Test
+    void anUncaughtRefusalNamesWhoCanAllowIt() {
+        com.google.gson.JsonArray who = new com.google.gson.JsonArray();
+        who.add("Olga");
+        var e = new ScriptCalls.CallError("file", new ua.zentix.almighty.bridge.RpcException(403, "policy", "Not allowed: almighty.packs").detail("who_can_allow", who));
+        assertTrue(e.getMessage().contains("Not allowed: almighty.packs") && e.getMessage().contains("can allow it: Olga"), e.getMessage());
+    }
 }

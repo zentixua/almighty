@@ -1,0 +1,268 @@
+diff --git a/src/main/java/ua/zentix/almighty/Api.java b/src/main/java/ua/zentix/almighty/Api.java
+index d2268b42..eeb637cc 100644
+--- a/src/main/java/ua/zentix/almighty/Api.java
++++ b/src/main/java/ua/zentix/almighty/Api.java
+@@ -350,7 +350,7 @@ public final class Api {
+         m.put("bot.remove", a -> {
+             String name = a.string("name");
+             return gm.onMain(() -> {
+-                Bot bot = gm.bots().mine(gm.bots().get(name), a.caller(), a.raw(), "remove");
++                Bot bot = gm.bots().removable(gm.bots().get(name), a.caller(), a.raw());
+                 gm.bots().remove(bot, "removed by the game master");
+                 JsonObject out = new JsonObject();
+                 out.addProperty("removed", bot.name());
+diff --git a/src/main/java/ua/zentix/almighty/audit/Fingerprints.java b/src/main/java/ua/zentix/almighty/audit/Fingerprints.java
+index c018060a..f0e53cb5 100644
+--- a/src/main/java/ua/zentix/almighty/audit/Fingerprints.java
++++ b/src/main/java/ua/zentix/almighty/audit/Fingerprints.java
+@@ -43,7 +43,10 @@ public final class Fingerprints {
+      * the donkey, and discarding it would destroy their items.
+      */
+     public static int held(net.minecraft.world.entity.Entity e) {
+-        int h = 1;
++        // Whose it is and what it is called: a pet tamed or a mob named since is someone's (EffectReader.whom).
++        java.util.UUID owner = e instanceof net.minecraft.world.entity.OwnableEntity o ? ua.zentix.almighty.platform.Mc.ownerId(o) : null;
++        int h = java.util.Objects.hash(owner, e.hasCustomName() ? e.getCustomName().getString() : null,
++                e instanceof net.minecraft.world.entity.Leashable l && l.isLeashed());
+         for (int slot : entitySlots()) {
+             net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);
+             net.minecraft.world.item.ItemStack st = a == null ? net.minecraft.world.item.ItemStack.EMPTY : a.get();
+diff --git a/src/main/java/ua/zentix/almighty/bot/Bot.java b/src/main/java/ua/zentix/almighty/bot/Bot.java
+index 1d084c25..e0e1d056 100644
+--- a/src/main/java/ua/zentix/almighty/bot/Bot.java
++++ b/src/main/java/ua/zentix/almighty/bot/Bot.java
+@@ -90,6 +90,8 @@ public final class Bot {
+     private volatile String controller = "internal";
+     /** The agent whose call spawned this bot ({@code internal}: a script, a rule, a test); others need bots.admin. */
+     volatile String spawner = "internal";
++    /** The player whose request spawned it (null: the agent unasked): theirs to remove, as a job is (#577). */
++    volatile java.util.UUID askedBy;
+     /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
+     volatile String scope;
+     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
+diff --git a/src/main/java/ua/zentix/almighty/bot/Bots.java b/src/main/java/ua/zentix/almighty/bot/Bots.java
+index 6020fa2f..52cd673a 100644
+--- a/src/main/java/ua/zentix/almighty/bot/Bots.java
++++ b/src/main/java/ua/zentix/almighty/bot/Bots.java
+@@ -146,6 +146,7 @@ public final class Bots {
+                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw ua.zentix.almighty.scope.Scopes.refusal(scope);
+                         bot = place(spec, textures.orElse(null));
+                         bot.spawner = by;
++                        bot.askedBy = caller.requester();
+                         bot.scope = scope;
+                     } catch (RpcException | RuntimeException e) {
+                         if (lease != null) lease.release();
+@@ -465,6 +466,16 @@ public final class Bots {
+         return bot;
+     }
+ 
++    /** Removing a bot, as cancelling a job: the same agent for the same requester, or the mind it was made in; else undo.any. */
++    public Bot removable(Bot bot, ua.zentix.almighty.bridge.Caller caller, com.google.gson.JsonObject params) throws RpcException {
++        mine(bot, caller, params, "remove");
++        if (caller.agent() != null && !java.util.Objects.equals(bot.askedBy, caller.requester())
++                && !ua.zentix.almighty.scope.ScopePaths.ofMind(bot.scope, caller.mind())) {
++            gm.gate().require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "bot " + bot.name() + " was made for someone else");
++        }
++        return bot;
++    }
++
+     public void remove(Bot bot, String reason) {
+         bot.disconnect(Component.literal(reason));
+         gone(bot, false);
+diff --git a/src/main/java/ua/zentix/almighty/bridge/RpcException.java b/src/main/java/ua/zentix/almighty/bridge/RpcException.java
+index 5734d690..c8b3477b 100644
+--- a/src/main/java/ua/zentix/almighty/bridge/RpcException.java
++++ b/src/main/java/ua/zentix/almighty/bridge/RpcException.java
+@@ -24,6 +24,13 @@ public final class RpcException extends Exception {
+         return new RpcException(409, "conflict", message);
+     }
+ 
++    /** 409: the call runs as a player who is not on the server now; it changed nothing and may run once they are back. */
++    public static final String OFFLINE = "offline";
++
++    public static RpcException offline(java.util.UUID player, String message) {
++        return new RpcException(409, OFFLINE, message).detail("player", player.toString());
++    }
++
+     public static RpcException unavailable(String message) {
+         return new RpcException(503, "unavailable", message);
+     }
+diff --git a/src/main/java/ua/zentix/almighty/policy/Nodes.java b/src/main/java/ua/zentix/almighty/policy/Nodes.java
+index aacde3be..d25a96da 100644
+--- a/src/main/java/ua/zentix/almighty/policy/Nodes.java
++++ b/src/main/java/ua/zentix/almighty/policy/Nodes.java
+@@ -40,6 +40,12 @@ public final class Nodes {
+             int level = Mc.opLevel(s, sp.getGameProfile());
+             if (level > 0) o.put(sp.getUUID(), level);
+         }
++        // An operator who left keeps their level: it is in ops.json, not in their entity (#693).
++        for (var e : seen.entrySet()) {
++            if (p.containsKey(e.getKey())) continue;
++            int level = Mc.opLevel(s, new com.mojang.authlib.GameProfile(e.getKey(), e.getValue()));
++            if (level > 0) o.put(e.getKey(), level);
++        }
+         ops = Map.copyOf(o);
+         online = Map.copyOf(p);
+         Map<UUID, String> n = new java.util.HashMap<>();
+@@ -88,6 +94,11 @@ public final class Nodes {
+         return owners;
+     }
+ 
++    /** Whether this player is on the server (the snapshot; any thread). */
++    public static boolean isOnline(UUID id) {
++        return online.containsKey(id);
++    }
++
+     /** Whether this is a dedicated server (false: single-player or LAN, the host alone decides). */
+     public static boolean dedicated() {
+         return dedicated;
+diff --git a/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java b/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
+index 4ebd3141..c2e89661 100644
+--- a/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
++++ b/src/main/java/ua/zentix/almighty/policy/effect/EffectDecisions.java
+@@ -181,7 +181,7 @@ public final class EffectDecisions {
+     public RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
+                             net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
+         net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
+-        if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
++        if (c.player() != null && player == null) throw RpcException.offline(c.player(), c.name() + " is offline: the rule's command runs as them");
+         java.util.List<String> cmds = java.util.List.of(command);
+         net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
+                 new ua.zentix.almighty.act.CommandRunner.As(0, player));
+@@ -278,12 +278,12 @@ public final class EffectDecisions {
+             // An admin approved this one command: it runs as the player who asked, with the admin's level.
+             net.minecraft.server.level.ServerPlayer asker = server.getPlayerList().getPlayer(approved.requester);
+             net.minecraft.server.level.ServerPlayer admin = server.getPlayerList().getPlayer(approved.decider);
+-            if (asker == null) throw RpcException.conflict(approved.requesterName + " is offline");
++            if (asker == null) throw RpcException.offline(approved.requester, approved.requesterName + " is offline");
+             int level = Math.max(admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile()), Nodes.role(approved.decider).commandLevel());
+             return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), asker);
+         }
+         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(r.ticket().player());
+-        if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
++        if (p == null) throw RpcException.offline(r.ticket().player(), r.ticket().name() + " is offline: a request runs as its player, who must be online");
+         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
+         // A turn carrying several people's words (P1, Gate.Rights.with): the lowest level of them all.
+         for (ua.zentix.almighty.policy.Gate.Rights w : r.with()) level = Math.min(level, levelOf(w));
+@@ -400,7 +400,7 @@ public final class EffectDecisions {
+         }
+         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
+         if (requester != null && player == null) {
+-            throw RpcException.conflict((deciderOp >= 0 ? approved.requesterName : r.ticket().name()) + " is offline: a request runs as its player, who must be online");
++            throw RpcException.offline(requester, (deciderOp >= 0 ? approved.requesterName : r.ticket().name()) + " is offline: a request runs as its player, who must be online");
+         }
+         ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
+         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
+diff --git a/src/main/java/ua/zentix/almighty/rules/Rule.java b/src/main/java/ua/zentix/almighty/rules/Rule.java
+index 641ba6ee..cb1d9679 100644
+--- a/src/main/java/ua/zentix/almighty/rules/Rule.java
++++ b/src/main/java/ua/zentix/almighty/rules/Rule.java
+@@ -332,6 +332,8 @@ final class Rule {
+             return true;
+         } catch (RpcException e) {
+             failure = e.getMessage();
++            // Its creator is away, whom its command runs as: this fire is skipped, no error of the rule's (#693).
++            if (e.code().equals(RpcException.OFFLINE)) return false;
+             JsonObject details = e.details() != null ? e.details() : new JsonObject();
+             if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
+             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
+diff --git a/src/main/java/ua/zentix/almighty/script/ScriptCalls.java b/src/main/java/ua/zentix/almighty/script/ScriptCalls.java
+index 84fc5123..db1158c1 100644
+--- a/src/main/java/ua/zentix/almighty/script/ScriptCalls.java
++++ b/src/main/java/ua/zentix/almighty/script/ScriptCalls.java
+@@ -121,20 +121,28 @@ public final class ScriptCalls {
+             throw new CallError(name, RpcException.notFound(ua.zentix.almighty.mcp.Tools.noTool(name)
+                     + "; with your tools' arguments, e.g. gm.call('rule', [action: 'list'])"));
+         }
+-        try {
+-            return Json.toJava(gm.dispatch().invoke(caller, method, args).get());
+-        } catch (RpcException e) {
+-            throw new CallError(name, e);
+-        } catch (InterruptedException e) {
+-            Thread.currentThread().interrupt();
+-            throw new Stopped();
+-        } catch (ExecutionException e) {
+-            Throwable cause = e.getCause() instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e.getCause();
+-            if (cause instanceof RpcException r) throw new CallError(name, r);
+-            throw new CallError(name + ": " + cause);
++        while (true) {
++            try {
++                return Json.toJava(gm.dispatch().invoke(caller, method, args.deepCopy()).get());
++            } catch (RpcException | ExecutionException e) {
++                // It runs as a player who left: nothing ran, so the same call goes again once they are back (#693).
++                if (cause(e) instanceof RpcException r) {
++                    if (r.code().equals(RpcException.OFFLINE) && job.awaitPlayer(r)) continue;
++                    throw new CallError(name, r);
++                }
++                throw new CallError(name + ": " + cause(e));
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++                throw new Stopped();
++            }
+         }
+     }
+ 
++    private static Throwable cause(Exception e) {
++        if (!(e instanceof ExecutionException)) return e;
++        return e.getCause() instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e.getCause();
++    }
++
+     private static final String SCRIPT_REFUSED = "a script does not start scripts: loop inside this one";
+ 
+     public Object call(String name) {
+diff --git a/src/main/java/ua/zentix/almighty/script/ScriptJob.java b/src/main/java/ua/zentix/almighty/script/ScriptJob.java
+index 069f98d7..2d7e4797 100644
+--- a/src/main/java/ua/zentix/almighty/script/ScriptJob.java
++++ b/src/main/java/ua/zentix/almighty/script/ScriptJob.java
+@@ -163,7 +163,7 @@ public final class ScriptJob extends Job {
+ 
+     /** Time spent paused so far (its timeout_s counts only running time). Server thread. */
+     private long heldNanos(long now) {
+-        return heldTotal + (held ? now - heldSince : 0);
++        return heldTotal + awayNanos + (held ? now - heldSince : 0);
+     }
+ 
+     /**
+@@ -184,6 +184,33 @@ public final class ScriptJob extends Job {
+         }
+     }
+ 
++    /** How long a call waits for the player it runs as: as long as their words count (a ticket's life). */
++    static final long AWAY_NANOS = ua.zentix.almighty.policy.Tickets.TTL_MS * 1_000_000L;
++    private volatile String away;
++    private volatile long awayNanos;
++
++    /** Wait on the script's thread until the player {@code e} names is online; false: they stayed away too long. */
++    boolean awaitPlayer(ua.zentix.almighty.bridge.RpcException e) {
++        java.util.UUID who = java.util.UUID.fromString(e.details().get("player").getAsString());
++        long start = System.nanoTime(), before = awayNanos;
++        away = e.getMessage();
++        try {
++            do {
++                ready();
++                if (System.nanoTime() - start > AWAY_NANOS) return false;
++                // First, since the snapshot of who is online is up to a second old.
++                Thread.sleep(250);
++                awayNanos = before + System.nanoTime() - start;
++            } while (!ua.zentix.almighty.policy.Nodes.isOnline(who));
++            return true;
++        } catch (InterruptedException x) {
++            Thread.currentThread().interrupt();
++            throw new ScriptCalls.Stopped();
++        } finally {
++            away = null;
++        }
++    }
++
+     void called() {
+         count.incrementAndGet();
+     }
+@@ -221,6 +248,8 @@ public final class ScriptJob extends Job {
+     protected void details(JsonObject out) {
+         Scripts.Result r = result;
+         out.addProperty("calls", count.get());
++        String waits = away;
++        if (waits != null) out.addProperty("waiting", waits);
+         // The change its calls joined, also once it ended: undo {change} (or undo {job}) reverts what the script did.
+         if (!out.has("change") && changeId() > 0) out.addProperty("change", changeId());
+         if (r != null) {

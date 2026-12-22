@@ -1,0 +1,32 @@
+diff --git a/build.fabric.gradle b/build.fabric.gradle
+index 2e269def..2333d8bd 100644
+--- a/build.fabric.gradle
++++ b/build.fabric.gradle
+@@ -63,6 +63,11 @@ loom {
+             runDir "../../run/${project.name}/server"
+             programArgs '--nogui'
+         }
++        client {
++            client()
++            runDir "../../run/${project.name}/client"
++            programArgs '--username', 'Bob', '--quickPlayMultiplayer', '127.0.0.1:' + (project.findProperty('mcport') ?: '25572')
++        }
+         // GameTest: Fabric API's headless test server (fabric-api.gametest), only this mod's tests.
+         gametest {
+             server()
+diff --git a/build.neoforge.gradle b/build.neoforge.gradle
+index a669a510..dc5c5475 100644
+--- a/build.neoforge.gradle
++++ b/build.neoforge.gradle
+@@ -62,6 +62,11 @@ neoForge {
+             gameDirectory = rootProject.file("run/${project.name}/server")
+             programArgument '--nogui'
+         }
++        client {
++            client()
++            gameDirectory = rootProject.file("run/${project.name}/client")
++            programArguments.addAll('--username', 'Bob', '--quickPlayMultiplayer', '127.0.0.1:' + (project.findProperty('mcport') ?: '25571'))
++        }
+         gameTestServer {
+             type = 'gameTestServer'
+             // Companion mods (IA planes) come from devtestRuntimeOnly.

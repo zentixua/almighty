@@ -1,0 +1,301 @@
+diff --git a/src/devtest/java/ua/zentix/almighty/gametest/GmNextBugsGameTests.java b/src/devtest/java/ua/zentix/almighty/gametest/GmNextBugsGameTests.java
+new file mode 100644
+index 00000000..47f6dae8
+--- /dev/null
++++ b/src/devtest/java/ua/zentix/almighty/gametest/GmNextBugsGameTests.java
+@@ -0,0 +1,295 @@
++package ua.zentix.almighty.gametest;
++
++import com.google.gson.JsonArray;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++import net.minecraft.core.BlockPos;
++import net.minecraft.gametest.framework.GameTest;
++import net.minecraft.gametest.framework.GameTestAssertException;
++import net.minecraft.gametest.framework.GameTestHelper;
++import net.minecraft.nbt.CompoundTag;
++import net.minecraft.network.chat.Component;
++import net.minecraft.server.level.ServerPlayer;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.phys.AABB;
++import net.neoforged.neoforge.gametest.GameTestHolder;
++import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
++import ua.zentix.almighty.Almighty;
++import ua.zentix.almighty.GmServer;
++import ua.zentix.almighty.audit.Journal;
++import ua.zentix.almighty.bridge.Agents;
++import ua.zentix.almighty.bridge.Caller;
++import ua.zentix.almighty.bridge.RpcException;
++import ua.zentix.almighty.platform.Mc;
++import ua.zentix.almighty.policy.Policy;
++import ua.zentix.almighty.work.Job;
++
++import java.util.List;
++import java.util.Locale;
++import java.util.Map;
++import java.util.TreeMap;
++import java.util.TreeSet;
++import java.util.UUID;
++import java.util.concurrent.CompletableFuture;
++
++import static ua.zentix.almighty.gametest.GmGameTests.gm;
++import static ua.zentix.almighty.gametest.GmGameTests.params;
++import static ua.zentix.almighty.gametest.GmGameTests.player;
++
++/** Spike: #693, #575, #577 reproduced (each fails on b18cec2), and which entity NBT changes by itself. */
++@GameTestHolder(Almighty.ID)
++@PrefixGameTestTemplate(false)
++public final class GmNextBugsGameTests {
++    private GmNextBugsGameTests() {}
++
++    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
++
++    private static void check(boolean ok, String what) {
++        if (!ok) throw new GameTestAssertException(what);
++    }
++
++    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
++        long after = gm.streams().last();
++        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
++        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
++            JsonObject o = e.getAsJsonObject();
++            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
++                return o.get("ticket").getAsString();
++            }
++        }
++        throw new GameTestAssertException("no /gm event");
++    }
++
++    private static void pace(int ms) {
++        try {
++            Thread.sleep(ms);
++        } catch (InterruptedException e) {
++            Thread.currentThread().interrupt();
++        }
++    }
++
++    /** #693: a script job made for a person goes on after they relog. */
++    @GameTest(template = "floor", batch = "nx_693_script", timeoutTicks = 4000)
++    public static void scriptJobOutlivesARelog(GameTestHelper h) throws Exception {
++        GmServer gm = gm(h);
++        var list = h.getLevel().getServer().getPlayerList();
++        Policy before = gm.policies().current();
++        UUID id = UUID.randomUUID();
++        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + id + "\"]\n[agents.gm]\nceiling = \"owner\""));
++        ServerPlayer alice = player(h, "nx-alice", id);
++        BlockPos a = h.absolutePos(new BlockPos(3, 2, 3)), b = h.absolutePos(new BlockPos(5, 2, 3));
++        // Through a mind (a companion's calls act as its person); an agent's own script call has no requester inside.
++        gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("nx-mind", "agent:gm", id, "nx-alice", null,
++                List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
++        JsonObject p = params("{\"wait\":0}");
++        p.addProperty("code", String.format(Locale.ROOT, "gm.command('setblock %d %d %d minecraft:gold_block')\ngm.sleep(600)\n"
++                + "gm.command('setblock %d %d %d minecraft:gold_block')", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
++        long job = gm.dispatch().invoke(GM.withMind("nx-mind"), "script", p).join().getAsJsonObject().get("id").getAsLong();
++        Job j = gm.jobs().get(job);
++        int[] state = {0};
++        long[] left = {0};
++        ServerPlayer[] back = {null};
++        h.onEachTick(() -> {
++            if (state[0] < 3) pace(5);
++        });
++        h.succeedWhen(() -> {
++            if (state[0] == 0) {
++                check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK), "waiting for the first block");
++                list.remove(alice);
++                left[0] = System.currentTimeMillis();
++                state[0] = 1;
++            }
++            if (state[0] == 1) {
++                check(System.currentTimeMillis() - left[0] > 1500, "offline for 1.5 s");
++                back[0] = player(h, "nx-alice", id);
++                state[0] = 2;
++            }
++            if (!j.state().finished()) throw new GameTestAssertException("job runs");
++            state[0] = 3;
++            gm.policies().set(before);
++            if (back[0] != null) list.remove(back[0]);
++            boolean second = h.getLevel().getBlockState(b).is(Blocks.GOLD_BLOCK);
++            org.slf4j.LoggerFactory.getLogger("NX").info("NX693 script job: {} second block placed={}", j.describe(), second);
++            if (!second) h.fail("#693: the relog killed the job: " + j.describe());
++        });
++    }
++
++    /** #693, the rights half: a build an operator asked for goes on while they are away (their op level is in ops.json). */
++    @GameTest(template = "floor", batch = "nx_693_build", timeoutTicks = 4000)
++    public static void opsBuildGoesOnOffline(GameTestHelper h) throws Exception {
++        GmServer gm = gm(h);
++        var server = h.getLevel().getServer();
++        Policy before = gm.policies().current();
++        UUID id = UUID.randomUUID();
++        gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
++        ServerPlayer op = player(h, "nx-op", id);
++        Gt.op(server, op.getGameProfile(), 3);
++        ua.zentix.almighty.policy.Nodes.refresh(server);
++        String t = ticket(h, gm, op, "build");
++        BlockPos a = h.absolutePos(new BlockPos(1, 2, 1)), b = h.absolutePos(new BlockPos(2, 2, 2));
++        gm.dispatch().invoke(GM, "build", params("{\"for\":\"%s\",\"wait\":0,\"ops\":[{\"op\":\"fill\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"block\":\"minecraft:stone\"}]}",
++                t, a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ()));
++        Job job = gm.jobs().active().stream().filter(x -> x.kind().equals("build")).reduce((x, y) -> y).orElseThrow();
++        server.getPlayerList().remove(op);
++        ua.zentix.almighty.policy.Nodes.refresh(server);
++        int[] ticks = {0};
++        h.succeedWhen(() -> {
++            check(++ticks[0] > 60 || job.state().finished(), "waiting");
++            gm.policies().set(before);
++            JsonObject d = job.describe();
++            org.slf4j.LoggerFactory.getLogger("NX").info("NX693 op build: opLevel offline by list={} job {}", Mc.opLevel(server, op.getGameProfile()), d);
++            gm.jobs().cancel(job.id());
++            if (d.get("state").getAsString().equals("held")) h.fail("#693: held as if they lost the right: " + d.get("held"));
++        });
++    }
++
++    private static long command(GmServer gm, String c) throws Exception {
++        JsonArray l = new JsonArray();
++        l.add(c);
++        JsonObject p = new JsonObject();
++        p.add("commands", l);
++        JsonArray r = gm.dispatch().invoke(GM, "command", p).join().getAsJsonArray();
++        check(r.get(0).getAsJsonObject().get("ok").getAsBoolean(), "ran: " + r);
++        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
++    }
++
++    /** #575: a horse a player tamed and named since the summon stays; an untouched one, fed by time alone, goes. */
++    @GameTest(template = "floor", batch = "nx_575", timeoutTicks = 400)
++    public static void tamedSummonStays(GameTestHelper h) throws Exception {
++        GmServer gm = gm(h);
++        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
++        String s = String.format(Locale.ROOT, "summon minecraft:horse %d %d %d {Tags:[\"nxhorse\"]}", at.getX(), at.getY(), at.getZ());
++        long one = command(gm, s), two = command(gm, s);
++        ServerPlayer bob = player(h, "nx-bob", UUID.randomUUID());
++        Entity hers = h.getLevel().getEntities((Entity) null, new AABB(at).inflate(8), e -> Mc.tags(e).contains(Journal.summonTag(one))).get(0);
++        Entity wild = h.getLevel().getEntities((Entity) null, new AABB(at).inflate(8), e -> Mc.tags(e).contains(Journal.summonTag(two))).get(0);
++        ((net.minecraft.world.entity.animal.horse.AbstractHorse) hers).tameWithName(bob);
++        hers.setCustomName(Component.literal("Bobs horse"));
++        h.runAfterDelay(100, () -> {
++            try {
++                JsonObject r1 = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", one)).join().getAsJsonObject();
++                JsonObject r2 = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", two)).join().getAsJsonObject();
++                h.getLevel().getServer().getPlayerList().remove(bob);
++                org.slf4j.LoggerFactory.getLogger("NX").info("NX575 tamed {} removed={} / wild {} removed={}", r1, hers.isRemoved(), r2, wild.isRemoved());
++                boolean lost = hers.isRemoved();
++                hers.discard();
++                check(wild.isRemoved(), "the untouched horse goes");
++                check(!lost, "#575: undo removed the horse Bob tamed and named: " + r1);
++            } catch (RpcException e) {
++                throw new GameTestAssertException(e.getMessage());
++            }
++            h.succeed();
++        });
++    }
++
++    /** #577: a bot made for Alice is not removed by Bob's request to the same agent. */
++    @GameTest(template = "floor", batch = "nx_577", timeoutTicks = 400)
++    public static void anothersBotStays(GameTestHelper h) throws Exception {
++        GmServer gm = gm(h);
++        Policy before = gm.policies().current();
++        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
++        ServerPlayer alice = player(h, "nx-ann", UUID.randomUUID()), bob = player(h, "nx-ben", UUID.randomUUID());
++        String ta = ticket(h, gm, alice, "a bot please"), tb = ticket(h, gm, bob, "remove the bots");
++        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
++        CompletableFuture<JsonElement> spawn = gm.dispatch().invoke(GM, "bot.spawn", params("{\"for\":\"%s\",\"name\":\"NxBot\",\"pos\":[%d,%d,%d]}", ta, at.getX(), at.getY(), at.getZ()));
++        h.succeedWhen(() -> {
++            check(spawn.isDone(), "waiting for the bot");
++            if (spawn.isCompletedExceptionally()) h.fail("spawn: " + spawn.handle((v, e) -> e.toString()).join());
++            String got;
++            try {
++                got = "removed: " + gm.dispatch().invoke(GM, "bot.remove", params("{\"for\":\"%s\",\"name\":\"NxBot\"}", tb)).join();
++            } catch (RpcException e) {
++                got = "refused " + e.status() + " " + e.getMessage();
++            } catch (java.util.concurrent.CompletionException e) {
++                got = "refused " + ((RpcException) e.getCause()).status() + " " + e.getCause().getMessage();
++            }
++            boolean gone = gm.bots().find("NxBot") == null;
++            org.slf4j.LoggerFactory.getLogger("NX").info("NX577 Bob's bot.remove of Alice's bot: {}", got);
++            if (!gone) gm.bots().remove(gm.bots().find("NxBot"), "test end");
++            for (ServerPlayer p : List.of(alice, bob)) h.getLevel().getServer().getPlayerList().remove(p);
++            gm.policies().set(before);
++            if (gone) h.fail("#577: Bob's request removed Alice's bot: " + got);
++        });
++    }
++
++    /** #693, a rule: one whose command runs as its creator rests while they are away and is not turned off for it. */
++    @GameTest(template = "floor", batch = "nx_693_rule", timeoutTicks = 4000)
++    public static void ruleRestsWhileItsCreatorIsAway(GameTestHelper h) throws Exception {
++        GmServer gm = gm(h);
++        Policy before = gm.policies().current();
++        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
++        UUID id = UUID.randomUUID();
++        ServerPlayer ann = player(h, "nx-rula", id);
++        GmGameTests.call(h, "role", params("{\"player\":\"nx-rula\",\"role\":\"builder\"}")).join();
++        String t = ticket(h, gm, ann, "a rule");
++        gm.dispatch().invoke(GM, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"nx-rule\",\"then\":[{\"command\":\"time query daytime\"}]}", t)).join();
++        h.runAfterDelay(5, () -> h.getLevel().getServer().getPlayerList().remove(ann));
++        h.runAfterDelay(60, () -> {
++            String rule = "gone";
++            for (JsonElement e : gm.rules().describe()) if (e.toString().contains("nx-rule")) rule = e.toString();
++            org.slf4j.LoggerFactory.getLogger("NX").info("NX693 rule: {}", rule);
++            gm.policies().set(before);
++            JsonObject drop = params("{\"name\":\"nx-rule\"}");
++            try {
++                gm.rules().remove(new ua.zentix.almighty.bridge.Args(drop));
++            } catch (RpcException e) {
++                // Turned off already.
++            }
++            check(!rule.contains("errors in a row"), "#693: turned off while its creator was away: " + rule);
++            h.succeed();
++        });
++    }
++
++    /** Measurement: which saved keys of an untouched entity change by themselves, over every summonable type. */
++    @GameTest(template = "floor", batch = "nx_drift", timeoutTicks = 8000)
++    public static void whatChangesByItself(GameTestHelper h) {
++        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
++        var level = h.getLevel();
++        Map<Entity, CompoundTag> first = new java.util.LinkedHashMap<>();
++        Map<Entity, TreeSet<String>> changed = new java.util.HashMap<>();
++        for (var type : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE) {
++            if (!type.canSummon() || type.getCategory() == net.minecraft.world.entity.MobCategory.MISC
++                    && type != net.minecraft.world.entity.EntityType.VILLAGER && type != net.minecraft.world.entity.EntityType.IRON_GOLEM
++                    && type != net.minecraft.world.entity.EntityType.SNOW_GOLEM) continue;
++            Entity e = type.create(level);
++            if (e == null) continue;
++            e.moveTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
++            if (e instanceof net.minecraft.world.entity.Mob m) {
++                m.finalizeSpawn(level, level.getCurrentDifficultyAt(at), net.minecraft.world.entity.MobSpawnType.COMMAND, null);
++            }
++            if (!level.tryAddFreshEntityWithPassengers(e)) continue;
++            first.put(e, e.saveWithoutId(new CompoundTag()));
++            changed.put(e, new TreeSet<>());
++        }
++        int[] tick = {0};
++        h.onEachTick(() -> {
++            // Alone in its own place, so nothing here is another mob's doing: they are kept apart and unhurt by each other.
++            for (Entity e : first.keySet()) {
++                if (e.isRemoved()) continue;
++                e.setInvulnerable(true);
++                if (e instanceof net.minecraft.world.entity.Mob m) m.setTarget(null);
++                e.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
++                if (tick[0] % 5 != 0) continue;
++                CompoundTag now = e.saveWithoutId(new CompoundTag()), was = first.get(e);
++                TreeSet<String> keys = new TreeSet<>(now.getAllKeys());
++                keys.addAll(was.getAllKeys());
++                for (String k : keys) if (!java.util.Objects.equals(now.get(k), was.get(k))) changed.get(e).add(k);
++            }
++            tick[0]++;
++        });
++        h.runAfterDelay(6000, () -> {
++            Map<String, Integer> byKey = new TreeMap<>();
++            StringBuilder b = new StringBuilder();
++            int gone = 0;
++            for (Entity e : first.keySet()) {
++                if (e.isRemoved()) gone++;
++                for (String k : changed.get(e)) byKey.merge(k, 1, Integer::sum);
++                b.append("\nNXDRIFT ").append(net.minecraft.world.entity.EntityType.getKey(e.getType()).getPath()).append(' ').append(changed.get(e));
++                e.discard();
++            }
++            org.slf4j.LoggerFactory.getLogger("NX").info("NXDRIFT types={} removedThemselves={} keys={}{}", first.size(), gone, byKey, b);
++            h.succeed();
++        });
++    }
++}

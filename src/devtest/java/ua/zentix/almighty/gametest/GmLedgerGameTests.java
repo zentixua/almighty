@@ -116,15 +116,19 @@ public final class GmLedgerGameTests {
         level.getServer().getCommands().performPrefixedCommand(console,
                 String.format(Locale.ROOT, "setblock %d %d %d minecraft:gold_block", gold.getX(), gold.getY(), gold.getZ()));
         Asking all = new Asking(gm, "ledger-all", chest, gold, ""), byName = new Asking(gm, "ledger-name", chest, gold, ",\"by\":\"LedgerThief\"");
+        // On Fabric the test server's Ledger leaves commands out (build.fabric.gradle).
+        String[] logged = {"minecraft:diamond", "minecraft:oak_planks"/*? if neoforge {*/, "minecraft:gold_block"/*?}*/};
         h.startSequence().thenWaitUntil(() -> {
-            JsonObject a = all.answer("minecraft:diamond", "minecraft:oak_planks", "minecraft:gold_block");
+            JsonObject a = all.answer(logged);
             JsonObject took = entry(a, "item-remove", "minecraft:diamond");
             check(took.get("who").getAsString().equals("LedgerThief") && took.get("count").getAsInt() == 5, "the theft: " + took);
             check(took.getAsJsonArray("at").toString().equals("[" + chest.getX() + "," + chest.getY() + "," + chest.getZ() + "]"), "where: " + took);
             JsonObject broke = entry(a, "block-break", "minecraft:oak_planks");
             check(broke.get("who").getAsString().equals("LedgerThief"), "the break: " + broke);
+            //? if neoforge {
             JsonObject placed = entry(a, "block-place", "minecraft:gold_block");
             check(placed.get("who").getAsString().startsWith("@command"), "the command: " + placed);
+            //?}
         }).thenWaitUntil(() -> {
             JsonObject a = byName.answer("minecraft:diamond", "minecraft:oak_planks");
             check(!a.toString().contains("gold_block"), "one player's rows only: " + a);

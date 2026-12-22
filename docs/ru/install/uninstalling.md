@@ -18,7 +18,7 @@
 ## Остановите агентов
 
 1. `/almighty stop` завершает всё, что запустили агенты: работу разумов, правила, задачи, ботов и районы.
-2. Остановите хост ведущего. Под systemd:
+2. Остановите хост ведущего: Ctrl+C в его окне. Под systemd:
 
    ```sh
    systemctl disable --now almighty-gm-host
@@ -51,8 +51,9 @@
 ## Отзовите ключи
 
 - Доступ к модели, которым пользовался хост ведущего: удалите ключ в [Claude Console](https://platform.claude.com) или
-  отзовите токен подписки и удалите `/etc/almighty/host.env`, `host.toml`, папку хоста
-  (`/srv/almighty-gm-host`) и его `state_dir` (`/var/lib/almighty-gm-host`).
+  отзовите токен подписки. Затем удалите настройки и состояние хоста: в домашней папке пользователя, который запускал
+  команду, — `.almighty-gm-host` и `.local/state/almighty-gm-host`; у службы — `/etc/almighty`, `/srv/almighty-gm-host`
+  и `/var/lib/almighty-gm-host`.
 - Ключ голоса: `/almighty voice key clear` в консоли сервера, пока мод ещё стоит (или удалите
   `config/almighty/voice.key`), затем удалите ключ в своём аккаунте ElevenLabs.
 

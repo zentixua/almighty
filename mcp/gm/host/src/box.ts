@@ -202,7 +202,7 @@ function which(cmd: string): string | undefined {
   return undefined;
 }
 
-const LOCAL = 'install it for this user without root (README.md, "The box: prerequisites") or ask the admin';
+const INSTALL = 'install it (Debian, Ubuntu: sudo apt install bubblewrap socat ripgrep; without root: "Boxes" on the page Install the GM host)';
 
 /** Whether a box can be built here (FINAL §5): unprivileged user namespaces, bubblewrap, socat, ripgrep, then a
  * canary box that must not read `secretFiles`, must not reach an unlisted loopback port, and must reach its relay. */
@@ -221,20 +221,21 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     step(false, 'the host runs as root', 'run the host as an ordinary user (Claude Code refuses bypass mode as root)');
     return done();
   }
-  let userns = true;
-  try {
-    execFileSync('unshare', ['-Ur', 'true'], { stdio: 'pipe', timeout: 5000 });
-  } catch (e) {
-    userns = false;
-    step(false, 'unprivileged user namespaces (`unshare -Ur true` failed)',
-      'the admin enables them (Ubuntu ≥ 23.10: an AppArmor profile for bwrap; or kernel.unprivileged_userns_clone=1), or run the host on another machine');
-  }
-  if (userns) step(true, 'unprivileged user namespaces');
   for (const [bin, pkg] of [['bwrap', 'bubblewrap'], ['socat', 'socat'], ['rg', 'ripgrep']] as const) {
     const p = which(bin);
-    step(!!p, p ? `${pkg}: ${p}` : `${pkg} (${bin}) not found`, LOCAL);
+    step(!!p, p ? `${pkg}: ${p}` : `${pkg} (${bin}) not found`, INSTALL);
   }
   if (!steps.every(s => s.ok)) return done();
+  // Asked of bubblewrap itself, not `unshare`: Ubuntu's AppArmor allows user namespaces per program, and the profile
+  // Claude Code's docs give is bubblewrap's alone.
+  try {
+    execFileSync('bwrap', ['--unshare-user', '--ro-bind', '/', '/', 'true'], { stdio: 'pipe', timeout: 5000, env: { ...process.env, PATH: boxPath() } });
+    step(true, 'unprivileged user namespaces');
+  } catch {
+    step(false, 'unprivileged user namespaces (bubblewrap may not make one)',
+      'the admin allows them (Ubuntu 23.10 and later: an AppArmor profile for bwrap, "Boxes" on the page Install the GM host; elsewhere kernel.unprivileged_userns_clone=1), or run the host on another machine');
+    return done();
+  }
   // The canary: a real box with a stub relay, through the same runner and spec builder the minds use.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-box-probe-'));
   const stub = http.createServer((_q, r) => r.end('relay-ok'));
@@ -285,7 +286,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     // Ubuntu 24.04 and later strip capabilities from unprivileged user namespaces (AppArmor), which bubblewrap and the
     // runtime's seccomp helper need: that is the admin's to lift.
     const apparmor = /setgroups|capability-restricted|Operation not permitted/.test(err)
-      ? ' (Ubuntu 24.04+: the admin sets kernel.apparmor_restrict_unprivileged_userns=0 and, if loaded, unloads the bwrap-userns-restrict AppArmor profile; or run the host on another machine)' : '';
+      ? ' (under systemd: a unit with ProtectKernelTunables, ProtectKernelLogs or ProtectHostname stops boxes; Ubuntu 24.04+: if the bwrap-userns-restrict AppArmor profile is there, the admin turns it off, see "Boxes" on the page Install the GM host; or run the host on another machine)' : '';
     if (!step(code === 0 && !!res.relay, 'a canary box starts',
       `the box did not start (${code === null ? 'timed out' : `exit ${code}`}): ${tail}${apparmor}; a box reads only the program roots of / and`
       + ' its own folders: a folder its programs need elsewhere goes in [workspace] read_only')) return done();

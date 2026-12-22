@@ -18,7 +18,8 @@ Quiet players and an empty server cost no model usage: a mind works only when so
 
 ## Choose how to pay for the model
 
-The GM host's minds are Claude Code processes and sign in as Claude Code does for the user the host runs as:
+The GM host's [first run](../install/gm-host.md#start-it-with-one-command) asks for an API key. Its minds are Claude
+Code processes and sign in as Claude Code does for the user the host runs as:
 
 | Pay with | Do this |
 |---|---|
@@ -32,10 +33,10 @@ the minds use. A subscription has its own usage limits and terms. Where each goe
 
 ## Set a budget
 
-1. Cap the whole host: `budget_usd_per_hour` in `host.toml` (US dollars over a sliding hour, every mind together; `0`,
-   the default, is none). Once reached, no new turn starts, background helpers are stopped, and players whose lines
-   wait read "\<name> has used its budget for now · you are #\<n> in line". Their lines go in once the last hour's
-   spend falls below the cap. A restart does not reset it.
+1. Cap the whole host: `budget_usd_per_hour` in `host.toml` (US dollars over a sliding hour, every mind together; `0` is
+   none). The first run asks for it and suggests 5; a `host.toml` without it has none. Once reached, no new turn starts,
+   background helpers are stopped, and players whose lines wait read "\<name> has used its budget for now · you are
+   #\<n> in line". Their lines go in once the last hour's spend falls below the cap. A restart does not reset it.
 2. Cap each player: `minds.person_budget_usd` in `config/almighty-common.toml` (`0`, the default, is none) is what one
    person's companion mind may spend in total, with everything it opens, not per hour. Past it their lines wait.
 3. Restart the host after changing `host.toml`; `minds.person_budget_usd` applies to companions opened after the

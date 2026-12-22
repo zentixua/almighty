@@ -22,12 +22,15 @@ node dist/src/main.js --config host.toml
 
 The release ships it as one npm package, `almighty-gm-host-<version>.tgz`, packed by `npm run pack` (`pack.mjs`): the
 built host, the plugin, the example settings, the systemd units and the licence. The host finds its plugin and its
-packages both in this checkout and where npm installed it. `private` in `package.json` keeps a stray `npm publish` from
-putting it on the npm registry.
+packages both in this checkout and where npm installed it. `private` in `package.json` keeps a stray `npm publish` here
+from putting it on the npm registry; the packed copy leaves it out, so that the owner of the name can publish the
+release's own file (CI only dry-runs that).
 
 Node.js 22.12 or newer, Linux for boxes, and bubblewrap, socat and ripgrep (below: without root too). The Agent SDK
 brings its own Claude Code and the sandbox runtime comes with the host's packages.
-Installing it on a server (the package, boxes, credentials, the systemd unit): [Install the GM
+Without `--config` the first run sets the host up (`src/setup.ts`): it finds the server in the current folder or
+`--server`, asks in the terminal for what is missing (address and token, an API key, dollars an hour) and saves it in
+`~/.almighty-gm-host` for this user only. Installing it on a server (one command, the package, boxes, credentials, the systemd unit): [Install the GM
 host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
 ## How it works
@@ -182,8 +185,8 @@ unattended runs.
   denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
-- **Fail closed:** at start and in `--check` the host probes: Linux, not root, `unshare -Ur true`, bubblewrap, socat,
-  ripgrep, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
+- **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
+  namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
   state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its
   workspace), and a credential the relays can add (an API key, a gateway
   token or a `claude setup-token` token; a cloud provider or a bare `claude login` cannot be relayed). Any failure: no
@@ -222,7 +225,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#cre
 host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#run-it-as-a-service). On SIGTERM the
 host ends every process at once; the mod redelivers what was not acked and the next start tells each mind which tasks
 ended. Boxes create user, mount, PID and network namespaces, so the unit leaves namespaces and the mount system calls
-allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback); its
+allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback). It also leaves
+out `ProtectKernelTunables`, `ProtectKernelLogs` and `ProtectHostname`: they cover parts of `/proc`, and then the kernel
+lets no box mount its own (the unit says what still protects the machine). Its
 `MemoryMax` and `TasksMax` cap every box.
 
 ## Updates
@@ -251,8 +256,8 @@ removal, the relay's credential handling, each subagent's scope and its stop, th
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
 runner ends every process in it. CI runs them on every pull request.
 
-CI also runs them on Windows, where the tests of what does not exist there are skipped (each says why): real boxes, the
+CI also runs them on Windows and macOS, where the tests of what does not exist there are skipped (each says why): real boxes, the
 box's POSIX paths, Unix sockets, `/proc`. `npm run pack && npm run test:packed` installs the packed file into an empty
 folder outside the checkout and runs it there against the fake bridge: `--check` with every box check, then a line, a
-restart and the same session resumed. CI does this on Linux (Node's own npm and npm 12) and on Windows with the same
-file.
+restart and the same session resumed; then the first run in a real terminal (`node-pty`), the second run and the stop in
+another server's folder. CI does this on Linux (Node's own npm and npm 12), Windows and macOS with the same file.

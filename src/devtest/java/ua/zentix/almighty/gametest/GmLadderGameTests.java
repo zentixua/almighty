@@ -484,4 +484,61 @@ public final class GmLadderGameTests {
         }
         h.succeed();
     }
+
+    //? if neoforge {
+    /**
+     * A permission plugin built for another version of NeoForge's permission API (LuckPerms 5.5.95 on 26.4.1) throws a
+     * {@link LinkageError} on every question: the server goes on, a player who is not an owner has a guest's rights
+     * whatever the preset and their granted role give, and an owner keeps theirs. The real handler is swapped for one
+     * that fails on this thread only, so the tests beside this one keep the real answers.
+     */
+    @GameTest(template = "floor", batch = "gm_ladder_broken_plugin")
+    public static void aPluginThatCannotAnswerLeavesAGuest(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer owner = player(h, "broken-owner", UUID.randomUUID()), bob = player(h, "broken-bob", UUID.randomUUID());
+        var active = ua.zentix.almighty.platform.Reflect.field(net.neoforged.neoforge.server.permission.PermissionAPI.class, "activeHandler");
+        Object real = active.get(null);
+        Thread here = Thread.currentThread();
+        var api = net.neoforged.neoforge.server.permission.handler.IPermissionHandler.class;
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.getUUID() + "\"]"));
+            check(gm.roles().set(bob.getUUID(), "broken-bob", Role.ADMIN, null, Role.OWNER, "test") == null, "bob is an admin");
+            Nodes.refresh(h.getLevel().getServer());
+            check(Nodes.role(bob.getUUID()) == Role.ADMIN && Nodes.holds(bob.getUUID(), Node.APPROVE), "an admin while the handler answers");
+            active.set(null, java.lang.reflect.Proxy.newProxyInstance(api.getClassLoader(), new Class<?>[] {api}, (proxy, method, args) -> {
+                if (Thread.currentThread() == here) {
+                    if (method.getName().equals("getPermission")) throw new AbstractMethodError("built for another API");
+                    if (method.getName().equals("getIdentifier")) return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("almighty_test", "broken");
+                }
+                try {
+                    return method.invoke(real, args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }));
+            check(Nodes.role(bob.getUUID()) == Role.GUEST, "a guest: " + Nodes.role(bob.getUUID()));
+            for (Node n : Node.values()) {
+                check(Nodes.holds(bob.getUUID(), n) == Nodes.roleHolds(Role.GUEST, n), "a guest's answer for " + n);
+                check(!Nodes.holdsIn(bob.getUUID(), n, "arena"), "no grant in a zone for " + n);
+                check(Nodes.holds(owner.getUUID(), n), "the owner keeps " + n);
+            }
+            for (String kind : Nodes.KIND_NODES) check(Nodes.kindValue(bob.getUUID(), kind) == null, "no answer for the kind " + kind);
+            check(Nodes.maxLevel(bob.getUUID()) == null && Nodes.quotaValue(bob.getUUID(), "build_blocks") == null, "no level and no quota from it");
+            check(Nodes.role(owner.getUUID()) == Role.OWNER, "the owner stays the owner");
+            // Leaving makes nobody more than a guest (#693).
+            h.getLevel().getServer().getPlayerList().remove(bob);
+            Nodes.refresh(h.getLevel().getServer());
+            check(Nodes.role(bob.getUUID()) == Role.GUEST && !Nodes.holds(bob.getUUID(), Node.APPROVE), "a guest while away: " + Nodes.role(bob.getUUID()));
+        } finally {
+            active.set(null, real);
+            gm.roles().set(bob.getUUID(), "broken-bob", null, null, Role.OWNER, "test");
+            gm.policies().set(before);
+            Nodes.refresh(h.getLevel().getServer());
+            h.getLevel().getServer().getPlayerList().remove(owner);
+            if (h.getLevel().getServer().getPlayerList().getPlayer(bob.getUUID()) != null) h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+    //?}
 }

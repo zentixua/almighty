@@ -100,6 +100,8 @@ public final class NeoForgePlatform implements Platform {
             return Boolean.TRUE.equals(PermissionAPI.getPermission(online, nodes.get(node), ZONE.createContext(zone)));
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return null;
+        } catch (LinkageError e) {
+            return broken(e);
         }
     }
 
@@ -116,6 +118,8 @@ public final class NeoForgePlatform implements Platform {
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return unanswered(online, e);
+        } catch (LinkageError e) {
+            return broken(e);
         }
     }
 
@@ -129,6 +133,26 @@ public final class NeoForgePlatform implements Platform {
     private static boolean pluginActive() {
         var active = PermissionAPI.getActivePermissionHandler(); // null before the server starts
         return active != null && !net.neoforged.neoforge.server.permission.handler.DefaultPermissionHandler.IDENTIFIER.equals(active);
+    }
+
+    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    /** The handler already reported as {@link #broken}. */
+    private volatile String brokenHandler;
+
+    /**
+     * The permission plugin was built for another version of NeoForge's permission API and cannot answer (LuckPerms
+     * 5.5.95 on 26.4.1: {@code AbstractMethodError}, which would stop the server). What it would have refused is unknown,
+     * so its answer is the least: the role is guest ({@link #option}) and the rest is unset, which the guest's ladder
+     * decides. Owners come from the policy and keep their rights. The same for a player who is away
+     * (#693): leaving makes nobody more than a guest. Logged once per handler.
+     */
+    private <T> T broken(LinkageError e) {
+        String handler = String.valueOf(PermissionAPI.getActivePermissionHandler());
+        if (!handler.equals(brokenHandler)) {
+            brokenHandler = handler;
+            LOG.error("The permission plugin {} does not fit this NeoForge version and cannot answer: until it is updated or removed, every player who is not an owner has only a guest's rights with the game master", handler, e);
+        }
+        return null;
     }
 
     @Override
@@ -148,6 +172,9 @@ public final class NeoForgePlatform implements Platform {
             return null;
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return unanswered(online, e);
+        } catch (LinkageError e) {
+            broken(e);
+            return key.equals("role") ? "guest" : null;
         }
     }
 
@@ -160,6 +187,8 @@ public final class NeoForgePlatform implements Platform {
             return ask(player, online, pn);
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             return unanswered(online, e);
+        } catch (LinkageError e) {
+            return broken(e);
         }
     }
 
@@ -230,6 +259,8 @@ public final class NeoForgePlatform implements Platform {
         } catch (UnregisteredPermissionException | IllegalStateException e) {
             // No handler yet or nodes not gathered: the ladder answers.
             return unanswered(online, e);
+        } catch (LinkageError e) {
+            return broken(e);
         }
     }
 
@@ -240,7 +271,11 @@ public final class NeoForgePlatform implements Platform {
 
     @Override
     public CommonListenerCookie cookie(GameProfile profile, ClientInformation info) {
+        //? if >=26.4 {
+        /*return new CommonListenerCookie(profile, 0, info, false, new net.minecraft.server.network.ClientDebugInfo(), ConnectionType.NEOFORGE);
+        *///?} else {
         return new CommonListenerCookie(profile, 0, info, false, ConnectionType.NEOFORGE);
+        //?}
     }
 
     @Override

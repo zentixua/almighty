@@ -85,15 +85,19 @@ public final class OfflineAnswers<T> {
                     T v = null;
                     try {
                         v = ask.get();
-                    } catch (RuntimeException ignored) {
-                        // No handler yet, nodes not gathered or no answer in time: keep what we had.
+                    } catch (RuntimeException | LinkageError ignored) {
+                        // No handler yet, nodes not gathered, no answer in time or a plugin built for another API: keep
+                        // what we had.
                     }
                     synchronized (e) {
                         // Only the generation that asked is answered by it; a newer one has its own ask running.
                         if (e.asking != generation) return;
                         e.asking = -1;
-                        e.answered = generation;
-                        e.at = clock.getAsLong();
+                        // A first ask that failed waits before the next; a failed refresh is asked again at once.
+                        if (v != null || e.answered != generation) {
+                            e.answered = generation;
+                            e.at = clock.getAsLong();
+                        }
                         if (v == null) return;
                         e.last = v;
                         e.of = generation;

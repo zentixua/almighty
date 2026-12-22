@@ -86,7 +86,8 @@ jobs:
             deps=$({
               [ "$loader" != fabric ] || echo 'fabric-api(required){modrinth:fabric-api}{curseforge:fabric-api}'
               # Permission nodes: NeoForge's permission API or fabric-permissions-api; LuckPerms implements both.
-              echo 'luckperms(optional){modrinth:luckperms}{curseforge:luckperms}'
+              # luckperms=none in the node: no LuckPerms build works there.
+              [ "$(prop luckperms)" = none ] || echo 'luckperms(optional){modrinth:luckperms}{curseforge:luckperms}'
               [ -z "$(prop compat_ia)" ] ||
                 echo 'immersive-aircraft(optional){modrinth:immersive-aircraft}{curseforge:immersive-aircraft}'
               [ -z "$(prop compat_sable)" ] || echo 'sable(optional){modrinth:sable}{curseforge:sable}'

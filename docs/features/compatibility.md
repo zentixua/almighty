@@ -11,7 +11,7 @@ does.
 
 | Mod | What it adds | Versions and loaders |
 |---|---|---|
-| [LuckPerms](https://luckperms.net/) | Grants the `almighty.*` permission nodes, roles and quotas to players and groups | Every version and loader |
+| [LuckPerms](https://luckperms.net/) | Grants the `almighty.*` permission nodes, roles and quotas to players and groups | Every version and loader except NeoForge 26.4.1 ([why](../admin/luckperms.md#neoforge-2641)) |
 | [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Below the owner, the game master builds only where the requesting player may build | Every version and loader except 26.4.1, which it has no build for |
 | [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks-forge) | The same, for FTB Chunks claims | 1.21.1 NeoForge; 26.1.2 NeoForge and Fabric |
 | Common Protection API | The same, for every protection mod that registers with it | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |

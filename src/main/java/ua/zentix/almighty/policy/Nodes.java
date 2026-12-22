@@ -31,9 +31,9 @@ public final class Nodes {
 
     /** Server thread: refresh the snapshots the gate reads from bridge threads. */
     public static void refresh(MinecraftServer s) {
-        // Online players only: a ticket's requester sent a message minutes ago; one who left meanwhile counts
-        // without their op level (the safe direction).
-        Map<UUID, Integer> o = new java.util.HashMap<>();
+        // The whole ops list, whoever is online: work an operator asked for goes on with their level while they are away
+        // (#693), and a /deop reaches it within the second.
+        Map<UUID, Integer> o = new java.util.HashMap<>(Mc.opLevels(s));
         Map<UUID, ServerPlayer> p = new java.util.HashMap<>();
         for (ServerPlayer sp : s.getPlayerList().getPlayers()) {
             p.put(sp.getUUID(), sp);
@@ -48,6 +48,44 @@ public final class Nodes {
         seen.putAll(n);
         // A single-player or LAN world (the integrated server); GameTest's server stands in for a dedicated one.
         dedicated = s.isDedicatedServer() || s instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
+    /** What the permission plugin says about players who are away ({@link PluginValues}). */
+    private static final OfflineAnswers<PluginValues> AWAY = OfflineAnswers.background();
+
+    /** A player leaves: keep what the plugin says about them now, so nothing they asked for waits for its storage (server thread). */
+    public static void left(ServerPlayer p) {
+        if (plugin()) AWAY.put(p.getUUID(), Policies.CHANGES.get(), PluginValues.ask(p.getUUID(), p));
+    }
+
+    private static boolean plugin() {
+        return Platform.present() && Platform.get().permissionPlugin();
+    }
+
+    /** The plugin's last answer for a player who is away; its value null: none, or no plugin. Never waits. */
+    private static OfflineAnswers.Answer<PluginValues> away(UUID id) {
+        PluginValues reading = PluginValues.reading(id);
+        if (reading != null) return new OfflineAnswers.Answer<>(reading, true);
+        if (!plugin()) return new OfflineAnswers.Answer<>(null, true);
+        return AWAY.get(id, Policies.CHANGES.get(), () -> PluginValues.ask(id, null));
+    }
+
+    /**
+     * Whether a player's rights can be read whole now: online, or away with no permission plugin or one that answered for
+     * them since the policy or a role last changed.
+     */
+    public static boolean known(UUID id) {
+        return online.containsKey(id) || away(id).current();
+    }
+
+    /**
+     * What the plugin says of a node or kind for a player who is away; null: nothing, the ladder or the profile decides. A
+     * last known "no" holds while a policy or role change has it asked again: never wider than the plugin said.
+     */
+    private static Boolean away(UUID id, java.util.function.Function<PluginValues, Boolean> of) {
+        var a = away(id);
+        Boolean last = a.value() == null ? null : of.apply(a.value());
+        return a.current() || Boolean.FALSE.equals(last) ? last : null;
     }
 
     /** A player's name from the snapshots (online now, or seen since the server started), or null; any thread. */
@@ -277,7 +315,7 @@ public final class Nodes {
         Role best = verified ? p.preset().playerRole() : Role.GUEST;
         Role extra = withGrant ? granted.apply(id) : null;
         if (extra != null && verified && extra.compareTo(best) > 0) best = Role.min(extra, Role.ADMIN);
-        Integer level = verified ? ops.get(id) : null;
+        Integer level = verified ? opLevel(id) : null;
         if (level != null) {
             Role byOp = level >= 3 ? Role.ADMIN : level == 2 ? Role.BUILDER : Role.MEMBER;
             if (byOp.compareTo(best) > 0) best = byOp;
@@ -285,19 +323,33 @@ public final class Nodes {
         return best;
     }
 
-    /** The handler's {@code almighty.role} for an online player; null when unset, unknown or offline. */
+    /**
+     * An operator's level, or null: not one, or away and never yet answered for by the permission plugin, which may say
+     * they are less than an admin. Any thread.
+     */
+    private static Integer opLevel(UUID id) {
+        Integer level = ops.get(id);
+        return level != null && (online.containsKey(id) || !plugin() || away(id).value() != null) ? level : null;
+    }
+
+    /** The plugin's option {@code almighty.<key>} for a player, online or away. */
+    private static String option(UUID id, String key, java.util.function.Function<PluginValues, String> away) {
+        ServerPlayer player = server == null ? null : online.get(id);
+        if (player != null) return Platform.present() ? Platform.get().option(id, player, key) : null;
+        PluginValues v = away(id).value();
+        return v == null ? null : away.apply(v);
+    }
+
+    /** The handler's {@code almighty.role} for a player; null when unset or unknown. */
     private static Role explicitRole(UUID id) {
         Handler h = handler;
         String v = h == null ? null : h.role(id);
-        if (v == null) {
-            ServerPlayer player = server == null ? null : online.get(id);
-            v = Platform.present() && player != null ? Platform.get().option(player, "role") : null;
-        }
+        if (v == null) v = option(id, "role", PluginValues::role);
         return v == null || v.isBlank() ? null : Role.parse(v);
     }
 
     /**
-     * F15: the handler's integer option {@code almighty.max_level} for a verified online player below owner, at most 3
+     * F15: the handler's integer option {@code almighty.max_level} for a verified player below owner, at most 3
      * (level 4 is the owner's); null when unset: the profile's role decides.
      */
     public static Integer maxLevel(UUID id) {
@@ -305,8 +357,7 @@ public final class Nodes {
         Handler h = handler;
         Integer v = h == null ? null : h.maxLevel(id);
         if (v == null) {
-            ServerPlayer player = server == null ? null : online.get(id);
-            String s = Platform.present() && player != null ? Platform.get().option(player, "max_level") : null;
+            String s = option(id, "max_level", PluginValues::maxLevel);
             if (s != null && !s.isBlank()) {
                 try {
                     v = Integer.parseInt(s.strip());
@@ -319,8 +370,8 @@ public final class Nodes {
     }
 
     /**
-     * F15: the explicit value of the node {@code almighty.kind.<kind>} for a verified online player below owner (a
-     * permission plugin's), or null: unset, an owner, an unverified or an offline player, or a kind with no node.
+     * F15: the explicit value of the node {@code almighty.kind.<kind>} for a verified player below owner (a permission
+     * plugin's), or null: unset, an owner, an unverified player, or a kind with no node.
      */
     public static Boolean kindValue(UUID id, String kind) {
         if (id == null || !KIND_NODES.contains(kind) || !Identity.verified(id) || role(id) == Role.OWNER) return null;
@@ -328,7 +379,8 @@ public final class Nodes {
         Boolean v = h == null ? null : h.kind(id, kind);
         if (v != null) return v;
         ServerPlayer player = server == null ? null : online.get(id);
-        return Platform.present() && player != null ? Platform.get().kind(player, kind) : null;
+        if (player != null) return Platform.present() ? Platform.get().kind(id, player, kind) : null;
+        return away(id, a -> a.kinds().get(kind));
     }
 
     /**
@@ -375,8 +427,7 @@ public final class Nodes {
                 }
             }
             for (Node n : ua.zentix.almighty.policy.rights.RightsView.PROTECTING) {
-                // Never an offline lookup here (join and whoami run on the server thread): online players only.
-                if (!roleHolds(role, n) && holds(id, n, true)) byKind.computeIfAbsent(n.id(), k -> new java.util.ArrayList<>()).add(e);
+                if (!roleHolds(role, n) && holds(id, n)) byKind.computeIfAbsent(n.id(), k -> new java.util.ArrayList<>()).add(e);
             }
         }
         lifts = byKind;
@@ -426,20 +477,11 @@ public final class Nodes {
      * and its command permission level (as {@code EffectDecisions.commandAs}: max of op level and role level). Only such a
      * player may reach the agent (plan 4.2: the floor is the rights of the least-trusted player whose text can reach
      * it), so acting on a message unasked never gives its author more than they may do themselves. Any thread: the
-     * snapshots and the permission handler, as the gate reads them.
+     * snapshots and the permission handler, as the gate reads them; it never waits for a player who is away.
      */
     public static boolean covers(UUID id, Role floor) {
-        return covers(id, floor, false);
-    }
-
-    /**
-     * As {@link #covers}; {@code noWait}: an offline player's nodes come from the ladder, never from a permission
-     * plugin that may load the user from storage (the feed filter runs under the feed lock, which the server thread
-     * needs for every event).
-     */
-    public static boolean covers(UUID id, Role floor, boolean noWait) {
-        for (Node n : Node.values()) if (!n.playerOnly() && roleHolds(floor, n) && !holds(id, n, noWait)) return false;
-        Integer op = Identity.verified(id) ? ops.get(id) : null;
+        for (Node n : Node.values()) if (!n.playerOnly() && roleHolds(floor, n) && !holds(id, n)) return false;
+        Integer op = Identity.verified(id) ? opLevel(id) : null;
         int level = Math.max(op == null ? 0 : op, role(id).commandLevel());
         return level >= floor.commandLevel();
     }
@@ -466,7 +508,7 @@ public final class Nodes {
 
     /**
      * A player's hourly limit for {@code counter} ({@code build_blocks}, {@code give_items}): the permission handler's
-     * integer node {@code almighty.quota.<counter>} (LuckPerms meta) for a verified online player, else
+     * integer node {@code almighty.quota.<counter>} (LuckPerms meta) for a verified player, else
      * {@code fallback} (the policy's {@code [quotas]}). Any thread.
      */
     public static long quota(UUID id, String counter, long fallback) {
@@ -474,22 +516,23 @@ public final class Nodes {
         return v != null ? Math.max(0, v) : fallback;
     }
 
-    /** The handler's {@code almighty.quota.<counter>} for a verified online player, or null when unset. */
+    /** The handler's {@code almighty.quota.<counter>} for a verified player, or null when unset. */
     public static Integer quotaValue(UUID id, String counter) {
         if (id == null || !Identity.verified(id)) return null;
         Handler h = handler;
         Integer forced = h == null ? null : h.quota(id, counter);
         if (forced != null) return forced;
         ServerPlayer player = server == null ? null : online.get(id);
-        return Platform.present() && player != null ? Platform.get().quota(player, counter) : null;
+        if (player != null) return Platform.present() ? Platform.get().quota(id, player, counter) : null;
+        PluginValues a = away(id).value();
+        return a == null ? null : a.quotas().get(counter);
     }
 
-    /** Whether a player holds a node: the permission handler for an online player, the offline query otherwise. */
+    /**
+     * Whether a player holds a node: the permission handler's answer, for one who is away the last it gave
+     * ({@link PluginValues}): never waited for.
+     */
     public static boolean holds(UUID id, Node node) {
-        return holds(id, node, false);
-    }
-
-    private static boolean holds(UUID id, Node node, boolean noWait) {
         // An owner is the owner whatever a plugin says; an unverified identity (anyone can claim an offline name) is a
         // guest whatever a plugin says; everyone else is the handler's to decide.
         Role ladder = role(id);
@@ -500,8 +543,10 @@ public final class Nodes {
         Boolean forced = h == null ? null : h.get(id, node);
         if (forced != null) return forced;
         ServerPlayer player = server == null ? null : online.get(id);
+        Boolean v = null;
         // No platform (unit tests), no handler yet, or nodes not gathered: the ladder answers.
-        Boolean v = Platform.present() && (player != null || !noWait) ? Platform.get().permission(id, player, node) : null;
+        if (player != null) v = Platform.present() ? Platform.get().permission(id, player, node) : null;
+        else v = away(id, a -> a.nodes().get(node));
         return v != null ? v : roleHolds(ladder, node);
     }
 }

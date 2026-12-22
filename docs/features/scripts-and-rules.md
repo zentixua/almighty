@@ -46,6 +46,22 @@ Owner-approved scripts are files in `config/almighty/scripts/<name>.groovy`. Onc
 script approve <name>`](../reference/commands.md#almighty-script), anyone with `almighty.scripts.run` may have the game
 master run it by name, until the file changes. It runs as your code, with your rights.
 
+### While the player is away
+
+Work a player asked for goes on after they leave the server: scripts, rules, builds and commands keep running with that
+player's own rights, read anew each time (their role, operator level, zones, limits and claims), and count as done from
+the place they left at. What needs the player there waits for them:
+
+- a command that means them or the spot they stand on (`@s` or a target left out, `~`, `^`, `@p`, a distance), speaks in
+  their name, or does not show whom it acts for (a function, another mod's command) is refused with the reason, and
+  nothing of the call runs;
+- a rule skips a fire that would need them, which is not an error and does not switch it off, and acts again once they
+  are back;
+- a question only they can answer (`confirm_first`) is refused.
+
+With a permission plugin, what it says about the player is remembered as they leave. After a server restart, their
+commands wait until they join once, since which commands the plugin denies them can be read only while they are online.
+
 ### Automatic switch-off
 
 A rule turns itself off, stays in the list as off, and the game master hears why, when it:

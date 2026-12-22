@@ -126,10 +126,20 @@ public final class CommandRunner {
     /**
      * Who a GM command runs as (plan 4.3): the GM itself at a permission level (unasked: the agent's trust floor), or
      * the requesting player's own command source at their level capped by the agent's ceiling, so vanilla's
-     * permission checks and any permission mod decide exactly as if the player had typed it.
+     * permission checks and any permission mod decide exactly as if the player had typed it. {@code away}: that player
+     * left, and what they asked for goes on without their entity ({@link Absent}).
      */
-    public record As(int level, net.minecraft.server.level.ServerPlayer player) {
+    public record As(int level, net.minecraft.server.level.ServerPlayer player, Absent.Player away) {
         public static final As GM = new As(4, null);
+
+        public As(int level, net.minecraft.server.level.ServerPlayer player) {
+            this(level, player, null);
+        }
+
+        /** The same one at another level. */
+        public As at(int level) {
+            return new As(level, player, away);
+        }
     }
 
     /** As the GM at level 4: scripts, rules, in-process calls. */
@@ -412,6 +422,10 @@ public final class CommandRunner {
         if (who.player() != null) {
             // The requester's own source: their entity, position and name, at their level (output still captured).
             return Mc.withLevel(who.player().createCommandSourceStack().withSource(capture), who.level());
+        }
+        if (who.away() != null) {
+            Absent.Player p = who.away();
+            return Mc.source(capture, p.pos(), Vec2.ZERO, p.level(), who.level(), p.name(), Component.literal(p.name()), server, null);
         }
         String name = GmConfig.name();
         return Mc.source(capture, pos, Vec2.ZERO, level, who.level(), name, Component.literal(name), server, null);

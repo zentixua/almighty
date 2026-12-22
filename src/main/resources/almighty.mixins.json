@@ -7,7 +7,8 @@
     "BlockMixin",
     "EntitySelectorAccess",
     "PlayerListMixin",
-    "PlayerMixin"
+    "PlayerMixin",
+    "StoredUserEntryAccess"
   ],
   "injectors": {
     "defaultRequire": 1

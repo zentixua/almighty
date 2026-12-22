@@ -12,7 +12,7 @@ import java.util.function.BiConsumer;
 
 /**
  * What a parsed selector holds and has no getter for: its sort ({@code @r}, {@code sort=random}: the journal cannot
- * know whom it will pick) and its entity type ({@code @e[type=item]} never reaches a player). An accessor rather than
+ * know whom it will pick), the place it counts from ({@code x=}, {@code y=}, {@code z=}, else the source's) and its entity type ({@code @e[type=item]} never reaches a player). An accessor rather than
  * reflection: the build checks the field exists on every node, and one accessor serves both loaders (NeoForge's access
  * transformers and Fabric's access wideners would be one file each). Same fields on 1.21.1 and 26.x.
  */
@@ -20,6 +20,9 @@ import java.util.function.BiConsumer;
 public interface EntitySelectorAccess {
     @Accessor("order")
     BiConsumer<Vec3, List<? extends Entity>> almighty$order();
+
+    @Accessor("position")
+    java.util.function.Function<Vec3, Vec3> almighty$position();
 
     @Accessor("type")
     EntityTypeTest<Entity, ?> almighty$type();

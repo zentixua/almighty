@@ -46,11 +46,28 @@ public final class EffectDecisions {
         if (forged != null) return forged;
         java.util.List<String> cmds = java.util.List.of(command);
         var list = gm.effects().read(source, cmds, requester);
-        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
-        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = requester == null ? 0 : op(requester);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance(gm.profile(), role, op, ceiling, gm.effects().levelNeeded(source, cmds), requester, agent, sender.mind()));
         // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
         return d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.REFUSE ? d.reason() : null;
+    }
+
+    /** A player's own op level now: theirs while they are away too, once their rights can be read ({@link Nodes#known}). */
+    private int op(java.util.UUID id) {
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(id);
+        if (p != null) return Mc.opLevel(server, p.getGameProfile());
+        return Nodes.known(id) ? Mc.opLevels(server).getOrDefault(id, 0) : 0;
+    }
+
+    /**
+     * Whom {@code commands} run as: the player who asked, or, while they are away, them without their entity where each
+     * of the commands can do without it (#693; else a 409 that says why); nobody ({@code id} null): the GM. The level is
+     * decided later ({@link ua.zentix.almighty.act.CommandRunner.As#at}). Before anything is decided or run.
+     */
+    private ua.zentix.almighty.act.CommandRunner.As who(java.util.UUID id, String name, java.util.List<String> commands) throws RpcException {
+        net.minecraft.server.level.ServerPlayer p = id == null ? null : server.getPlayerList().getPlayer(id);
+        return new ua.zentix.almighty.act.CommandRunner.As(0, p, id == null || p != null ? null
+                : gm.absent().acting(id, name, commands, gm.effects().table()));
     }
 
     /**
@@ -180,11 +197,9 @@ public final class EffectDecisions {
      */
     public RuleDecision decideRule(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.policy.Role role,
                             net.minecraft.server.level.ServerLevel level, net.minecraft.world.phys.Vec3 pos, String command) throws RpcException {
-        net.minecraft.server.level.ServerPlayer player = c.player() == null ? null : server.getPlayerList().getPlayer(c.player());
-        if (c.player() != null && player == null) throw RpcException.conflict(c.name() + " is offline: the rule's command runs as them");
         java.util.List<String> cmds = java.util.List.of(command);
-        net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos,
-                new ua.zentix.almighty.act.CommandRunner.As(0, player));
+        ua.zentix.almighty.act.CommandRunner.As who = who(c.player(), c.name(), cmds);
+        net.minecraft.commands.CommandSourceStack probe = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, who);
         var read = new java.util.ArrayList<>(gm.effects().read(probe, cmds, c.player()));
         // G126: a rule's change never records players, so what it does to another player undo cannot bring back.
         read.replaceAll(e -> e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.kind() != null
@@ -200,13 +215,13 @@ public final class EffectDecisions {
         if (listed != null) {
             throw new RpcException(403, "policy", "Not in a rule: \"" + command + "\" is something the owner wants confirmed each time (confirm_first: " + listed + ")");
         }
-        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = c.player() == null ? 0 : op(c.player());
         var profile = gm.profile();
         var allowance = allowance(profile, role, op, gm.policies().current().ceiling(c.agent()), gm.effects().levelNeeded(probe, cmds), c.player(), c.agent(), c.mind());
         allowance = kindZones(profile, allowance, new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, c.player(),
                 c.player() == null || ua.zentix.almighty.policy.Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), op,
                 java.util.Set.of(), java.util.List.of(), c.mind()),
-                list, ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, new ua.zentix.almighty.act.CommandRunner.As(0, player)));
+                list, probe);
         var d = ua.zentix.almighty.policy.effect.Decide.decide(list, allowance);
         if (d.outcome() != ua.zentix.almighty.policy.effect.Decide.Outcome.RUN) {
             boolean reset = d.outcome() == ua.zentix.almighty.policy.effect.Decide.Outcome.ASK_OWNER;
@@ -224,7 +239,7 @@ public final class EffectDecisions {
             }
             throw e;
         }
-        ua.zentix.almighty.act.CommandRunner.As as = new ua.zentix.almighty.act.CommandRunner.As(d.level(), player);
+        ua.zentix.almighty.act.CommandRunner.As as = who.at(d.level());
         net.minecraft.commands.CommandSourceStack runs = ua.zentix.almighty.act.CommandRunner.sourceFor(server, level, pos, as);
         ua.zentix.almighty.policy.ContentLimits.Amounts takes = ua.zentix.almighty.policy.ContentLimits.check(server.getCommands().getDispatcher(), server, runs, command, gm.effects().table()).value();
         long explosions = 0;
@@ -268,7 +283,8 @@ public final class EffectDecisions {
 
     /**
      * Who a command runs as (plan 4.3): in-process at level 4; unasked at the trust floor's level; for a request, as
-     * that player (their entity, at the higher of their op level and their role's level, capped by the ceiling).
+     * that player (their entity, at the higher of their op level and their role's level, capped by the ceiling). For what
+     * is read before a call runs: a player who is away is a 409 here, and the call itself decides ({@link #decide}).
      */
     public ua.zentix.almighty.act.CommandRunner.As commandAs(Gate.Rights r) throws RpcException {
         if (r == null) return ua.zentix.almighty.act.CommandRunner.As.GM;
@@ -277,13 +293,12 @@ public final class EffectDecisions {
         if (approved != null && approved.kind == Confirmations.Kind.ADMIN && approved.decider != null) {
             // An admin approved this one command: it runs as the player who asked, with the admin's level.
             net.minecraft.server.level.ServerPlayer asker = server.getPlayerList().getPlayer(approved.requester);
-            net.minecraft.server.level.ServerPlayer admin = server.getPlayerList().getPlayer(approved.decider);
             if (asker == null) throw RpcException.conflict(approved.requesterName + " is offline");
-            int level = Math.max(admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile()), Nodes.role(approved.decider).commandLevel());
+            int level = Math.max(op(approved.decider), Nodes.role(approved.decider).commandLevel());
             return new ua.zentix.almighty.act.CommandRunner.As(Math.min(level, r.ceiling().commandLevel()), asker);
         }
         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(r.ticket().player());
-        if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline: a request runs as its player, who must be online");
+        if (p == null) throw RpcException.conflict(r.ticket().name() + " is offline");
         int level = Math.max(Mc.opLevel(server, p.getGameProfile()), Nodes.role(p.getUUID()).commandLevel());
         // A turn carrying several people's words (P1, Gate.Rights.with): the lowest level of them all.
         for (ua.zentix.almighty.policy.Gate.Rights w : r.with()) level = Math.min(level, levelOf(w));
@@ -291,12 +306,10 @@ public final class EffectDecisions {
     }
 
 
-    /** The command level another person whose words a call carries would run with (online: their op level too). */
+    /** The command level another person whose words a call carries would run with. */
     private int levelOf(ua.zentix.almighty.policy.Gate.Rights w) {
         if (w.ticket() == null) return w.floor().commandLevel();
-        net.minecraft.server.level.ServerPlayer o = server.getPlayerList().getPlayer(w.ticket().player());
-        int op = o == null ? 0 : Mc.opLevel(server, o.getGameProfile());
-        return Math.min(Math.max(op, Nodes.role(w.ticket().player()).commandLevel()), w.ceiling().commandLevel());
+        return Math.min(Math.max(op(w.ticket().player()), Nodes.role(w.ticket().player()).commandLevel()), w.ceiling().commandLevel());
     }
 
     /** A call's commands decided by effect: who they run as, what they take from the quotas, and the decision. */
@@ -395,14 +408,10 @@ public final class EffectDecisions {
             // Never as the decider's own entity: an approved call with no asker runs nowhere (as commandAs).
             if (approved.requester == null) throw RpcException.conflict("Not run: an approved call without the player who asked");
             requester = approved.requester;
-            var admin = server.getPlayerList().getPlayer(approved.decider);
-            deciderOp = admin == null ? 0 : Mc.opLevel(server, admin.getGameProfile());
+            deciderOp = op(approved.decider);
         }
-        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
-        if (requester != null && player == null) {
-            throw RpcException.conflict((deciderOp >= 0 ? approved.requesterName : r.ticket().name()) + " is offline: a request runs as its player, who must be online");
-        }
-        ua.zentix.almighty.act.CommandRunner.As probe = new ua.zentix.almighty.act.CommandRunner.As(0, player);
+        String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
+        ua.zentix.almighty.act.CommandRunner.As probe = who(requester, requesterName, commands);
         net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(server,
                 new ua.zentix.almighty.bridge.Args(params, caller), probe);
         // Plan 4.8: below owner no command fakes the server's prefix or the GM as a speaker (tellraw, title, signs,
@@ -420,7 +429,7 @@ public final class EffectDecisions {
         ownersLine(asked(r), r.agent(), role, list);
         // E2.10: one call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         ua.zentix.almighty.act.CommandVolume.check(ua.zentix.almighty.act.CommandVolume.of(list));
-        int op = deciderOp >= 0 ? deciderOp : player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = deciderOp >= 0 ? deciderOp : requester == null ? 0 : op(requester);
         var profile = gm.profile();
         var levels = gm.effects().levelsNeeded(source, commands);
         int levelNeeded = 0;
@@ -503,7 +512,7 @@ public final class EffectDecisions {
             var dispatcher = server.getCommands().getDispatcher();
             net.minecraft.commands.CommandSourceStack runs = d.level() == probe.level() ? source
                     : ua.zentix.almighty.act.CommandRunner.sourceFor(server, new ua.zentix.almighty.bridge.Args(params, caller),
-                    new ua.zentix.almighty.act.CommandRunner.As(d.level(), player));
+                    probe.at(d.level()));
             for (var e : list) {
                 takes = takes.plus(runs == source ? e.amounts() : ua.zentix.almighty.policy.ContentLimits.check(dispatcher, server, runs, e.command(), gm.effects().table()).value());
                 explosions += e.explosions();
@@ -512,8 +521,7 @@ public final class EffectDecisions {
             }
             if (live > 0) liveCaps(requester, caller.name(), list, source);
         }
-        String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
-        return new ByEffect(new ua.zentix.almighty.act.CommandRunner.As(d.level(), player), takes, list, d, explosions, size, requesterName);
+        return new ByEffect(probe.at(d.level()), takes, list, d, explosions, size, requesterName);
     }
 
     /**
@@ -649,7 +657,7 @@ public final class EffectDecisions {
         if (role == ua.zentix.almighty.policy.Role.OWNER) return;
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
         net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
-        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = requester == null ? 0 : op(requester);
         String dim = ua.zentix.almighty.world.Dims.id(level);
         var effect = new ua.zentix.almighty.policy.effect.Effect("build", true, java.util.List.of("build"), "build", "blocks",
                 explosives > 0 ? java.util.Set.of("world.explosive") : java.util.Set.of(), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
@@ -695,8 +703,7 @@ public final class EffectDecisions {
         for (String k : kinds) if (ua.zentix.almighty.policy.Profiles.KINDS.contains(k)) effectKinds.add(k);
         if (effectKinds.isEmpty()) return;
         java.util.UUID requester = r.ticket() == null ? null : r.ticket().player();
-        net.minecraft.server.level.ServerPlayer player = requester == null ? null : server.getPlayerList().getPlayer(requester);
-        int op = player == null ? 0 : Mc.opLevel(server, player.getGameProfile());
+        int op = requester == null ? 0 : op(requester);
         var effect = new ua.zentix.almighty.policy.effect.Effect(verb, true, java.util.List.of("datapack"), "datapack", effectKinds.getFirst(),
                 java.util.Set.copyOf(effectKinds.subList(1, effectKinds.size())), ua.zentix.almighty.policy.effect.EffectTable.Target.NONE,
                 java.util.Map.of(), false, "minecraft:overworld", java.util.List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE,
@@ -898,6 +905,9 @@ public final class EffectDecisions {
         Confirmations.Pending running = Confirmations.running();
         if (running != null && method.equals(running.method)
                 && (running.kind == Confirmations.Kind.ADMIN || r.ticket().player().equals(running.requester))) return;
+        if (server.getPlayerList().getPlayer(r.ticket().player()) == null) {
+            throw ua.zentix.almighty.act.Absent.away(r.ticket().name(), "\"" + listed + "\" waits for their yes (confirm_first), which nobody else gives for them");
+        }
         if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
         Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
                 ua.zentix.almighty.policy.Node.COMMAND, r.ticket().player(), r.ticket().name(), null, list);

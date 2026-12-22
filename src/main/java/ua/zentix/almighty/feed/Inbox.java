@@ -180,7 +180,7 @@ public final class Inbox {
     public boolean handsOver(String from, String to, UUID player) {
         Agents known = agents.get();
         if (known == null || !known.handsOver(from, to, defaultAgent(), PRESENT_MS)) return false;
-        return ua.zentix.almighty.policy.Nodes.covers(player, ua.zentix.almighty.policy.Nodes.policy().floor(to), true);
+        return ua.zentix.almighty.policy.Nodes.covers(player, ua.zentix.almighty.policy.Nodes.policy().floor(to));
     }
 
     private static ua.zentix.almighty.stream.Streams.Source source(ServerPlayer player) {

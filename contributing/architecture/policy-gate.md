@@ -6,9 +6,10 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `/almighty reload`, a bad file keeps the last good policy with the exact error; at startup, with no last good one,
   `Policy.lockdown()`: public, no owners): `preset` (private | friends |
   public), `owners` (UUIDs), `identity`, `[agents.<name>]` `ceiling`/`floor`. `Node`: capabilities `almighty.<id>`
-  registered with the NeoForge permission API (`Nodes`; LuckPerms decides when installed; on the server thread an offline player's answer from a non-default
-  handler is asked in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
-  a known "no" holds until the new answer, unknown → ladder); bridge threads ask the handler directly; default resolver = role
+  registered with the NeoForge permission API (`Nodes`; LuckPerms decides when installed; all a non-default
+  handler says of an offline player (`PluginValues`: nodes, kinds, `role`, `max_level`, quotas) is read as they leave
+  (`Nodes.left`), asked again in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
+  a known "no" holds until the new answer, unknown → ladder without their op level), never waited for on any thread; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
   and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
@@ -31,7 +32,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and `change_page` clicks (JSON-level, translation arguments included; `show_dialog`, `custom` go too) unless a row lifts
   `speak.clicks` for the speaker (G36: markup's run and suggest clicks too; `GmLimitsGameTests.sayKeepsClicksWhereSpeakClicksIsLifted`), and may not contain `[Almighty]` nor a game master's name as a speaker (`Forgery.text`, the one check for shown text: say, a rule's say, a pack prompt, a bot's lines). Parameters are read
   null-safe (null = absent, as `Args`) and a malformed one is 400. The gate never reads server lists off the server
-  thread: bot names (`Bots.isBotName`), ops and online players (`Nodes.refresh`, once a second) are snapshots.
+  thread: bot names (`Bots.isBotName`), ops (the whole list, #693) and online players (`Nodes.refresh`, once a second) are snapshots.
   `Identity`: in `auto`/`mojang` nothing is verified when `online-mode=false` (use `proxy` behind Velocity).
   Refusal 403 `policy` with `node` and `allowed`; `status` gives `rights` (with `for`: that request's) and `connection` (plan 9.1, `policy/ConnectionCheck`: preset,
   owners, identity, online mode, permission handler, claim mods, Bedrock, TLS, and `problems`, each with its plain fix). `command`/`function` need owner until step 6 runs them as the requester.
@@ -47,7 +48,15 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
 - Origins and confirmations (step 6): `command`/`function` run as `EffectDecisions.commandAs(rights)`: in-process level 4;
   unasked at the floor's level (`Role.commandLevel`: owner 4, admin 3, builder 2, else 0); for a request as that
   player's own source (`withSource` keeps output captured and the feed quiet) at max(op level, role level) capped by
-  the ceiling; the requester must be online. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
+  the ceiling. A requester who is away (#693, `act/Absent`): the same decision, with a source that has their name but no
+  entity, from the dimension and place vanilla saved as they left (zones and claims are asked about it), and their op level from
+  the ops list. Before anything is decided `act/NeedsPlayer` reads each command's parse: what needs their entity (`@s`, an
+  entity argument left out), place or look (`~`, `^`, `@p`, a distance without `x= y= z=`, a place left out) that `execute`
+  did not supply, speaks in their name (`as_others`), rolls or searches for them (`loot`, `locate`, `random roll`), or does not show whom it acts
+  for (`mods`, a mod's own table entry, a condition by function or predicate) is a 409 with the detail `away`. So is a call
+  while a permission plugin has not answered for them; its denials of command nodes are kept as they leave (`Absent.left`), since it
+  is asked nothing for a source without a player. No bounded wait for their return: two absent players would hold both script
+  threads. `confirm_first` for an absent requester is the same 409. GameTest `GmAwayGameTests`. So node `command` is guest and vanilla's `requires` decide; a command that fails only for its level gets
   `needs_level` and a `hint` in its result (`CommandRunner.levelNeeded`: the lowest level at which it parses).
   `Caller.requester` (from a valid `for`, set in `Dispatch`) travels with the call: jobs record `requester`, and a
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job

@@ -333,6 +333,9 @@ final class Rule {
         } catch (RpcException e) {
             failure = e.getMessage();
             JsonObject details = e.details() != null ? e.details() : new JsonObject();
+            // Its creator is away and this command needs them (#693): the fire is skipped, no error of the rule's, which
+            // ten in a row would turn off; it runs again once they are back.
+            if (details.has(ua.zentix.almighty.act.Absent.AWAY)) return false;
             if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
             // fields may be refused for what a fire filled in (another player triggered it), which is an error.

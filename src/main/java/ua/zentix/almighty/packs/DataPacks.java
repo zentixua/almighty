@@ -219,16 +219,8 @@ public final class DataPacks {
         Path tmp = folder.resolveSibling(folder.getFileName() + ".tmp");
         deleteTree(tmp);
         Files.createDirectories(tmp);
-        int format = Formats.data();
         String description = pack.has("description") ? pack.get("description").getAsString() : "The game master's datapack";
-        JsonObject meta = new JsonObject();
-        JsonObject p = new JsonObject();
-        p.addProperty("pack_format", format);
-        p.addProperty("min_format", format);
-        p.addProperty("max_format", format);
-        p.addProperty("description", description);
-        meta.add("pack", p);
-        Files.writeString(tmp.resolve("pack.mcmeta"), meta.toString(), StandardCharsets.UTF_8);
+        Files.writeString(tmp.resolve("pack.mcmeta"), Formats.meta(Formats.data(), description), StandardCharsets.UTF_8);
         for (var f : pack.getAsJsonObject("files").entrySet()) {
             Path to = tmp.resolve(f.getKey()).normalize();
             if (!to.startsWith(tmp)) throw new IOException("a path outside the pack: " + f.getKey());
@@ -320,7 +312,7 @@ public final class DataPacks {
         }
     }
 
-    /** The running version's data pack format (the pack.mcmeta vanilla accepts without a warning). */
+    /** The running version's pack formats (the pack.mcmeta vanilla accepts without a warning). */
     static final class Formats {
         private Formats() {}
 
@@ -330,6 +322,38 @@ public final class DataPacks {
             *///?} else {
             return net.minecraft.SharedConstants.getCurrentVersion().getPackVersion(net.minecraft.server.packs.PackType.SERVER_DATA);
             //?}
+        }
+
+        static int resources() {
+            //? if >=26.1 {
+            /*return net.minecraft.SharedConstants.getCurrentVersion().packVersion(net.minecraft.server.packs.PackType.CLIENT_RESOURCES).major();
+            *///?} else {
+            return net.minecraft.SharedConstants.getCurrentVersion().getPackVersion(net.minecraft.server.packs.PackType.CLIENT_RESOURCES);
+            //?}
+        }
+
+        /** Whether the client reads an item's look from {@code items/*.json} ({@code item_model}), not a model's overrides. */
+        static boolean itemDefinitions() {
+            //? if >=26.1 {
+            /*return true;
+            *///?} else {
+            return false;
+            //?}
+        }
+
+        static String resourceMeta() {
+            return meta(resources(), "The game master's resource pack");
+        }
+
+        static String meta(int format, String description) {
+            JsonObject p = new JsonObject();
+            p.addProperty("pack_format", format);
+            p.addProperty("min_format", format);
+            p.addProperty("max_format", format);
+            p.addProperty("description", description);
+            JsonObject meta = new JsonObject();
+            meta.add("pack", p);
+            return meta.toString();
         }
     }
 

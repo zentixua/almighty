@@ -21,6 +21,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   guest's rights. On 26.4.1 the game offers `/almighty pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to
   every player; only level-4 operators, the console and verified owners can run them. An owner subcommand in the
   console is typed directly there, not through `execute as`.
+- The game master makes items with their own look, sound and behaviour more surely: it hears at once when a resource pack
+  has something players' games could not show, can add to a pack it made before, tells its own item from any other in a
+  rule, and a script you ask for keeps your rights in every call it makes. A new manual note shows it how.
+- `status` with the world section names the loader beside the game version.
 - Bots have the pick step: the pick-block key on what they look at, and in creative an item by name from the creative
   inventory. A new item is allowed and counted against the hourly quota as `give` is, and so is one a creative bot
   clones in a menu, which was not checked before.

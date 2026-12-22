@@ -74,6 +74,10 @@ public class BlockStateInterface {
             this.radius = radius;
         }
 
+        public boolean around(int x, int z) {
+            return x == cx && z == cz;
+        }
+
         /** Copies up to {@code count} more columns; true when all are done. */
         public boolean step(ServerLevel level, int count) {
             int side = 2 * radius + 1;

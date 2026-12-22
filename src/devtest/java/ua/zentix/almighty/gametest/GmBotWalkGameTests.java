@@ -47,6 +47,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
@@ -183,7 +186,8 @@ public final class GmBotWalkGameTests {
         Bot bot = spawn(h, "GmWalkCourse", 10.5, 2, 10.5, "survival");
         String steps = to(h, 20, 2, 10, "") + "," + to(h, 28, 8, 10, "") + "," + to(h, 45, 2, 9, "") + "," + to(h, 40, 2, 20, "");
         String run = ",\"sprint\":true";
-        walk(h, "course", bot, steps + "," + to(h, 45, 2, 9, run) + "," + to(h, 28, 8, 10, run) + "," + to(h, 10, 2, 10, run), GmBotWalkGameTests::arrived);
+        // A key an earlier step left down does not get in the way.
+        walk(h, "course", bot, "{\"hold\":\"sneak\"}," + steps + "," + to(h, 45, 2, 9, run) + "," + to(h, 28, 8, 10, run) + "," + to(h, 10, 2, 10, run), GmBotWalkGameTests::arrived);
     }
 
     /** A bent tunnel two high, stairs, a channel of water three wide and two deep, and a ladder down. */
@@ -358,20 +362,85 @@ public final class GmBotWalkGameTests {
             if (top > 0.6) bad.put(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), top);
         }
         check(bad.isEmpty(), "walked through although solid: " + bad);
+        // The rule for blocks the engine does not know by class, on vanilla shapes.
+        for (Block b : List.of(Blocks.CHEST, Blocks.OAK_FENCE, Blocks.STONE)) check(BlockStateInterface.tall(b.defaultBlockState()), b + " stands in the way");
+        for (Block b : List.of(Blocks.AIR, Blocks.STONE_SLAB, Blocks.LADDER, Blocks.SCAFFOLDING)) check(!BlockStateInterface.tall(b.defaultBlockState()), b + " does not");
         check(MovementHelper.canWalkThroughBlockState(Blocks.AIR.defaultBlockState()) == Ternary.YES, "the scan saw free blocks");
         h.succeed();
     }
 
-    /** The copy a search reads takes several ticks: a few columns each, and the rest later. */
-    @GameTest(template = "floor", batch = "gm_bot_walk_copy", timeoutTicks = 100)
-    public static void theCopyIsTakenInParts(GameTestHelper h) {
-        BlockPos o = h.absolutePos(BlockPos.ZERO);
-        var copy = new BlockStateInterface.Copy(o.getX() >> 4, o.getZ() >> 4, BlockStateInterface.RADIUS);
-        int parts = 1;
-        while (!copy.step(h.getLevel(), 24)) parts++;
-        int side = 2 * BlockStateInterface.RADIUS + 1;
-        check(parts == (side * side + 23) / 24, "24 columns a tick: " + parts);
-        h.succeed();
+    /**
+     * The copy a search reads is taken 24 columns a tick, so the search starts at the sixth; and one worker serves all bots:
+     * a search cancelled while it waits for its turn never runs.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_worker", timeoutTicks = 2000, skyAccess = true)
+    public static void copiesInPartsAndDropsCancelledSearches(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkWorker", 10.5, 2, 10.5, "survival");
+        CountDownLatch free = new CountDownLatch(1);
+        AtomicInteger first = new AtomicInteger(), dropped = new AtomicInteger(), last = new AtomicInteger();
+        Baritone[] engines = {new Baritone(bot::player), new Baritone(bot::player), new Baritone(bot::player)};
+        h.startSequence().thenWaitUntil(() -> check(bot.player().onGround(), "stands")).thenExecute(() -> {
+            engines[0].getPathingBehavior().setGoal(new Asked(first, free));
+            engines[1].getPathingBehavior().setGoal(new Asked(dropped, null));
+            engines[2].getPathingBehavior().setGoal(new Asked(last, null));
+            for (Baritone engine : engines) {
+                int ticks = 0;
+                while (engine.getPathingBehavior().searches() == 0 && ticks < 200) {
+                    check(engine.getPathingBehavior().tick() == null, "still searching");
+                    ticks++;
+                }
+                check(ticks == 6, "121 columns, 24 a tick: " + ticks);
+            }
+            engines[1].getPathingBehavior().cancel();
+            free.countDown();
+        }).thenWaitUntil(() -> check(last.get() > 0, "the last search runs")).thenExecute(() -> {
+            for (Baritone engine : engines) engine.getPathingBehavior().cancel();
+            leave(h, "GmWalkWorker");
+            check(first.get() > 0 && dropped.get() == 0, "the cancelled one ran: " + dropped.get());
+        }).thenSucceed();
+    }
+
+    /** A goal nobody reaches that counts how often a search asks it, and may hold the worker up. */
+    private record Asked(AtomicInteger times, CountDownLatch hold) implements Goal {
+        @Override
+        public boolean isInGoal(int x, int y, int z) {
+            return false;
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            if (!Thread.currentThread().getName().equals("Almighty bot paths")) return 0;
+            times.incrementAndGet();
+            try {
+                if (hold != null) hold.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return 0;
+        }
+    }
+
+    /** Standing on a block's edge with the middle over the drop: that block is reached, and such a point is walked to. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_edge", timeoutTicks = 2000, skyAccess = true)
+    public static void standsOnAnEdge(GameTestHelper h) {
+        box(h, Blocks.STONE, 20, 2, 10, 25, 5, 10);
+        Bot bot = spawn(h, "GmWalkEdge", 26.1, 6, 10.5, "survival");
+        walk(h, "edge", bot, "{\"wait\":5}," + to(h, 25, 6, 10, "") + "," + to(h, 21, 6, 10, "") + "," + at(h, 26.1, 6, 10.5, ",\"within\":0.1") + ",{\"wait\":10}", r -> {
+            arrived(r);
+            check(Math.abs(bot.player().getY() - h.absoluteVec(new Vec3(0, 6, 0)).y) < 0.01, "still up there: " + bot.player().position());
+        });
+    }
+
+    /** {@code within} from 1 up is the real distance, not whole blocks. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_radius", timeoutTicks = 2000, skyAccess = true)
+    public static void withinIsTheRealDistance(GameTestHelper h) {
+        double[] radius = {1, 1.9, 4};
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i < 3; i++) steps.append(i == 0 ? "" : ",").append(at(h, i % 2 == 0 ? 30.1 : 12.9, 2, 14.9, ",\"within\":" + radius[i]));
+        walk(h, "radius", spawn(h, "GmWalkRadius", 10.5, 2, 10.5, "survival"), steps.toString(), r -> {
+            arrived(r);
+            for (int i = 0; i < 3; i++) check(r.get(i).getAsJsonObject().get("distance_left").getAsDouble() <= radius[i] + 0.01, "within " + radius[i] + ": " + r);
+        });
     }
 
     /**
@@ -425,10 +494,13 @@ public final class GmBotWalkGameTests {
         for (int x = 35; x <= 37; x++) for (int z = -8; z <= 8; z++) put(n, Blocks.SOUL_SAND.defaultBlockState(), x, 59, z);
         now(call(h, "bot.spawn", params("{\"name\":\"GmWalkNether\",\"pos\":[2.5,60,0.5],\"dimension\":\"minecraft:the_nether\",\"gamemode\":\"survival\"}")));
         Bot bot = gm(h).bots().find("GmWalkNether");
+        boolean[] portal = {false};
+        h.onEachTick(() -> portal[0] |= bot.online() && bot.player().level().getBlockState(bot.player().blockPosition()).is(Blocks.NETHER_PORTAL));
         walk(h, "nether", bot, "{\"wait\":20},{\"walk_to\":[40,60,0]},{\"walk_to\":[4,3]}", r -> {
             for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) n.setChunkForced(cx, cz, false);
             arrived(r);
             check(bot.player().level() == n, "in the same dimension");
+            check(!portal[0], "never inside the portal");
             check(bot.player().getY() < 62, "not over the roof: " + bot.player().position());
         });
     }

@@ -20,7 +20,6 @@ public final class Warm {
             "api.pathing.calc.IPathFinder",
             "api.pathing.goals.Goal",
             "api.pathing.goals.GoalBlock",
-            "api.pathing.goals.GoalNear",
             "api.pathing.goals.GoalXZ",
             "api.pathing.goals.GoalYLevel",
             "api.pathing.movement.ActionCosts",

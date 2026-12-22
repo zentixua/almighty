@@ -146,6 +146,8 @@ public final class PathingBehavior {
 
     public void cancel() {
         if (search != null) search.cancel();
+        // One still in the queue never runs: the other bots wait for the same worker.
+        if (result != null) result.cancel(false);
         search = null;
         result = null;
         copy = null;
@@ -160,8 +162,13 @@ public final class PathingBehavior {
         baritone.getLookBehavior().target = null;
         baritone.getInputOverrideHandler().setInputForceState(Input.CLICK_RIGHT, false);
         if (current != null) return walk();
-        if (goal.isInGoal(ctx.playerFeet())) return "";
+        if (atGoal()) return "";
         return result == null ? prepare() : found();
+    }
+
+    /** Also when the body stands on the goal's edge and its middle hangs over the next cell. */
+    private boolean atGoal() {
+        return goal.isInGoal(ctx.playerFeet()) || ctx.player().onGround() && goal.isInGoal(pathStart());
     }
 
     private String walk() {
@@ -182,7 +189,7 @@ public final class PathingBehavior {
         boolean failed = current.failed() || stuck;
         current = null;
         baritone.getInputOverrideHandler().clearAllKeys();
-        if (goal.isInGoal(ctx.playerFeet())) return null;
+        if (atGoal()) return null;
         // Standing still that long counts for two.
         if (failed && (lost += stuck ? 2 : 1) >= LOST) return "stuck: it keeps losing the path here";
         if (!failed && ++noNearer >= NO_NEARER) return "no way found";
@@ -204,7 +211,9 @@ public final class PathingBehavior {
         highest = Double.NEGATIVE_INFINITY;
         sunkTicks = 0;
         if (!ctx.player().onGround() && !ctx.player().isInWater()) return null;
-        if (copy == null) copy = new BlockStateInterface.Copy(ctx.player().getBlockX() >> 4, ctx.player().getBlockZ() >> 4, BlockStateInterface.RADIUS);
+        // Begun elsewhere (a teleport, a pause in the middle of it): anew from here.
+        int cx = ctx.player().getBlockX() >> 4, cz = ctx.player().getBlockZ() >> 4;
+        if (copy == null || !copy.around(cx, cz)) copy = new BlockStateInterface.Copy(cx, cz, BlockStateInterface.RADIUS);
         if (!copy.step(ctx.level(), COLUMNS)) return null;
         ctx.copy = copy;
         CalculationContext searched = new CalculationContext(baritone, true);
@@ -231,6 +240,7 @@ public final class PathingBehavior {
             result = null;
             search = null;
         }
+        if (done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
         IPath path = done.getPath().orElse(null);
         Helper.LOG.debug("Search {}: {}", done.getType(), path);
         if (path == null || path.length() < 2) return "no way found";

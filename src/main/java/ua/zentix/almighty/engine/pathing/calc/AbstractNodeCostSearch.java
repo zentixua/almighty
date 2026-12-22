@@ -74,7 +74,7 @@ public abstract class AbstractNodeCostSearch implements IPathFinder, Helper {
 
     private volatile boolean isFinished;
 
-    protected boolean cancelRequested;
+    protected volatile boolean cancelRequested;
 
     /**
      * This is really complicated and hard to explain. I wrote a comment in the old version of MineBot but it was so
@@ -126,7 +126,6 @@ public abstract class AbstractNodeCostSearch implements IPathFinder, Helper {
         if (isFinished) {
             throw new IllegalStateException("Path finder cannot be reused!");
         }
-        cancelRequested = false;
         context.claimSearchCaches();
         try {
             IPath path = calculate0(primaryTimeout, failureTimeout).map(IPath::postProcess).orElse(null);
@@ -155,8 +154,7 @@ public abstract class AbstractNodeCostSearch implements IPathFinder, Helper {
                 return new PathCalculationResult(PathCalculationResult.Type.SUCCESS_SEGMENT, path);
             }
         } catch (Exception e) {
-            Helper.HELPER.logDirect("Pathing exception: " + e);
-            e.printStackTrace();
+            Helper.LOG.warn("Path search failed", e);
             return new PathCalculationResult(PathCalculationResult.Type.EXCEPTION);
         } finally {
             // this is run regardless of what exception may or may not be raised by calculate0

@@ -370,6 +370,8 @@ public interface MovementHelper extends ActionCosts, Helper {
                 || block == Blocks.SWEET_BERRY_BUSH
                 || block instanceof BaseFireBlock
                 || block == Blocks.END_PORTAL
+                || block == Blocks.END_GATEWAY
+                || block == Blocks.NETHER_PORTAL
                 || block == Blocks.COBWEB
                 || block == Blocks.BUBBLE_COLUMN;
     }

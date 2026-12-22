@@ -23,7 +23,7 @@ PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
 API, MAIN = "src/api/java/baritone/api/", "src/main/java/baritone/"
 TAKE = [API + p for p in (
-    "pathing/calc/*.java", "pathing/goals/Goal.java", "pathing/goals/GoalBlock.java", "pathing/goals/GoalNear.java",
+    "pathing/calc/*.java", "pathing/goals/Goal.java", "pathing/goals/GoalBlock.java", 
     "pathing/goals/GoalXZ.java", "pathing/goals/GoalYLevel.java", "pathing/movement/*.java", "pathing/path/*.java",
     "utils/BetterBlockPos.java", "utils/PathCalculationResult.java", "utils/Rotation.java", "utils/RotationUtils.java",
     "utils/VecUtils.java", "utils/Pair.java", "utils/input/Input.java", "utils/interfaces/IGoalRenderPos.java")]
@@ -57,6 +57,10 @@ FILES = {
         ("upState.getFluidState().getType() == Fluids.FLOWING_WATER",
          "(isWater(upState) && !upState.getFluidState().isSource())", 1),
         ("FrostedIceBlock.meltsInto()", "Blocks.WATER.defaultBlockState()", 2),
+        # Portals: not to be brushed on a diagonal either.
+        ("                || block == Blocks.END_PORTAL\n                || block == Blocks.COBWEB\n",
+         "                || block == Blocks.END_PORTAL\n                || block == Blocks.END_GATEWAY\n"
+         "                || block == Blocks.NETHER_PORTAL\n                || block == Blocks.COBWEB\n", 1),
         # A modded block the engine does not know by class, whose isPathfindable is vanilla's "not a full cube", is not
         # free ground when it is higher than a step.
         ("""        if (state.isPathfindable(PathComputationType.LAND)) {
@@ -65,6 +69,12 @@ FILES = {
     ],
     # Which tool to spend when breaking: the tags came after 1.21.1, and breaking is off.
     "utils/ToolSet.java": [("player." + SELECTED, "ua.zentix.almighty.platform.Mc.selectedSlot(player.getInventory())", 1)],
+    "pathing/calc/AbstractNodeCostSearch.java": [
+        # Cancelled by the server thread, perhaps before it began.
+        ("protected boolean cancelRequested;", "protected volatile boolean cancelRequested;", 1),
+        ("        cancelRequested = false;\n", "", 1),
+        ("            Helper.HELPER.logDirect(\"Pathing exception: \" + e);\n            e.printStackTrace();\n",
+         "            Helper.LOG.warn(\"Path search failed\", e);\n", 1)],
     "utils/BlockStateInterfaceAccessWrapper.java": [
         ("    public int getMinY() {\n        return bsi.world.getMinY();",
          "    //? if >=26.1 {\n    /*public int getMinY() {\n    *///?} else {\n    public int getMinBuildHeight() {\n    //?}\n"
@@ -76,6 +86,16 @@ AIM = "BaritoneAPI.getProvider().getBaritoneForPlayer(ctx.player()).getLookBehav
 HEADER = "/*\n * This file is part of Baritone.\n"
 NOTE = (" *\n * Modified for Almighty, " + MODIFIED + ": relocated and changed by scripts/sync_baritone.py from upstream commit\n"
         " * " + COMMIT + ".\n */")
+
+
+MATCHED: set[str] = set()
+
+
+def everywhere(s: str, old: str, new: str) -> str:
+    """A change for whichever files have the text; main() stops if none had it."""
+    if old in s:
+        MATCHED.add(old)
+    return s.replace(old, new)
 
 
 def convert(rel: str, s: str) -> str:
@@ -92,9 +112,9 @@ def convert(rel: str, s: str) -> str:
     # Not on Fabric's classpath, and only markers.
     s = re.sub(r"^import javax\.annotation\.\w+;\n", "", s, flags=re.M)
     s = re.sub(r"@(Nonnull|Nullable)\b\s*", "", s)
-    s = s.replace(AIM, "rotation")
+    s = everywhere(s, AIM, "rotation")
     for old, new in READS:
-        s = s.replace(old, new)
+        s = everywhere(s, old, new)
     for old, new, times in FILES.get(rel, []):
         if s.count(old) != times:
             raise SystemExit(f"{rel}: expected {times} of {old!r}, found {s.count(old)}")
@@ -103,7 +123,7 @@ def convert(rel: str, s: str) -> str:
     if rel == "utils/ToolSet.java":
         s = re.sub(r"materialTagsPriorityList = List\.of\(.*?\);", "materialTagsPriorityList = List.of();", s, count=1, flags=re.S)
     for new, old in NAMES:
-        s = s.replace(new, old)
+        s = everywhere(s, new, old)
     if RAW_READ.search(s):
         raise SystemExit(f"{rel}: reads a block from the level directly: {RAW_READ.search(s).group(0)}")
     if "net.minecraft.client" in s or "com.mojang.blaze3d" in s:
@@ -157,6 +177,9 @@ def main() -> None:
     if head.exists() and head.read_text().strip() != COMMIT:
         raise SystemExit(f"{upstream} is not at {COMMIT}")
     files = generate(upstream)
+    lost = {AIM, *(old for old, _ in READS), *(new for new, _ in NAMES)} - MATCHED
+    if lost:
+        raise SystemExit("no longer anywhere upstream: " + "; ".join(sorted(lost)))
     vendored = {str(p.relative_to(OUT)) for p in OUT.rglob("*.java") if "scripts/sync_baritone.py from upstream" in p.read_text(encoding="utf-8")}
     if "--check" in sys.argv:
         stale = sorted(vendored - files.keys()) + [r for r, s in files.items() if not (OUT / r).exists() or (OUT / r).read_text(encoding="utf-8") != s]

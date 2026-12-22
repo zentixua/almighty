@@ -5,8 +5,9 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -14,7 +15,6 @@ import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
 import ua.zentix.almighty.engine.api.pathing.goals.GoalBlock;
-import ua.zentix.almighty.engine.api.pathing.goals.GoalNear;
 import ua.zentix.almighty.engine.api.pathing.goals.GoalXZ;
 import ua.zentix.almighty.engine.api.utils.BetterBlockPos;
 import ua.zentix.almighty.engine.api.utils.Rotation;
@@ -76,6 +76,9 @@ final class Walk implements Steps.Step {
         if (engine == null) {
             engine = new Baritone(bot::player);
             level = p.level();
+            // It steers: a key left down by an earlier step would carry it off or keep doors shut to it.
+            for (Controls.Key key : KEYS.values()) bot.controls.release(p, key);
+            bot.controls.release(p, Controls.Key.SPRINT);
         }
         if (p.isDeadOrDying()) return end(bot, p, out, "the bot died");
         if (p.level() != level) return end(bot, p, out, "the bot is in another dimension");
@@ -88,11 +91,11 @@ final class Walk implements Steps.Step {
         PathingBehavior path = engine.getPathingBehavior();
         if (path.idle()) path.setGoal(goal(p));
         String why = path.tick();
-        if (why != null && why.isEmpty() && within < 1) {
+        if (why != null && why.isEmpty()) {
             settling = 0;
             return settle(bot, p, out);
         }
-        if (why != null) return end(bot, p, out, why.isEmpty() ? null : why);
+        if (why != null) return end(bot, p, out, why);
         Rotation look = engine.getLookBehavior().target;
         if (look != null) Steps.rotate(p, look.getYaw(), look.getPitch());
         Set<Input> down = engine.getInputOverrideHandler().down();
@@ -122,9 +125,9 @@ final class Walk implements Steps.Step {
         if (p.isShiftKeyDown() || !(Controls.pick(p) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return null;
         BlockPos pos = hit.getBlockPos();
         BlockState before = BlockStateInterface.ready(level, pos);
-        if (!before.hasProperty(BlockStateProperties.OPEN)) return null;
+        if (!(before.getBlock() instanceof DoorBlock || before.getBlock() instanceof FenceGateBlock)) return null;
         bot.takeRefusal();
-        JsonObject click = bot.controls.use(p);
+        JsonObject click = bot.controls.use(p, false);
         clickDelay = CLICK_DELAY;
         BlockState after = BlockStateInterface.ready(level, pos);
         // An ignored click was not made (an item is in use).
@@ -135,12 +138,7 @@ final class Walk implements Steps.Step {
 
     /** What to search for, asked anew at each search: the block may only be there once its chunk is. */
     private Goal goal(ServerPlayer p) {
-        if (Double.isNaN(y)) {
-            int bx = Mth.floor(x), bz = Mth.floor(z);
-            return within < 1 ? new GoalXZ(bx, bz) : new Column(bx, bz, (int) within);
-        }
-        BlockPos feet = feet(p.level(), x, y, z);
-        return within < 1 ? new GoalBlock(feet) : new GoalNear(feet, (int) within);
+        return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), within);
     }
 
     /**
@@ -150,23 +148,50 @@ final class Walk implements Steps.Step {
     static BlockPos feet(Level level, double x, double y, double z) {
         BetterBlockPos cell = new BetterBlockPos(x, y + 0.1251, z);
         BlockState at = BlockStateInterface.ready(level, cell);
-        if (at.isAir()) return cell;
+        if (at.isAir()) return edge(level, cell, x, z);
         double top = BlockStateInterface.top(at);
         boolean stands = MovementHelper.canWalkOnBlockState(at) == Ternary.YES && MovementHelper.canWalkThroughBlockState(at) == Ternary.NO;
         return stands && (top < 1 || top == 1 && y > cell.y) ? cell.above() : cell;
     }
 
-    /** Within a distance of a column of blocks, at any height. */
-    private record Column(int x, int z, int radius) implements Goal {
+    /** Someone may stand with their middle over a drop, held by a neighbour's edge: the neighbour's cell then. */
+    private static BlockPos edge(Level level, BlockPos cell, double x, double z) {
+        if (!block(level, cell.below()).isAir()) return cell;
+        BlockPos best = cell;
+        double nearest = Double.MAX_VALUE;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            BlockPos next = cell.offset(dx, 0, dz);
+            double ox = Math.abs(next.getX() + 0.5 - x), oz = Math.abs(next.getZ() + 0.5 - z);
+            // Half a block and half a body.
+            if (ox >= 0.8 || oz >= 0.8 || ox * ox + oz * oz >= nearest || !block(level, next).isAir()) continue;
+            if (MovementHelper.canWalkOnBlockState(block(level, next.below())) != Ternary.YES) continue;
+            nearest = ox * ox + oz * oz;
+            best = next;
+        }
+        return best;
+    }
+
+    private static BlockState block(Level level, BlockPos pos) {
+        return BlockStateInterface.ready(level, pos);
+    }
+
+    /**
+     * The cells in which any point is within the distance of the exact one, and always the point's own cell, from which
+     * {@link #settle} goes on. {@code feet} null: any height.
+     */
+    private record Near(double x, double z, BlockPos feet, double within) implements Goal {
         @Override
         public boolean isInGoal(int px, int py, int pz) {
-            int dx = px - x, dz = pz - z;
-            return dx * dx + dz * dz <= radius * radius;
+            int bx = feet == null ? Mth.floor(x) : feet.getX(), bz = feet == null ? Mth.floor(z) : feet.getZ();
+            if (px == bx && pz == bz && (feet == null || py == feet.getY())) return true;
+            double dx = Math.abs(px + 0.5 - x) + 0.5, dz = Math.abs(pz + 0.5 - z) + 0.5, dy = feet == null ? 0 : py - feet.getY();
+            return dx * dx + dy * dy + dz * dz <= within * within;
         }
 
         @Override
         public double heuristic(int px, int py, int pz) {
-            return GoalXZ.calculate(px - x, pz - z);
+            if (feet == null) return GoalXZ.calculate(px - Mth.floor(x), pz - Mth.floor(z));
+            return GoalBlock.calculate(px - feet.getX(), py - feet.getY(), pz - feet.getZ());
         }
     }
 

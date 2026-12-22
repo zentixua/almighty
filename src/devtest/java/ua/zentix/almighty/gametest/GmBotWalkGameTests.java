@@ -514,7 +514,7 @@ public final class GmBotWalkGameTests {
      * A bot in creative would be gone at the touch of a portal: it goes round one, and taken to another dimension in the
      * middle of a walk it says so instead of walking there.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 4000, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 40000, skyAccess = true)
     public static void roundAPortalAndNotOnElsewhere(GameTestHelper h) {
         box(h, Blocks.STONE, 20, 2, 0, 20, 6, 22);
         for (int y = 2; y <= 5; y++) for (int z = 9; z <= 12; z++) {
@@ -528,6 +528,9 @@ public final class GmBotWalkGameTests {
             arrived(results(f.get(0), bot));
             check(bot.player().level() == h.getLevel(), "still here");
             f.add(act(h, "GmWalkPortal", to(h, 60, 2, 10, "")));
+            // Made before the bot comes: ticks run as fast as they can here, making chunks takes real time.
+            ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+            for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
         }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
                 .thenWaitUntil(() -> results(f.get(1), bot)).thenExecute(() -> {
                     JsonArray r = results(f.get(1), bot);

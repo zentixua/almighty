@@ -134,8 +134,38 @@ public final class GmSummonGameTests {
         ServerPlayer bob = player(h, "s575-ben", UUID.randomUUID());
         Mc.teleport(bob, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
         long[] change = {0};
-        Map<String, Entity> all = summon(h, gm, at, kinds("hurt", "cow", "burned", "zombie", "older", "cow Age:-6000", "wool", "sheep Sheared:1b",
-                "after", "zombie", "moved", "pig", "milked", "cow", "mounted", "horse Tame:1b", "villager", "villager"), change);
+        Map<String, Entity> all = new LinkedHashMap<>();
+        Runnable clean = () -> {
+            all.values().forEach(Entity::discard);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        };
+        try {
+            live(h, gm, at, bob, all, change);
+        } catch (Exception | Error e) {
+            clean.run();
+            throw e;
+        }
+        h.runAfterDelay(40, () -> {
+            try {
+                for (var e : all.entrySet()) check(!Mc.tags(e.getValue()).contains(Fingerprints.TOUCHED), e.getKey() + " is not marked");
+                long gone = all.values().stream().filter(Entity::isRemoved).count();
+                JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", change[0])).join().getAsJsonObject();
+                JsonObject en = r.getAsJsonObject("entities");
+                check(!en.has("kept") && en.get("removed").getAsInt() == all.size() - gone, "all that only lived are removed: " + r);
+                check(gone == 0, "none was lost before the undo: " + gone);
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException("call failed: " + e.getMessage());
+            } finally {
+                clean.run();
+            }
+            h.succeed();
+        });
+    }
+
+    /** Summon the mobs of {@link #whatOnlyLivedGoes} and let each live its way. */
+    private static void live(GameTestHelper h, GmServer gm, BlockPos at, ServerPlayer bob, Map<String, Entity> all, long[] change) throws Exception {
+        all.putAll(summon(h, gm, at, kinds("hurt", "cow", "burned", "zombie", "older", "cow Age:-6000", "wool", "sheep Sheared:1b",
+                "after", "zombie", "moved", "pig", "milked", "cow", "mounted", "horse Tame:1b", "villager", "villager"), change));
         long[] helmet = {0};
         console(h, "item replace entity @e[tag=s575_burned] armor.head with minecraft:leather_helmet");
         helmet[0] = Fingerprints.held(all.get("burned"));
@@ -155,21 +185,5 @@ public final class GmSummonGameTests {
         Gt.click(bob, all.get("mounted"));
         check(bob.getVehicle() == all.get("mounted"), "Ben sits on the horse");
         bob.stopRiding();
-        h.runAfterDelay(40, () -> {
-            try {
-                for (var e : all.entrySet()) check(!Mc.tags(e.getValue()).contains(Fingerprints.TOUCHED), e.getKey() + " is not marked");
-                long gone = all.values().stream().filter(Entity::isRemoved).count();
-                JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", change[0])).join().getAsJsonObject();
-                JsonObject en = r.getAsJsonObject("entities");
-                check(!en.has("kept") && en.get("removed").getAsInt() == all.size() - gone, "all that only lived are removed: " + r);
-                check(gone == 0, "none was lost before the undo: " + gone);
-            } catch (ua.zentix.almighty.bridge.RpcException e) {
-                throw new GameTestAssertException("call failed: " + e.getMessage());
-            } finally {
-                all.values().forEach(Entity::discard);
-                h.getLevel().getServer().getPlayerList().remove(bob);
-            }
-            h.succeed();
-        });
     }
 }

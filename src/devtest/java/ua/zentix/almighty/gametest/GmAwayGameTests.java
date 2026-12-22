@@ -57,7 +57,8 @@ public final class GmAwayGameTests {
     }
 
     private static void leave(GameTestHelper h, ServerPlayer p) {
-        h.getLevel().getServer().getPlayerList().remove(p);
+        // Null: a test that failed before this player came back still cleans up.
+        if (p != null) h.getLevel().getServer().getPlayerList().remove(p);
         Nodes.refresh(h.getLevel().getServer());
     }
 

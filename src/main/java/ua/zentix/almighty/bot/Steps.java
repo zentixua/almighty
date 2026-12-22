@@ -170,7 +170,10 @@ final class Steps {
             JsonArray to = a.array("walk_to");
             if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z] or [x, y, z]");
             double[] v = numbers(a, "walk_to", to.size());
-            return new WalkTo(v[0], v.length == 3 ? v[2] : v[1], a.bool("sprint", false), a.number("within", 0.6, 0.1, 8), a.integer("max_ticks", 1200, 1, MAX_WAIT));
+            boolean sprint = a.bool("sprint", false);
+            double within = a.number("within", 0.6, 0.1, 8);
+            int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
+            return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v[0], v.length == 3 ? v[2] : v[1], sprint, within, maxTicks));
         }
         throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }

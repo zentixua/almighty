@@ -13,6 +13,10 @@ places and uses blocks and items, opens chests and other menus, writes signs, dr
 default). Mods see a player, so their events, advancements and permissions work for it as for anyone. A mod's own keys
 and buttons that send the mod's packets work too.
 
+A bot in creative flies when told to. Sent to a place in flight, it goes there in a straight line and stops where it was
+told, height included, at most about 0.3 blocks off. Something in the way stops it, and the game master is told so: a
+flying bot does not look for a way round.
+
 A click lands on the block, point or creature the game master names, or is not made and the game master is told why: too
 far, turned away, behind something. With nothing at all within reach, an item can still be thrown or shot that way. The
 pick-block key works as it does for you, and a bot in creative also takes items by name from the creative inventory. Any

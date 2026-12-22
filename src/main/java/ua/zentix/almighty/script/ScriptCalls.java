@@ -34,10 +34,16 @@ public final class ScriptCalls {
         public final Object details;
 
         CallError(String method, RpcException e) {
-            super(method + " (" + e.status() + " " + e.code() + "): " + e.getMessage());
+            super(method + " (" + e.status() + " " + e.code() + "): " + e.getMessage() + whoCanAllow(e));
             this.status = e.status();
             this.code = e.code();
             this.details = Json.toJava(e.details());
+        }
+
+        /** An uncaught refusal ends the script with its message alone: it says who can allow it, as the details do. */
+        private static String whoCanAllow(RpcException e) {
+            if (e.details() == null || !(e.details().get("who_can_allow") instanceof com.google.gson.JsonArray who) || who.isEmpty()) return "";
+            return " (can allow it: " + String.join(", ", who.asList().stream().map(JsonElement::getAsString).toList()) + ")";
         }
 
         CallError(String message) {
@@ -66,12 +72,12 @@ public final class ScriptCalls {
     private final GmServer gm;
     private final Caller caller;
     private final ScriptJob job;
-    /** Whether {@link #sync} is allowed: the owner's code (an owner's call, the console, an approved script). */
-    private final boolean owner;
+    /** Whether {@link #sync} is allowed now: the owner's code (an owner's call, the console, an approved script). */
+    private final java.util.function.BooleanSupplier owner;
     private final long syncMs;
     private final Consumer<JsonElement> emit;
 
-    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, boolean owner, long syncMs, Consumer<JsonElement> emit) {
+    ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<JsonElement> emit) {
         this.gm = gm;
         this.caller = caller;
         this.job = job;
@@ -219,7 +225,7 @@ public final class ScriptCalls {
      */
     public Object sync(Closure<?> block) {
         offServerThread("gm.sync");
-        if (!owner) {
+        if (!owner.getAsBoolean()) {
             throw new CallError("gm.sync is the owner's: game objects are touched directly only by the owner's code; use gm.call('<tool>', [...])");
         }
         job.ready();

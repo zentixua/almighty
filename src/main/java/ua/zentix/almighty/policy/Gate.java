@@ -539,6 +539,15 @@ public final class Gate implements Dispatch.Check {
         if (params.has("for") && !params.get("for").isJsonNull() && given == null) {
             throw RpcException.badRequest(caller.mind() != null ? "for: a person's name" : "for: the ticket of the player's message");
         }
+        if (caller.asked() != null) {
+            // A script's call: for whom the script was asked, never for another whose ticket it was given.
+            if (given != null) {
+                throw new RpcException(403, "for", "A script's calls are for whoever asked for the script (" + caller.asked().name()
+                        + "): leave for out; what another person asked for is a call of its own, with their ticket");
+            }
+            return capped(agent, new Tickets.Ticket(null, caller.asked().player(), caller.asked().name(), agent, 0, 0,
+                    Identity.verified(caller.asked().player()), true), (String) null);
+        }
         if (caller.mind() == null) return capped(agent, given == null ? null : tickets.check(given, agent), (String) null);
         // A click on a button this mind sent: the ticket the server minted for that click (ChatActions).
         if (given != null && tickets.isOwnBy(given, caller.mind())) return capped(agent, tickets.check(given, agent), caller.mind());

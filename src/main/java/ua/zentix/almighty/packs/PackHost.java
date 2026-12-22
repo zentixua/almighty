@@ -240,10 +240,7 @@ public final class PackHost {
             int len = b.readVarInt();
             if (b.readableBytes() < len || b.readVarInt() != 0) return;
             ClientIntentionPacket hello = ClientIntentionPacket.STREAM_CODEC.decode(b);
-            String host = hello.hostName();
-            int zero = host.indexOf('\0');
-            if (zero >= 0) host = host.substring(0, zero);
-            if (host.endsWith(".")) host = host.substring(0, host.length() - 1);
+            String host = host(hello);
             if (host.isEmpty() || !reachable(host, ctx.channel().remoteAddress())) return;
             if (host.indexOf(':') >= 0) host = "[" + host + "]";
             SocketAddress remote = ctx.channel().remoteAddress();
@@ -252,6 +249,17 @@ public final class PackHost {
         } catch (RuntimeException ignored) {
             // Not a handshake we can read: vanilla's pipeline decides what it is.
         }
+    }
+
+    /** The host a client connected to, without what loaders (after a NUL) and 26.4 ({@code ?_o=<what they typed>}) add to it. */
+    static String host(ClientIntentionPacket hello) {
+        //? if >=26.4 {
+        /*String host = net.minecraft.network.ServerConnectionDetails.fromIntentPacket(hello).host();
+        *///?} else
+        String host = hello.hostName();
+        int zero = host.indexOf('\0');
+        if (zero >= 0) host = host.substring(0, zero);
+        return host.endsWith(".") ? host.substring(0, host.length() - 1) : host;
     }
 
     /**

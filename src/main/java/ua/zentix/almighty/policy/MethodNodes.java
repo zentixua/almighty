@@ -81,7 +81,7 @@ public final class MethodNodes {
                 yield Set.of("write", "undo", "purge").contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE;
             }
             case "role", "grant" -> Node.POLICY;
-            // E6.6: listing packs is a look; a required pack (declining disconnects) is its own, the owner's by default.
+            // E6.6: listing packs is a look (reading one's files is for whoever may write them); a required pack (declining disconnects) is its own, the owner's by default.
             case "pack" -> {
                 String action = a.string("action", null);
                 yield "list".equals(action) ? Node.OBSERVE_WORLD : bool(p, "required") ? Node.PACKS_REQUIRED : Node.PACKS;

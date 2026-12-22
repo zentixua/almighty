@@ -121,8 +121,10 @@ async function main() {
 
   // Claude Code as the host starts it (the SDK's own binary in the host's packages).
   const claude = ['claude-agent-sdk-linux-x64', 'claude-agent-sdk-linux-x64-musl', 'claude-agent-sdk-linux-arm64', 'claude-agent-sdk-linux-arm64-musl']
-    .map(p => path.join(hostDir, 'node_modules', '@anthropic-ai', p, 'claude')).find(p => fs.existsSync(p));
-  if (!claude) fail(`no Claude Code binary under ${hostDir}/node_modules/@anthropic-ai (npm ci in the host folder)`);
+    // A checkout has its packages under it; npm puts them beside an installed host.
+    .flatMap(p => [path.join(hostDir, 'node_modules'), path.dirname(hostDir)].map(d => path.join(d, '@anthropic-ai', p, 'claude')))
+    .find(p => fs.existsSync(p));
+  if (!claude) fail(`no Claude Code binary under ${hostDir}/node_modules or beside it (install the host's packages)`);
 
   // The lists go in a file in the box's own workspace (one command-line argument holds at most 128 KiB).
   const input = path.join(dirs.work, 'hostcheck.json');

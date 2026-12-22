@@ -11,7 +11,8 @@ Move a server to a new release of Almighty: the mod, the GM host, the plugin and
   at the top. Until 1.0.0 a release may change a file without migrating it; the notes say what to do.
 - Back up the world, `config/almighty/` ([files](../reference/files.md)) and the GM host's `host.toml`.
 - Update the mod and the GM host together: the host must come from the same release as the mod. Stop the host
-  first (step 1 below), update the mod, then finish the host.
+  first (step 1 below), update the mod, then finish the host. From 1.0.0-alpha.4 or older, move the host once
+  ([below](#move-the-gm-host-from-100-alpha4)).
 
 ## Update the mod
 
@@ -22,28 +23,53 @@ policy, agents and world data stay. In single-player, do the same in the game in
 ## Update the GM host
 
 1. Stop the host: `systemctl stop almighty-gm-host`.
-2. With the release asset, remove the old build and unpack the new `almighty-gm-host-<version>.tar.gz` the way you
-   installed it, then install its packages:
+2. Install the new package over the old one, in the folder you installed into; `host.toml` and `host.env` stay:
 
    ```sh
-   rm -rf /srv/almighty/mcp/gm/host/dist /srv/almighty/plugin/almighty
-   tar -xzf almighty-gm-host-<version>.tar.gz -C /srv/almighty --strip-components=1
-   cd /srv/almighty/mcp/gm/host && npm ci --omit=dev
+   cd /srv/almighty-gm-host && rm almighty-gm-host-*.tgz
+   curl -fLO https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
+   npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
    ```
 
-   Your `host.toml` and `host.env` stay: the archive has only `host.example.toml`. With a clone, run in
-   `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag v<version>`, then
-   `git checkout v<version> && rm -rf dist && npm ci && npm run build`.
-3. Compare your `host.toml` with the new `host.example.toml` and the release notes. The host refuses a setting it does
-   not know (`unknown setting "…"`), so delete the ones the release removed
-   ([GM host settings](../reference/gm-host.md)).
+   With a clone, run in `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag
+   v<version>`, then `git checkout v<version> && rm -rf dist && npm ci && npm run build`.
+3. Compare your `host.toml` with the new `node_modules/almighty-gm-host/host.example.toml` and the release notes. The
+   host refuses a setting it does not know (`unknown setting "…"`), so delete the ones the release removed ([GM host
+   settings](../reference/gm-host.md)).
 4. If the release changed or added systemd units (`almighty-gm-host*.service`, `almighty-gm-host-update.timer`; the
-   notes say so), copy them to `/etc/systemd/system/` again, check their paths as on
+   notes say so), copy them from there to `/etc/systemd/system/` again, check their paths as on
    [the install page](gm-host.md#run-it-as-a-service), and run `systemctl daemon-reload`. To have the host keep its
    Claude Code current, enable the update timer ([Keep Claude Code current](gm-host.md#keep-claude-code-current)).
 5. Start the host: `systemctl start almighty-gm-host`. If it does not stay up, `journalctl -u almighty-gm-host -n 20`
    says why. The server hands every unanswered line back to it, and each mind resumes its session; `/almighty minds`
    in the server console says `host connected`.
+
+## Move the GM host from 1.0.0-alpha.4
+
+Up to 1.0.0-alpha.4 the host was an archive unpacked into `/srv/almighty`; now it is an npm package in a folder of its
+own. Only that folder and the paths in the units change: the units' names, `/etc/almighty` and the state in
+`/var/lib/almighty-gm-host` stay, so every mind resumes its session. As root, with the server already on the new mod:
+
+```sh
+systemctl stop almighty-gm-host almighty-gm-host-update.timer
+mkdir -p /srv/almighty-gm-host && cd /srv/almighty-gm-host
+curl -fLO https://github.com/zentixua/almighty/releases/download/v<version>/almighty-gm-host-<version>.tgz
+npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
+cd /etc/systemd/system
+sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
+  -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
+grep -n '^[^#]*/srv/almighty/' almighty-gm-host*.service /etc/almighty/host.toml
+systemctl daemon-reload
+systemctl start almighty-gm-host almighty-gm-host-update.timer
+```
+
+The `sed` line changes only the paths, so your own edits to the units stay. The `grep` line should print nothing: what
+it prints still names the old folder, so correct or delete it before going on (`plugin_dir` in `host.toml`: delete it).
+Without the update timer, leave its two units out of these lines.
+
+When `/almighty minds` in the server console says `host connected`, delete the old folder: `rm -r /srv/almighty` (look
+first whether you keep anything of your own there). A host you start by hand needs only the new package and its
+`host.toml`: its state is outside the old folder too.
 
 ## Update the plugin
 

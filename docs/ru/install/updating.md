@@ -11,7 +11,8 @@
   новую версию вверху. До 1.0.0 выпуск может изменить файл без переноса старых данных; заметки говорят, что делать.
 - Сохраните копию мира, `config/almighty/` ([файлы](../reference/files.md)) и `host.toml` хоста ведущего.
 - Обновляйте мод и хост ведущего вместе: хост должен быть из того же выпуска, что и мод. Сначала остановите хост
-  (шаг 1 ниже), обновите мод, затем закончите с хостом.
+  (шаг 1 ниже), обновите мод, затем закончите с хостом. С 1.0.0-alpha.4 и старше хост один раз переносят
+  ([ниже](#перенесите-хост-ведущего-с-100-alpha4)).
 
 ## Обновите мод
 
@@ -22,29 +23,54 @@
 ## Обновите хост ведущего
 
 1. Остановите хост: `systemctl stop almighty-gm-host`.
-2. С файлом выпуска удалите старую сборку и распакуйте новый `almighty-gm-host-<версия>.tar.gz` так же, как при
-   установке, затем поставьте его пакеты:
+2. Поставьте новый пакет поверх старого в ту же папку; `host.toml` и `host.env` останутся:
 
    ```sh
-   rm -rf /srv/almighty/mcp/gm/host/dist /srv/almighty/plugin/almighty
-   tar -xzf almighty-gm-host-<версия>.tar.gz -C /srv/almighty --strip-components=1
-   cd /srv/almighty/mcp/gm/host && npm ci --omit=dev
+   cd /srv/almighty-gm-host && rm almighty-gm-host-*.tgz
+   curl -fLO https://github.com/zentixua/almighty/releases/download/v<версия>/almighty-gm-host-<версия>.tgz
+   npm install --prefix . --ignore-scripts ./almighty-gm-host-<версия>.tgz
    ```
 
-   Ваши `host.toml` и `host.env` останутся: в архиве есть только `host.example.toml`. С клоном выполните в
-   `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag v<версия>`, затем
-   `git checkout v<версия> && rm -rf dist && npm ci && npm run build`.
-3. Сравните свой `host.toml` с новым `host.example.toml` и заметками к выпуску. Хост отказывается запускаться с
-   настройкой, которой не знает (`unknown setting "…"`), поэтому удалите те, что выпуск убрал
-   ([настройки хоста ведущего](../reference/gm-host.md)).
+   С клоном выполните в `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag
+   v<версия>`, затем `git checkout v<версия> && rm -rf dist && npm ci && npm run build`.
+3. Сравните свой `host.toml` с новым `node_modules/almighty-gm-host/host.example.toml` и заметками к выпуску. Хост
+   отказывается запускаться с настройкой, которой не знает (`unknown setting "…"`), поэтому удалите те, что выпуск
+   убрал ([настройки хоста ведущего](../reference/gm-host.md)).
 4. Если выпуск изменил или добавил юниты systemd (`almighty-gm-host*.service`, `almighty-gm-host-update.timer`; это
-   сказано в заметках), снова скопируйте их в `/etc/systemd/system/`, проверьте в них пути, как на
+   сказано в заметках), снова скопируйте их оттуда в `/etc/systemd/system/`, проверьте в них пути, как на
    [странице установки](gm-host.md#запуск-службой), и выполните `systemctl daemon-reload`. Чтобы хост сам
    держал Claude Code свежим, включите таймер обновления
    ([Держите Claude Code свежим](gm-host.md#держите-claude-code-свежим)).
 5. Запустите хост: `systemctl start almighty-gm-host`. Если он не остаётся запущенным,
    `journalctl -u almighty-gm-host -n 20` скажет почему. Сервер вернёт ему каждую реплику без ответа, и каждый разум
    продолжит свою сессию; `/almighty minds` в консоли сервера говорит `host connected`.
+
+## Перенесите хост ведущего с 1.0.0-alpha.4
+
+До 1.0.0-alpha.4 включительно хост был архивом, распакованным в `/srv/almighty`; теперь это пакет npm в своей папке.
+Меняются только эта папка и пути в юнитах: имена юнитов, `/etc/almighty` и состояние в `/var/lib/almighty-gm-host`
+остаются, поэтому каждый разум продолжит свою сессию. От root, когда сервер уже на новом моде:
+
+```sh
+systemctl stop almighty-gm-host almighty-gm-host-update.timer
+mkdir -p /srv/almighty-gm-host && cd /srv/almighty-gm-host
+curl -fLO https://github.com/zentixua/almighty/releases/download/v<версия>/almighty-gm-host-<версия>.tgz
+npm install --prefix . --ignore-scripts ./almighty-gm-host-<версия>.tgz
+cd /etc/systemd/system
+sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
+  -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
+grep -n '^[^#]*/srv/almighty/' almighty-gm-host*.service /etc/almighty/host.toml
+systemctl daemon-reload
+systemctl start almighty-gm-host almighty-gm-host-update.timer
+```
+
+Строка `sed` меняет только пути, поэтому ваши правки в юнитах сохранятся. Строка `grep` не должна ничего вывести: всё,
+что она выводит, ещё называет старую папку, поэтому сначала исправьте или удалите это (`plugin_dir` в `host.toml`
+удалите). Если таймера обновления у вас нет, уберите из этих строк оба его юнита.
+
+Когда `/almighty minds` в консоли сервера пишет `host connected`, удалите старую папку: `rm -r /srv/almighty` (сначала
+посмотрите, нет ли там чего-то вашего). Хосту, который вы запускаете сами, нужны только новый пакет и его `host.toml`:
+его состояние тоже лежит вне старой папки.
 
 ## Обновите плагин
 

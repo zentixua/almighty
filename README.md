@@ -123,3 +123,5 @@ Building, tests, pull requests, docs rules: [CONTRIBUTING.md](CONTRIBUTING.md) Â
 ## License
 
 Made by ZentixUA. [GPL-3.0-only](LICENSE). Bundled: Groovy 4 (Apache-2.0); in the Fabric jars, NightConfig (LGPL-3.0).
+Bots find their way with the walking core of [Baritone](https://github.com/cabaletta/baritone) by leijurv, Brady and
+contributors (LGPL-3.0, changed: [NOTICE](NOTICE.md)).

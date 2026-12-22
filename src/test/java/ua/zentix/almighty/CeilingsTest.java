@@ -185,6 +185,10 @@ class CeilingsTest {
             Map.entry("policy/Confirmations.PER_REQUESTER", "a guard: questions one player waits on at once (refused 429, said, beyond it)"),
             Map.entry("rules/Rules.EMITS_PER_SECOND", TICK + " (events rules emit per second)"),
             Map.entry("voice/Voice.MINTING_PER_PLAYER", "a guard: voice tokens one player is minted at once"),
+            Map.entry("engine/behavior/PathingBehavior.SEARCH_LIMIT_MS", "the worker all bots share: one bot's search without a way ends, so the others get theirs"),
+            Map.entry("engine/pathing/calc/openset/BinaryHeapOpenSet.INITIAL_CAPACITY", "not a cap: the open set's first size (vendored)"),
+            Map.entry("engine/pathing/path/SprintJump.MAX_RUNWAY", "not a cap: the shape of one sprint jump (vendored)"),
+            Map.entry("engine/pathing/path/SprintJump.MAX_TICKS", "not a cap: the length of one simulated jump (vendored)"),
             Map.entry("world/Areas.RELEASE_PER_TICK", TICK + " (chunk tickets released per tick)"),
             Map.entry("world/ForcedChunks.MAX_PER_COMMAND", GAME + " (vanilla's forceload add limit per command)"));
 

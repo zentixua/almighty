@@ -27,6 +27,19 @@ fabric-permissions-api, which LuckPerms provides. An unverified player stays a g
   `connection.permission_setup`, and names FTB Ranks when it is installed (it decides which commands a player may
   type, and a request runs as the player's own command).
 
+The game master's [bots](../features/bots.md) are LuckPerms users too: LuckPerms loads a bot's data when it joins, so
+the default group, `/lp user <bot>` and denials apply to it like to a player. A bot has its own UUID, so grants a player
+already has do not reach a bot of the same name. But LuckPerms keeps one UUID per name: once such a bot has joined,
+`/lp user <name>` means the bot until the player joins again. Do not name bots after players, or give the player's UUID
+in the command.
+
+## NeoForge 1.21.1
+
+Use LuckPerms **5.4.149 or 5.4.150**. Modrinth lists them under Minecraft 1.21.3 and 1.21.4, but they run on 1.21.1 with
+NeoForge 21.1.264. LuckPerms 5.4.140, the newest build listed for 1.21.1, refuses everyone there with "Capability has
+not been initialised", players and bots, with or without Almighty. Builds 5.4.158 and 5.5.0 did not start on 1.21.1 when
+we tried them.
+
 ## NeoForge 26.4.1
 
 LuckPerms does not work with Almighty on NeoForge for Minecraft 26.4.1 yet. NeoForge changed its permission API in

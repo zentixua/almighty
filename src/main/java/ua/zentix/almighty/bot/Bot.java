@@ -6,7 +6,6 @@ import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.network.Connection;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.BundlePacket;
@@ -72,11 +71,12 @@ public final class Bot {
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
+    final GameProfile profile;
     final String name;
     final UUID uuid;
     final boolean marked;
     private final Bots bots;
-    private final Connection connection;
+    private final BotConnection connection = new BotConnection();
     private final EmbeddedChannel channel;
     private final BotSink sink = new BotSink();
     final Controls controls = new Controls(this);
@@ -99,8 +99,11 @@ public final class Bot {
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
     String meter;
     long meteredTicks;
+    /** The server's tick at which its login began. */
+    long loginTick;
     private long inboxSeq;
     private final ArrayDeque<Heard> heard = new ArrayDeque<>();
+    private String refusal;
     private int chatAcks, deadTicks;
     /** Its ticks run so far: bots take turns within the tick budget, so this can lag the server's ticks (#654). */
     private long ticks;
@@ -128,18 +131,18 @@ public final class Bot {
 
     Bot(Bots bots, GameProfile profile, boolean marked, boolean autoRespawn) {
         this.bots = bots;
+        this.profile = profile;
         this.name = Mc.name(profile);
         this.uuid = Mc.id(profile);
         this.marked = marked;
         this.autoRespawn = autoRespawn;
-        this.connection = new Connection(PacketFlow.SERVERBOUND);
         // Register the channel immediately: Connection receives channelActive with the "embedded" address.
         this.channel = new EmbeddedChannel(sink, connection);
         // Like the loader's GameTest: both ends speak the loader with all mod channels; otherwise the bot cannot receive mod packets.
         ua.zentix.almighty.platform.Platform.get().configureMockConnection(connection);
     }
 
-    Connection connection() {
+    BotConnection connection() {
         return connection;
     }
 
@@ -437,9 +440,8 @@ public final class Bot {
     void closed() {
         if (leftReason == null && connection.getDisconnectionDetails() != null) leftReason = connection.getDisconnectionDetails().reason().getString();
         cancelAll("the bot left the server");
-        if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && !listener.player.hasDisconnected()) {
-            connection.handleDisconnection();
-        }
+        if (connection.getPacketListener() instanceof ServerGamePacketListenerImpl listener && listener.player.hasDisconnected()) return;
+        connection.handleDisconnection();
     }
 
     long tickNow() {
@@ -585,8 +587,17 @@ public final class Bot {
         }
     }
 
+    /** Why the last act was refused, and forget it: read right after the click that asked ({@link Walk}). */
+    String takeRefusal() {
+        String why = refusal;
+        refusal = null;
+        return why;
+    }
+
     /** A world act the rights refused (E2.12): cancelled at its event, told in the inbox as the server's own line. */
-    void refused(String text) {
+    void refused(String act, String why) {
+        refusal = why;
+        String text = act + ": " + why;
         // Holding a key repeats the act every few ticks: one line per refusal, not per repeat.
         if (!inbox.isEmpty() && "refused".equals(inbox.peekLast().get("kind").getAsString())
                 && text.equals(inbox.peekLast().get("text").getAsString())) return;

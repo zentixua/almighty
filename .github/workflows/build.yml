@@ -74,6 +74,14 @@ jobs:
       - name: Plugin skills match the notes in the jar
         run: python3 scripts/export_skills.py --check
 
+      - name: The bots' walking engine is what its script writes
+        run: |
+          commit=$(sed -n 's/^COMMIT = "\([0-9a-f]*\)".*/\1/p' scripts/sync_baritone.py)
+          git init -q "$RUNNER_TEMP/baritone"
+          git -C "$RUNNER_TEMP/baritone" fetch -q --depth 1 https://github.com/cabaletta/baritone "$commit"
+          git -C "$RUNNER_TEMP/baritone" checkout -q "$commit"
+          python3 scripts/sync_baritone.py "$RUNNER_TEMP/baritone" --check
+
       - name: Tools page matches the tool definitions
         run: python3 scripts/gen_tools_md.py --check
 

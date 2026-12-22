@@ -1,0 +1,621 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.NetherPortalBlock;
+import net.minecraft.world.level.block.ScaffoldingBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.engine.Baritone;
+import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.pathing.precompute.Ternary;
+import ua.zentix.almighty.engine.utils.BlockStateInterface;
+import ua.zentix.almighty.policy.Policy;
+import ua.zentix.almighty.world.Claims;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+import static ua.zentix.almighty.gametest.GmGameTests.call;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/**
+ * {@code walk_to} on foot (#740): the way a player would take, and an honest reason where there is none. Every walk here
+ * also checks that nothing hurt the bot and that no chunk was loaded inside a call of the engine or a bot's tick
+ * ({@link ChunkLoads}; its own check is {@link #farGoalLoadsNothing}). Times are logged, never asserted.
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmBotWalkGameTests {
+    private static final org.slf4j.Logger LOG = LogUtils.getLogger();
+
+    private GmBotWalkGameTests() {}
+
+    private static void box(GameTestHelper h, Block b, int x0, int y0, int z0, int x1, int y1, int z1) {
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) for (int z = z0; z <= z1; z++) h.setBlock(new BlockPos(x, y, z), b);
+    }
+
+    private static void door(GameTestHelper h, Block door, int x, int y, int z, Direction facing) {
+        BlockState s = door.defaultBlockState().setValue(DoorBlock.FACING, facing);
+        h.setBlock(new BlockPos(x, y, z), s.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+        h.setBlock(new BlockPos(x, y + 1, z), s.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+    }
+
+    /** A 7x7 house, one closed door in the west wall. */
+    private static void house(GameTestHelper h, Block door, int x, int z) {
+        box(h, Blocks.OAK_PLANKS, x, 2, z, x + 6, 5, z + 6);
+        box(h, Blocks.AIR, x + 1, 2, z + 1, x + 5, 4, z + 5);
+        door(h, door, x, 2, z + 3, Direction.EAST);
+    }
+
+    /** A hill of one-block steps, eight high at its middle (28, 10). */
+    private static void hill(GameTestHelper h) {
+        for (int i = 0; i < 6; i++) box(h, Blocks.DIRT, 22 + i, 2, 6, 34 - i, 2 + i, 14);
+    }
+
+    private static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
+        peaceful(h);
+        Vec3 v = h.absoluteVec(new Vec3(x, y, z));
+        now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
+        Bot bot = gm(h).bots().find(name);
+        check(bot != null && bot.online(), "bot is missing from the list");
+        return bot;
+    }
+
+    private static Difficulty before;
+
+    /** Slimes of the flat world hunt bots; {@link #leave} puts the difficulty back for the tests that need mobs. */
+    private static void peaceful(GameTestHelper h) {
+        var server = h.getLevel().getServer();
+        if (before == null) before = server.getWorldData().getDifficulty();
+        server.setDifficulty(Difficulty.PEACEFUL, true);
+    }
+
+    private static void leave(GameTestHelper h, String name) {
+        now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
+        if (before != null) h.getLevel().getServer().setDifficulty(before, true);
+        before = null;
+    }
+
+    private static String pos(Vec3 v) {
+        return String.format(Locale.ROOT, "[%.3f,%.3f,%.3f]", v.x, v.y, v.z);
+    }
+
+    private static CompletableFuture<JsonElement> act(GameTestHelper h, String name, String actions) {
+        return call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":[%s],\"wait\":50}", name, actions));
+    }
+
+    /** The step for a block, by whole numbers. */
+    private static String to(GameTestHelper h, int x, int y, int z, String more) {
+        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+        return "{\"walk_to\":[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]" + more + "}";
+    }
+
+    /** The step for a point. */
+    private static String at(GameTestHelper h, double x, double y, double z, String more) {
+        return "{\"walk_to\":" + pos(h.absoluteVec(new Vec3(x, y, z))) + more + "}";
+    }
+
+    private static JsonArray results(CompletableFuture<JsonElement> f, Bot bot) {
+        if (!f.isDone()) throw new GameTestAssertException("still walking, at " + (bot.online() ? bot.player().position() : "left"));
+        return f.join().getAsJsonObject().getAsJsonArray("results");
+    }
+
+    private static JsonObject last(JsonArray results) {
+        return results.get(results.size() - 1).getAsJsonObject();
+    }
+
+    private static void arrived(JsonArray results) {
+        for (JsonElement e : results) if (e.getAsJsonObject().has("reached")) check(e.getAsJsonObject().get("reached").getAsBoolean(), "arrives: " + results);
+    }
+
+    private static void ended(JsonArray results, String reason) {
+        JsonObject r = last(results);
+        check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().contains(reason), "says \"" + reason + "\": " + results);
+    }
+
+    /** Wait for the program, remove the bot, then check it: unhurt, nothing loaded, and {@code then}. */
+    private static GameTestSequence walked(GameTestHelper h, GameTestSequence seq, String what, Bot bot, CompletableFuture<JsonElement> f, Consumer<JsonArray> then) {
+        ChunkLoads.reset();
+        float[] low = {20};
+        h.onEachTick(() -> {
+            if (bot.online()) low[0] = Math.min(low[0], bot.player().getHealth());
+        });
+        return seq.thenWaitUntil(() -> results(f, bot)).thenExecute(() -> {
+            JsonArray r = results(f, bot);
+            LOG.info("Almighty #740 {}: lowest health {}, at {}: {}", what, low[0], bot.player().position(), r);
+            try {
+                then.accept(r);
+            } finally {
+                leave(h, bot.name());
+            }
+            check(low[0] >= 20, "nothing hurts it: " + low[0]);
+            ChunkLoads.none();
+        });
+    }
+
+    private static void walk(GameTestHelper h, String what, Bot bot, String actions, Consumer<JsonArray> then) {
+        walked(h, h.startSequence(), what, bot, act(h, bot.name(), actions), then).thenSucceed();
+    }
+
+    /** Round a wall three high, up a hill, through a closed door into a house, out again; walking and sprinting. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_course", timeoutTicks = 6000, skyAccess = true)
+    public static void roundAWallOverAHillThroughADoor(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 15, 2, 4, 15, 4, 16);
+        hill(h);
+        house(h, Blocks.OAK_DOOR, 42, 6);
+        Bot bot = spawn(h, "GmWalkCourse", 10.5, 2, 10.5, "survival");
+        String steps = to(h, 20, 2, 10, "") + "," + to(h, 28, 8, 10, "") + "," + to(h, 45, 2, 9, "") + "," + to(h, 40, 2, 20, "");
+        String run = ",\"sprint\":true";
+        // A key an earlier step left down does not get in the way.
+        walk(h, "course", bot, "{\"hold\":\"sneak\"}," + steps + "," + to(h, 45, 2, 9, run) + "," + to(h, 28, 8, 10, run) + "," + to(h, 10, 2, 10, run), GmBotWalkGameTests::arrived);
+    }
+
+    /** A bent tunnel two high, stairs, a channel of water three wide and two deep, and a ladder down. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_cave", timeoutTicks = 4000, skyAccess = true)
+    public static void stairsWaterAndALadder(GameTestHelper h) {
+        box(h, Blocks.STONE, 14, 2, 4, 40, 9, 24);
+        box(h, Blocks.AIR, 14, 2, 10, 20, 3, 10);
+        box(h, Blocks.AIR, 20, 2, 10, 20, 3, 18);
+        for (int i = 0; i < 4; i++) {
+            box(h, Blocks.AIR, 21 + i, 2 + i, 18, 21 + i, 5 + i, 18);
+            h.setBlock(new BlockPos(21 + i, 2 + i, 18), Blocks.COBBLESTONE_STAIRS.defaultBlockState().setValue(StairBlock.FACING, Direction.EAST));
+        }
+        box(h, Blocks.AIR, 25, 6, 18, 39, 7, 18);
+        box(h, Blocks.WATER, 29, 4, 18, 31, 5, 18);
+        for (int y = 2; y <= 9; y++) h.setBlock(new BlockPos(41, y, 18), Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST));
+        // The tunnel's mouth; the two rungs before it lose their wall and drop.
+        box(h, Blocks.AIR, 40, 6, 18, 40, 7, 18);
+        walk(h, "cave", spawn(h, "GmWalkCave", 10.5, 2, 10.5, "survival"), to(h, 38, 6, 18, "") + "," + to(h, 50, 2, 18, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /** A lake 26 wide and 5 deep, level with its banks, there and back. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_lake", timeoutTicks = 4000, skyAccess = true)
+    public static void overALake(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 46, 7, 24);
+        box(h, Blocks.WATER, 16, 3, 6, 41, 7, 22);
+        walk(h, "lake", spawn(h, "GmWalkLake", 14.5, 8, 14.5, "survival"), to(h, 43, 8, 14, "") + "," + to(h, 13, 8, 10, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /** No way in: a sealed box, and a house whose only door is iron (a hand does not open it). */
+    @GameTest(template = "floor", batch = "gm_bot_walk_sealed", timeoutTicks = 4000, skyAccess = true)
+    public static void noWaySaysSo(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 8, 24, 6, 12);
+        box(h, Blocks.AIR, 21, 2, 9, 23, 4, 11);
+        house(h, Blocks.IRON_DOOR, 42, 6);
+        walk(h, "sealed", spawn(h, "GmWalkSealed", 10.5, 2, 10.5, "survival"), to(h, 22, 2, 10, "") + "," + to(h, 45, 2, 9, ""), r -> {
+            for (int i = 0; i < 2; i++) {
+                JsonObject o = r.get(i).getAsJsonObject();
+                check(!o.get("reached").getAsBoolean() && o.get("reason").getAsString().equals("no way found"), "goal " + i + ": " + r);
+            }
+        });
+    }
+
+    /** Something the engine takes for free but the body does not pass (rungs with no wall behind them): said, not tried for ever. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_stuck", timeoutTicks = 4000, skyAccess = true)
+    public static void stuckSaysSo(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 8, 24, 6, 12);
+        box(h, Blocks.AIR, 21, 2, 9, 23, 4, 11);
+        box(h, Blocks.AIR, 20, 2, 10, 20, 3, 10);
+        for (int y = 2; y <= 3; y++) h.getLevel().setBlock(h.absolutePos(new BlockPos(20, y, 10)),
+                Blocks.LADDER.defaultBlockState().setValue(LadderBlock.FACING, Direction.EAST), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+        walk(h, "stuck", spawn(h, "GmWalkStuck", 10.5, 2, 10.5, "survival"), to(h, 22, 2, 10, ""), r -> ended(r, "stuck"));
+    }
+
+    /** From the bottom of water 16 deep the bot rises first, before its air is short. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_deep", timeoutTicks = 4000, skyAccess = true)
+    public static void upFromDeepWater(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 26, 18, 18);
+        box(h, Blocks.WATER, 14, 3, 6, 24, 18, 16);
+        walk(h, "deep", spawn(h, "GmWalkDeep", 19.5, 3, 11.5, "survival"), "{\"wait\":5}," + to(h, 25, 19, 11, ""), r -> {
+            box(h, Blocks.AIR, 12, 2, 4, 26, 18, 18);
+            arrived(r);
+        });
+    }
+
+    /** Under a roof there is no way up, and no paths under water: said while the bot still has air. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_roof", timeoutTicks = 4000, skyAccess = true)
+    public static void underARoofedWaterSaysSo(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 4, 30, 9, 14);
+        box(h, Blocks.WATER, 14, 3, 6, 20, 7, 12);
+        walk(h, "roofed", spawn(h, "GmWalkRoof", 17.5, 3, 9.5, "survival"), "{\"wait\":5}," + to(h, 29, 10, 9, ""), r -> {
+            ended(r, "under water with no way up");
+            check(last(r).get("ticks").getAsInt() <= 100, "soon: " + r);
+        });
+    }
+
+    /** A paused scope lifts the keys; the walk goes on once it is resumed. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_pause", timeoutTicks = 4000, skyAccess = true)
+    public static void walksOnAfterAPause(GameTestHelper h) throws Exception {
+        peaceful(h);
+        Caller who = new Caller(Agents.of(Map.of("gm-walk", "p".repeat(32), "gm", "g".repeat(32))).get("gm-walk"), "test");
+        invoke(h, who, "scope.open", "{\"name\":\"walk\"}");
+        invoke(h, who, "bot.spawn", params("{\"name\":\"GmWalkPause\",\"pos\":%s,\"gamemode\":\"survival\"}", pos(h.absoluteVec(new Vec3(5.5, 2, 10.5)))).toString());
+        Bot bot = gm(h).bots().find("GmWalkPause");
+        var f = gm(h).dispatch().invoke(who, "bot.act", params("{\"name\":\"GmWalkPause\",\"actions\":[%s],\"wait\":50}", to(h, 45, 2, 10, "")));
+        double[] x = new double[3];
+        var seq = h.startSequence().thenIdle(60).thenExecute(() -> {
+            check(bot.player().getX() > h.absoluteVec(new Vec3(7, 2, 10)).x, "it walks before the pause");
+            invoke(h, who, "scope.pause", "{\"name\":\"walk\"}");
+        }).thenIdle(20).thenExecute(() -> x[0] = bot.player().getX()).thenIdle(20).thenExecute(() -> {
+            x[1] = bot.player().getX();
+            invoke(h, who, "scope.resume", "{\"name\":\"walk\"}");
+        }).thenIdle(10).thenExecute(() -> {
+            x[2] = bot.player().getX();
+            check(Math.abs(x[1] - x[0]) < 0.01, "it stands while paused");
+            check(x[2] > x[1] + 0.3, "it walks within 10 ticks of the resume: " + x[1] + " -> " + x[2]);
+        });
+        walked(h, seq, "pause", bot, f, GmBotWalkGameTests::arrived).thenExecute(() -> invoke(h, who, "scope.stop", "{\"name\":\"walk\"}")).thenSucceed();
+    }
+
+    private static JsonElement invoke(GameTestHelper h, Caller who, String method, String json) {
+        try {
+            return now(gm(h).dispatch().invoke(who, method, params("%s", json)));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException(method + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * A door in a claim where the subject may not build: one click, then the end with the claim's reason and the door's
+     * place; it does not look for another way. The same door opens once the claim is gone.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
+    public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
+        house(h, Blocks.OAK_DOOR, 42, 6);
+        peaceful(h);
+        int[] asked = {0};
+        BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
+        Claims.Source claim = new Claims.Source() {
+            public String name() {
+                return "test claims";
+            }
+
+            public boolean mayBuild(java.util.UUID player, ServerLevel level, int cx, int cz) {
+                asked[0]++;
+                return false;
+            }
+        };
+        Policy before = gm(h).policies().current();
+        Caller agent = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        gm(h).policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n"));
+        invoke(h, agent, "bot.spawn", params("{\"name\":\"GmWalkDoor\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", pos(h.absoluteVec(new Vec3(35.5, 2, 9.5)))).toString());
+        Claims.testSource(claim);
+        Bot bot = gm(h).bots().find("GmWalkDoor");
+        String step = to(h, 45, 2, 9, "");
+        var f = gm(h).dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmWalkDoor\",\"actions\":[%s],\"wait\":50}", step));
+        List<CompletableFuture<JsonElement>> again = new ArrayList<>();
+        var seq = h.startSequence().thenWaitUntil(() -> results(f, bot)).thenExecute(() -> {
+            Claims.testSource(null);
+            JsonArray r = results(f, bot);
+            LOG.info("Almighty #740 refused door: claim asked {} times: {}", asked[0], r);
+            ended(r, "stays closed: ");
+            ended(r, "test claims");
+            String why = last(r).get("reason").getAsString();
+            check(why.contains(door.getX() + " " + door.getY() + " " + door.getZ()) || why.contains(door.getX() + " " + (door.getY() + 1) + " " + door.getZ()), "names the door: " + why);
+            check(asked[0] >= 1 && asked[0] <= 2, "at most two clicks: " + asked[0]);
+            try {
+                again.add(gm(h).dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmWalkDoor\",\"actions\":[%s],\"wait\":50}", step)));
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                throw new GameTestAssertException(e.getMessage());
+            }
+        }).thenWaitUntil(() -> results(again.get(0), bot)).thenExecute(() -> {
+            gm(h).policies().set(before);
+            JsonArray r = results(again.get(0), bot);
+            leave(h, "GmWalkDoor");
+            arrived(r);
+        });
+        seq.thenSucceed();
+    }
+
+    /**
+     * What the engine walks through is no higher than a step, whatever its class says; ladders and scaffolding are
+     * climbed, doors and gates that a hand opens are opened.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_shapes", timeoutTicks = 100)
+    public static void nothingSolidCountsAsFree(GameTestHelper h) {
+        Map<String, Double> bad = new TreeMap<>();
+        for (BlockState state : Block.BLOCK_STATE_REGISTRY) {
+            if (MovementHelper.canWalkThroughBlockState(state) != Ternary.YES) continue;
+            if (state.getBlock() instanceof LadderBlock || state.getBlock() instanceof ScaffoldingBlock) continue;
+            if (state.getBlock() instanceof FenceGateBlock || state.getBlock() instanceof DoorBlock d && d.type().canOpenByHand()) continue;
+            double top = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).max(Direction.Axis.Y);
+            if (top > 0.6) bad.put(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), top);
+        }
+        check(bad.isEmpty(), "walked through although solid: " + bad);
+        // The rule for blocks the engine does not know by class, on vanilla shapes.
+        for (Block b : List.of(Blocks.CHEST, Blocks.OAK_FENCE, Blocks.STONE)) check(BlockStateInterface.tall(b.defaultBlockState()), b + " stands in the way");
+        for (Block b : List.of(Blocks.AIR, Blocks.STONE_SLAB, Blocks.LADDER, Blocks.SCAFFOLDING)) check(!BlockStateInterface.tall(b.defaultBlockState()), b + " does not");
+        check(MovementHelper.canWalkThroughBlockState(Blocks.AIR.defaultBlockState()) == Ternary.YES, "the scan saw free blocks");
+        h.succeed();
+    }
+
+    /**
+     * The copy a search reads is taken 24 columns a tick, so the search starts at the sixth; and one worker serves all bots:
+     * a search cancelled while it waits for its turn never runs.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_worker", timeoutTicks = 2000, skyAccess = true)
+    public static void copiesInPartsAndDropsCancelledSearches(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkWorker", 10.5, 2, 10.5, "survival");
+        CountDownLatch free = new CountDownLatch(1);
+        AtomicInteger first = new AtomicInteger(), dropped = new AtomicInteger(), last = new AtomicInteger();
+        Baritone[] engines = {new Baritone(bot::player), new Baritone(bot::player), new Baritone(bot::player)};
+        h.startSequence().thenWaitUntil(() -> check(bot.player().onGround(), "stands")).thenExecute(() -> {
+            engines[0].getPathingBehavior().setGoal(new Asked(first, free));
+            engines[1].getPathingBehavior().setGoal(new Asked(dropped, null));
+            engines[2].getPathingBehavior().setGoal(new Asked(last, null));
+            for (Baritone engine : engines) {
+                int ticks = 0;
+                while (engine.getPathingBehavior().searches() == 0 && ticks < 200) {
+                    check(engine.getPathingBehavior().tick() == null, "still searching");
+                    ticks++;
+                }
+                check(ticks == 6, "121 columns, 24 a tick: " + ticks);
+            }
+            engines[1].getPathingBehavior().cancel();
+            free.countDown();
+        }).thenWaitUntil(() -> check(last.get() > 0, "the last search runs")).thenExecute(() -> {
+            for (Baritone engine : engines) engine.getPathingBehavior().cancel();
+            leave(h, "GmWalkWorker");
+            check(first.get() > 0 && dropped.get() == 0, "the cancelled one ran: " + dropped.get());
+        }).thenSucceed();
+    }
+
+    /** A goal nobody reaches that counts how often a search asks it, and may hold the worker up. */
+    private record Asked(AtomicInteger times, CountDownLatch hold) implements Goal {
+        @Override
+        public boolean isInGoal(int x, int y, int z) {
+            return false;
+        }
+
+        @Override
+        public double heuristic(int x, int y, int z) {
+            if (!Thread.currentThread().getName().equals("Almighty bot paths")) return 0;
+            times.incrementAndGet();
+            try {
+                if (hold != null) hold.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return 0;
+        }
+    }
+
+    /** Standing on a block's edge with the middle over the drop: that block is reached, and such a point is walked to. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_edge", timeoutTicks = 2000, skyAccess = true)
+    public static void standsOnAnEdge(GameTestHelper h) {
+        box(h, Blocks.STONE, 20, 2, 10, 25, 5, 10);
+        Bot bot = spawn(h, "GmWalkEdge", 26.1, 6, 10.5, "survival");
+        walk(h, "edge", bot, "{\"wait\":5}," + to(h, 25, 6, 10, "") + "," + to(h, 21, 6, 10, "") + "," + at(h, 26.1, 6, 10.5, ",\"within\":0.1") + ",{\"wait\":10}", r -> {
+            arrived(r);
+            check(Math.abs(bot.player().getY() - h.absoluteVec(new Vec3(0, 6, 0)).y) < 0.01, "still up there: " + bot.player().position());
+        });
+    }
+
+    /** {@code within} from 1 up is the real distance, not whole blocks. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_radius", timeoutTicks = 2000, skyAccess = true)
+    public static void withinIsTheRealDistance(GameTestHelper h) {
+        double[] radius = {1, 1.9, 4};
+        StringBuilder steps = new StringBuilder();
+        for (int i = 0; i < 3; i++) steps.append(i == 0 ? "" : ",").append(at(h, i % 2 == 0 ? 30.1 : 12.9, 2, 14.9, ",\"within\":" + radius[i]));
+        walk(h, "radius", spawn(h, "GmWalkRadius", 10.5, 2, 10.5, "survival"), steps.toString(), r -> {
+            arrived(r);
+            for (int i = 0; i < 3; i++) check(r.get(i).getAsJsonObject().get("distance_left").getAsDouble() <= radius[i] + 0.01, "within " + radius[i] + ": " + r);
+        });
+    }
+
+    /**
+     * {@code within} below 1 ends on the exact point: on the floor, on a pillar one block wide and five high near its edge
+     * (and it stays up there), in a corner of a block. A point the body cannot reach beside a wall ends in a reason.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_within", timeoutTicks = 6000, skyAccess = true)
+    public static void endsOnTheExactPoint(GameTestHelper h) {
+        for (int i = 0; i < 6; i++) box(h, Blocks.STONE, 25 + i, 2, 10, 25 + i, 1 + i, 10);
+        box(h, Blocks.AIR, 25, 2, 10, 25, 2, 10);
+        box(h, Blocks.STONE, 40, 2, 5, 40, 4, 15);
+        Bot bot = spawn(h, "GmWalkWithin", 10.5, 2, 10.5, "survival");
+        String near = ",\"within\":0.1";
+        double[][] goals = {{20.5, 2, 10.5}, {30.5, 7, 10.5}, {30.85, 7, 10.2}, {15.1, 2, 16.9}, {39.95, 2, 10.5}};
+        StringBuilder steps = new StringBuilder();
+        for (double[] g : goals) steps.append(steps.isEmpty() ? "" : ",").append(at(h, g[0], g[1], g[2], near));
+        // On the pillar: a pause, so that a slip off its edge would show.
+        steps.append(",").append(at(h, 30.85, 7, 10.2, near)).append(",{\"wait\":20}");
+        walk(h, "within", bot, steps.toString(), r -> {
+            for (int i = 0; i < 6; i++) {
+                JsonObject o = r.get(i).getAsJsonObject();
+                double left = o.get("distance_left").getAsDouble();
+                if (i == 4) {
+                    check(!o.get("reached").getAsBoolean() && o.has("reason") && left > 0.1 && left < 1, "beside the wall: " + r);
+                } else check(o.get("reached").getAsBoolean() && left <= 0.11, "goal " + i + ": " + r);
+            }
+            check(Math.abs(bot.player().getY() - h.absoluteVec(new Vec3(0, 7, 0)).y) < 0.01, "still on the pillar: " + bot.player().position());
+        });
+    }
+
+    /**
+     * The Nether under its roof: round lava, magma, fire and a sheet of portal, over soul sand, unhurt and in the same
+     * dimension; and a goal without a height is found inside the cave, not by the way of the roof.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
+    public static void throughTheNether(GameTestHelper h) {
+        ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
+        check(n != null, "the test server has a Nether");
+        peaceful(h);
+        for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
+            n.getChunk(cx, cz);
+            n.setChunkForced(cx, cz, true);
+        }
+        for (int x = -2; x <= 44; x++) for (int z = -10; z <= 10; z++) for (int y = 58; y <= 70; y++) {
+            put(n, y < 60 || y > 64 || x < 0 || x > 42 || Math.abs(z) > 8 ? Blocks.NETHERRACK.defaultBlockState() : Blocks.AIR.defaultBlockState(), x, y, z);
+        }
+        for (int x = 8; x <= 12; x++) for (int z = -8; z <= 5; z++) put(n, Blocks.LAVA.defaultBlockState(), x, 59, z);
+        for (int x = 18; x <= 20; x++) for (int z = -5; z <= 8; z++) put(n, Blocks.MAGMA_BLOCK.defaultBlockState(), x, 59, z);
+        for (int z = -8; z <= 5; z++) put(n, Blocks.FIRE.defaultBlockState(), 26, 60, z);
+        for (int z = -5; z <= 8; z++) for (int y = 60; y <= 64; y++) put(n, Blocks.NETHER_PORTAL.defaultBlockState().setValue(NetherPortalBlock.AXIS, Direction.Axis.Z), 32, y, z);
+        for (int x = 35; x <= 37; x++) for (int z = -8; z <= 8; z++) put(n, Blocks.SOUL_SAND.defaultBlockState(), x, 59, z);
+        now(call(h, "bot.spawn", params("{\"name\":\"GmWalkNether\",\"pos\":[2.5,60,0.5],\"dimension\":\"minecraft:the_nether\",\"gamemode\":\"survival\"}")));
+        Bot bot = gm(h).bots().find("GmWalkNether");
+        boolean[] portal = {false};
+        h.onEachTick(() -> portal[0] |= bot.online() && bot.player().level().getBlockState(bot.player().blockPosition()).is(Blocks.NETHER_PORTAL));
+        walk(h, "nether", bot, "{\"wait\":20},{\"walk_to\":[40,60,0]},{\"walk_to\":[4,3]}", r -> {
+            for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) n.setChunkForced(cx, cz, false);
+            arrived(r);
+            check(bot.player().level() == n, "in the same dimension");
+            check(!portal[0], "never inside the portal");
+            check(bot.player().getY() < 62, "not over the roof: " + bot.player().position());
+        });
+    }
+
+    /** Without neighbor updates: a sheet of portal has no frame here. */
+    private static void put(ServerLevel level, BlockState state, int x, int y, int z) {
+        level.setBlock(new BlockPos(x, y, z), state, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+    }
+
+    /**
+     * A bot in creative would be gone at the touch of a portal: it goes round one, and taken to another dimension in the
+     * middle of a walk it says so instead of walking there.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 40000, skyAccess = true)
+    public static void roundAPortalAndNotOnElsewhere(GameTestHelper h) {
+        box(h, Blocks.STONE, 20, 2, 0, 20, 6, 22);
+        for (int y = 2; y <= 5; y++) for (int z = 9; z <= 12; z++) {
+            BlockPos p = h.absolutePos(new BlockPos(20, y, z));
+            put(h.getLevel(), Blocks.NETHER_PORTAL.defaultBlockState().setValue(NetherPortalBlock.AXIS, Direction.Axis.Z), p.getX(), p.getY(), p.getZ());
+        }
+        Bot bot = spawn(h, "GmWalkPortal", 12.5, 2, 10.5, "creative");
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(act(h, "GmWalkPortal", to(h, 28, 2, 10, "")));
+        var seq = h.startSequence().thenWaitUntil(() -> results(f.get(0), bot)).thenExecute(() -> {
+            arrived(results(f.get(0), bot));
+            check(bot.player().level() == h.getLevel(), "still here");
+            f.add(act(h, "GmWalkPortal", to(h, 60, 2, 10, "")));
+            // Made before the bot comes: ticks run as fast as they can here, making chunks takes real time.
+            ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+            for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
+        }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
+                .thenWaitUntil(() -> results(f.get(1), bot)).thenExecute(() -> {
+                    JsonArray r = results(f.get(1), bot);
+                    leave(h, "GmWalkPortal");
+                    ended(r, "another dimension");
+                });
+        seq.thenSucceed();
+    }
+
+    /** In a saddle the step goes straight, as before: the engine knows a body on foot. */
+    @GameTest(template = "floor", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
+    public static void ridesStraight(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkRide", 10.5, 2, 10.5, "survival");
+        var horse = h.spawn(Gt.HORSE, new BlockPos(12, 2, 10));
+        horse.setTamed(true);
+        Gt.saddle(horse);
+        check(Gt.ride(bot.player(), horse), "mounts");
+        Entity mount = horse;
+        walk(h, "ride", bot, to(h, 40, 2, 14, ",\"within\":2"), r -> {
+            boolean riding = bot.player().getVehicle() == mount;
+            bot.player().stopRiding();
+            mount.discard();
+            arrived(r);
+            check(riding, "still in the saddle");
+        });
+    }
+
+    /**
+     * A goal 2000 blocks off over chunks that are not there: the bot walks towards it and loads none of them itself. First
+     * the detector: a load made on purpose inside the engine's tick is seen. Then 1, 4 and 8 bots at once.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_far", timeoutTicks = 20000, skyAccess = true)
+    public static void farGoalLoadsNothing(GameTestHelper h) {
+        ServerLevel level = h.getLevel();
+        BlockPos o = h.absolutePos(new BlockPos(0, 2, 0));
+        Bot control = spawn(h, "GmWalkCtl", 10.5, 2, 5.5, "survival");
+        GameTestSequence seq = h.startSequence().thenIdle(5).thenExecute(() -> {
+            ChunkLoads.reset();
+            int cx = (o.getX() >> 4) - 150, cz = o.getZ() >> 4;
+            check(level.getChunkSource().getChunkNow(cx, cz) == null, "the chunk of the control is not loaded");
+            Baritone engine = new Baritone(control::player);
+            engine.getPathingBehavior().setGoal(new Goal() {
+                @Override
+                public boolean isInGoal(int x, int y, int z) {
+                    level.getChunk(cx, cz);
+                    return true;
+                }
+
+                @Override
+                public double heuristic(int x, int y, int z) {
+                    return 0;
+                }
+            });
+            engine.getPathingBehavior().tick();
+            leave(h, "GmWalkCtl");
+            check(ChunkLoads.inEngine() > 0, "the detector sees a load made on purpose");
+        });
+        double start = h.absoluteVec(new Vec3(10.5, 2, 0)).x;
+        for (int count : new int[] {1, 4, 8}) {
+            List<CompletableFuture<JsonElement>> runs = new ArrayList<>();
+            List<Bot> bots = new ArrayList<>();
+            int[] missing = {0};
+            seq = seq.thenExecute(() -> {
+                // The wall of barriers GameTest puts round the platform.
+                box(h, Blocks.AIR, 64, 0, 0, 66, 14, 64);
+                for (int i = 0; i < count; i++) bots.add(spawn(h, "GmWalkFar" + i, 10.5, 2, 4.5 + 6 * i, "survival"));
+            }).thenIdle(60).thenExecute(() -> {
+                ChunkLoads.reset();
+                for (int x = 0; x <= 2000; x += 16) if (level.getChunkSource().getChunkNow(o.getX() + x >> 4, o.getZ() >> 4) == null) missing[0]++;
+                for (int i = 0; i < count; i++) {
+                    runs.add(act(h, "GmWalkFar" + i, "{\"walk_to\":[" + (o.getX() + 2000) + "," + (o.getZ() + 4 + 6 * i) + "],\"sprint\":true,\"max_ticks\":12000}"));
+                }
+            }).thenWaitUntil(() -> {
+                // By way, not by ticks: GameTest ticks run as fast as they can, the search takes real time.
+                for (int i = 0; i < count; i++) {
+                    check(!runs.get(i).isDone(), "it goes on: " + runs.get(i));
+                    if (bots.get(i).player().getX() < start + 100) throw new GameTestAssertException("on the way, at " + bots.get(i).player().position());
+                }
+            }).thenExecute(() -> {
+                LOG.info("Almighty #740 far: {} bot(s), {} chunks missing on the line to the goal, 100 blocks walked by each", count, missing[0]);
+                for (Bot bot : bots) leave(h, bot.name());
+                check(missing[0] >= 50, "the goal lies across chunks that are not there: " + missing[0]);
+                ChunkLoads.none();
+            }).thenIdle(20);
+        }
+        seq.thenSucceed();
+    }
+}

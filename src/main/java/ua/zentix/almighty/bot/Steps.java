@@ -173,7 +173,8 @@ final class Steps {
             boolean sprint = a.bool("sprint", false);
             double within = a.number("within", 0.6, 0.1, 8);
             int maxTicks = a.integer("max_ticks", 1200, 1, MAX_WAIT);
-            return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v[0], v.length == 3 ? v[2] : v[1], sprint, within, maxTicks));
+            // Decided as the step starts: in creative flight, on foot, else (riding) straight.
+            return new FlyTo(v, sprint, within, maxTicks).orWalk(new WalkTo(v, sprint, within, maxTicks).orOnFoot(new Walk(v, sprint, within, maxTicks)));
         }
         throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }
@@ -544,8 +545,8 @@ final class Steps {
     }
 
     /**
-     * Walk straight to a point: face the target, move forward (and sprint), jump against a block when grounded,
-     * move upward in water. Bots cannot navigate around obstacles: the GM chooses the path.
+     * {@code walk_to} on a mount or a vehicle: straight to a point: face it, move forward (and sprint), jump against a
+     * block when grounded, move upward in water. No way round obstacles: {@link Walk} knows only a body on foot.
      * Less than 0.1 blocks closer in 60 ticks means stuck.
      */
     private static final class WalkTo implements Step {
@@ -556,12 +557,32 @@ final class Steps {
         private int ticks, sinceBetter;
         private double best = Double.MAX_VALUE;
 
-        WalkTo(double x, double z, boolean sprint, double within, int maxTicks) {
-            this.x = x;
-            this.z = z;
+        /** {@code to}: [x, z] or [x, y, z]; all whole numbers name a block, its middle is meant. The mount keeps its own height. */
+        WalkTo(double[] to, boolean sprint, double within, int maxTicks) {
+            boolean block = java.util.Arrays.stream(to).allMatch(v -> v == Math.rint(v));
+            this.x = to[0] + (block ? 0.5 : 0);
+            this.z = to[to.length - 1] + (block ? 0.5 : 0);
             this.sprint = sprint;
             this.within = within;
             this.maxTicks = maxTicks;
+        }
+
+        /** {@code walk_to}: this on a mount or a vehicle, {@code walk} otherwise, chosen when the step starts. */
+        Step orOnFoot(Step walk) {
+            return new Step() {
+                private Step chosen;
+
+                @Override
+                public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+                    if (chosen == null) chosen = p.isPassenger() ? WalkTo.this : walk;
+                    return chosen.tick(bot, p, out);
+                }
+
+                @Override
+                public void cancel(Bot bot, ServerPlayer p) {
+                    if (chosen != null) chosen.cancel(bot, p);
+                }
+            };
         }
 
         @Override

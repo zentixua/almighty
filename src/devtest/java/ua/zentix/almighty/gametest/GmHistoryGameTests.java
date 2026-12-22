@@ -123,8 +123,8 @@ public final class GmHistoryGameTests {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String as = ",\"for\":\"" + ticket(h, gm, p) + "\"";
             RpcException no = refusal(call(gm, at, as));
-            check(no.status() == 403 && no.getMessage().contains("observe.players") && no.getMessage().contains("admin"),
-                    "others' rows: who can allow it: " + no.getMessage());
+            check(no.status() == 403 && no.getMessage().contains("observe.players") && no.details().has("who_can_allow")
+                    && no.details().get("plain").getAsString().contains("can allow it"), "others' rows: who can allow it: " + no.details());
             check(refusal(call(gm, at, as + ",\"by\":\"" + thief + "\"")).status() == 403, "another player's rows");
             check(refusal(call(gm, at, as + ",\"by\":\"@tnt\"")).status() == 403, "a cause's rows name others");
             check(fake.asked().isEmpty(), "nothing refused reached the logger: " + fake.asked());

@@ -22,9 +22,13 @@ again (a new click for `attack`/`use`).
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides
   `v / 0.09` and `v / 0.4` further; a key goes up when that covers the rest. One tick of a key carries it 0.54 blocks
-  across and 0.375 up or down, so rest is up to half of that off: nothing finer exists with a player's keys. It owns the
-  movement keys while it runs (one left held by an earlier step would carry it off), gives up only after gliding out, and
-  a wait for chunks is not `stuck`. `GmBotFlightGameTests` measures the legs and logs them (`Almighty #689 flight`).
+  across and 0.375 up or down, so rest is up to half of that off: nothing finer exists with a player's keys. Across and
+  up are separate keys with their own speeds, and pressing both would fly an L: the height follows the line from the
+  start to the goal at the bot's place, and the bot goes across no faster than its climb can follow (within a block of
+  the line; in a model of these rules 4000 random legs stayed within 1.2). It owns the movement keys while it runs (one
+  left held by an earlier step would carry it off) and gives up only after gliding out. A wait for chunks is not `stuck`
+  (by reading only: GameTest chunks are there at once). `GmBotFlightGameTests` measures the legs and logs them
+  (`Almighty #689 flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the

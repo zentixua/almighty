@@ -33,7 +33,7 @@ public final class GmBotFlightGameTests {
     private GmBotFlightGameTests() {}
 
     /** The promise: at most half of what one key press moves it (0.27 across, 0.19 up or down) and a little of vanilla's rounding. */
-    private static final double FLAT = 0.3, HEIGHT = 0.25;
+    private static final double FLAT = 0.3, HEIGHT = 0.25, LINE = 1;
 
     /** One flight: steps before it, the goal as given ([x, z] or [x, y, z] in test coordinates), and where rest is wanted (y NaN: the height it had). */
     private record Leg(String name, String before, double[] to, boolean sprint, Vec3 rest) {
@@ -49,6 +49,9 @@ public final class GmBotFlightGameTests {
             Leg.of("long, sprint", 8.2, 14.3, 12.9, true),
             Leg.of("straight down, sprint", 8.2, 3.6, 12.9, true),
             Leg.of("straight up", 8.2, 11.9, 12.9, false),
+            Leg.of("steep, sprint", 14.2, 40.3, 20.9, true),
+            Leg.of("half and half down, sprint", 34.7, 11.9, 40.1, true),
+            Leg.of("back", 8.2, 11.9, 12.9, false),
             Leg.of("one block", 9.2, 11.9, 12.9, true),
             Leg.of("long and down, sprint", 55.1, 5.2, 30.6, true),
             new Leg("[x, z] keeps the height, sprint", "", new double[] {10.4, 50.7}, true, new Vec3(10.4, Double.NaN, 50.7)),
@@ -60,32 +63,38 @@ public final class GmBotFlightGameTests {
     @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 4000, skyAccess = true)
     public static void flightEndsAtRestWhereTold(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyExact");
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         CompletableFuture<JsonElement> up = act(h, "GmFlyExact", "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":8},{\"wait\":30}");
         GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
         double[] worst = new double[4];
         for (Leg leg : LEGS) {
             @SuppressWarnings({"unchecked", "rawtypes"})
             CompletableFuture<JsonElement>[] f = new CompletableFuture[1];
-            Vec3[] at = new Vec3[2];
+            Vec3[] at = new Vec3[3];
+            double[] aside = {0};
             seq = seq.thenExecute(() -> {
                 at[0] = bot.player().position();
                 f[0] = act(h, "GmFlyExact", leg.before + walkTo(h, leg.to, ",\"sprint\":" + leg.sprint));
+                Vec3 to = h.absoluteVec(new Vec3(leg.rest.x, Double.isNaN(leg.rest.y) ? 0 : leg.rest.y, leg.rest.z));
+                at[2] = Double.isNaN(leg.rest.y) ? new Vec3(to.x, at[0].y, to.z) : to;
             }).thenWaitUntil(() -> {
+                // Checked every tick: how far from the straight line the bot is.
+                Vec3 way = at[2].subtract(at[0]).normalize(), from = bot.player().position().subtract(at[0]);
+                if (leg.before.isEmpty()) aside[0] = Math.max(aside[0], from.subtract(way.scale(from.dot(way))).length());
                 results(f[0]);
                 at[1] = bot.player().position();
             }).thenIdle(20).thenExecute(() -> {
                 JsonArray all = results(f[0]);
                 JsonObject r = all.get(all.size() - 1).getAsJsonObject();
-                Vec3 want = h.absoluteVec(new Vec3(leg.rest.x, Double.isNaN(leg.rest.y) ? 0 : leg.rest.y, leg.rest.z));
-                if (Double.isNaN(leg.rest.y)) want = new Vec3(want.x, at[0].y, want.z);
-                Vec3 off = bot.player().position().subtract(want);
+                Vec3 off = bot.player().position().subtract(at[2]);
                 double flat = off.horizontalDistance(), height = Math.abs(off.y), after = bot.player().position().distanceTo(at[1]);
-                String line = String.format(Locale.ROOT, "%s: %.2f off flat, %.2f in height, moved %.3f after the step; %s", leg.name, flat, height, after, r);
+                String line = String.format(Locale.ROOT, "%s: %.2f off flat, %.2f in height, moved %.3f after the step, %.2f aside of the line; %s", leg.name, flat, height, after, aside[0], r);
                 LogUtils.getLogger().info("Almighty #689 flight: {}", line);
                 int i = leg.sprint ? 2 : 0;
                 worst[i] = Math.max(worst[i], flat);
                 worst[i + 1] = Math.max(worst[i + 1], height);
                 check(flat <= FLAT && height <= HEIGHT, line);
+                check(aside[0] <= LINE, "it flies straight: " + line);
                 check(after < 0.01, "the step ends at rest: " + line);
                 check(r.get("reached").getAsBoolean() && !r.has("reason"), line);
                 check(Math.abs(r.get("distance_left").getAsDouble() - off.length()) < 0.02, "distance_left is taken at rest: " + line);
@@ -104,6 +113,7 @@ public final class GmBotFlightGameTests {
     public static void flightThatCannotArriveSaysWhy(GameTestHelper h) {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         Bot bot = spawn(h, "GmFlyStuck");
+        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         CompletableFuture<JsonElement> wall = act(h, "GmFlyStuck", "{\"fly\":true}," + walkTo(h, new double[] {30.5, 4.5, 10.5}, ""));
         @SuppressWarnings({"unchecked", "rawtypes"})
         CompletableFuture<JsonElement>[] f = new CompletableFuture[2];
@@ -120,7 +130,22 @@ public final class GmBotFlightGameTests {
             JsonObject r = results(f[0]).get(0).getAsJsonObject();
             check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("did not arrive within 25 ticks"), "a time limit: " + r);
             check(bot.player().position().distanceTo(at[0]) < 0.01, "a time limit ends at rest too: " + r);
-            check(gm(h).bots().find("GmFlyStuck") == bot, "the bot stays");
+            check(held(h).equals("[]"), "nothing stays held: " + held(h));
+            // Replaced in the middle of the way: the new program finds no key down.
+            f[0] = act(h, "GmFlyStuck", walkTo(h, new double[] {50.5, 8.5, 50.5}, ""));
+        }).thenIdle(10).thenExecute(() -> {
+            check(held(h).contains("forward"), "on its way: " + held(h));
+            f[1] = call(h, "bot.act", params("{\"name\":\"GmFlyStuck\",\"actions\":[{\"wait\":1}],\"replace\":true,\"wait\":50}"));
+            check(held(h).equals("[]"), "a replaced flight lets its keys go: " + held(h));
+        }).thenWaitUntil(() -> results(f[1])).thenIdle(60).thenExecute(() -> {
+            // Moved by something else, further off than it was: it goes on from there, and that is not being stuck.
+            f[0] = act(h, "GmFlyStuck", walkTo(h, new double[] {5.5, 8.5, 50.5}, ""));
+        }).thenIdle(30).thenExecute(() -> {
+            Vec3 v = h.absoluteVec(new Vec3(58.5, 8.5, 50.5));
+            bot.player().teleportTo(v.x, v.y, v.z);
+        }).thenWaitUntil(() -> results(f[0])).thenExecute(() -> {
+            JsonObject r = results(f[0]).get(0).getAsJsonObject();
+            check(r.get("reached").getAsBoolean(), "after a teleport: " + r);
             // No longer flying in the middle of the way: said, and the way is not walked on.
             f[1] = act(h, "GmFlyStuck", walkTo(h, new double[] {50.5, 8.5, 50.5}, ""));
         }).thenIdle(10).thenExecute(() -> bot.player().setGameMode(net.minecraft.world.level.GameType.SURVIVAL)).thenWaitUntil(() -> results(f[1])).thenExecute(() -> {
@@ -136,6 +161,10 @@ public final class GmBotFlightGameTests {
         Bot bot = gm(h).bots().find(name);
         check(bot != null && bot.online(), "bot is missing from the list");
         return bot;
+    }
+
+    private static String held(GameTestHelper h) {
+        return gm(h).bots().find("GmFlyStuck").describe(0).get("keys").toString();
     }
 
     private static void leave(GameTestHelper h, String name) {

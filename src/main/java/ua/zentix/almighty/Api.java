@@ -93,7 +93,8 @@ public final class Api {
     public static boolean readOnly(String method, JsonObject params) {
         return READ_ONLY.contains(method)
                 || (method.equals("file") && !java.util.Set.of("write", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
-                || (method.equals("pack") && "list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action")));
+                || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
+                || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
     }
 
     /** Methods without effects on the world, whatever their parameters. */
@@ -152,8 +153,8 @@ public final class Api {
         m.put("player", a -> gm.onMain(() -> Observe.player(server, a)));
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         ApiCommands.register(gm, m);
-        // E6.6: resource packs on players. add {name, zip_base64 | files, players?: "all" | [names], required?, prompt?},
-        // remove {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
+        // E6.6: resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
+        // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
         m.put("pack", a -> pack(gm, a));
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
@@ -557,8 +558,16 @@ public final class Api {
         vars.put("args", args);
         // An approved script is the owner's code: its calls run with the owner's rights, and requester says who asked.
         if (named) vars.put("requester", a.caller().requester() == null ? null : a.caller().requester().toString());
-        ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL : a.caller();
-        boolean sync = named || ownerCall;
+        // An approved script's calls are the owner's (INTERNAL), a mind's its turn's people's; any other's are for whom
+        // it was asked for, with the rights they hold at each call.
+        var again = named ? null : ua.zentix.almighty.policy.Confirmations.running();
+        // The console runs an allowed call in-process: its script is still the agent's that asked.
+        ua.zentix.almighty.bridge.Caller by = again == null ? a.caller() : again.caller.withRequester(a.caller().requester());
+        ua.zentix.almighty.bridge.Caller calls = named ? ua.zentix.almighty.bridge.Caller.INTERNAL
+                : by.withAsked(by.mind() != null ? null : asked(gm, a));
+        // gm.sync: the owner's code, approved by name or just now; else only while whoever it runs for is an owner.
+        java.util.function.BooleanSupplier sync = named || again != null || calls.agent() == null ? () -> named || ownerCall
+                : () -> ownerNow(gm, calls);
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
@@ -578,6 +587,29 @@ public final class Api {
             marked.addProperty("sync_ms", belowOwner);
             return marked;
         });
+    }
+
+    private static boolean ownerNow(GmServer gm, ua.zentix.almighty.bridge.Caller caller) {
+        try {
+            var r = gm.gate().rights(caller, new JsonObject());
+            return r.owner() && !gm.effectDecisions().unaskedOwner(r);
+        } catch (RpcException e) {
+            return false;
+        }
+    }
+
+    /** Whom an agent's script is for: the person of its ticket, or of the request an approval runs again; null: unasked. */
+    private static ua.zentix.almighty.bridge.Caller.Asked asked(GmServer gm, Args a) throws RpcException {
+        var again = ua.zentix.almighty.policy.Confirmations.running();
+        if (again != null) {
+            // Its ticket may have ended while it waited; whoever approved it, the console too, lent this call their rights,
+            // not the calls its script makes.
+            return again.requester == null ? null : new ua.zentix.almighty.bridge.Caller.Asked(again.requester, again.requesterName);
+        }
+        String line = a.string("for", null);
+        if (line == null) return null;
+        var t = gm.tickets().check(line, a.caller().name());
+        return new ua.zentix.almighty.bridge.Caller.Asked(t.player(), t.name());
     }
 
     /**
@@ -630,7 +662,8 @@ public final class Api {
     /**
      * {@code pack} (E6.6): {@code add} stores a pack (a zip in {@code zip_base64}, or {@code files}: path → text or
      * {@code {base64}}) and makes it active for {@code players} ({@code "all"}, or names of online players; absent: the
-     * requester alone), {@code remove} ends one, {@code list} shows them. The names are resolved on the server thread;
+     * requester alone; with {@code keep}, whoever has the pack now), {@code keep} adds the files to the pack of that
+     * name instead of replacing it, {@code remove} ends one, {@code list} shows them, {@code read} one with its files. The names are resolved on the server thread;
      * the document write runs on the calling thread, inside the call's change (E4.3), so its undo pops or pushes back.
      */
     static CompletableFuture<JsonElement> pack(GmServer gm, Args a) throws RpcException {
@@ -640,13 +673,19 @@ public final class Api {
             case "list" -> {
                 return CompletableFuture.<JsonElement>completedFuture(packs.list());
             }
+            case "read" -> {
+                return CompletableFuture.<JsonElement>completedFuture(packs.read(a.string("name")));
+            }
             case "remove" -> {
                 return CompletableFuture.<JsonElement>completedFuture(packs.remove(a.string("name")));
             }
             case "add" -> {
                 String name = a.string("name");
                 byte[] zip;
+                // The files to put into the pack there is (null: a file to take out), or null to write the pack whole.
+                java.util.Map<String, byte[]> into = null;
                 if (a.has("zip_base64") == a.has("files")) throw RpcException.badRequest("add: zip_base64 or files, one of them");
+                if (a.has("zip_base64") && a.bool("keep", false)) throw RpcException.badRequest("keep goes with files");
                 if (a.has("zip_base64")) {
                     try {
                         zip = java.util.Base64.getDecoder().decode(a.string("zip_base64"));
@@ -655,7 +694,10 @@ public final class Api {
                     }
                 } else {
                     if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text or {base64}");
-                    zip = ua.zentix.almighty.packs.Packs.zip(a.raw().getAsJsonObject("files"));
+                    boolean keep = a.bool("keep", false);
+                    var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep);
+                    if (keep) into = entries;
+                    zip = ua.zentix.almighty.packs.Packs.zip(entries);
                 }
                 // G92: below the owner a pack may not redefine the server's own lines (a content kind the owner lifts).
                 if (a.caller().agent() != null && ua.zentix.almighty.packs.Packs.definesServerText(zip)) {
@@ -665,7 +707,7 @@ public final class Api {
                                 "Not added: the pack's language files redefine the server's own lines (almighty.* keys): prompts, facts and notices");
                     }
                 }
-                boolean required = a.bool("required", false);
+                Boolean required = a.has("required") ? a.bool("required", false) : null;
                 String prompt = a.string("prompt", null);
                 // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
                 // (the marker, a GM's name as a speaker), as say may not.
@@ -676,17 +718,14 @@ public final class Api {
                 JsonElement who = a.raw().get("players");
                 java.util.List<String> names;
                 if (who == null || who.isJsonNull()) {
-                    java.util.UUID requester = a.caller().requester();
-                    if (requester == null) throw RpcException.badRequest("players: \"all\" or names (without a request there is no one asking)");
-                    var only = java.util.Set.of(requester);
-                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, only, required, prompt));
+                    return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, null, a.caller().requester(), required, prompt));
                 } else if ("all".equals(ua.zentix.almighty.platform.JsonFields.string(who))) {
                     names = java.util.List.of();
                 } else {
                     names = a.strings("players");
                     if (names.isEmpty()) throw RpcException.badRequest("players: \"all\" or at least one name");
                 }
-                if (names.isEmpty()) return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, java.util.Set.of(), required, prompt));
+                if (names.isEmpty()) return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, java.util.Set.of(), null, required, prompt));
                 java.util.List<String> wanted = names;
                 java.util.Set<java.util.UUID> ids;
                 try {
@@ -706,9 +745,9 @@ public final class Api {
                 } catch (InterruptedException | java.util.concurrent.TimeoutException e) {
                     throw new RpcException(504, "timeout", "The server did not answer in time");
                 }
-                return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, ids, required, prompt));
+                return CompletableFuture.<JsonElement>completedFuture(packs.add(name, zip, into, ids, null, required, prompt));
             }
-            default -> throw RpcException.badRequest("action: add, remove or list");
+            default -> throw RpcException.badRequest("action: add, remove, read or list");
         }
     }
 

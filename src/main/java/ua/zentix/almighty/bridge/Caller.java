@@ -11,9 +11,19 @@ import java.util.UUID;
  * the token, never from parameters. {@code scope} is where the call acts (null: its principal's current scope): a
  * call's {@code scope} parameter after {@code Dispatch} resolved it in the principal's own tree. It says where, never who:
  * rights still come from the token and the call's actors (game 07.12: a mind's workers each act in a scope of their own).
+ * {@code asked} is the person an agent's running script acts for ({@code Api.script} sets it from the script's own ticket;
+ * null: any other call): its calls are theirs for as long as it runs, with the rights they hold at each, and there is no
+ * ticket in them that something else could use (#745).
  */
-public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
+public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, Asked asked) {
+    /** Whom a script was asked for. */
+    public record Asked(UUID player, String name) {}
+
     public static final Caller INTERNAL = new Caller(null, "internal", null);
+
+    public Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
+        this(agent, address, requester, worker, mind, scope, null);
+    }
 
     public Caller(Agent agent, String address, UUID requester, String worker, String mind) {
         this(agent, address, requester, worker, mind, null);
@@ -45,18 +55,23 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
     }
 
     public Caller withRequester(UUID player) {
-        return new Caller(agent, address, player, worker, mind, scope);
+        return new Caller(agent, address, player, worker, mind, scope, asked);
     }
 
     public Caller withWorker(String name) {
-        return new Caller(agent, address, requester, name, mind, scope);
+        return new Caller(agent, address, requester, name, mind, scope, asked);
     }
 
     public Caller withMind(String name) {
-        return new Caller(agent, address, requester, worker, name, scope);
+        return new Caller(agent, address, requester, worker, name, scope, asked);
     }
 
     public Caller withScope(String path) {
-        return new Caller(agent, address, requester, worker, mind, path);
+        return new Caller(agent, address, requester, worker, mind, path, asked);
+    }
+
+    /** This caller, acting for the person its script was asked for. */
+    public Caller withAsked(Asked person) {
+        return new Caller(agent, address, person == null ? requester : person.player(), worker, mind, scope, person);
     }
 }

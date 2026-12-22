@@ -1,0 +1,615 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.world.Rays;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+
+import static ua.zentix.almighty.gametest.GmGameTests.call;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/**
+ * A bot's hands: where {@code click} with {@code at} lands (#689), measured over faces, distances, points, shapes, modes
+ * and motion against a double-precision ray, and the {@code pick} step (#690).
+ */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmBotHandsGameTests {
+    private GmBotHandsGameTests() {}
+
+    /** Standing height on the platform (see {@link GmBotGameTests}). */
+    private static final int GROUND = 2;
+
+    private static Bot spawn(GameTestHelper h, String name, double x, double z, String mode) {
+        Vec3 v = h.absoluteVec(new Vec3(x, GROUND, z));
+        now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, vec(v), mode)));
+        Bot bot = gm(h).bots().find(name);
+        check(bot != null && bot.online(), "bot is missing from the list");
+        return bot;
+    }
+
+    private static void leave(GameTestHelper h, String name) {
+        if (gm(h).bots().find(name) != null) now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
+    }
+
+    private static CompletableFuture<JsonElement> act(GameTestHelper h, String name, String actions) {
+        return call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":%s,\"wait\":50}", name, actions));
+    }
+
+    private static JsonArray results(CompletableFuture<JsonElement> f) {
+        if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
+        JsonObject r = f.join().getAsJsonObject();
+        check(r.get("state").getAsString().equals("done"), "program: " + r);
+        return r.getAsJsonArray("results");
+    }
+
+    private static String vec(Vec3 v) {
+        return String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", v.x, v.y, v.z);
+    }
+
+    private static String ints(BlockPos p) {
+        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
+    }
+
+    /** One click asked for: what may be hit, and whether an exact ray from the bot's eyes gets there. */
+    private record Ask(String row, String at, List<BlockPos> blocks, List<Direction> faces, boolean possible) {}
+
+    /** What the clicks did, per row: possible ones hit, wrong, silent, refused; impossible ones explained or not. */
+    private static final class Tally {
+        int possible, hit, wrong, missed, refused, impossible, explained, elsewhere, silent, listed;
+
+        String line() {
+            return String.format(Locale.ROOT, "hit %d/%d (%.1f%%), landed elsewhere %d, silent miss %d, refused %d | impossible %d: explained %d, acted elsewhere %d, silent %d",
+                    hit, possible, possible == 0 ? 100.0 : 100.0 * hit / possible, wrong, missed, refused, impossible, explained, elsewhere, silent);
+        }
+    }
+
+    private static void judge(Map<String, Tally> tallies, List<String> bad, Ask ask, JsonObject r) {
+        Tally t = tallies.computeIfAbsent(ask.row, k -> new Tally());
+        boolean said = r.has("ignored") || r.has("missed");
+        JsonObject target = r.get("target") instanceof JsonObject o ? o : null;
+        boolean made = !r.has("ignored") && target != null;
+        boolean right = made && target.has("pos") && ask.blocks.stream().anyMatch(b -> target.get("pos").toString().equals(ints(b)))
+                && ask.faces.stream().anyMatch(f -> f.getSerializedName().equals(target.get("face").getAsString()));
+        if (ask.possible) {
+            t.possible++;
+            if (right) t.hit++;
+            else if (made) t.wrong++;
+            else if (said) t.refused++;
+            else t.missed++;
+        } else {
+            t.impossible++;
+            // The oracle keeps a margin at the reach's end: a click that lands on its point after all is right too.
+            if (said && !made || right) t.explained++;
+            else if (made) t.elsewhere++;
+            else t.silent++;
+        }
+        if (!right && (ask.possible || made || !said) && t.listed++ < 2) bad.add(ask + " -> " + r);
+    }
+
+    private static void report(String title, Map<String, Tally> tallies, List<String> bad) {
+        tallies.forEach((k, t) -> LogUtils.getLogger().info("Almighty #689 {}: {}: {}", title, k, t.line()));
+        bad.forEach(b -> LogUtils.getLogger().info("Almighty #689 {}: off: {}", title, b));
+        for (var e : tallies.entrySet()) {
+            Tally t = e.getValue();
+            check(t.hit == t.possible, title + ", " + e.getKey() + ": " + t.line() + "; " + bad);
+            check(t.explained == t.impossible, title + ", " + e.getKey() + ": " + t.line() + "; " + bad);
+        }
+    }
+
+    /**
+     * The point's faces turned to the eye, each with a point just inside it: the exact ray (double precision, no look
+     * angles) to any of them that lands there within reach makes the click possible.
+     */
+    private static boolean possible(GameTestHelper h, ServerPlayer p, BlockPos block, AABB box, List<Direction> faces, Vec3 at) {
+        Vec3 eye = p.getEyePosition();
+        for (Direction f : faces) {
+            Vec3 in = new Vec3(inside(at.x, box.minX, box.maxX, f.getAxis() == Direction.Axis.X), inside(at.y, box.minY, box.maxY, f.getAxis() == Direction.Axis.Y),
+                    inside(at.z, box.minZ, box.maxZ, f.getAxis() == Direction.Axis.Z));
+            // A margin on the reach: the point itself at exactly the limit is neither way a promise.
+            if (eye.distanceTo(in) > p.blockInteractionRange() - 0.005) continue;
+            BlockHitResult hit = Rays.clip(h.getLevel(), eye, eye.add(in.subtract(eye).scale(1.01)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p).block();
+            if (hit.getType() == HitResult.Type.BLOCK && hit.getBlockPos().equals(block) && hit.getDirection() == f
+                    && Math.abs(hit.getLocation().subtract(at).dot(new Vec3(f.getStepX(), f.getStepY(), f.getStepZ()))) < 0.02) return true;
+        }
+        return false;
+    }
+
+    private static double inside(double v, double min, double max, boolean normal) {
+        return normal ? v : Math.max(min + 0.01, Math.min(max - 0.01, v));
+    }
+
+    /** Points of one face of a box: its middle, near its edges, on its edges and corners. */
+    private static Map<String, List<Vec3>> points(AABB b, Direction f) {
+        Map<String, List<Vec3>> out = new TreeMap<>();
+        double[] s = {0.02, 0.3, 0.5, 0.7, 0.98};
+        for (double u : s) for (double v : s) out.computeIfAbsent("inside", k -> new ArrayList<>()).add(on(b, f, u, v));
+        for (double u : new double[]{0.25, 0.5, 0.75}) {
+            for (double e : new double[]{0, 1}) {
+                out.computeIfAbsent("edge", k -> new ArrayList<>()).add(on(b, f, u, e));
+                out.computeIfAbsent("edge", k -> new ArrayList<>()).add(on(b, f, e, u));
+            }
+        }
+        for (double u : new double[]{0, 1}) for (double v : new double[]{0, 1}) out.computeIfAbsent("corner", k -> new ArrayList<>()).add(on(b, f, u, v));
+        return out;
+    }
+
+    private static Vec3 on(AABB b, Direction f, double u, double v) {
+        double x = b.minX + (b.maxX - b.minX) * u, y = b.minY + (b.maxY - b.minY) * v, z = b.minZ + (b.maxZ - b.minZ) * (f.getAxis() == Direction.Axis.Y ? v : u);
+        return switch (f) {
+            case WEST -> new Vec3(b.minX, y, z);
+            case EAST -> new Vec3(b.maxX, y, z);
+            case DOWN -> new Vec3(x, b.minY, z);
+            case UP -> new Vec3(x, b.maxY, z);
+            case NORTH -> new Vec3(x, y, b.minZ);
+            case SOUTH -> new Vec3(x, y, b.maxZ);
+        };
+    }
+
+    /** The box's faces a point lies on that are turned to the eye. */
+    private static List<Direction> facesAt(AABB b, Vec3 at, Vec3 eye) {
+        List<Direction> out = new ArrayList<>();
+        for (Direction f : Direction.values()) {
+            Vec3 c = on(b, f, 0.5, 0.5);
+            Vec3 n = new Vec3(f.getStepX(), f.getStepY(), f.getStepZ());
+            if (Math.abs(at.subtract(c).dot(n)) < 1e-6 && eye.subtract(at).dot(n) > 1e-3) out.add(f);
+        }
+        return out;
+    }
+
+    private static void eyes(ServerPlayer p, Vec3 at) {
+        p.setPos(at.x, at.y - p.getEyeHeight(), at.z);
+        p.setDeltaMovement(Vec3.ZERO);
+    }
+
+    /** One eye position of the matrix. */
+    private record Stand(GameType mode, String shape, BlockState state, Direction face, String reach, double distance, double aside) {}
+
+    /**
+     * Standing: every face of a block, a slab and stairs, from near, from the middle and at the edge of reach, straight and
+     * from aside, in both modes; points inside the face, on its edges and corners, and the block's whole numbers. A click
+     * that can land lands, and one that cannot (out of reach, facing away, covered) says why.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_aim", timeoutTicks = 600, skyAccess = true)
+    public static void clicksLandWhereTheyAreAimed(GameTestHelper h) {
+        BlockPos rel = new BlockPos(20, 9, 20), abs = h.absolutePos(rel);
+        List<Stand> stands = new ArrayList<>();
+        Map<String, BlockState> shapes = new TreeMap<>(Map.of("block", Blocks.STONE.defaultBlockState(), "slab", Blocks.STONE_SLAB.defaultBlockState(),
+                "stairs", Blocks.STONE_STAIRS.defaultBlockState(), "ladder", Blocks.LADDER.defaultBlockState(), "snow layer", Blocks.SNOW.defaultBlockState()));
+        for (GameType mode : new GameType[]{GameType.CREATIVE, GameType.SURVIVAL}) {
+            double range = mode == GameType.CREATIVE ? 5.0 : 4.5;
+            shapes.forEach((name, state) -> {
+                for (Direction f : Direction.values()) {
+                    for (double aside : new double[]{0.13, 1.4}) {
+                        stands.add(new Stand(mode, name, state, f, "near", 1.2, aside));
+                        stands.add(new Stand(mode, name, state, f, "middle", 3.0, aside));
+                        stands.add(new Stand(mode, name, state, f, "edge of reach", Math.sqrt(range * range - 1.3 * aside * aside) - 0.03, aside));
+                    }
+                }
+            });
+        }
+        Bot bot = spawn(h, "GmTestAim", 10.5, 10.5, "creative");
+        Map<String, Tally> tallies = new TreeMap<>();
+        List<String> bad = new ArrayList<>();
+        List<Ask> asked = new ArrayList<>();
+        CompletableFuture<?>[] running = new CompletableFuture<?>[1];
+        int[] i = {0};
+        boolean[] over = {false};
+        h.onEachTick(() -> {
+            // A new player's creative reach comes with its first tick (vanilla: updatePlayerAttributes).
+            if (over[0] || bot.ticks() < 2) return;
+            if (running[0] != null) {
+                if (!running[0].isDone()) return;
+                @SuppressWarnings("unchecked") JsonArray r = results((CompletableFuture<JsonElement>) running[0]);
+                for (int k = 0; k < asked.size(); k++) judge(tallies, bad, asked.get(k), r.get(k).getAsJsonObject());
+            }
+            asked.clear();
+            if (i[0] == stands.size()) {
+                over[0] = true;
+                h.setBlock(rel, Blocks.AIR);
+                leave(h, "GmTestAim");
+                report("standing", tallies, bad);
+                h.succeed();
+                return;
+            }
+            Stand s = stands.get(i[0]++);
+            ServerPlayer p = bot.player();
+            p.setGameMode(s.mode);
+            h.getLevel().setBlock(abs, s.state, 2 | 16);
+            List<AABB> boxes = s.state.getShape(h.getLevel(), abs).toAabbs().stream().map(b -> b.move(abs)).toList();
+            AABB whole = s.state.getShape(h.getLevel(), abs).bounds().move(abs);
+            Vec3 c = on(whole, s.face, 0.5, 0.5);
+            Vec3 n = new Vec3(s.face.getStepX(), s.face.getStepY(), s.face.getStepZ());
+            Vec3 u = s.face.getAxis() == Direction.Axis.Y ? new Vec3(1, 0, 0.55) : new Vec3(n.z, 0.55, n.x);
+            Vec3 eye = c.add(n.scale(s.distance)).add(u.scale(s.aside));
+            eyes(p, eye);
+            eye = p.getEyePosition();
+            StringBuilder steps = new StringBuilder("[");
+            for (AABB box : boxes) {
+                for (Map.Entry<String, List<Vec3>> kind : points(box, s.face).entrySet()) {
+                    List<Vec3> all = kind.getValue();
+                    // Stairs have several boxes: every other point keeps a stand within one tick's 64 instant steps.
+                    for (int k = boxes.size() > 1 ? i[0] % 3 : 0; k < all.size(); k += boxes.size() > 1 ? 3 : 1) {
+                        Vec3 at = all.get(k);
+                        // As sent (4 decimals), so the oracle judges the same point.
+                        at = new Vec3(Math.round(at.x * 1e4) / 1e4, Math.round(at.y * 1e4) / 1e4, Math.round(at.z * 1e4) / 1e4);
+                        if (at.x == Math.rint(at.x) && at.y == Math.rint(at.y) && at.z == Math.rint(at.z)) {
+                            continue;   // three whole numbers name a block, never its corner
+                        }
+                        // Where two boxes of one shape meet, the point is on faces of both (the step of the stairs).
+                        java.util.Set<Direction> faces = java.util.EnumSet.noneOf(Direction.class);
+                        boolean can = false;
+                        for (AABB b : boxes) {
+                            if (!b.inflate(1e-6).contains(at)) continue;
+                            List<Direction> of = facesAt(b, at, eye);
+                            faces.addAll(of);
+                            can |= possible(h, p, abs, b, of, at);
+                        }
+                        asked.add(new Ask(s.shape + ", " + kind.getKey() + ", " + s.reach, vec(at), List.of(abs), List.copyOf(faces), can));
+                    }
+                }
+            }
+            // Whole numbers: the block; possible when some middle of a face of its shape can be hit.
+            boolean seen = false;
+            for (AABB box : boxes) for (Direction f : Direction.values()) {
+                Vec3 at = on(box, f, 0.5, 0.5);
+                if (!facesAt(box, at, eye).isEmpty()) seen |= possible(h, p, abs, box, facesAt(box, at, eye), at);
+            }
+            asked.add(new Ask(s.shape + ", whole numbers, " + s.reach, ints(abs), List.of(abs), List.of(Direction.values()), seen));
+            for (Ask a : asked) steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(a.at).append("}");
+            running[0] = act(h, "GmTestAim", steps.append("]").toString());
+        });
+    }
+
+    /**
+     * Moving: a bot sprinting on foot and one flying past a wall click a point of it every tick, and hit while the point
+     * is within reach; past reach the click says so. On the wall the points lie where blocks meet, too.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_aim_moving", timeoutTicks = 600, skyAccess = true)
+    public static void aMovingBotsClicksLand(GameTestHelper h) {
+        for (int x = 14; x <= 40; x++) for (int y = GROUND; y < GROUND + 4; y++) h.setBlock(new BlockPos(x, y, 23), Blocks.STONE);
+        Bot bot = spawn(h, "GmTestRun", 12.5, 20.5, "survival");
+        Map<String, Tally> tallies = new TreeMap<>();
+        List<String> bad = new ArrayList<>();
+        List<Ask> asked = new ArrayList<>();
+        CompletableFuture<?>[] running = new CompletableFuture<?>[1];
+        int[] tick = {0};
+        boolean[] over = {false};
+        h.onEachTick(() -> {
+            // A new player's creative reach comes with its first tick (vanilla: updatePlayerAttributes).
+            if (over[0] || bot.ticks() < 2) return;
+            if (running[0] != null) {
+                if (!running[0].isDone()) return;
+                @SuppressWarnings("unchecked") JsonArray r = results((CompletableFuture<JsonElement>) running[0]);
+                int from = r.size() - asked.size() - 1;
+                for (int k = 0; k < asked.size(); k++) judge(tallies, bad, asked.get(k), r.get(from + k).getAsJsonObject());
+            }
+            asked.clear();
+            ServerPlayer p = bot.player();
+            int t = tick[0]++;
+            if (t == 160) {
+                over[0] = true;
+                leave(h, "GmTestRun");
+                report("moving", tallies, bad);
+                h.succeed();
+                return;
+            }
+            boolean fly = t >= 80;
+            String first = "";
+            if (t % 40 == 0) {
+                p.setGameMode(fly ? GameType.CREATIVE : GameType.SURVIVAL);
+                Vec3 start = h.absoluteVec(new Vec3(14.5, fly ? GROUND + 1.3 : GROUND, 20.5));
+                p.setPos(start.x, start.y, start.z);
+                first = "{\"hold\":[\"forward\",\"sprint\"]}," + (fly ? "{\"fly\":true}," : "");
+            }
+            Vec3 eye = p.getEyePosition(), o = h.absoluteVec(Vec3.ZERO);
+            StringBuilder steps = new StringBuilder("[").append(first);
+            // Points on the wall's north side around the bot: ahead, abreast, behind; whole x values are seams.
+            double[] ahead = {-6, -3.03, -1, 0, 0.37, 1, 2.51, 3.4, 6};
+            for (int k = 0; k < ahead.length; k++) {
+                double x = k % 2 == 0 ? Math.floor(eye.x + ahead[k]) : eye.x + ahead[k], y = o.y + GROUND + 0.35 + k * 0.3, z = o.z + 23;
+                x = Math.max(o.x + 14.1, Math.min(o.x + 40.9, x));
+                Vec3 at = new Vec3(Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4, z);
+                boolean seam = Math.abs(at.x - Math.rint(at.x)) < 1e-6;
+                BlockPos block = BlockPos.containing(at);
+                boolean can = possible(h, p, block, new AABB(block), List.of(Direction.NORTH), at);
+                asked.add(new Ask((fly ? "flying" : "sprinting") + (seam ? ", seam" : ", face"), vec(at), seam ? List.of(block, block.west()) : List.of(block), List.of(Direction.NORTH), can));
+            }
+            // Turning to a click turns the bot: look ahead again, so it runs on along the wall.
+            for (Ask a : asked) steps.append("{\"click\":\"use\",\"at\":").append(a.at).append("},");
+            running[0] = act(h, "GmTestRun", steps.append("{\"look\":[-90,0]}]").toString());
+        });
+    }
+
+    /**
+     * Consecutive clicks of one tick: two layers of twelve blocks, each clicked on the floor or on the block the program
+     * has just placed. From the farthest to the nearest all are placed; from the nearest, blocks just placed hide the
+     * points behind them: those clicks are not made and say what is in the way. Never a block anywhere else.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_aim_build", timeoutTicks = 200, skyAccess = true)
+    public static void clicksOfOneTickBuildOnEachOther(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestStack", 14.5, 14.5, "creative");
+        List<BlockPos> cells = new ArrayList<>();
+        for (int y = GROUND; y < GROUND + 2; y++) for (int k = 0; k < 12; k++) cells.add(new BlockPos(12 + k % 6, y, 12 - k / 6));
+        Vec3 eye = new Vec3(14.5, GROUND + 1.62, 14.5);
+        List<BlockPos> farFirst = new ArrayList<>(cells);
+        farFirst.sort(java.util.Comparator.comparingDouble(c -> -Vec3.atBottomCenterOf(c).distanceToSqr(eye)));
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        java.util.function.Consumer<List<BlockPos>> build = order -> {
+            bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE, 64));
+            StringBuilder steps = new StringBuilder("[");
+            for (BlockPos c : order) {
+                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(vec(h.absoluteVec(new Vec3(c.getX() + 0.5, c.getY(), c.getZ() + 0.5)))).append("}");
+            }
+            f.add(act(h, "GmTestStack", steps.append("]").toString()));
+        };
+        // Placed where named, blocks anywhere else (then taken away), clicks that said why not.
+        java.util.function.Function<String, int[]> count = order -> {
+            int placed = 0, stray = 0, said = 0;
+            for (BlockPos b : BlockPos.betweenClosed(8, GROUND, 8, 20, GROUND + 5, 20)) {
+                if (!h.getBlockState(b).is(Blocks.STONE)) continue;
+                if (cells.contains(b)) placed++;
+                else stray++;
+                h.setBlock(b, Blocks.AIR);
+            }
+            for (JsonElement e : results(f.getLast())) if (e.getAsJsonObject().has("ignored")) said++;
+            LogUtils.getLogger().info("Almighty #689 one tick, {}: placed {}/{}, stray {}, explained {}", order, placed, cells.size(), stray, said);
+            return new int[]{placed, stray, said};
+        };
+        int[][] got = new int[2][];
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
+                .thenExecute(() -> build.accept(farFirst))
+                .thenWaitUntil(() -> results(f.getLast()))
+                .thenExecute(() -> {
+                    got[0] = count.apply("far first");
+                    build.accept(cells);
+                })
+                .thenWaitUntil(() -> results(f.getLast()))
+                .thenExecute(() -> {
+                    got[1] = count.apply("near first");
+                    leave(h, "GmTestStack");
+                    check(got[0][0] == cells.size() && got[0][1] == 0, "far first: " + java.util.Arrays.toString(got[0]) + " " + results(f.get(0)));
+                    check(got[1][1] == 0 && got[1][0] + got[1][2] == cells.size(), "near first: " + java.util.Arrays.toString(got[1]) + " " + results(f.get(1)));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * What callers mean by a cell: a point naming an empty cell (its whole numbers, or its middle) is clicked only when
+     * the block a use there would place lands in that very cell; else the click is not made and says why.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_aim_cells", timeoutTicks = 200, skyAccess = true)
+    public static void anEmptyCellIsNeverClickedElsewhere(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestCells", 14.5, 14.5, "creative");
+        Map<String, List<BlockPos>> cells = new TreeMap<>();
+        for (int y = GROUND; y <= GROUND + 1; y++) for (int x = 11; x <= 18; x++) for (int z = 11; z <= 18; z++) {
+            if (Math.abs(x - 14) + Math.abs(z - 14) > 1) cells.computeIfAbsent(y == GROUND ? "on the floor" : "in the air", k -> new ArrayList<>()).add(h.absolutePos(new BlockPos(x, y, z)));
+        }
+        List<BlockPos> order = new ArrayList<>();
+        List<String> rows = new ArrayList<>();
+        List<CompletableFuture<JsonElement>> programs = new ArrayList<>();
+        Runnable click = () -> {
+        for (boolean whole : new boolean[]{true, false}) cells.forEach((where, all) -> {
+            StringBuilder steps = new StringBuilder("[");
+            for (BlockPos c : all) {
+                order.add(c);
+                rows.add((whole ? "whole numbers" : "middle") + " of a cell " + where);
+                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(whole ? ints(c) : vec(Vec3.atCenterOf(c).add(0.01, 0, 0))).append("}");
+            }
+            programs.add(act(h, "GmTestCells", steps.append("]").toString()));
+        });
+        };
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
+                .thenExecute(click)
+                .thenWaitUntil(() -> programs.forEach(GmBotHandsGameTests::results))
+                .thenExecute(() -> {
+                    Map<String, int[]> count = new TreeMap<>();
+                    int k = 0;
+                    for (var f : programs) for (JsonElement e : results(f)) {
+                        JsonObject r = e.getAsJsonObject();
+                        int[] c = count.computeIfAbsent(rows.get(k), x -> new int[4]);
+                        BlockPos cell = order.get(k++);
+                        if (r.has("ignored") || r.has("missed")) c[2]++;
+                        else if (!(r.get("target") instanceof JsonObject t)) c[3]++;
+                        else {
+                            JsonArray at = t.getAsJsonArray("pos");
+                            BlockPos lands = new BlockPos(at.get(0).getAsInt(), at.get(1).getAsInt(), at.get(2).getAsInt()).relative(Direction.byName(t.get("face").getAsString()));
+                            c[lands.equals(cell) ? 0 : 1]++;
+                        }
+                    }
+                    count.forEach((row, c) -> LogUtils.getLogger().info("Almighty #689 cells: {}: in the cell {}, elsewhere {}, explained {}, silent {}", row, c[0], c[1], c[2], c[3]));
+                    leave(h, "GmTestCells");
+                    count.forEach((row, c) -> check(c[1] == 0 && c[3] == 0, row + ": " + java.util.Arrays.toString(c)));
+                })
+                .thenSucceed();
+    }
+
+    private static int carried(ServerPlayer p, net.minecraft.world.item.Item item) {
+        int n = 0;
+        for (int i = 0; i < 36; i++) if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
+        return n;
+    }
+
+    /** One step's result, or its error for a step that failed. */
+    private static JsonObject step(CompletableFuture<JsonElement> f) {
+        if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
+        return f.join().getAsJsonObject().getAsJsonArray("results").get(0).getAsJsonObject();
+    }
+
+    /**
+     * #690: in creative a bot takes an item by name into its hotbar and picks the block or mob in front of it; asking again
+     * for what it holds only selects it; more than one slot holds, and text after the item, are refused.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_pick_creative", timeoutTicks = 200, skyAccess = true)
+    public static void aCreativeBotPicks(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestPick", 10.5, 10.5, "creative");
+        BlockPos wall = new BlockPos(12, GROUND + 1, 10);
+        h.setBlock(wall, Blocks.BRICKS);
+        String at = ints(h.absolutePos(wall));
+        String[] steps = {"{\"pick\":\"minecraft:oak_planks\",\"count\":16}", "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"oak_planks\"}",
+                "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"ender_pearl\",\"count\":17}", "{\"pick\":\"stone nonsense\"}", "{\"pick\":\"block\",\"at\":[%d,%d,%d]}"};
+        BlockPos far = h.absolutePos(wall).east(20);
+        steps[6] = String.format(Locale.ROOT, steps[6], far.getX(), far.getY(), far.getZ());
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        for (String s : steps) f.add(act(h, "GmTestPick", "[" + s + "]"));
+        h.startSequence()
+                .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::step))
+                .thenExecute(() -> {
+                    ServerPlayer p = bot.player();
+                    String all = f.stream().map(x -> step(x).toString()).toList().toString();
+                    int planks = carried(p, Items.OAK_PLANKS), bricks = carried(p, Items.BRICKS), pearls = carried(p, Items.ENDER_PEARL);
+                    ItemStack hand = p.getMainHandItem().copy();
+                    leave(h, "GmTestPick");
+                    check(step(f.get(0)).getAsJsonObject("hand").get("count").getAsInt() == 16, all);
+                    check(step(f.get(1)).getAsJsonObject("hand").get("item").getAsString().equals("minecraft:bricks"), all);
+                    check(step(f.get(2)).getAsJsonObject("hand").get("count").getAsInt() == 16 && planks == 16, "the planks it has are selected, not made again: " + all);
+                    check(hand.is(Items.BRICKS) && bricks == 1, "the picked block is in hand, once: " + all);
+                    check(step(f.get(4)).has("error") && pearls == 0, "more than a slot holds: " + all);
+                    check(step(f.get(5)).get("error").getAsString().contains("nonsense"), all);
+                    check(step(f.get(6)).has("ignored") && !step(f.get(6)).has("hand"), "nothing there: " + all);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * #690: outside creative the pick key only brings what the bot already carries (from the hotbar or the rest of its
+     * inventory) and never makes an item; the creative inventory is refused.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_pick_survival", timeoutTicks = 200, skyAccess = true)
+    public static void aSurvivalBotPicksOnlyWhatItCarries(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestPickS", 10.5, 10.5, "survival");
+        BlockPos wall = new BlockPos(12, GROUND + 1, 10);
+        h.setBlock(wall, Blocks.BRICKS);
+        String block = "[{\"pick\":\"block\",\"at\":" + ints(h.absolutePos(wall)) + "}]";
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(act(h, "GmTestPickS", block));
+        f.add(act(h, "GmTestPickS", "[{\"pick\":\"minecraft:diamond\"}]"));
+        h.startSequence()
+                .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::step))
+                .thenExecute(() -> {
+                    check(step(f.get(0)).has("error") && step(f.get(1)).has("error") && bot.player().getInventory().isEmpty(), "a free item: " + step(f.get(0)) + step(f.get(1)));
+                    bot.player().getInventory().setItem(20, new ItemStack(Items.BRICKS, 7));
+                    f.add(act(h, "GmTestPickS", block));
+                    f.add(act(h, "GmTestPickS", "[{\"slot\":5}]"));
+                    f.add(act(h, "GmTestPickS", block));
+                })
+                .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::step))
+                .thenExecute(() -> {
+                    ServerPlayer p = bot.player();
+                    int bricks = carried(p, Items.BRICKS);
+                    ItemStack hand = p.getMainHandItem().copy();
+                    leave(h, "GmTestPickS");
+                    check(step(f.get(2)).has("hand") && step(f.get(4)).has("hand"), step(f.get(2)) + " " + step(f.get(4)));
+                    check(hand.is(Items.BRICKS) && hand.getCount() == 7 && bricks == 7, "the carried bricks, all seven, in hand: " + hand + ", " + bricks);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * #690: creative is no way around the rights: for one agent below the owner, an item the {@code give} command may
+     * hand its bot it may also pick, and one {@code give} is refused (never-given, a spawn egg, components beyond survival,
+     * past the hour's quota) is refused to the pick too, by name and off a block, with no item left behind.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_pick_rights", timeoutTicks = 600, skyAccess = true)
+    public static void aPickIsDecidedAsTheGiveOfTheItem(GameTestHelper h) throws Exception {
+        ua.zentix.almighty.GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ua.zentix.almighty.bridge.Caller agent = new ua.zentix.almighty.bridge.Caller(
+                ua.zentix.almighty.bridge.Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        BlockPos wall = new BlockPos(12, GROUND + 1, 10);
+        h.setBlock(wall, Blocks.COMMAND_BLOCK);
+        String[] items = {"stone", "command_block", "creeper_spawn_egg", "stone[unbreakable={}]", "diamond_sword[damage=5]", "dirt", "cobblestone"};
+        int[] counts = {1, 1, 1, 1, 1, 60, 60};
+        boolean[] allowed = {true, false, false, false, true, true, false};
+        List<String> off = new ArrayList<>();
+        List<CompletableFuture<JsonElement>> calls = new ArrayList<>();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\n[quotas]\ngive_items = 100\n"));
+        gm.dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmTestPickR\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", vec(h.absoluteVec(new Vec3(10.5, GROUND, 10.5))))).join();
+        Bot bot = gm.bots().find("GmTestPickR");
+        bot.player().setGameMode(GameType.CREATIVE);
+        int[] i = {0};
+        boolean[] viaCommand = {true};
+        h.onEachTick(() -> {
+            if (i[0] < 0) return;
+            try {
+                if (!calls.isEmpty()) {
+                    if (!calls.getLast().isDone()) return;
+                    boolean got = !bot.player().getInventory().isEmpty();
+                    String answer;
+                    try {
+                        answer = calls.getLast().join().toString();
+                    } catch (RuntimeException e) {
+                        answer = String.valueOf(e.getCause());
+                    }
+                    LogUtils.getLogger().info("Almighty #690 {} {} {}: {} ({})", viaCommand[0] ? "give" : "pick", items[i[0]], counts[i[0]], got ? "got" : "refused", answer);
+                    if (got != allowed[i[0]]) off.add((viaCommand[0] ? "give " : "pick ") + items[i[0]] + ": " + answer);
+                    if (!got && !viaCommand[0] && !answer.contains("refused")) off.add("pick " + items[i[0]] + " does not say it was refused: " + answer);
+                    i[0]++;
+                    if (i[0] == items.length) {
+                        i[0] = 0;
+                        if (viaCommand[0]) {
+                            // The same quota again for the other way.
+                            viaCommand[0] = false;
+                            gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                        } else {
+                            i[0] = -1;
+                            calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", ints(h.absolutePos(wall)))));
+                            return;
+                        }
+                    }
+                }
+                bot.player().getInventory().clearContent();
+                String item = items[i[0]];
+                calls.add(viaCommand[0] ? gm.dispatch().invoke(agent, "command", params("{\"commands\":[\"give GmTestPickR %s %d\"]}", item, counts[i[0]]))
+                        : gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"%s\",\"count\":%d}],\"wait\":50}", item, counts[i[0]])));
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                calls.add(CompletableFuture.failedFuture(e));
+            }
+        });
+        h.startSequence()
+                .thenWaitUntil(() -> check(i[0] < 0 && calls.getLast().isDone(), "still going"))
+                .thenExecute(() -> {
+                    String block = calls.getLast().join().toString();
+                    boolean empty = bot.player().getInventory().isEmpty();
+                    gm.policies().set(before);
+                    leave(h, "GmTestPickR");
+                    check(off.isEmpty(), off.toString());
+                    check(empty && block.contains("refused"), "a command block picked off the world: " + block);
+                })
+                .thenSucceed();
+    }
+}

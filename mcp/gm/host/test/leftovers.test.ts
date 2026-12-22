@@ -10,7 +10,7 @@ import { endLeftovers, leftoverPids } from '../src/leftovers.js';
 
 const exited = (p: ReturnType<typeof spawn>) => new Promise<void>(r => (p.exitCode !== null || p.signalCode !== null ? r() : p.once('exit', () => r())));
 
-test('a process left in a mind directory is ended; one elsewhere is not', { skip: process.platform !== 'linux' }, async () => {
+test('a process left in a mind directory is ended; one elsewhere is not', { skip: process.platform !== 'linux' && 'leftovers are found through /proc, which only Linux has' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'host-left-'));
   const mind = path.join(dir, 'minds', 'companion-a');
   const other = path.join(dir, 'elsewhere');

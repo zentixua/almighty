@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -22,10 +21,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ChatShapeTest {
     private static List<Style> styles(Component c) {
         List<Style> out = new ArrayList<>();
-        c.visit((style, text) -> {
+        //? if >=26.4 {
+        /*c.visitWithoutResult((style, text) -> {
             if (!text.isEmpty()) out.add(style);
-            return Optional.empty();
+            return java.util.Optional.empty();
         }, Style.EMPTY);
+        *///?} else {
+        for (Component part : c.toFlatList()) if (!part.getString().isEmpty()) out.add(part.getStyle());
+        //?}
         return out;
     }
 

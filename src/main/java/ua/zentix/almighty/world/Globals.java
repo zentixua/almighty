@@ -2,7 +2,6 @@ package ua.zentix.almighty.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import net.minecraft.commands.CommandSourceStack;
@@ -202,11 +201,11 @@ public final class Globals {
 
     /** Whether vanilla's {@code gamerule <rule> <value>} takes a boolean (its argument node's type). */
     private static boolean isBoolean(MinecraftServer server, String rule) {
-        CommandNode<CommandSourceStack> node = server.getCommands().getDispatcher().getRoot().getChild("gamerule");
+        CommandNode<CommandSourceStack> node = ua.zentix.almighty.platform.CommandTree.of(server).getRoot().getChild("gamerule");
         node = node == null ? null : node.getChild(rule);
         if (node == null) return false;
         for (CommandNode<CommandSourceStack> child : node.getChildren()) {
-            if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> a && a.getType() instanceof BoolArgumentType) return true;
+            if (child instanceof ArgumentCommandNode<CommandSourceStack, ?> a && ua.zentix.almighty.platform.CommandTree.isBoolean(a)) return true;
         }
         return false;
     }

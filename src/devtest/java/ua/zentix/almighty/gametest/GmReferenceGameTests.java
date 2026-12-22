@@ -61,7 +61,7 @@ public final class GmReferenceGameTests {
 
     @GameTest(template = "floor", batch = "gm_reference_commands")
     public static void everyCommandHasItsHeading(GameTestHelper h) throws IOException {
-        CommandNode<CommandSourceStack> root = h.getLevel().getServer().getCommands().getDispatcher().getRoot();
+        CommandNode<CommandSourceStack> root = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()).getRoot();
         CommandNode<CommandSourceStack> almighty = root.getChild("almighty");
         if (almighty == null || root.getChild("gm") == null) throw new GameTestAssertException("no /almighty or /gm on the server");
         List<String> errors = new ArrayList<>();

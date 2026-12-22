@@ -220,11 +220,12 @@ public final class GmPacksGameTests {
         var packs = gm.packs();
         packs.testBase("http://packs.test/");
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]\n[agents.gm]\nceiling = \"owner\""));
-        String code = "try { gm.call('file', [action: 'write', path: 'packs/e66-script', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}']).name }"
-                + " catch (e) { e.message }";
+        String write = "gm.call('file', [action: 'write', path: 'packs/e66-script', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}'])";
+        String line = ticket(h, gm, owner, "make me a pack");
         JsonObject p = new JsonObject();
-        p.addProperty("code", code);
-        p.addProperty("for", ticket(h, gm, owner, "make me a pack"));
+        p.addProperty("code", "def out = []; for (int i = 0; i < 600; i++) { try { out << " + write + ".name } catch (e) { out << e.message; break }; gm.sleep(50) }; out");
+        p.addProperty("for", line);
+        p.addProperty("timeout_s", 60);
         var asked = gm.dispatch().invoke(GM, "script", p);
         Runnable restore = () -> {
             for (var k : List.copyOf(packs.active())) {
@@ -241,11 +242,78 @@ public final class GmPacksGameTests {
         h.onEachTick(() -> {
             if (h.getTick() == 1990 && !asked.isDone()) restore.run();
         });
+        int[] step = {0};
         h.succeedWhen(() -> {
-            check(asked.isDone(), "the script runs");
+            if (step[0] == 0) {
+                check(packs.active("e66-script") != null, "the owner's script writes a pack");
+                // The line's ticket ends (its ten minutes, or a click's answer); the script goes on for the same person.
+                gm.tickets().forget(line);
+                try {
+                    packs.remove("e66-script");
+                } catch (RpcException e) {
+                    throw new IllegalStateException(e);
+                }
+                step[0] = 1;
+            }
+            if (step[0] == 1) {
+                check(packs.active("e66-script") != null, "it writes one after its line's ticket ended");
+                // They are an owner no more: from here it may do what they may now, and no more.
+                gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
+                step[0] = 2;
+            }
+            check(asked.isDone(), "the script ends");
             JsonObject r = asked.join().getAsJsonObject();
             restore.run();
-            check(r.has("value") && r.get("value").getAsString().equals("e66-script"), "the owner's script writes a pack: " + r);
+            com.google.gson.JsonArray out = r.getAsJsonArray("value");
+            String last = out.get(out.size() - 1).getAsString();
+            check(out.size() > 2 && last.contains("403") && last.contains("almighty.packs"), "refused with their present rights: " + r);
+        });
+    }
+
+    /**
+     * An approved script is the owner's code whoever runs it by name: an admin's run of it writes a required pack (the
+     * owner's right), and {@code requester} says who asked. Carrying the asker's ticket would have made it the admin's.
+     */
+    @GameTest(template = "floor", batch = "gm_packs_approved", timeoutTicks = 2000)
+    public static void anApprovedScriptStaysTheOwners(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer admin = player(h, "pk-approved", id);
+        var packs = gm.packs();
+        packs.testBase("http://packs.test/");
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
+        check(gm.roles().set(id, "pk-approved", Role.ADMIN, null, Role.OWNER, "test") == null, "role");
+        java.nio.file.Path file = gm.rightsDir().resolveSibling("scripts").resolve("e66-approved.groovy");
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(file, "[gm.call('file', [action: 'write', path: 'packs/e66-approved', "
+                + "text: '{\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"}}']).name, requester]");
+        check(gm.files().approve("e66-approved", true) == null, "approved");
+        String at = ticket(h, gm, admin, "run it");
+        check(status(gm, params("{\"action\":\"add\",\"name\":\"e66-no\",\"players\":\"all\",\"required\":true,\"files\":{\"a.txt\":\"x\"},\"for\":\"" + at + "\"}")) == 403,
+                "the admin alone may not require a pack");
+        var run = gm.dispatch().invoke(GM, "script", params("{\"name\":\"e66-approved\",\"for\":\"" + at + "\"}"));
+        Runnable restore = () -> {
+            gm.files().approve("e66-approved", false);
+            try {
+                java.nio.file.Files.deleteIfExists(file);
+                if (packs.active("e66-approved") != null) packs.remove("e66-approved");
+            } catch (RpcException | java.io.IOException e) {
+                throw new IllegalStateException(e);
+            }
+            packs.testBase(null);
+            gm.policies().set(before);
+            server.getPlayerList().remove(admin);
+        };
+        h.onEachTick(() -> {
+            if (h.getTick() == 1990 && !run.isDone()) restore.run();
+        });
+        h.succeedWhen(() -> {
+            check(run.isDone(), "the script runs");
+            JsonObject r = run.join().getAsJsonObject();
+            restore.run();
+            check(r.has("value") && r.get("value").toString().equals("[\"e66-approved\",\"" + id + "\"]"), "the owner's code, asked by the admin: " + r);
         });
     }
 
@@ -263,7 +331,7 @@ public final class GmPacksGameTests {
         long after = gm.streams().last();
         try {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"name\":\"gt-mark\",\"on\":\"" + Gt.DAMAGE_EVENT
-                    + "\",\"when\":{\"source.weapon.data.gt_item\":\"storm\"},\"then\":[" + Gt.EMIT + "]}")).join();
+                    + "\",\"when\":{\"source.weapon.data.gt_item\":\"storm\"},\"then\":[{\"command\":\"tag {entity.uuid} add gt_marked\"}," + Gt.EMIT + "]}")).join();
             var hand = net.minecraft.world.InteractionHand.MAIN_HAND;
             var sword = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD);
             p.setItemInHand(hand, sword.copy());
@@ -275,13 +343,16 @@ public final class GmPacksGameTests {
             p.setItemInHand(hand, sword);
             Gt.hurt(zombie, zombie.damageSources().playerAttack(p), 1);
             check(Gt.fires(gm, after) == 1, "the marked sword did not fire it once: " + Gt.fires(gm, after));
+            // The rule's commands reach the target by its uuid, on every loader the same way.
+            check(Mc.tags(zombie).contains("gt_marked"), "the hit one, by {entity.uuid}");
             // The same mark on a right click: itemStack.
             gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"name\":\"gt-mark\",\"on\":\"" + Gt.USE_EVENT
-                    + "\",\"when\":{\"itemStack.data.gt_item\":\"storm\"},\"then\":[" + Gt.EMIT + "]}")).join();
+                    + "\",\"when\":{\"itemStack.data.gt_item\":\"storm\"},\"then\":[{\"command\":\"tag {entity.uuid} add gt_marked\"}," + Gt.EMIT + "]}")).join();
             p.gameMode.useItem(p, h.getLevel(), new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STICK), net.minecraft.world.InteractionHand.OFF_HAND);
             check(Gt.fires(gm, after) == 1, "a plain stick fired the rule");
             p.gameMode.useItem(p, h.getLevel(), sword, hand);
             check(Gt.fires(gm, after) == 2, "a right click with the marked sword did not fire it: " + Gt.fires(gm, after));
+            check(Mc.tags(p).contains("gt_marked"), "the player, by {entity.uuid}");
         } finally {
             gm.dispatch().invoke(Caller.INTERNAL, "rule.remove", params("{\"name\":\"gt-mark\"}")).join();
             plain.discard();

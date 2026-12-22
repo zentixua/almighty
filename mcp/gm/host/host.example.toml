@@ -31,8 +31,8 @@ effort = "low"
 # Time zone of the clock in each message's envelope (IANA name); empty = this machine's.
 time_zone = ""
 
-# The Almighty plugin (skills and the `worker` subagent). Default: plugin/almighty of this repository.
-# plugin_dir = "/srv/almighty/plugin/almighty"
+# The Almighty plugin (skills and the `worker` subagent). Default: the one that came with the host.
+# plugin_dir = "/path/to/plugin/almighty"
 
 # Seconds one host.poll waits for news, and the pause after the provider's rate limit when it names no reset time.
 poll_wait_s = 25

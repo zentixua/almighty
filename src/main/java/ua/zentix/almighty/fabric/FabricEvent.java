@@ -108,8 +108,9 @@ public final class FabricEvent {
         return pos;
     }
 
+    /** The entity it is about; the player themself where the callback has no other (as NeoForge's player events). */
     public Entity getEntity() {
-        return entity;
+        return entity != null ? entity : player;
     }
 
     public net.minecraft.world.damagesource.DamageSource getSource() {

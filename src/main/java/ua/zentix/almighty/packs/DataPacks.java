@@ -145,7 +145,7 @@ public final class DataPacks {
                 for (String line : ua.zentix.almighty.policy.FunctionLines.of(f.getValue().getAsString())) {
                     String t = ua.zentix.almighty.policy.FunctionLines.command(line);
                     if (t == null) continue;
-                    String why = ua.zentix.almighty.policy.DenyList.command(s.getCommands().getDispatcher(), s.createCommandSourceStack(),
+                    String why = ua.zentix.almighty.policy.DenyList.command(ua.zentix.almighty.platform.CommandTree.of(s), s.createCommandSourceStack(),
                             ua.zentix.almighty.policy.FunctionLines.macro(t) ? t.substring(1) : t);
                     if (why != null) return path + ": " + why;
                 }

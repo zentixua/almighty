@@ -17,8 +17,13 @@ import type { Config } from './config.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** dist/src/box-run.js beside this file. */
 export const RUNNER = path.join(HERE, 'box-run.js');
-/** The host's installed packages (the runtime's seccomp helper and the Claude Code binary live there). */
-const PACKAGES = path.resolve(HERE, '..', '..', 'node_modules');
+/** The `node_modules` folders the host's packages were installed into (the runtime's seccomp helper and the Claude Code
+ * binary live there), as Node finds them: under the host in a checkout, beside it where npm installed the host. */
+const PACKAGES = [...new Set(['@anthropic-ai/claude-agent-sdk', '@anthropic-ai/sandbox-runtime'].map(name => {
+  const entry = fileURLToPath(import.meta.resolve(name));
+  const at = path.join('node_modules', ...name.split('/'));
+  return entry.slice(0, entry.lastIndexOf(at) + 'node_modules'.length);
+}))];
 
 /** One destination a box asked for (the runner's fd 3). */
 export interface Egress {
@@ -82,7 +87,7 @@ export function boxPath(home = os.homedir()): string {
  * Node, the plugin, `~/.local` (user-local bubblewrap, socat, ripgrep and other tools) and the owner's
  * `[workspace] read_only`. */
 export function boxReadOnly(cfg: Config): string[] {
-  return readOnlyDirs([...programRoots(), PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir,
+  return readOnlyDirs([...programRoots(), ...PACKAGES, path.dirname(path.dirname(process.execPath)), cfg.plugin_dir,
     '~/.local/bin', '~/.local/lib', '~/.local/share/uv', ...cfg.workspace.read_only]);
 }
 

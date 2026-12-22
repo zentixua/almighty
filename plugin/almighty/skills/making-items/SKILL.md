@@ -14,7 +14,7 @@ answers the mark. The three meet in one name.
   so that everyone sees the item, not only who asked, and `keep` adds the files to the pack that is there (a null takes one
   out). Give each item a namespace of its own (`assets/<item>/...`), so that none writes over another's file. Each write
   reloads every player's resources, a few seconds of loading screen: send an item's files together. `problems` in the answer
-  names what players' games would not show; they say it nowhere else. Who declines the pack has a working item that looks like
+  names what players' games would not show (absent: nothing found); they say it nowhere else. Who declines the pack has a working item that looks like
   its base (1.21.1) or a purple-black cube (26.x).
 - **Picture**: 16x16 PNG with transparency, drawn as rows of letters in a script. **Sound**: an event in
   `assets/<item>/sounds.json` made of vanilla sounds with another `pitch` and `volume` needs no sound file; your own must be Ogg

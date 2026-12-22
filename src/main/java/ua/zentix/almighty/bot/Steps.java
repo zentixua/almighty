@@ -116,6 +116,7 @@ final class Steps {
             if (!button.equals("attack") && !button.equals("use")) throw RpcException.badRequest("click: attack or use");
             return new Click(button.equals("attack"), a.has("at") ? Target.parse(a, "at") : null);
         }
+        if (a.has("pick")) return Pick.parse(a);
         if (a.has("slot")) return packet("slot", new ServerboundSetCarriedItemPacket(a.integer("slot", 0, 8)));
         if (a.has("drop")) {
             String what = a.string("drop");
@@ -171,7 +172,7 @@ final class Steps {
             double[] v = numbers(a, "walk_to", to.size());
             return new WalkTo(v[0], v.length == 3 ? v[2] : v[1], a.bool("sprint", false), a.number("within", 0.6, 0.1, 8), a.integer("max_ticks", 1200, 1, MAX_WAIT));
         }
-        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
+        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: wait, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
     }
 
     private static Set<Controls.Key> keys(Args a, String name) throws RpcException {
@@ -220,18 +221,22 @@ final class Steps {
         p.setYHeadRot(p.getYRot());
     }
 
-    /** Look target: a point ([x, y, z]; integers select the block center) or an entity (UUID or player name). */
-    record Target(Vec3 point, String entity) {
+    /** Look target: a point ([x, y, z]; three whole numbers name the block, looked at in its center) or an entity (UUID or player name). */
+    record Target(Vec3 point, BlockPos block, String entity) {
         static Target parse(Args a, String name) throws RpcException {
             JsonElement e = a.raw().get(name);
-            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) return new Target(null, e.getAsString());
+            if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) return new Target(null, null, e.getAsString());
             double[] v = numbers(a, name, 3);
             boolean block = v[0] == Math.rint(v[0]) && v[1] == Math.rint(v[1]) && v[2] == Math.rint(v[2]);
-            return new Target(block ? new Vec3(v[0] + 0.5, v[1] + 0.5, v[2] + 0.5) : new Vec3(v[0], v[1], v[2]), null);
+            BlockPos named = block ? BlockPos.containing(v[0], v[1], v[2]) : null;
+            return new Target(block ? Vec3.atCenterOf(named) : new Vec3(v[0], v[1], v[2]), named, null);
         }
 
         Vec3 resolve(ServerPlayer p) {
-            if (point != null) return point;
+            return point != null ? point : find(p).getBoundingBox().getCenter();
+        }
+
+        Entity find(ServerPlayer p) {
             Entity target = null;
             UUID id = ua.zentix.almighty.platform.Uuids.parse(entity);
             if (id != null) {
@@ -241,7 +246,7 @@ final class Steps {
                 if (named != null && named.level() == p.level()) target = named;
             }
             if (target == null) throw new Failed("no entity \"" + entity + "\" in the bot's dimension");
-            return target.getBoundingBox().getCenter();
+            return target;
         }
     }
 
@@ -390,7 +395,7 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", attack ? "click_attack" : "click_use");
             if (p.isDeadOrDying()) throw new Failed("the bot is dead: respawn first");
-            if (at != null) lookAt(p, at.resolve(p));
+            if (at != null && !Aim.at(p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
             JsonObject r = attack ? bot.controls.attack(p) : bot.controls.use(p);
             for (String k : r.keySet()) out.add(k, r.get(k));
             return true;
@@ -405,6 +410,8 @@ final class Steps {
             if (slot != -999 && (slot < 0 || slot >= menu.slots.size())) {
                 throw new Failed("the menu has " + menu.slots.size() + " slots (0.." + (menu.slots.size() - 1) + ", -999 for outside the window)");
             }
+            ItemStack made = made(bot, p, menu);
+            if (!made.isEmpty() && Pick.refused(bot, p, made, out)) return true;
             // No predicted slots: the server performs the click and sends the true contents back.
             //? if >=26.1 {
             /*bot.send(new ServerboundContainerClickPacket(menu.containerId, menu.getStateId(), (short) slot, (byte) button, mode,
@@ -415,6 +422,25 @@ final class Steps {
             if (slot >= 0) out.add("slot", item(p.containerMenu.getSlot(slot).getItem()));
             out.add("carried", item(p.containerMenu.getCarried()));
             return true;
+        }
+
+        /**
+         * The stack this click makes out of nothing ({@code AbstractContainerMenu.doClick}, creative only): a middle click
+         * fills the cursor, a middle-button drag every slot it adds. Decided as the {@code give} of it, like {@code pick}.
+         */
+        private ItemStack made(Bot bot, ServerPlayer p, AbstractContainerMenu menu) {
+            boolean adds = false;
+            if (mode == ClickType.QUICK_CRAFT) {
+                int phase = AbstractContainerMenu.getQuickcraftHeader(button);
+                if (phase == AbstractContainerMenu.QUICKCRAFT_HEADER_START) {
+                    bot.cloneDrag = AbstractContainerMenu.getQuickcraftType(button) == AbstractContainerMenu.QUICKCRAFT_TYPE_CLONE;
+                }
+                adds = bot.cloneDrag && phase == AbstractContainerMenu.QUICKCRAFT_HEADER_CONTINUE;
+            }
+            if (slot < 0 || !p.hasInfiniteMaterials()) return ItemStack.EMPTY;
+            ItemStack carried = menu.getCarried();
+            ItemStack of = adds ? carried : mode == ClickType.CLONE && carried.isEmpty() ? menu.getSlot(slot).getItem() : ItemStack.EMPTY;
+            return of.isEmpty() ? of : of.copyWithCount(of.getMaxStackSize());
         }
     }
 

@@ -63,6 +63,7 @@ class CeilingsTest {
             Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),
             Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),
             Map.entry("audit/Journal.WRITTEN_MAX", HEAP + " (positions a change remembers for conflicts)"),
+            Map.entry("bot/Aim.MAX_TRIES", TICK + " (points one click looks at)"),
             Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),
             Map.entry("bot/Eye.MAX_ENTITIES", OUTPUT + " (entities a bot's look lists)"),
             Map.entry("bot/Program.MAX_INSTANT", TICK + " (instant bot steps in one tick)"),

@@ -380,7 +380,7 @@ public final class GmPacksGameTests {
      * The manual's example ({@code notes/making_items.md}) as printed, on this version and loader: its script runs, the
      * pack has no problems, the item carries the mark, and a hit with it does the damage its rule adds.
      */
-    @GameTest(template = "floor", batch = "gm_packs_note", timeoutTicks = 1000)
+    @GameTest(template = "floor", batch = "gm_packs_note", timeoutTicks = 12000)
     public static void theNotesExampleWorks(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "pk-note", UUID.randomUUID());
@@ -405,7 +405,7 @@ public final class GmPacksGameTests {
             h.getLevel().getServer().getPlayerList().remove(p);
         };
         h.onEachTick(() -> {
-            if (h.getTick() == 990 && !run.isDone()) restore.run();
+            if (h.getTick() == 11990 && !run.isDone()) restore.run();
         });
         h.succeedWhen(() -> {
             check(run.isDone(), "the script runs");

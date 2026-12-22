@@ -40,8 +40,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo keeps a summoned creature that a player has changed since: tamed, named, dyed, sheared, fed, leashed. One that
   only lived is still removed ([Undo](../features/building.md#undo)).
 - A bot belongs to the player it was made for: only they, or someone with `almighty.undo.any`, may have it removed
-  ([Bots](../features/bots.md)). Before, anyone's request to the same agent removed it. Removing another agent's bot
-  needs `almighty.undo.any` too, no longer `almighty.bots.admin`.
+  ([Bots](../features/bots.md)). A game master session may also remove the bots it made itself, whoever they were for.
+  Before, anyone's request to the same agent removed it. Removing another agent's bot needs `almighty.undo.any` too, no
+  longer `almighty.bots.admin`.
 - A bot's click with `at` lands on the block, face or creature it names. Points on an edge or corner of a block used
   to miss up to a third of the time, and a click at an empty or hidden place went to whatever was behind it; now such a
   click is not made and its result says why. With nothing at all in reach a use is still made, for throwing and shooting.

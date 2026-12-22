@@ -38,7 +38,8 @@ aircraft with a pilot's controls.
   players are told.
 - A bot always has its own UUID. A player who joins with a bot's name takes that name over.
 - A bot belongs to the player it was made for. Anyone who may have bots can ask the game master to have it do something
-  ("bot, follow me"), but only its player, or someone with `almighty.undo.any`, can have it removed.
+  ("bot, follow me"), but only its player, or someone with `almighty.undo.any`, can have it removed. A game master
+  session may also remove the bots it made itself, whoever they were for.
 - What a bot mines, builds or takes out of a chest is a player's work: no undo puts it back. Below the owner, a bot
   hitting another player, lighting explosives, setting fire or pouring a fluid waits for the owner's yes first.
 

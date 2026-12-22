@@ -98,6 +98,8 @@ public final class GmServer {
     private final ua.zentix.almighty.bridge.CallRate callRate = new ua.zentix.almighty.bridge.CallRate(System::currentTimeMillis);
     private final ua.zentix.almighty.policy.Roles roles;
     private final ua.zentix.almighty.world.Claims claims = ua.zentix.almighty.compat.Compat.claims();
+    /** What an installed logging mod recorded (#744); without one it has no source. */
+    private final ua.zentix.almighty.world.WorldHistory history = ua.zentix.almighty.compat.Compat.history();
     private final Journal journal;
     /** Deciding commands, builds and rules by effect. */
     private final ua.zentix.almighty.policy.effect.EffectDecisions effectDecisions;
@@ -1249,6 +1251,10 @@ public final class GmServer {
 
     public Bots bots() {
         return bots;
+    }
+
+    public ua.zentix.almighty.world.WorldHistory history() {
+        return history;
     }
 
     public ua.zentix.almighty.world.Claims claims() {

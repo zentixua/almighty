@@ -368,11 +368,13 @@ public final class Tools {
 
     private static Call view(A a) throws ToolError {
         a.allow("kind", "center", "size", "start", "end", "below", "marks", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius");
+                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page");
         a.need("kind");
         String kind = a.get("kind").getAsString();
+        String[] historyOnly = {"since", "until", "by", "page"};
+        if (!kind.equals("history")) a.only("view " + kind, historyOnly);
         String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
-        if (a.has("image") && kind.equals("blocks")) throw new ToolError("view blocks: text only; image goes with map, look and eye");
+        if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
             a.only("view eye", "center", "start", "end", "below", "marks", "direction");
             if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
@@ -417,7 +419,16 @@ public final class Tools {
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "dimension", a.get("dimension"));
             }
-            default -> throw new ToolError("view: kind is map, look, blocks or eye, not '" + kind + "'");
+            case "history" -> {
+                a.only("view history", "center", "size", "below", "marks", "direction", "properties", "wait");
+                a.need("start", "end");
+                a.points(3, "start", "end");
+                if (a.has("since") == a.has("page")) throw new ToolError("view history: since (seconds back), or page (the next of the answer before)");
+                if (a.has("page")) a.only("view history page", "until");
+                return call("history", "from", a.get("start"), "to", a.get("end"), "since", a.get("since"), "until", a.get("until"),
+                        "by", a.get("by"), "page", a.get("page"), "dimension", a.get("dimension"));
+            }
+            default -> throw new ToolError("view: kind is map, look, blocks, eye or history, not '" + kind + "'");
         }
     }
 

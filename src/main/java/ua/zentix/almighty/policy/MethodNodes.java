@@ -43,6 +43,8 @@ public final class MethodNodes {
                 yield (name != null && !isBot.test(name)) || a.has("uuid") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
             }
             case "players", "player" -> Node.OBSERVE_PLAYERS;
+            // Others' rows need observe.players: the method knows whose the rows and the place are (ApiHistory).
+            case "history" -> Node.OBSERVE_SELF;
             case "events", "event.types" -> Node.KNOWLEDGE;
             // gm-sessions C5: the host protocol (the host agent only, checked by the method) moves deliveries, not the world.
             case "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit", "minds" -> Node.KNOWLEDGE;

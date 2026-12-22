@@ -34,6 +34,12 @@ repositories {
         forRepository { maven { url = 'https://api.modrinth.com/maven' } }
         filter { includeGroup 'maven.modrinth' }
     }
+    // Neo-Ledger is only on CurseForge: CurseMaven serves its files by id. A third party's proxy, so what it hands out is
+    // checked by checksum (gradle/verification-metadata.xml).
+    exclusiveContent {
+        forRepository { maven { url = 'https://cursemaven.com' } }
+        filter { includeGroup 'curse.maven' }
+    }
     // FTB Chunks and its libraries: claims (compat/ftbchunks), compile only.
     exclusiveContent {
         forRepository { maven { url = 'https://maven.ftb.dev/releases' } }
@@ -126,6 +132,17 @@ dependencies {
         compileOnly("dev.ftb.mods:ftb-library-neoforge:${library}") { transitive = false }
         compileOnly("dev.ftb.mods:ftb-teams-neoforge:${teams}") { transitive = false }
     }
+    // Neo-Ledger (CurseForge file id), the NeoForge port of Ledger: the world's history (compat/ledger). Its entry object is a
+    // Kotlin CoroutineScope, which javac needs on the path; the jar needs neither. test_ledger: a node whose GameTests run
+    // with it, by its Kotlin for Forge (Modrinth version id).
+    if (project.findProperty('compat_ledger')) {
+        compileOnly "curse.maven:neo-ledger-1848178:${compat_ledger}"
+        compileOnly "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:${kotlin_coroutines_version}"
+    }
+    if (project.findProperty('test_ledger')) {
+        devtestRuntimeOnly "curse.maven:neo-ledger-1848178:${compat_ledger}"
+        devtestRuntimeOnly "maven.modrinth:kotlin-for-forge:${test_ledger}"
+    }
     // Sable (Create Aeronautics ships), companion:sable: ships (compat/sable) use its public sable-companion library
     // (MIT, shipped by Sable itself); Sable itself is GameTest-only.
     if (project.findProperty('compat_sable')) {
@@ -146,9 +163,12 @@ test {
 
 var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
     var replaceProperties = [
-        minecraft_version_range: minecraft_version_range, neo_version: neo_version,
+        minecraft_version_range: minecraft_version_range,
+        // The oldest NeoForge an owner may run: the one built against, unless the node names an older one.
+        neo_version_min: project.findProperty('neo_version_min') ?: neo_version,
         loader_version_range: loader_version_range, mod_version: mod_version,
         mod_license: mod_license, mod_authors: mod_authors, mod_url: mod_url, docs_ref: docs_ref,
+        compat_ledger: project.findProperty('compat_ledger') ?: '',
     ]
     inputs.properties replaceProperties
     expand replaceProperties

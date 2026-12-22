@@ -38,6 +38,32 @@ public final class Compat {
         return new ua.zentix.almighty.world.Claims(s);
     }
 
+    /** The world's history as the installed logging mod keeps it (#744); without one it has no source. */
+    public static ua.zentix.almighty.world.WorldHistory history() {
+        //? if ledger {
+        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.ledger.LedgerHistory.MOD_ID)) {
+            return new ua.zentix.almighty.world.WorldHistory(new ua.zentix.almighty.compat.ledger.LedgerHistory());
+        }
+        //?}
+        return new ua.zentix.almighty.world.WorldHistory(null);
+    }
+
+    /**
+     * Why there is no history here and what the owner can install. Neo-Ledger is named by its file: four builds carry
+     * one version number, two of them with bugs that crashed servers.
+     */
+    public static String noHistory() {
+        String none = "No block logging mod is installed, so nobody can say who changed what here (what the game master itself did is in its journal). ";
+        String file = ua.zentix.almighty.Docs.LOGGER;
+        if (file == null) return none + "None that Almighty reads has a build for this Minecraft version and loader yet";
+        //? if neoforge {
+        return none + "The owner can add Neo-Ledger, with Kotlin for Forge: on CurseForge take exactly file " + file
+                + " (several builds share its version number, and some of them crash servers). Only what happens after that is logged";
+        //?} else {
+        /*return none + "The owner can add Ledger, with Fabric Language Kotlin (both on Modrinth). Only what happens after that is logged";
+        *///?}
+    }
+
     /** Regions the installed mods declare unsafe to load or build in (E2.9): Sable's ship plots. */
     public static List<ua.zentix.almighty.world.UnsafeRegions.Region> unsafeRegions() {
         List<ua.zentix.almighty.world.UnsafeRegions.Region> out = new ArrayList<>(1);

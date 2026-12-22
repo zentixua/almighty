@@ -115,6 +115,14 @@ dependencies {
         compileOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
         devtestRuntimeOnly "maven.modrinth:immersive-aircraft:${compat_ia}"
     }
+    if (project.findProperty('compat_ledger')) {
+        compileOnly "maven.modrinth:ledger:${compat_ledger}"
+        compileOnly "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:${kotlin_coroutines_version}"
+    }
+    if (project.findProperty('test_ledger')) {
+        devtestRuntimeOnly "maven.modrinth:ledger:${compat_ledger}"
+        devtestRuntimeOnly "maven.modrinth:fabric-language-kotlin:${test_ledger}"
+    }
     if (project.findProperty('compat_opac')) compileOnly "maven.modrinth:open-parties-and-claims:${compat_opac}"
     if (project.findProperty('compat_cpa')) {
         compileOnly "eu.pb4:common-protection-api:${compat_cpa}"
@@ -143,6 +151,7 @@ processResources {
         mod_version: mod_version, mod_license: mod_license, mod_authors: mod_authors, mod_url: mod_url,
         // At least the Fabric API built against (its version without the "+<game>" build part).
         fabric_api_min: fabric_api_version.split('\\+')[0], docs_ref: docs_ref,
+        compat_ledger: project.findProperty('compat_ledger') ?: '',
     ]
     inputs.properties replaceProperties
     filesMatching('fabric.mod.json') { expand replaceProperties }

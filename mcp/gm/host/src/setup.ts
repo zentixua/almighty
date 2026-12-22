@@ -1,6 +1,6 @@
-// The first run without --config: finds the server (its folder, --server, or an address and token typed in), asks for
-// an API key and the hourly budget, saves the answers for this user only and hands main.ts the settings file. Later
-// runs ask nothing. What the environment already gives (the token, the address, a model credential, the budget) is used
+// The first run without --config: finds the server (its folder, --server, or an address and token typed in), asks
+// what pays for the model (an API key or Claude Code's own sign-in) and the hourly budget, saves the answers for this
+// user only and hands main.ts the settings file. Later runs ask nothing. What the environment already gives (the token, the address, a model credential, the budget) is used
 // and not asked for; its secrets are not saved, and the owner is told so. An explicit --config or ALMIGHTY_HOST_CONFIG never comes here.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -39,6 +39,8 @@ export interface Setup {
   say?: (line: string) => void;
   /** Linux as root: minds get no boxes. */
   root?: boolean;
+  /** Whether this system can build boxes at all (box.ts: Linux, not root). */
+  boxes?: boolean;
   /** The sign-in Claude Code finds by itself, or undefined. */
   signIn: () => Promise<string | undefined>;
   /** Fails when the bridge refuses the token or does not answer. */
@@ -58,7 +60,8 @@ interface Server {
 /** The settings file to start with; undefined: none, the environment alone (as before there was a setup). */
 export async function firstRun(o: Setup): Promise<string | undefined> {
   const { cwd = process.cwd(), env = process.env, dir = settingsDir(), say = console.log, signIn,
-    root = process.platform === 'linux' && process.getuid?.() === 0, tryBridge = (u, t) => new Bridge(u, t).minds() } = o;
+    root = process.platform === 'linux' && process.getuid?.() === 0, boxes = process.platform === 'linux' && !root,
+    tryBridge = (u, t) => new Bridge(u, t).minds() } = o;
   const file = path.join(dir, 'host.toml');
   const envFile = path.join(dir, 'host.env');
   const named = !!(env.ALMIGHTY_TOKEN || env.ALMIGHTY_TOKEN_FILE);
@@ -83,7 +86,7 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
     // A service that has always run on the environment alone goes on doing so.
     if (given) return undefined;
     const missing = [here ? '' : `the server (run it in the server's folder, or give --server <folder>, or ALMIGHTY_URL and ALMIGHTY_TOKEN_FILE)`,
-      credential ? '' : 'an API key (ANTHROPIC_API_KEY)', budget !== undefined ? '' : 'the most dollars an hour (ALMIGHTY_HOST_BUDGET_USD_PER_HOUR)'].filter(Boolean);
+      credential ? '' : 'what pays for the model (ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN)', budget !== undefined ? '' : 'the most dollars an hour (ALMIGHTY_HOST_BUDGET_USD_PER_HOUR)'].filter(Boolean);
     if (missing.length) {
       throw new ConfigError(`not set up yet, and there is no terminal to ask in. Missing: ${missing.join('; ')}. `
         + 'Run it once in a terminal, or give --config <host.toml>');
@@ -103,19 +106,31 @@ export async function firstRun(o: Setup): Promise<string | undefined> {
     }
     let key = '';
     if (credential) say(`Models are paid with ${credential}, found in the environment.`);
+    if (!credential) {
+      say('What pays for the model: a Claude API key, or what Claude Code is signed in with on this machine, such as a subscription.');
+    }
     while (!credential && !key) {
-      key = await ask(`Claude API key (create one at ${KEYS}; it stays hidden): `, true);
-      if (key && !/^[\w.-]+$/.test(key)) {
+      key = await ask(`Claude API key (create one at ${KEYS}; it stays hidden), or Enter for Claude Code's sign-in: `, true);
+      if (key.startsWith('sk-ant-oat')) {
+        // Saved as an API key it would only fail at the first line a player writes.
+        say('That is a subscription token, not an API key. Set it as CLAUDE_CODE_OAUTH_TOKEN and run this again, or press Enter.');
+        key = '';
+      } else if (key && !/^[\w.-]+$/.test(key)) {
         say('That is not an API key: a key is one word of letters, digits, "-" and "_".');
         key = '';
       } else if (!key) {
         const found = await signIn().catch(() => undefined);   // it could not look: the key is asked for again
         if (found) {
-          say(`No key. Claude Code found ${found}, and the minds will use it. Boxes need a key, so minds get none.`);
+          say(`Claude Code found ${found}, and the minds will use it.`);
+          // Said only where another credential would change it: elsewhere there are no boxes whoever pays.
+          if (boxes) {
+            say('With it they get no boxes, so no shell or files of their own: those need an API key, or a token from');
+            say('`claude setup-token` in CLAUDE_CODE_OAUTH_TOKEN.');
+          }
           say(`Whom a Claude plan may serve: ${LEGAL}`);
           break;
         }
-        say('Claude Code found no other sign-in either, and the game master cannot answer without one.');
+        say('Claude Code is not signed in for this user, and the game master cannot answer without a sign-in or a key. To sign in: claude auth login');
       }
     }
     const dollars = budget ?? await askDollars(ask, say);

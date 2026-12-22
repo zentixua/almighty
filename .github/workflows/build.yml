@@ -142,23 +142,15 @@ jobs:
 
   # The GM host on Windows and macOS: its tests (what does not exist there, such as a box, is skipped with the reason
   # beside it), then the very file the toolkit job packed, its first run in a real terminal included.
-  host:
-    name: GM host on ${{ matrix.system }}
+  windows:
+    name: GM host on Windows
     needs: toolkit
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { system: Windows, runner: windows-latest }
-          # Intel: GitHub's arm64 macOS runners were out of capacity (22.12.2026, two runs given up after 16 minutes in
-          # the queue), and the required check waits for this job. The host has no code that depends on the processor.
-          - { system: macOS, runner: macos-15-intel }
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-latest
     timeout-minutes: 15
-    defaults:
+    defaults: &host-defaults
       run:
         working-directory: mcp/gm/host
-    steps:
+    steps: &host-steps
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -172,6 +164,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:packed
+
+  # Not part of the required check: GitHub's macOS runners can be out of capacity (22.12.2026: two arm64 runs cancelled
+  # after 16 minutes in the queue, 10 minutes of waiting on Intel), and that must hold up neither a PR nor a release. A
+  # red run here is still a fault to fix. Intel queued less, and the host has no code that depends on the processor.
+  macos:
+    name: GM host on macOS
+    needs: toolkit
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    defaults: *host-defaults
+    steps: *host-steps
 
   # Starts beside the toolkit, not after it: the nodes need only the plan.
   build:
@@ -229,11 +232,11 @@ jobs:
             run/${{ matrix.node }}/gametest/logs/
           if-no-files-found: ignore
 
-  # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and macOS and
-  # every node (the nodes skipped only when the plan found nothing the Gradle build reads).
+  # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and
+  # every node (not macOS, see there; the nodes skipped only when the plan found nothing the Gradle build reads).
   checks:
     name: Сборка и тесты
-    needs: [plan, toolkit, host, build]
+    needs: [plan, toolkit, windows, build]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -241,11 +244,11 @@ jobs:
           PLAN: ${{ needs.plan.result }}
           MOD: ${{ needs.plan.outputs.mod }}
           TOOLKIT: ${{ needs.toolkit.result }}
-          HOST: ${{ needs.host.result }}
+          WINDOWS: ${{ needs.windows.result }}
           BUILD: ${{ needs.build.result }}
         run: |
-          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT host=$HOST build=$BUILD"
-          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] && [ "$HOST" = success ] &&
+          echo "plan=$PLAN mod=$MOD toolkit=$TOOLKIT windows=$WINDOWS build=$BUILD"
+          [ "$PLAN" = success ] && [ "$TOOLKIT" = success ] && [ "$WINDOWS" = success ] &&
             { [ "$BUILD" = success ] || { [ "$MOD" = false ] && [ "$BUILD" = skipped ]; }; }
 
   # The release load gate (VISION: a load test with bot players on every release measures the scale axis against the

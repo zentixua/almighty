@@ -174,5 +174,5 @@ test('without a terminal the first run asks nothing and names what is missing', 
   const r = await promisify(execFile)(process.execPath, [path.join(installed, 'dist', 'src', 'main.js')],
     { cwd: folder, env: { ...env, HOME: folder, USERPROFILE: folder, ANTHROPIC_API_KEY: '' } }).then(() => ({ code: 0, stderr: '' }), e => e);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Missing: the server .*an API key .*dollars/);
+  assert.match(r.stderr, /Missing: the server .*ANTHROPIC_API_KEY .*dollars/);
 });

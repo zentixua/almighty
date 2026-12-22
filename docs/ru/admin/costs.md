@@ -17,13 +17,14 @@
 
 ## Выберите, чем платить за модель
 
-[Первый запуск](../install/gm-host.md#запустите-одной-командой) хоста ведущего спрашивает ключ API. Его разумы — это
-процессы Claude Code, и входят они так же, как Claude Code у пользователя, от которого запущен хост:
+[Первый запуск](../install/gm-host.md#запустите-одной-командой) хоста ведущего спрашивает ключ API или берёт вход
+самого Claude Code. Его разумы — это процессы Claude Code, и входят они так же, как Claude Code у пользователя, от
+которого запущен хост:
 
 | Чем платить | Что сделать |
 |---|---|
 | Кредиты API ([Claude Console](https://platform.claude.com)) | Создайте ключ и задайте `ANTHROPIC_API_KEY` |
-| Ваша подписка Claude (Pro, Max, Team, Enterprise) | Один раз `claude setup-token` и задайте `CLAUDE_CODE_OAUTH_TOKEN`, или `claude login` от пользователя хоста (не под службой systemd) |
+| Ваша подписка Claude (Pro, Max, Team, Enterprise) | Один раз `claude setup-token` и задайте `CLAUDE_CODE_OAUTH_TOKEN`, или `claude auth login` от пользователя хоста (не под службой systemd) |
 | Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Собственные переменные Claude Code, например `CLAUDE_CODE_USE_BEDROCK=1` |
 
 Ключ API в окружении важнее токена подписки. `--check` и первая строка журнала хоста говорят, что будут использовать

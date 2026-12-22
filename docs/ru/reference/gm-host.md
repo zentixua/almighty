@@ -54,7 +54,7 @@ Windows и macOS, где коробок нет, она говорит об эт�
 ## Доступ к Claude
 
 Это не настройки: их хост берёт из своего окружения: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-`CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude login`
+`CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude auth login`
 пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
 
 ## Модели

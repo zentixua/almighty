@@ -1,7 +1,9 @@
 # Critic's findings
 
 One fresh critic, 2026-12-22, who designed none of this. Marks: (run) done by the critic here, (read) in the named
-source, (assumed) neither. Order: gm-host.md, STALE-ISSUES.md; then bots.md, history.md when they are ready.
+source, (assumed) neither. Order: gm-host.md, STALE-ISSUES.md, bots.md, history.md.
+Not reviewed: bugs.md, items.md and mc-26.4.1.md (built in their own tasks, each with its own review round) and voice.md
+(postponed). Each "Result" line was filled by the lead of this task.
 
 ## gm-host.md
 
@@ -329,3 +331,145 @@ Confirmed:
 small changes that belong in the engine PR, each with its GameTest; B5's order comes first. B7-B11 go in along the
 way. The flight PR is not touched by any of them. Still needed from Artem: a yes to the LGPL core in our repository
 and jar.
+
+## history.md
+
+Checked against the run logs still on disk, by two runs of the critic's own on a dedicated server (NeoForge
+21.1.268, the spike's jar, Neo-Ledger file 10511436), and by GameTests with the real loggers. Scripts and output are
+in [spikes/history/critic](spikes/history/critic).
+
+Confirmed:
+
+- **The table is right.** Every cell of the six loggers' columns that was compared with its `*.jsonl` log matches: the
+  chest with name and sword, stairs, sign, furnace, barrel, the TNT crater, the kept or overwritten bricks, our exact
+  undo, and the crater growing from 60 to 84 after the logger's own undo.
+- **Choice and shape.** Neo-Ledger over the same `LedgerApi` on every node, one module, our own writes. An LGPL-3.0
+  API used `compileOnly` puts no duty on our jar (read). No better logger was found.
+- **PR 2 is worth having.** The logger's own rollback overwrote a later block, and its undo changed the world further.
+  It stays a second PR; PR 1 is useful alone and should not wait for it.
+- **Published jar against public source.** The jar's 577 own classes all belong to classes in the public source of
+  21.12.2026. None starts a process or uses network classes directly, and the only addresses are its docs and
+  repository (run, scan of class files). The bytes were not compared with a build.
+- **26.4.1 is already on main** (#747). The module compiles there with Ledger 1.3.26, `compat_ledger=X7HzR59t` (run).
+
+### W1 (serious, PR 2): undo of a rollback misses the other half of a double chest
+
+- Claim: "`undo {change}` takes it back exactly".
+- Evidence (run): 5 diamonds were stolen from one half of a double chest. The rollback put them into the other half,
+  because the logger fills the joined container from its first slot. Our undo restored only the half named in the row,
+  so the 5 diamonds stayed. The same scenario with both halves robbed is exact, by luck.
+- Change: before `ItemStep.apply`, call `beforeEdit` and afterwards `left` for both halves when the block is part of a
+  double chest. Test with one half robbed, on the real module (W5).
+- Result: accepted; rule 7 in history.md.
+
+### W2 (serious, PR 2): marks in the logger outlive a failed or late rollback
+
+- Claim: "any failure after `take` and before the first write calls `giveBack`".
+- Evidence (run): with `save-off` (every backup does this) the logger waits until saving is on again. The call
+  answered 503 after 10 seconds. After `save-on` the rows were marked although nothing had been written: the next
+  rollback found 0 rows and did nothing. A server crash between marking and writing has the same result (read). A
+  cancelled or failed job in the middle is not covered by the text either.
+- Change, four small rules: (1) refuse at the start while the level's `noSave` is set, and say why; (2) if the call
+  gives up waiting, attach `giveBack` to the late result; (3) write the query into the change's journal entry before
+  `take`, with the change kept although empty, and mark there when writing is finished; (4) at server start, a change
+  with a query and no such mark, and any job that failed or was cancelled, is reported as half done with "undo change
+  N": the undo reverts what was written and gives the rows back.
+- GameTests with the test source: a take that completes late, a job cancelled half way.
+- Result: accepted; rule 8.
+
+### W3 (serious, PR 2): undoing one rollback frees another's rows, and items double
+
+- Claim: the only known edge is a rollback by `/ledger` in the same box.
+- Evidence (run): rollback A over one chest (7 diamonds back), then rollback B over everything, then undo of B only.
+  `giveBack` works by box and time, so it unmarked A's row too, while A still stood. The next rollback made 14
+  diamonds out of 7. No other tool was involved.
+- Change: after a `giveBack`, take again the queries of our other history rollbacks that still stand and overlap, and
+  throw the returned rows away. Name the `/ledger` case in the notes. GameTest: exactly this order.
+- Result: accepted; rule 9.
+
+### W4 (serious, PR 2): container rows can load chunks on the server thread
+
+- Claim: "no chunk is loaded synchronously", tested with `testSource`.
+- Evidence (read): `ItemStep.apply` calls the logger's `getInventory`, which uses `world.getBlockState` and
+  `getBlockEntity`. The container step runs after the last `BuildJob`, and a finished job has released its chunks
+  (`BuildJob.release`). A container row far from players then loads its chunk in the tick. A test source would never
+  show it.
+- Change: the "small `Job`" for containers takes its own lease of those chunks, works inside the tick budget, and
+  checks `getChunkNow` before each row (both halves of a double chest). Rows whose chunk is not ready count as not
+  done.
+- Result: accepted; rule 10.
+
+### W5 (serious, both PRs): the real module can run in GameTest
+
+- Claim: "`LedgerHistory` itself cannot run in GameTest".
+- Evidence (run): with the 1.21.1 node on NeoForge 21.1.268 and Neo-Ledger and Kotlin for Forge as
+  `devtestRuntimeOnly`, the logger starts on the GameTest server. A test read and took real rows through
+  `LedgerHistory`, and the whole suite passed: 354 tests. On 26.3-fabric nothing has to be raised: with Ledger and
+  Fabric Language Kotlin the same test passed.
+- Change: add the real-module GameTest on both. It covers states and names on 26.x, `broke` rows, W1 and changes in
+  the logger's API. Wait for rows with `thenWaitUntil`, not a fixed number of ticks: idle GameTest ticks are far
+  shorter than 50 ms.
+- Raising the version: `neo_version` is also the minimum an owner must have (`neoforge.mods.toml` template, line 29).
+  Split it into a build version (21.1.268) and an unchanged minimum (21.1.264), so that no owner has to update.
+- Result: accepted; rules 1 and 2.
+
+### W6 (serious, installing): "1.3.5" names four different jars
+
+- Claim: "Neo-Ledger 1.3.5".
+- Evidence (read): the changelog lists 1.3.5 of 02.12, 11.12, 19.12 and 21.12. The one before the last crashed servers
+  through fake players, the one before that left dead players at 0 health. The tested file is one day old and had 9
+  downloads when the page was read.
+- Change: name the file everywhere, also in the text a server without a logger gives: CurseForge file 10511436,
+  uploaded 21.12.2026, SHA-1 `6797237521facb6cbf0f04102796d4e62075a7df`. Pin that file in the pack. Artem's question
+  should say plainly: one author, no code review, 20 days old, first on a copy, and a world backup before it goes
+  live. He can take PR 1 without installing anything yet.
+- `cursemaven.com` is a third-party proxy, used only at compile time by our build. `exclusiveContent` limits it to one
+  group, which is right. Add the file's checksum to Gradle's dependency verification if that is cheap; otherwise say
+  that the build trusts it.
+- Result: accepted; rule 6 and Artem's question 1.
+
+### W7 (minor, PR 1): who may read "own claim"
+
+- Evidence (read): `Claims.claimedFor` is true for everyone who may build in the chunk now, party members included.
+  The history has no claim date. So a player who claims a chunk that was someone else's, or a hidden base nobody
+  claimed, reads who did what there before. Rows carry names, times and block positions inside the box, never places
+  outside it.
+- Change: the rule may stay, but put this consequence into Artem's question 2 and into `privacy.md`. In this path
+  answer only block and container rows, no deaths, drops or mob kills. `own_changes` lists only changes the asker may
+  see.
+- Result: accepted; rule 4 and Artem's question 2.
+
+### W8 (minor, PR 1): lit TNT does name the player
+
+- Claim: the note should say that "`tnt` does not say who lit it".
+- Evidence (run): TNT the bot lit with flint and steel gives rows shown as `@tnt (Thief)`. Only TNT lit by redstone
+  has no player, as in the spike's scenario.
+- Change: correct the note. "What did Thief do" then includes that crater, which is what an admin wants. Check it on
+  Fabric's Ledger, which may differ.
+- Result: accepted; rule 5.
+
+### W9 (minor, PR 1): limits and errors of a read
+
+- The futures finish on the logger's threads, so a `LinkageError` there arrives inside the future. Handle it there
+  (`handle` or `whenComplete`), not only with `try` around the call.
+- Give a read a time limit, and one running history call per agent: each question counts all matching rows first, and
+  500 rows are 50 pages.
+- State what happens if the count is right but the page changes meanwhile: new rows move pages. Fixing `until` at the
+  first page is enough; PR 2 does this already.
+- Result: accepted; rule 3.
+
+### W10 (minor): doubled items, and order of work
+
+- The answer does say that dropped and taken copies stay. Make it useful: list what was put back that a player had
+  taken, with the player and amount, so that the admin can ask for it. The rows have both.
+- `unsupported 2` are the thief's own drops. Call them "dropped items, not taken back", so that nobody looks for a
+  fault.
+- Merge order: PR 2 after #748, which changes `Undo.java` and `Journal.java`, not only "after bug #575". PR 1 meets
+  #749 in `Api`, `Tools` and `MethodNodes`; the second one to merge resolves it.
+- Nodes: add `26.4.1-fabric` to the table with the id above. #756 adds 26.4.1 NeoForge: Neo-Ledger has no build for it
+  (up to 26.3, read), so that node has no `compat_ledger` for now.
+- Result: accepted; rule 11, the order and the node table.
+
+**Verdict: PASS, with changes.** The choice, the reading lever and the way of rolling back are right, and the evidence
+is real. PR 1 can start now and takes in W5 to W9. PR 2 can start after #748 and must include W1 to W4, each with its
+test. Installing on the live server waits for Artem's word, with W6 in the question.

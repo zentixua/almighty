@@ -1,5 +1,8 @@
 # Three plain bugs: #693, #575, #577
 
+**Superseded by #748**, which builds them and chose differently in places (for #693: no waiting, the absent person's
+command runs from the place they left). Read that PR for what ships; this file is the evidence gathered before it.
+
 **State: handed over.** These bugs are now built in their own task, so this file stops where the work stood: what was
 confirmed, what was reproduced, what I would choose. Base: main at b18cec2, node 1.21.1-neoforge.
 Paths are below `src/main/java/ua/zentix/almighty/`. Out of scope as agreed: #691, #743, new bugs.

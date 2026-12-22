@@ -1,5 +1,7 @@
 # Items the GM makes itself: look, sound, behaviour (#745)
 
+**Superseded by #749**, which ran the live check on 1.21.1 and 26.3 with real clients. This file is what was known before.
+
 **State: handed over.** The live check is now done in its own task. **No server or client was started for this file**,
 so nothing below proves that a player sees the texture or hears the sound. It has the path on paper, what the code
 does, the gaps found by reading, and a draft note. Base: main at b18cec2. Paths are below

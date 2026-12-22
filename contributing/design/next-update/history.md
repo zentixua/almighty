@@ -6,19 +6,59 @@ itself.
 
 ## Decision
 
-- **Logger for Open Skies (1.21.1 NeoForge): Neo-Ledger 1.3.5**, the NeoForge port of Ledger. On Fabric 26.x:
+- **Logger for Open Skies (1.21.1 NeoForge): Neo-Ledger 1.3.5, CurseForge file 10511436**, the NeoForge port of Ledger. On Fabric 26.x:
   **Ledger**. Both have the same mod id (`ledger`) and the same Java interface `LedgerApi`, so **one** module,
   `compat/ledger`, serves every node. It compiled on all five nodes and ran on two, 1.21.1 NeoForge and 26.3
-  Fabric (run); 26.1.2 and 26.3 NeoForge were not run.
+  Fabric (run); 26.1.2 and 26.3 NeoForge were not run. It also compiles on `26.4.1-fabric` (run, by the critic).
 - **Reading:** one new kind of the existing `view` tool, `kind: "history"`. No new tool.
 - **Rolling back:** a third form of the existing `build` undo, `undo_history`. The logger supplies the rows, **our**
-  `BuildJob.revert` writes the blocks. So it skips what was changed since, and `undo {change}` takes it back exactly
-  (run).
+  `BuildJob.revert` writes the blocks. So it skips what was changed since, and `undo {change}` took it back exactly in the
+  scenario below (run); double chests need rule 7.
 - Nothing is required. Without a logger all works as today and `view history` answers which mod would give a history.
 
 **What people get.** A player asks "who emptied my chest?" and is told who, what and when. An admin says "put back what
 Thief broke here today" and gets the blocks with their contents, later work of others left alone, and can undo it. An
 owner installs one ready mod, or none.
+
+## Rules for the build (from the critic, all accepted)
+
+**Passed by the critic**, who ran the scenarios again on a dedicated server and in GameTest: [CRITIC.md](CRITIC.md), its
+scripts and logs in [spikes/history/critic](spikes/history/critic). PR 1 can start; PR 2 starts after #748. Where the
+text below differs, these rules win.
+
+**PR 1, reading**
+
+1. **The real module runs in GameTest** (run: 1.21.1 on NeoForge 21.1.268, whole suite of 354 passed; 26.3-fabric with
+   nothing raised). Add it on both, Neo-Ledger with Kotlin for Forge, or Ledger with Fabric Language Kotlin, as
+   `devtestRuntimeOnly`. Start from `GmLedgerCheck.java`; wait with `thenWaitUntil`, not a fixed number of ticks.
+2. `neo_version` is also the owners' minimum: split it into a build version (21.1.268) and an unchanged minimum
+   (21.1.264).
+3. **Errors and limits.** The futures finish on the logger's threads: catch `LinkageError` inside them (`handle`), not
+   only around the call. A time limit per read, one running history call per agent, `until` fixed at the first page.
+4. **"Own claim"** answers only block and container rows; `own_changes` lists only changes the asker may see. It also shows
+   what happened there before the claim, and to every party member who may build: say so in `privacy.md`.
+5. The note: TNT lit by a player **does** name them, `@tnt (Thief)` (run, Neo-Ledger; check Fabric); only redstone does
+   not.
+6. **Name the file, not "1.3.5"**: four different builds carry that version, two of them with bad bugs. The tested one is
+   CurseForge file 10511436 of 21.12.2026, SHA-1 `6797237521facb6cbf0f04102796d4e62075a7df`. Say it in the text a server
+   without a logger gives, too. Add its checksum to Gradle's dependency verification if cheap.
+
+**PR 2, rolling back** (each with a test)
+
+7. **Double chests.** The logger fills the joined container from its first slot: record **both halves** (`beforeEdit`,
+   `left`). With one half recorded, 5 diamonds stayed after our undo (run).
+8. **Marks must not outlive a failed rollback.** Refuse at the start while the level's `noSave` is set (every backup does
+   it; the call then hung, and the next rollback found 0 rows (run)). When the call gives up waiting, attach `giveBack` to
+   the late result. Write the query into the change's journal entry before `take`, keep that change though empty, and
+   mark there when writing is finished. At server start, and after a failed or cancelled job, a change without that mark
+   is reported as half done with "undo change N", which reverts what was written and gives the rows back.
+9. **Overlapping rollbacks.** After a `giveBack`, take again the queries of our other rollbacks that still stand and
+   overlap, and drop the returned rows. Without it A, then B, undo B, and a new rollback made 14 diamonds of 7 (run).
+10. **Containers get their own small `Job`** with its own chunk lease, inside the tick budget, `getChunkNow` before each row
+    (both halves). The logger's `getInventory` would otherwise load a chunk in the tick (read). A row whose chunk is not
+    ready counts as not done.
+11. **The answer** lists what was put back that a player had taken, with player and amount, so that an admin can ask for
+    it, and calls the dropped items "dropped items, not taken back" instead of `unsupported`.
 
 ## What the real run showed
 
@@ -141,7 +181,8 @@ overwrote the bricks; its source is closed. For an owner who only wants commands
    | Node | Dependency | `compat_ledger` |
    |---|---|---|
    | 1.21.1, 26.1.2, 26.3 NeoForge | `curse.maven:neo-ledger-1848178:<id>` (new repository `https://cursemaven.com`; it is not on Modrinth) | 10511436, 10511241, 10511422 |
-   | 26.1.2, 26.3 Fabric | `maven.modrinth:ledger:<id>` | NopA8uYe, pxv5cN0d |
+   | 26.1.2, 26.3, 26.4.1 Fabric | `maven.modrinth:ledger:<id>` | NopA8uYe, pxv5cN0d, X7HzR59t |
+   | 26.4.1 NeoForge (#756) | no Neo-Ledger build yet | none |
 
    Also `compileOnly 'org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2'` on all: without it javac fails with
    "cannot access CoroutineScope" (run). All `compileOnly`: no library in our jar, two small classes (kilobytes,
@@ -159,7 +200,7 @@ overwrote the bricks; its source is closed. For an owner who only wants commands
    OBSERVE_PLAYERS, …)` (admin) unless `by` is the requester, or every chunk of the box is claimed for them
    (`Claims.claimedFor`, server thread). Reason: rows carry other players' names, places and times, which is what
    `observe.players` already guards (`docs/admin/limits.md:127`).
-8. Notes `data/almighty/almighty/notes/mods/ledger/`: what is logged, what is not, `tnt` does not say who lit it.
+8. Notes `data/almighty/almighty/notes/mods/ledger/`: what is logged, what is not, when `tnt` names a player (rule 5).
 9. Docs, English and Russian: `docs/features/compatibility.md`, `views.md`, `docs/admin/privacy.md`, `limits.md`,
    `docs/reference/tools.md`, `permission-nodes.md`, `docs/releases/unreleased.md`;
    `contributing/architecture/bots-compat-voice.md`.
@@ -194,14 +235,15 @@ overwrote the bricks; its source is closed. For an owner who only wants commands
   own claim allowed; rollback restores a chest with contents and stairs; a block placed since stays; undo of it returns
   the world and calls `giveBack`; over the cap nothing is marked; no source gives the 503; no chunk is loaded
   synchronously.
-- `LedgerHistory` itself cannot run in GameTest: our 1.21.1 node builds on NeoForge 21.1.264, the port needs 21.1.265.
-  Say so in the class comment and run `spikes/history/run_logger.py` as the `trial-server` step before the release.
+- The real module on 1.21.1-neoforge and 26.3-fabric (rule 1): states and names on 26.x, `broke` rows, a double chest,
+  changes in the logger's API. 26.1.2 and 26.3 NeoForge: `spikes/history/run_logger.py` once before the release.
 
 ## Size, order, shared code
 
 - PR 1: **M**, about 450 lines with tests and docs (assumed). Useful alone. PR 2: **M**, about 450 (assumed), after PR 1
-  and after bug **#575**.
-- Shared with other areas: `Tools.java`, `tools.json`, `Api.java` (all); `audit/Undo.java`, `Journal.java` (bug #575);
+  and after **#748** (it changes `Undo.java` and `Journal.java`).
+- Shared with other areas: `Api.java`, `Tools.java`, `MethodNodes`, `tools.json` with #749: whoever merges second resolves
+  it; `audit/Undo.java`, `Journal.java` (bug #575);
   `stonecutter.gradle`, `build.*.gradle`, `versions/*` (26.4.1; Ledger 1.3.26 supports 26.4.1 (read)); release notes.
 
 ## Risks
@@ -224,9 +266,11 @@ overwrote the bricks; its source is closed. For an owner who only wants commands
 
 ## Needs Artem's word
 
-1. Install Neo-Ledger 1.3.5 on Open Skies? **Recommended: yes, first on a copy of the world for a few days.** Second
-   choice: CervLogger, without our module.
-2. Who may read other people's history: **recommended admins**, everyone their own and their own claim.
+1. Install Neo-Ledger on Open Skies? One author, 20 days old, nobody reviewed its code; earlier builds of the same version
+   crashed servers and cost dying players their items. **Recommended: yes, file 10511436 only, first on a copy of the
+   world for a few days, with a world backup before it goes live.** PR 1 can be merged without installing anything.
+2. Who may read other people's history: **recommended admins**; everyone their own rows and their own claim. That includes
+   what others did there before it was claimed, and every party member who may build there reads it.
 3. PR 2 in this update? **Recommended: yes**, it is proven end to end; if time is short, PR 1 alone still does a job.
 
 ## Evidence

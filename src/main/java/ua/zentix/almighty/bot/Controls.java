@@ -481,7 +481,11 @@ final class Controls {
             Mc.level(p).getChunkSource().move(p);
         }
         if (!riding && !p.isPassenger()) {
+            //? if >=26.4 {
+            /*p.updateFallDistanceAndCheckFallDamageForClientControlledEntity(d, p.onGround());
+            *///?} else {
             p.doCheckFallDamage(d.x, d.y, d.z, p.onGround());
+            //?}
             p.setKnownMovement(d);
             p.checkMovementStatistics(d.x, d.y, d.z);
         }

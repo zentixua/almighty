@@ -21,12 +21,12 @@ public final class VoiceCommand {
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
-        root.then(Commands.literal("voice").requires(s -> Mc.has(s, 4)).executes(c -> show(c.getSource()))
-                .then(Commands.literal("key").requires(VoiceCommand::console)
-                        .then(Commands.literal(ElevenLabs.ID).then(Commands.argument("key", StringArgumentType.greedyString())
+        root.then(Commands.literal("voice").requires(ua.zentix.almighty.platform.CommandTree.level(4)).executes(c -> show(c.getSource()))
+                .then(Commands.literal("key").requires(ua.zentix.almighty.platform.CommandTree.asks(4, VoiceCommand::console))
+                        .then(Commands.literal(ElevenLabs.ID).then(ua.zentix.almighty.platform.CommandTree.argument("key", StringArgumentType.greedyString())
                                 .executes(c -> setKey(c.getSource(), StringArgumentType.getString(c, "key")))))
                         .then(Commands.literal("clear").executes(c -> clearKey(c.getSource())))));
-        dispatcher.register(root);
+        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
     }
 
     /** The server console or RCON: no player, no entity, no command block. */

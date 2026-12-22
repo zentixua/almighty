@@ -16,6 +16,7 @@ Download the jar for your server from the [releases](https://github.com/zentixua
 | 26.1.2 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 or newer | 25 | `almighty-<version>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
+| 26.4.1 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.170.0 or newer | 25 | `almighty-<version>+26.4.1-fabric.jar` |
 <!-- /generated -->
 
 One jar per Minecraft version and loader. Players join with an unmodified client; the same jar in a player's client
@@ -26,7 +27,7 @@ adds [voice](../players/voice.md). Forge, Quilt, Paper and Spigot are not suppor
 | Part | Where it runs | What it needs |
 |---|---|---|
 | The mod | The Minecraft server: a dedicated server, or a single-player or LAN world with `bridge.integrated` | The loader and Java above |
-| The GM host (optional) | The server machine or one that reaches the bridge: Linux, or macOS without boxes | Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude subscription |
+| The GM host (optional) | The server machine or one that reaches the bridge: Linux, or Windows and macOS without boxes | Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude subscription |
 | An agent app (optional) | A computer you control, usually the server machine | An app that speaks MCP ([Connect an agent](../connect/README.md)) and your account with its maker |
 | The client part (optional) | Players' clients | The same jar, for voice |
 

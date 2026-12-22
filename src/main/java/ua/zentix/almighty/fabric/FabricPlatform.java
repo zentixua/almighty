@@ -137,7 +137,11 @@ final class FabricPlatform implements Platform {
 
     @Override
     public CommonListenerCookie cookie(GameProfile profile, ClientInformation info) {
+        //? if >=26.4 {
+        /*return new CommonListenerCookie(profile, 0, info, false, new net.minecraft.server.network.ClientDebugInfo());
+        *///?} else {
         return new CommonListenerCookie(profile, 0, info, false);
+        //?}
     }
 
     /** Fabric has no "player data loaded" event: mods' player data (attachments) loads with the player's own data. */
@@ -154,6 +158,11 @@ final class FabricPlatform implements Platform {
     public InteractionResult interactEntityAt(Player player, Entity entity, Vec3 at, InteractionHand hand) {
         InteractionResult r = UseEntityCallback.EVENT.invoker().interact(player, player.level(), hand, entity, new EntityHitResult(entity, at));
         return r == InteractionResult.PASS ? null : r;
+    }
+
+    @Override
+    public Entity whole(Entity e) {
+        return e instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part ? part.parentMob : e;
     }
 
     /** The server's chat decorator (Fabric API's message decorator events hook into it). */

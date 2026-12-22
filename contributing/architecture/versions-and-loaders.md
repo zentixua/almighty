@@ -22,6 +22,14 @@ Game-version differences live in `platform/Mc` (vanilla across versions: profile
 spawn, NBT, chunk positions, text events, interaction results, registries), in plain renames in `stonecutter.gradle`
 (`ResourceLocation`→`Identifier` …; only renames whose new name never appears in the 1.21.1 source, as a replacement
 also runs in reverse) and in a few local conditions (tickets in `world/Areas`, bot packets, `BuildJob` placement).
+Commands go through `platform/CommandTree`: registering ours, reading a parse, running one. From 26.4 vanilla turns the
+registered tree into two of its own that parse with permissions only, never with who typed the command, so a requirement
+of ours that asks who (`CommandTree.asks`: owner, console, first owner) is checked when the command runs, against its
+source, for every such node on the path, and refused inside a function (`GmOwnerCommandGameTests`). A bare
+`requires(s -> …)` of ours stops the start there. `CommandTree.of` is the vanilla tree read back with a source, for the
+policy code that walks a parse: it asks only the level, exactly as the parse that runs, because vanilla runs a line's
+`execute` part before our refusal (`mayUse` asks who as well). A few argument values changed class without a compile error (`Mc.dimensionId`,
+`Mc.mobEffects`, `Mc.inlineValue`): the policy code reads them only through these.
 Compat modules exist per node: `compat_<mod>` in the node's properties sets the constant (`//? if ia`) and Stonecutter
 leaves `compat/<mod>/` out where the mod has no build. GameTests: on 26.x the same test classes are registered by
 `gametest/v26/GmTestRegistry` (Stonecutter points the 1.21.1 annotation imports at look-alikes there; one
@@ -50,7 +58,7 @@ builds every node. Release: bump `mod_version` (`gradle.properties`) and both `p
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
-workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tar.gz` (`scripts/pack_gm_host.sh`, packed and checked by the toolkit job on every run), the gate file `loadtest.json` (the next release's baseline) and
+workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; on every run the toolkit job packs it and runs it installed, and the "GM host on Windows" job runs the same file), the gate file `loadtest.json` (the next release's baseline) and
 the notes followed by the gate's table; the release run builds those jars with `-Pdocs_ref=v<version>`, so their
 links into the docs (`Docs`) open the tag, while every other build links `main`. Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
 `1.0.0` (Release type). The live measurement with real models (`tools/live`: CRITERIA §2b

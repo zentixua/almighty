@@ -12,7 +12,7 @@
 
 ## Какие версии Minecraft и загрузчики?
 
-1.21.1 на NeoForge; 26.1.2 и 26.3 на NeoForge и на Fabric. Смотрите [Требования](../install/README.md#требования).
+1.21.1 на NeoForge; 26.1.2 и 26.3 на NeoForge и на Fabric; 26.4.1 на Fabric. Смотрите [Требования](../install/README.md#требования).
 Forge, Quilt, Paper и Spigot не поддерживаются.
 
 ## Работает ли он в одиночной игре или по LAN?

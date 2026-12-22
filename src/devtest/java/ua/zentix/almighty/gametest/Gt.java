@@ -25,6 +25,20 @@ import net.minecraft.world.entity.vehicle.Boat;
 final class Gt {
     private Gt() {}
 
+    /** A test mod's command on a running server (26.4: the server's own parse tree and the copy the mod reads). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    static void command(MinecraftServer server, com.mojang.brigadier.builder.LiteralArgumentBuilder<net.minecraft.commands.CommandSourceStack> root) {
+        //? if >=26.4 {
+        /*var built = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
+        ua.zentix.almighty.platform.CommandTree.register(built, root);
+        com.mojang.brigadier.tree.CommandNode node = built.getRoot().getChild(root.getLiteral());
+        ua.zentix.almighty.platform.CommandTree.of(server).getRoot().addChild(node);
+        ((ua.zentix.almighty.mixin.CommandBoxAccess) server.getCommands().parseBox()).almighty$dispatcher().getRoot().addChild(node);
+        *///?} else {
+        server.getCommands().getDispatcher().register(root);
+        //?}
+    }
+
     /** Entity types the tests spawn: an oak boat (26.x: one entity type per wood); 26.3 keeps the constants in EntityTypes. */
     //? if >=26.3 {
     /*static final EntityType<Boat> BOAT = net.minecraft.world.entity.EntityTypes.OAK_BOAT;
@@ -32,18 +46,21 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.animal.pig.Pig> PIG = net.minecraft.world.entity.EntityTypes.PIG;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = net.minecraft.world.entity.EntityTypes.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = net.minecraft.world.entity.EntityTypes.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = net.minecraft.world.entity.EntityTypes.ENDER_DRAGON;
     *///?} else if >=26.1 {
     /*static final EntityType<Boat> BOAT = EntityType.OAK_BOAT;
     static final EntityType<net.minecraft.world.entity.animal.equine.Horse> HORSE = EntityType.HORSE;
     static final EntityType<net.minecraft.world.entity.animal.pig.Pig> PIG = EntityType.PIG;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     *///?} else {
     static final EntityType<Boat> BOAT = EntityType.BOAT;
     static final EntityType<net.minecraft.world.entity.animal.horse.Horse> HORSE = EntityType.HORSE;
     static final EntityType<net.minecraft.world.entity.animal.Pig> PIG = EntityType.PIG;
     static final EntityType<net.minecraft.world.entity.monster.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     //?}
 
     /** Three game rules by their command names, a boolean and two integers (26.x renamed them). */
@@ -258,5 +275,19 @@ final class Gt {
         *///?} else {
         level.getGameRules().getRule(net.minecraft.world.level.GameRules.RULE_DOFIRETICK).set(on, level.getServer());
         //?}
+    }
+
+    /** A text's runs in order, each with the style it is shown in (26.4 has no {@code toFlatList}). */
+    static java.util.List<net.minecraft.network.chat.Component> runs(net.minecraft.network.chat.Component text) {
+        java.util.List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
+        //? if >=26.4 {
+        /*text.visitWithoutResult((style, run) -> {
+            if (!run.isEmpty()) out.add(net.minecraft.network.chat.Component.literal(run).setStyle(style));
+            return java.util.Optional.empty();
+        }, net.minecraft.network.chat.Style.EMPTY);
+        *///?} else {
+        out.addAll(text.toFlatList());
+        //?}
+        return out;
     }
 }

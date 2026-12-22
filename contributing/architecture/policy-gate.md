@@ -137,7 +137,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   owner (the requester's own role) it is refused unless the profile lifts `owner_decides_unrestorable`, since the event
   cannot wait for an answer (G5, `Gate.unrestorableRefusal`, `GmBotGameTests.aBotsHitOnAPlayerAsksTheOwnerFirst`); a refused act is cancelled and the bot's inbox gets a `refused` line saying why (one per
   refusal, not per repeat of a held key)
-  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). Item use takes its kind from the item in hand (G62,
+  (`GmBotGameTests.botActsAreDecidedAtWorldEvents`; about 2–3 µs per event). An item a creative bot takes out of nothing (`pick`) has no world event and is
+  decided as `give` of that item (`EffectDecisions.botItem`: kind, `confirm_first` as a refusal, content limits, item quota; `GmBotHandsGameTests.aPickIsDecidedAsTheGiveOfTheItem`). Item use takes its kind from the item in hand (G62,
   `Bots.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `Bots.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`Bots.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,

@@ -1,7 +1,7 @@
 // Stonecutter controller: the active node is the one src/ is written for (switch with the Stonecutter tasks).
 plugins {
     id 'net.neoforged.moddev' version '2.0.149' apply false
-    id 'net.fabricmc.fabric-loom' version '1.19.6' apply false
+    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
     // Relocates the bundled Adventure (gradle/adventure.gradle).
     id 'com.gradleup.shadow' version '9.6.1' apply false
 }
@@ -41,5 +41,7 @@ stonecutter.parameters {
     // 26.x day time is a world clock: `time query daytime` became `time query time` (GameTest command fixtures).
     replacements.string(v26) { replace 'time query daytime', 'time query time' }
     boolean v263 = current.parsed.matches('>=26.3')
+    boolean v264 = current.parsed.matches('>=26.4')
     replacements.string(v263) { replace 'net.minecraft.advancements.CriteriaTriggers', 'net.minecraft.advancements.triggers.CriteriaTriggers' }
+    replacements.string(v264) { replace 'PlaceOnWaterBlockItem', 'PlaceOnFluidBlockItem' }
 }

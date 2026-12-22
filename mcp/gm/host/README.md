@@ -20,9 +20,14 @@ node dist/src/main.js --config host.toml --check   # bridge, host protocol, base
 node dist/src/main.js --config host.toml
 ```
 
+The release ships it as one npm package, `almighty-gm-host-<version>.tgz`, packed by `npm run pack` (`pack.mjs`): the
+built host, the plugin, the example settings, the systemd units and the licence. The host finds its plugin and its
+packages both in this checkout and where npm installed it. `private` in `package.json` keeps a stray `npm publish` from
+putting it on the npm registry.
+
 Node.js 22.12 or newer, Linux for boxes, and bubblewrap, socat and ripgrep (below: without root too). The Agent SDK
 brings its own Claude Code and the sandbox runtime comes with the host's packages.
-Installing it on a server (the release asset, boxes, credentials, the systemd unit): [Install the GM
+Installing it on a server (the package, boxes, credentials, the systemd unit): [Install the GM
 host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
 ## How it works
@@ -224,7 +229,7 @@ allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETL
 
 The host runs the Claude Code bundled in `@anthropic-ai/claude-agent-sdk` (SDK 0.3.N is Claude Code 2.1.N), and
 `package.json` allows any `^0.3` release. `almighty-gm-host-update.timer` runs `almighty-gm-host-update.service` once a
-day: `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the host folder, then a restart of the host only when
+day: `npm update --omit=dev @anthropic-ai/claude-agent-sdk` in the folder it was installed into, then a restart of the host only when
 `package-lock.json` changed (every mind resumes its session; the mod redelivers what was not answered). The update
 unit, not the host, writes the folder, so the host stays read-only. An SDK 0.4, which may change its API, comes with an
 Almighty release. Installing it: [Install the GM
@@ -245,3 +250,9 @@ options each mind is started with (each shape: box, bridge only, `isolation = "n
 removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
 runner ends every process in it. CI runs them on every pull request.
+
+CI also runs them on Windows, where the tests of what does not exist there are skipped (each says why): real boxes, the
+box's POSIX paths, Unix sockets, `/proc`. `npm run pack && npm run test:packed` installs the packed file into an empty
+folder outside the checkout and runs it there against the fake bridge: `--check` with every box check, then a line, a
+restart and the same session resumed. CI does this on Linux (Node's own npm and npm 12) and on Windows with the same
+file.

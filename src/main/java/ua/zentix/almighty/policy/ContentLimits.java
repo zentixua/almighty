@@ -323,6 +323,27 @@ public final class ContentLimits {
         if (block.isPresent() && block.get().is(NEVER_BUILD)) refuse(NEVER_BUILT, "block " + text + " is never built for others (#almighty:never_build)");
     }
 
+    /** One item as a command's item argument is checked: the item, then the text it carries, added to {@code components}. */
+    private static void itemWithText(MinecraftServer server, String raw, ItemStack stack, List<com.google.gson.JsonElement> components) throws RpcException {
+        item(server, raw, stack);
+        if (stack.isEmpty()) return;
+        // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
+        var json = ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack).result();
+        // An item the game cannot write back is text nobody can read first (review of E2.10).
+        if (json.isPresent()) components.add(json.get());
+        else refuse(UNCHECKED, raw + ": its components cannot be read back to check: needs the owner");
+    }
+
+    /** What {@code give} with this very stack is checked for and takes, for an item obtained without a command (a bot's creative pick). */
+    public static Collected<Amounts> given(MinecraftServer server, String text, ItemStack stack) throws RpcException {
+        return collect(() -> {
+            List<com.google.gson.JsonElement> components = new ArrayList<>();
+            itemWithText(server, text, stack, components);
+            for (com.google.gson.JsonElement json : components) ComponentCheck.check(json);
+            return new Amounts(stack.getCount(), 0, 0);
+        });
+    }
+
     /**
      * One command below owner (with or without {@code /}; server thread): refused if anything it names is beyond the
      * content limits, else what it takes from the quotas, counted once per fork of its {@code execute}
@@ -379,15 +400,7 @@ public final class ContentLimits {
                     if (nbt != null) components.add(asJson(nbt));
                 } else if (v instanceof ItemInput i) {
                     try {
-                        ItemStack stack = Mc.stack(i);
-                        item(server, raw, stack);
-                        // E2.10: the text an item carries (a name, lore, a book's pages), read as the game encodes it.
-                        if (!stack.isEmpty()) {
-                            var json = ItemStack.CODEC.encodeStart(server.registryAccess().createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE), stack).result();
-                            // An item the game cannot write back is text nobody can read first (review of E2.10).
-                            if (json.isPresent()) components.add(json.get());
-                            else refuse(UNCHECKED, raw + ": its components cannot be read back to check: needs the owner");
-                        }
+                        itemWithText(server, raw, Mc.stack(i), components);
                     } catch (CommandSyntaxException e) {
                         refuse(UNCHECKED, raw + ": " + e.getMessage());
                     }
@@ -410,7 +423,7 @@ public final class ContentLimits {
                     // argument and its text, not the value's class: 1.21.1 hands a Holder, 26.x a ResourceOrIdArgument
                     // result record (review of #542).
                     refuse(UNCHECKED, raw + ": a named item modifier writes what cannot be checked first: needs the owner");
-                } else if (name.equals("modifier") && at.literals().contains("modify") || v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
+                } else if (name.equals("modifier") && at.literals().contains("modify") || Mc.inlineValue(v)) {
                     // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
                     // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).
                     try {
@@ -545,7 +558,7 @@ public final class ContentLimits {
         boolean[] lifted = {false, false}; // never built, block data
         for (CommandSourceStack src : w.sources()) {
             net.minecraft.server.level.ServerLevel level = src.getLevel();
-            if (args.get("sourceDimension") != null && args.get("sourceDimension").getResult() instanceof ResourceLocation dim) {
+            if (args.get("sourceDimension") != null && Mc.dimensionId(args.get("sourceDimension").getResult()) instanceof ResourceLocation dim) {
                 level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
                 if (level == null) return copies;
             }

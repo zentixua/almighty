@@ -219,7 +219,7 @@ public final class PackKinds {
 
     private static void function(MinecraftServer server, Effects effects, CommandSourceStack source, String text, Set<String> kinds,
                                  Budget budget) {
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         var table = effects.table();
         List<String> lines = new ArrayList<>();
         for (String raw : ua.zentix.almighty.policy.FunctionLines.of(text)) {

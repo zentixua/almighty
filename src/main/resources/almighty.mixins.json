@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "ua.zentix.almighty.mixin",
+  "plugin": "ua.zentix.almighty.platform.MixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockMixin",

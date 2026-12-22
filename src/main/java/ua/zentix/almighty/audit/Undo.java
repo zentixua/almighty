@@ -268,19 +268,13 @@ public final class Undo {
         }
         if (victim == null && caller != null && caller.agent() != null) {
             String agent = meta.get("agent").getAsString();
-            String requester = meta.has("requester") ? meta.get("requester").getAsString() : null;
-            String mine = caller.requester() == null ? null : caller.requester().toString();
-            // A mind's own change is its own whoever it was made for (B1: a call bound to its person by default).
-            boolean mindsOwn = agent.equals(caller.name()) && meta.has("scope")
-                    && ua.zentix.almighty.scope.ScopePaths.ofMind(meta.get("scope").getAsString(), caller.mind());
-            if (!mindsOwn && (!agent.equals(caller.name()) || !java.util.Objects.equals(requester, mine))) {
-                try {
-                    gate.require(caller, params, ua.zentix.almighty.policy.Node.UNDO_ANY, "change " + id + " was made for someone else");
-                } catch (RpcException refused) {
-                    // The ticket's player was touched by it: their own part, as /gm restore would put back.
-                    victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
-                    if (victim == null) throw refused;
-                }
+            java.util.UUID requester = meta.has("requester") ? ua.zentix.almighty.platform.Uuids.parse(meta.get("requester").getAsString()) : null;
+            try {
+                gate.requireOwn(caller, params, agent, requester, meta.has("scope") ? meta.get("scope").getAsString() : null, "change " + id);
+            } catch (RpcException refused) {
+                // The ticket's player was touched by it: their own part, as /gm restore would put back.
+                victim = caller.requester() == null ? null : victimPart(caller.requester(), id);
+                if (victim == null) throw refused;
             }
             if (victim == null && meta.get("method").getAsString().equals("undo")) {
                 // A redo replays what the undo took away, block-entity data and any block included: its content kinds
@@ -622,8 +616,8 @@ public final class Undo {
 
     /**
      * Undo what change {@code id} did to entities and players (server thread): its summoned entities that are loaded,
-     * still carry its tag and hold what they held when summoned are discarded (an armour stand a player dressed since
-     * stays: {@code entities.kept}); the player deltas are restored as one plan ({@link
+     * still carry its tag and were not changed by people since are discarded (a horse a player tamed or named, an armour
+     * stand they dressed stays: {@code entities.kept}, {@link Fingerprints#changed}); the player deltas are restored as one plan ({@link
      * ua.zentix.almighty.audit.PlayerSnapshot#restore}), each player once. Returns the {@code entities} and
      * {@code players} result fields, and {@code incomplete} when a player was offline (the change then stays revertible
      * for them).
@@ -639,7 +633,7 @@ public final class Undo {
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
                 if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
                     missing++;
-                } else if (Fingerprints.held(e) != s.held()) {
+                } else if (Fingerprints.changed(e, s.held())) {
                     kept++;
                 } else {
                     e.discard();
@@ -648,7 +642,7 @@ public final class Undo {
             }
             JsonObject en = new JsonObject();
             en.addProperty("removed", removed);
-            // Killed since, or in a chunk that is not loaded now; or holding what a player gave it. Each keeps its tag.
+            // Killed since, or in a chunk that is not loaded now; or changed by people since. Each keeps its tag.
             if (missing > 0) en.addProperty("missing", missing);
             if (kept > 0) en.addProperty("kept", kept);
             if (missing + kept > 0) en.addProperty("tag", tag);
@@ -753,7 +747,7 @@ public final class Undo {
                 JournalFiles.Summoned s = rec.entities().get(i);
                 net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, s.dim());
                 net.minecraft.world.entity.Entity e = level == null ? null : level.getEntity(s.id());
-                if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && Fingerprints.held(e) == s.held()) {
+                if (part.player().equals(s.at()) && e != null && !e.isRemoved() && Mc.tags(e).contains(tag) && !Fingerprints.changed(e, s.held())) {
                     e.discard();
                     removed++;
                 }

@@ -1,6 +1,8 @@
 // The host as an owner gets it: the packed npm package (pack.mjs) installed into an empty folder outside the checkout,
 // then run against the fake bridge. `npm run pack && npm run test:packed`; not part of `npm test` (it downloads the
-// Agent SDK). ALMIGHTY_PACKED names another folder with the .tgz. No model: `--check`, and minds on the stub.
+// Agent SDK). ALMIGHTY_PACKED names another folder with the .tgz. No model: `--check`, minds on the stub, and a first
+// run in a real terminal (node-pty) that is given no line to answer. The script ends with --test-force-exit: on Windows
+// node-pty holds its handles after the program in it has ended.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -8,9 +10,16 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
+import { spawn as spawnTerminal } from 'node-pty';
 import type { Delivery } from '../src/protocol.js';
 import { FakeBridge, waitFor } from './fakes.js';
+
+// node-pty 1.1.0 publishes its macOS helper without the executable bit, and its install script sets it only on a copy
+// built on the machine: without this every terminal there fails with "posix_spawnp failed".
+if (process.platform === 'darwin') {
+  fs.chmodSync(path.join(import.meta.dirname, '..', '..', 'node_modules', 'node-pty', 'prebuilds', `darwin-${process.arch}`, 'spawn-helper'), 0o755);
+}
 
 const NPM = process.env.npm_execpath ?? '';
 const packs = path.resolve(process.env.ALMIGHTY_PACKED ?? path.join(import.meta.dirname, '..', '..', 'pack'));
@@ -102,4 +111,68 @@ test('the installed host answers a line, and started again resumes that mind\'s 
   const log = fs.readFileSync(path.join(tmp, 'state', 'host.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.deepEqual(log.filter(e => e.kind === 'mind_start').map(e => e.resume), [null, session]);
   assert.equal(bridge.calls.filter(c => c.method === 'tools/call' && c.token === 'tok-alex').length, 2, 'one answer to each line');
+});
+
+/** The installed host in a real terminal, for a new user (`home`), in `cwd`. */
+function inTerminal(cwd: string, home: string, ...args: string[]) {
+  const mine = Object.fromEntries(Object.entries({ ...env, HOME: home, USERPROFILE: home, ANTHROPIC_API_KEY: undefined })
+    .filter(([, v]) => v !== undefined)) as Record<string, string>;
+  const t = spawnTerminal(process.execPath, [path.join(installed, 'dist', 'src', 'main.js'), ...args], { cwd, env: mine, cols: 250, rows: 60 });
+  let raw = '';
+  t.onData(d => { raw += d; });
+  let code: number | undefined;
+  t.onExit(e => { code = e.exitCode; });
+  const text = () => stripVTControlCharacters(raw);
+  const until = (done: () => boolean, what: string) => waitFor(done, what, 30_000)
+    .catch(e => { t.kill(); throw new Error(`${e.message}; the terminal: ${text()}`); });
+  return {
+    type: (keys: string) => t.write(keys), text,
+    sees: (what: string) => until(() => text().includes(what), what),
+    over: async () => { await until(() => code !== undefined, 'its end'); return code; },
+  };
+}
+
+test('one command in the server\'s folder: two questions, then connected; again: no question; elsewhere: it stops', async t => {
+  const home = path.join(tmp, 'home');
+  fs.mkdirSync(home);
+  const server = path.join(tmp, 'server');
+  fs.writeFileSync(path.join(server, 'config', 'almighty-common.toml'), `[bridge]\nport = ${new URL(bridge.url).port}\n`);
+  bridge.minds = [];
+  const connects = () => bridge.of('host.minds').length;
+
+  const first = inTerminal(server, home);
+  await first.sees('Claude API key');
+  first.type('sk-ant-made-up\r');
+  await first.sees('Most dollars');
+  first.type('\r');
+  await first.sees('connected to the server');
+  first.type('\x03');
+  await first.over();
+  t.diagnostic(first.text());
+  assert.doesNotMatch(first.text(), /made-up|host-token/, 'nothing secret on the screen');
+  const saved = path.join(home, '.almighty-gm-host');
+  assert.deepEqual(fs.readdirSync(saved).sort(), ['host.env', 'host.toml']);
+
+  const second = inTerminal(server, home);
+  await second.sees('connected to the server');
+  assert.doesNotMatch(second.text(), /Claude API key|Most dollars/);
+  assert.match(second.text(), /ANTHROPIC_API_KEY/, 'with the saved key');
+  second.type('\x03');
+  await second.over();
+
+  const other = path.join(tmp, 'other');
+  fs.cpSync(server, other, { recursive: true });
+  const before = connects();
+  const third = inTerminal(other, home);
+  assert.equal(await third.over(), 1);
+  const said = third.text().replace(/\s+/g, '');
+  for (const s of [server, other, 'Nothing was started', '--config']) assert.ok(said.includes(s.replace(/\s+/g, '')), `${s}: ${third.text()}`);
+  assert.equal(connects(), before, 'and nothing was started');
+});
+
+test('without a terminal the first run asks nothing and names what is missing', async () => {
+  const r = await promisify(execFile)(process.execPath, [path.join(installed, 'dist', 'src', 'main.js')],
+    { cwd: folder, env: { ...env, HOME: folder, USERPROFILE: folder, ANTHROPIC_API_KEY: '' } }).then(() => ({ code: 0, stderr: '' }), e => e);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /Missing: the server .*ANTHROPIC_API_KEY .*dollars/);
 });

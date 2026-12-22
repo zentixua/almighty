@@ -201,6 +201,53 @@ public final class GmMindGameTests {
     }
 
     /**
+     * #577 and B1: a bot a mind made is that mind's own work, whoever it was for, so the turn another player's line woke
+     * may remove it; the same agent outside that mind may not (403 undo.any).
+     */
+    @GameTest(template = "floor", batch = "gm_mind_bot", timeoutTicks = 400)
+    public static void aMindRemovesTheBotItMadeForAnother(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ServerPlayer ann = player(h, "mt-bot-ann", UUID.randomUUID());
+        ServerPlayer ben = player(h, "mt-bot-ben", UUID.randomUUID());
+        String name = "mt-bots", bot = "MindsBot";
+        var before = gm.policies().current();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        gm.minds().open(opening(name, List.of()));
+        Caller mind = GM.withMind(name);
+        gm.minds().line(name, ann.getUUID(), "mt-bot-ann", 0, null, "a bot please", null, null);
+        List<JsonObject> anns = items(gm, name, "line");
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        var spawned = as(gm, mind, "bot.spawn", "{\"name\":\"%s\",\"pos\":[%d,%d,%d]}", bot, at.getX(), at.getY(), at.getZ());
+        h.onEachTick(() -> {
+            if (!spawned.isDone() || gm.policies().current() == before) return;
+            try {
+                GmGameTests.now(spawned);
+                check(ann.getUUID().equals(gm.bots().find(bot).spawnedFor), "the bot is Ann's");
+                GmGameTests.now(as(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"%s\"}", name, anns.getFirst().get("delivery").getAsString()));
+                GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":false}", name));
+                gm.minds().line(name, ben.getUUID(), "mt-bot-ben", 0, null, "remove that bot", null, null);
+                check(items(gm, name, "line").size() == 1, "Ben's line is handed to the host");
+                String turn = GmGameTests.now(as(gm, mind, "status", "{}")).getAsJsonObject().get("as").getAsString();
+                check(turn.startsWith("mt-bot-ben ("), "the mind acts for Ben now: " + turn);
+                String remove = "{\"name\":\"" + bot + "\"}";
+                RpcException outside = refused(as(gm, GM, "bot.remove", remove), "outside the mind");
+                check(outside.status() == 403 && outside.getMessage().contains("undo.any"), "not the agent's outside the mind: " + outside.getMessage());
+                GmGameTests.now(as(gm, mind, "bot.remove", remove));
+                check(gm.bots().find(bot) == null, "the mind removed its own bot in Ben's turn");
+            } finally {
+                if (gm.bots().find(bot) != null) gm.bots().remove(gm.bots().find(bot), "test end");
+                close(gm, name);
+                gm.policies().set(before);
+                server.getPlayerList().remove(ann);
+                server.getPlayerList().remove(ben);
+            }
+            h.succeed();
+        });
+    }
+
+    /**
      * P1, the confused deputy end to end: the owner's mind acts as the owner on its own turns, but a turn a newcomer's
      * line woke acts as the newcomer (the result says {@code as}), whatever the mind's owner may do: a newcomer cannot
      * make it place blocks or open a helper above them, and {@code for} naming the owner is refused. A helper the
@@ -498,6 +545,48 @@ public final class GmMindGameTests {
             gm.policies().set(before);
             for (String n : List.of("mt-own", "mt-kids", "mt-guest")) close(gm, n);
         }
+        h.succeed();
+    }
+
+    /**
+     * #637: on preset {@code public} what an agent does unasked is a guest's, but an owner's own mind keeps the owner's
+     * powers, box and web included; one it drops stays dropped.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_powers_public")
+    public static void onAPublicServerTheOwnersMindKeepsItsPowers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
+            gm.minds().open(new Minds.Opening("mt-pub-own", "agent:gm", owner, "mt-owner", null, List.of(), Set.of(), "You help.",
+                    null, null, 0, 0, false, 60, null));
+            gm.minds().open(new Minds.Opening("mt-pub-drop", "agent:gm", owner, "mt-owner", null, List.of("web"), Set.of("web"),
+                    "You help.", null, null, 0, 0, false, 60, null));
+            check(powers(listed(gm, "mt-pub-own")).equals(List.of("workspace", "web", "engine")), "the owner's mind: " + listed(gm, "mt-pub-own"));
+            check(powers(listed(gm, "mt-pub-drop")).equals(List.of("workspace", "engine")), "drop web: " + listed(gm, "mt-pub-drop"));
+        } finally {
+            gm.policies().set(before);
+            for (String n : List.of("mt-pub-own", "mt-pub-drop")) close(gm, n);
+        }
+        h.succeed();
+    }
+
+    /**
+     * {@code /almighty minds} says how to start the GM host only while none is connected: a release (its gate runs this
+     * with {@code -Pdocs_ref=v...}) gives its own command, a development build no release file, which cannot exist.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_start_host")
+    public static void mindsSaysHowToStartTheHost(GameTestHelper h) {
+        GmServer gm = gm(h);
+        String off = ua.zentix.almighty.command.AlmightyCommand.minds(gm, false).getString();
+        String on = ua.zentix.almighty.command.AlmightyCommand.minds(gm, true).getString();
+        check(off.contains("host not connected") && off.contains("Start the GM host"), off);
+        String command = ua.zentix.almighty.Docs.hostCommand();
+        if (command != null) check(off.contains(command), "the release's own command: " + off);
+        else check(off.contains("install/gm-host.md") && !off.contains("releases/download") && !off.contains("npx"),
+                "no link that cannot exist: " + off);
+        check(on.contains("host connected") && !on.contains("Start the GM host"), on);
         h.succeed();
     }
 

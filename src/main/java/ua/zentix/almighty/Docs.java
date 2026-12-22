@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * tag {@code v<mod_version>} for a release build (the release workflow passes {@code -Pdocs_ref}), {@code main} for
  * every other build, so a released jar keeps pointing at the docs of its own release even after a page moves on main.
  * The ref comes from {@code assets/almighty/docs.properties}, expanded from {@code src/main/templates}; a jar without
- * it (or with a malformed one) links {@code main}. docs_check.py checks that every page a lang file or this source
+ * it (or with a malformed one) links {@code main}. The same ref names the release the GM host comes from. docs_check.py checks that every page a lang file or this source
  * names exists, with its anchor, in its language.
  */
 public final class Docs {
@@ -43,6 +43,21 @@ public final class Docs {
      */
     public static String url(String page, String language) {
         return REPO + REF + (ua.zentix.almighty.feed.GmMessages.russian(language) ? "/docs/ru/" : "/docs/") + page;
+    }
+
+    /**
+     * What an owner without a GM host runs, in the server's folder: the host's package from this very release (npm 12
+     * takes a package by its address only when allowed, hence the flag). Null for a jar no release was made of: it has
+     * no such file to link.
+     */
+    public static String hostCommand() {
+        return hostCommand(REF);
+    }
+
+    static String hostCommand(String ref) {
+        if (!ref.startsWith("v")) return null;
+        return "npx -y --allow-remote=root https://github.com/zentixua/almighty/releases/download/" + ref
+                + "/almighty-gm-host-" + ref.substring(1) + ".tgz";
     }
 
     /** The ref in a docs.properties stream; {@code main} without one. */

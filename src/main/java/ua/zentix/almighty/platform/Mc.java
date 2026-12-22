@@ -208,6 +208,20 @@ public final class Mc {
         //?}
     }
 
+    /** Every operator's level by UUID, online or not. Server thread. */
+    public static java.util.Map<UUID, Integer> opLevels(MinecraftServer server) {
+        java.util.Map<UUID, Integer> out = new java.util.HashMap<>();
+        for (var entry : server.getPlayerList().getOps().getEntries()) {
+            Object user = ((ua.zentix.almighty.mixin.StoredUserEntryAccess) entry).almighty$user();
+            //? if >=26.1 {
+            /*if (user instanceof net.minecraft.server.players.NameAndId u) out.put(u.id(), server.getProfilePermissions(u).level().id());
+            *///?} else {
+            if (user instanceof GameProfile u) out.put(u.getId(), server.getProfilePermissions(u));
+            //?}
+        }
+        return out;
+    }
+
     /**
      * The player whose own typing a command source is: not {@code execute as}, a function or the GM speaking as
      * them; null otherwise (1.21.1: the player is the source's output; 26.x: the player's own command source).
@@ -493,6 +507,17 @@ public final class Mc {
         /*return s.value();
         *///?} else {
         return s.getAsString();
+        //?}
+    }
+
+    /** An entity's whole saved data, as vanilla's {@code nbt} conditions read it. */
+    public static net.minecraft.nbt.CompoundTag savedData(net.minecraft.world.entity.Entity e) {
+        //? if >=26.3 {
+        /*return net.minecraft.advancements.predicates.NbtPredicate.getEntityTagToCompare(e);
+        *///?} else if >=26.1 {
+        /*return net.minecraft.advancements.criterion.NbtPredicate.getEntityTagToCompare(e);
+        *///?} else {
+        return net.minecraft.advancements.critereon.NbtPredicate.getEntityTagToCompare(e);
         //?}
     }
 

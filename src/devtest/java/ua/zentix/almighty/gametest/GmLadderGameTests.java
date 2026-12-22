@@ -526,13 +526,17 @@ public final class GmLadderGameTests {
             for (String kind : Nodes.KIND_NODES) check(Nodes.kindValue(bob.getUUID(), kind) == null, "no answer for the kind " + kind);
             check(Nodes.maxLevel(bob.getUUID()) == null && Nodes.quotaValue(bob.getUUID(), "build_blocks") == null, "no level and no quota from it");
             check(Nodes.role(owner.getUUID()) == Role.OWNER, "the owner stays the owner");
+            // Leaving makes nobody more than a guest (#693).
+            h.getLevel().getServer().getPlayerList().remove(bob);
+            Nodes.refresh(h.getLevel().getServer());
+            check(Nodes.role(bob.getUUID()) == Role.GUEST && !Nodes.holds(bob.getUUID(), Node.APPROVE), "a guest while away: " + Nodes.role(bob.getUUID()));
         } finally {
             active.set(null, real);
             gm.roles().set(bob.getUUID(), "broken-bob", null, null, Role.OWNER, "test");
             gm.policies().set(before);
             Nodes.refresh(h.getLevel().getServer());
             h.getLevel().getServer().getPlayerList().remove(owner);
-            h.getLevel().getServer().getPlayerList().remove(bob);
+            if (h.getLevel().getServer().getPlayerList().getPlayer(bob.getUUID()) != null) h.getLevel().getServer().getPlayerList().remove(bob);
         }
         h.succeed();
     }

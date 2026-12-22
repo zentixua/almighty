@@ -37,7 +37,7 @@ public enum Node {
     // gm-sessions WP3: a mind acts with its opener's rights minus what the opener drops; how many each may have open is
     // the minds.open row (RightsCompiler).
     MINDS("minds", "open, change and close minds: separate game master sessions with the opener's rights minus what it drops"),
-    UNDO_ANY("undo.any", "undo other agents' changes and remove rules made for others"),
+    UNDO_ANY("undo.any", "undo changes, cancel jobs and remove bots and rules made for others"),
     AUDIT("audit", "read the audit log"),
     APPROVE("approve", "approve players' commands above their rights (ask_admin)"),
     // Commands run as the requester (or at the floor's permission level): vanilla's own checks decide what runs.

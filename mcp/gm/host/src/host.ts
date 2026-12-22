@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import { why } from './bridge.js';
 import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
@@ -88,6 +89,9 @@ export class Host implements MindEvents {
 
   // ---- lifecycle -------------------------------------------------------------------------------------------------
 
+  /** Where a person watches the host: connected, or why not yet (main.ts). */
+  say?: (line: string) => void;
+
   async run() {
     await this.recover();
     if (this.stopping) return;
@@ -104,12 +108,17 @@ export class Host implements MindEvents {
   /** Start or restart: the mod's live minds, and each mind told which background tasks the restart ended. Unacked
    * deliveries come back from the mod by themselves (it redelivers after `host.minds`). */
   async recover() {
+    let told = '';
     for (;;) {
       try {
         this.reconcile(await this.api.minds());
+        this.say?.('connected to the server');
         break;
       } catch (e) {
         if (this.stopping) return;
+        const reason = why(e);
+        if (reason !== told) this.say?.(`not connected to the server yet: ${reason}; trying again`);
+        told = reason;
         this.store.ev('minds_error', { err: String(e).slice(0, 300) });
         await sleep(2000);
       }

@@ -176,11 +176,16 @@ export function modelOption(model: string | undefined): { model?: string } {
   return m ? { model: m } : {};
 }
 
-/** Which credential Claude Code will use, as its own order decides (never the secret). */
-export function authMode(env: NodeJS.ProcessEnv = process.env): string {
+/** The model credential the environment holds, as Claude Code's own order decides (never the secret). */
+export function envCredential(env: NodeJS.ProcessEnv = process.env): string | undefined {
   if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return 'a cloud provider';
   if (env.ANTHROPIC_AUTH_TOKEN) return 'a gateway token (ANTHROPIC_AUTH_TOKEN)';
   if (env.ANTHROPIC_API_KEY) return 'API credits (ANTHROPIC_API_KEY)';
   if (env.CLAUDE_CODE_OAUTH_TOKEN) return 'a subscription token (CLAUDE_CODE_OAUTH_TOKEN, claude setup-token)';
-  return 'the login of this user (claude login), if there is one';
+  return undefined;
+}
+
+/** Which credential Claude Code will use. */
+export function authMode(env: NodeJS.ProcessEnv = process.env): string {
+  return envCredential(env) ?? 'the login of this user (claude auth login), if there is one';
 }

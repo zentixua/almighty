@@ -102,14 +102,17 @@ jobs:
           cache-dependency-path: mcp/gm/host/package-lock.json
 
       # The host's real-box test (test/box.test.ts) needs bubblewrap, socat, ripgrep and unprivileged user namespaces
-      # (Ubuntu 24.04 restricts them through AppArmor by default; a host machine's admin decides the same).
+      # (Ubuntu 24.04 restricts them through AppArmor by default). The restriction stays on: only bubblewrap is let
+      # through, by the very lines docs/install/gm-host.md gives an owner.
       - name: Box prerequisites
         run: |
           sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # Ubuntu's AppArmor also ships bwrap-userns-restrict, which strips capabilities from namespaces made inside a
-          # bwrap box (the sandbox runtime's seccomp helper makes one): unload it, as the host README tells an admin.
-          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true; fi
+          sed -n -e '/^sudo tee .*apparmor.d.bwrap/,/^sudo systemctl reload/p' \
+            -e '/^sudo ln .*bwrap-userns-restrict/,/^sudo systemctl reload/p' docs/install/gm-host.md > "$RUNNER_TEMP/bwrap.sh"
+          test "$(grep -c '^sudo systemctl reload' "$RUNNER_TEMP/bwrap.sh")" = 2
+          bash -ex "$RUNNER_TEMP/bwrap.sh"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          bwrap --unshare-user --ro-bind / / true
           ls /etc/apparmor.d | grep -i -E 'bwrap|userns|unpriv' || true
 
       - name: GM host (mcp/gm/host)
@@ -117,10 +120,13 @@ jobs:
         run: npm ci && npm test
 
       # The release asset almighty-gm-host-<mod_version>.tgz (docs/install/gm-host.md), packed and checked on every run;
-      # the release job attaches it. Named gm-host so the release's almighty-* jar download leaves it out.
+      # the release job attaches it. The dry run only proves that npm would take the file (the owner publishes it by hand,
+      # and nothing here depends on it). Named gm-host so the release's almighty-* jar download leaves it out.
       - name: Pack the GM host
         working-directory: mcp/gm/host
-        run: npm run pack
+        run: |
+          npm run pack
+          npm publish --dry-run --tag latest ./pack/*.tgz
       # What an owner gets: that file installed into an empty folder outside the checkout, then `--check` with every box
       # check and a restart on stub minds. Once with this Node's own npm, once with npm 12 and its stricter defaults.
       - name: The packed GM host, installed
@@ -134,17 +140,17 @@ jobs:
           path: mcp/gm/host/pack/*.tgz
           if-no-files-found: error
 
-  # The GM host on Windows: its tests (what needs a box or a Unix socket is skipped there, with the reason beside it),
-  # then the very file the toolkit job packed.
+  # The GM host on Windows and macOS: its tests (what does not exist there, such as a box, is skipped with the reason
+  # beside it), then the very file the toolkit job packed, its first run in a real terminal included.
   windows:
     name: GM host on Windows
     needs: toolkit
     runs-on: windows-latest
     timeout-minutes: 15
-    defaults:
+    defaults: &host-defaults
       run:
         working-directory: mcp/gm/host
-    steps:
+    steps: &host-steps
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -158,6 +164,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:packed
+
+  # Not part of the required check: GitHub's macOS runners can be out of capacity (22.12.2026: two arm64 runs cancelled
+  # after 16 minutes in the queue, 10 minutes of waiting on Intel), and that must hold up neither a PR nor a release. A
+  # red run here is still a fault to fix. Intel queued less, and the host has no code that depends on the processor.
+  macos:
+    name: GM host on macOS
+    needs: toolkit
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    defaults: *host-defaults
+    steps: *host-steps
 
   # Starts beside the toolkit, not after it: the nodes need only the plan.
   build:
@@ -215,8 +232,8 @@ jobs:
             run/${{ matrix.node }}/gametest/logs/
           if-no-files-found: ignore
 
-  # One required check for branch protection, whatever the node list: the plan, the toolkit, the Windows job and every node (the nodes
-  # skipped only when the plan found nothing the Gradle build reads).
+  # One required check for branch protection, whatever the node list: the plan, the toolkit, the host on Windows and
+  # every node (not macOS, see there; the nodes skipped only when the plan found nothing the Gradle build reads).
   checks:
     name: Сборка и тесты
     needs: [plan, toolkit, windows, build]

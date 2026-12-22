@@ -123,6 +123,15 @@ final class Gt {
     *///?} else
     static final String GUARD_EVENT = JOIN_EVENT;
 
+    /**
+     * Wait until the rights of a player who was never online can be read: where a permission API is installed (Ledger
+     * brings one on Fabric), their first call is refused until it has answered in the background (#693).
+     */
+    static void answered(java.util.UUID player) throws InterruptedException {
+        for (int i = 0; i < 500 && !ua.zentix.almighty.policy.Nodes.known(player); i++) Thread.sleep(10);
+        if (!ua.zentix.almighty.policy.Nodes.known(player)) throw new IllegalStateException("the permission API never answered for " + player);
+    }
+
     /** A living thing took damage, with its {@code source}. */
     //? if fabric {
     /*static final String DAMAGE_EVENT = "ServerLivingEntityEvents.AFTER_DAMAGE";
@@ -251,6 +260,24 @@ final class Gt {
         /*return level.getChunkSource().getForceLoadedChunks().contains(pos.pack());
         *///?} else {
         return level.getForcedChunks().contains(pos.toLong());
+        //?}
+    }
+
+    /** A horse tamed as riding it does in the end ({@code RunAroundLikeCrazyGoal}): it has an owner. */
+    static void tame(Entity horse, ServerPlayer by) {
+        //? if >=26.1 {
+        /*((net.minecraft.world.entity.animal.equine.AbstractHorse) horse).tameWithName(by);
+        *///?} else {
+        ((net.minecraft.world.entity.animal.horse.AbstractHorse) horse).tameWithName(by);
+        //?}
+    }
+
+    /** A player's click on an entity, as their client's packet runs it (26.x: with the point clicked). */
+    static void click(ServerPlayer player, Entity entity) {
+        //? if >=26.1 {
+        /*player.interactOn(entity, net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.phys.Vec3.ZERO);
+        *///?} else {
+        player.interactOn(entity, net.minecraft.world.InteractionHand.MAIN_HAND);
         //?}
     }
 

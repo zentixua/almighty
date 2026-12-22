@@ -97,6 +97,7 @@ public final class GmConsentGameTests {
             String own = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();
             check(own.startsWith("nobody (agent gm at its floor"), "no person owns it: the floor: " + own);
             UUID ann = UUID.randomUUID();
+            Gt.answered(ann);
             gm.minds().line(mind, ann, "df_ann", 1, null, "how is the server?", null, null);
             lines(gm, mind);
             String one = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();
@@ -105,6 +106,7 @@ public final class GmConsentGameTests {
             none.add("for", com.google.gson.JsonNull.INSTANCE);
             check(GmGameTests.now(as(gm, c, "status", none)).getAsJsonObject().get("as").getAsString().equals(one), "for: null changes nothing");
             UUID bo = UUID.randomUUID();
+            Gt.answered(bo);
             gm.minds().line(mind, bo, "df_bo", 2, null, "me too", null, null);
             lines(gm, mind);
             String two = GmGameTests.now(as(gm, c, "status", new JsonObject())).getAsJsonObject().get("as").getAsString();

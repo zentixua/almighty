@@ -22,6 +22,9 @@ policy, agents and world data stay. In single-player, do the same in the game in
 
 ## Update the GM host
 
+Started with one command: stop it (Ctrl+C) and run the command with the new version, which `/almighty minds` prints. Your
+answers and the minds' sessions stay. As a service:
+
 1. Stop the host: `systemctl stop almighty-gm-host`.
 2. Install the new package over the old one, in the folder you installed into; `host.toml` and `host.env` stay:
 
@@ -47,8 +50,9 @@ policy, agents and world data stay. In single-player, do the same in the game in
 ## Move the GM host from 1.0.0-alpha.4
 
 Up to 1.0.0-alpha.4 the host was an archive unpacked into `/srv/almighty`; now it is an npm package in a folder of its
-own. Only that folder and the paths in the units change: the units' names, `/etc/almighty` and the state in
-`/var/lib/almighty-gm-host` stay, so every mind resumes its session. As root, with the server already on the new mod:
+own. Its unit also had three settings that kept minds from getting [boxes](gm-host.md#boxes). The units' names,
+`/etc/almighty` and the state in `/var/lib/almighty-gm-host` stay, so every mind resumes its session. As root, with the
+server already on the new mod:
 
 ```sh
 systemctl stop almighty-gm-host almighty-gm-host-update.timer
@@ -58,18 +62,24 @@ npm install --prefix . --ignore-scripts ./almighty-gm-host-<version>.tgz
 cd /etc/systemd/system
 sed -i -e 's#/srv/almighty/mcp/gm/host/dist/#/srv/almighty-gm-host/node_modules/almighty-gm-host/dist/#' \
   -e 's#/srv/almighty/mcp/gm/host#/srv/almighty-gm-host#' almighty-gm-host.service almighty-gm-host-update.service
+sed -i -E '/^Protect(KernelTunables|KernelLogs|Hostname)=/d' almighty-gm-host.service
 grep -rn '^[^#]*/srv/almighty/' almighty-gm-host*.service* /etc/almighty/host.toml
 ```
 
-The `sed` line changes only the paths, so your own edits to the units stay. The `grep` line should print nothing: what it
-prints still names the old folder, so first correct or delete it (`plugin_dir` in `host.toml`: delete it). Then:
+The first `sed` changes only the paths and the second deletes the three settings, so your own edits to the units stay.
+The `grep` line should print nothing: what it prints still names the old folder, so first correct or delete it
+(`plugin_dir` in `host.toml`: delete it). Then:
 
 ```sh
 systemctl daemon-reload
 systemctl start almighty-gm-host almighty-gm-host-update.timer
+sleep 10
+journalctl _SYSTEMD_INVOCATION_ID=$(systemctl show -p InvocationID --value almighty-gm-host) -o cat | grep -i box
 ```
 
-Without the update timer, leave its two units out of these lines.
+The last line should print `each mind runs in a box of its own`. `NO BOXES` names what is still missing
+([Boxes](gm-host.md#boxes)); the game master works meanwhile, without them. Without the update timer, leave its two units
+out of these lines.
 
 When `/almighty minds` in the server console says `host connected`, delete the old folder: `rm -r /srv/almighty` (look
 first whether you keep anything of your own there). A host you start by hand needs only the new package and its

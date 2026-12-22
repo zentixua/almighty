@@ -637,18 +637,21 @@ public final class Journal {
         }
     }
 
+    /** How {@link #summonTag} begins. */
+    static final String SUMMON_TAG = "almighty.c";
+
     /** The scoreboard tag of entities summoned by change {@code id}. */
     public static String summonTag(long id) {
-        return "almighty.c" + id;
+        return SUMMON_TAG + id;
     }
 
     /** The change id in an entity's tags ({@link #summonTag}), or 0 (G110: what a change summoned and its blows). */
     public static long changeOf(net.minecraft.world.entity.Entity e) {
         if (e == null) return 0;
         for (String t : Mc.tags(e)) {
-            if (!t.startsWith("almighty.c")) continue;
+            if (!t.startsWith(SUMMON_TAG)) continue;
             try {
-                return Long.parseLong(t.substring("almighty.c".length()));
+                return Long.parseLong(t.substring(SUMMON_TAG.length()));
             } catch (NumberFormatException ignored) {
                 // Someone else's tag that only looks like ours.
             }

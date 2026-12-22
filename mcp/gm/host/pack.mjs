@@ -21,7 +21,8 @@ if (!process.env.npm_execpath) fail('run it as `npm run pack`');
 
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-gm-host-pack-'));
 try {
-  const { scripts, devDependencies, ...pkg } = JSON.parse(fs.readFileSync(path.join(host, 'package.json'), 'utf8'));
+  // `private` stays in the checkout only: it stops a stray `npm publish` there, and would stop the owner's of this file.
+  const { scripts, devDependencies, private: _, ...pkg } = JSON.parse(fs.readFileSync(path.join(host, 'package.json'), 'utf8'));
   fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ ...pkg, version }, null, 2) + '\n');
   fs.cpSync(path.join(host, 'dist', 'src'), path.join(stage, 'dist', 'src'), { recursive: true });
   for (const f of fs.readdirSync(host)) {

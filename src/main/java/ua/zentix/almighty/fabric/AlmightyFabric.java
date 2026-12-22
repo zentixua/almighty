@@ -49,7 +49,10 @@ public final class AlmightyFabric implements ModInitializer {
             Bots.onLogin(player);
             FeedListeners.onLogin(player);
         });
-        ServerPlayerEvents.LEAVE.register(FeedListeners::onLogout);
+        ServerPlayerEvents.LEAVE.register(player -> {
+            FeedListeners.onLeaving(player);
+            FeedListeners.onLogout(player);
+        });
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> FeedListeners.onChat(sender, message.signedContent()));
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayer p) FeedListeners.onDeath(p, source);

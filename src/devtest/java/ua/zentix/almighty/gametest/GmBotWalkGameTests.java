@@ -12,6 +12,7 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -295,6 +296,59 @@ public final class GmBotWalkGameTests {
             check(shallow.online() && deep.online() && diver.online(), "all there");
             for (String name : List.of("GmWalkSwim1", "GmWalkSwim2", "GmWalkDiver")) leave(h, name);
         });
+    }
+
+    /**
+     * "Bot, follow me" from a second player: a bot spawned for one person walks after another one the same agent talks to
+     * (#577: driving is not owning), and may still be removed only by whom it is for; another agent does not send it anywhere.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
+    public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        var before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        peaceful(h);
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
+        ServerPlayer ann = GmGameTests.player(h, "walk-ann", java.util.UUID.randomUUID()), ben = GmGameTests.player(h, "walk-ben", java.util.UUID.randomUUID());
+        Vec3 at = h.absoluteVec(new Vec3(30.5, 2, 10.5)), away = h.absoluteVec(new Vec3(5.5, 2, 20.5));
+        ben.teleportTo(at.x, at.y, at.z);
+        ann.teleportTo(away.x, away.y, away.z);
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        String forAnn = GmDecideGameTests.ticket(h, gm, ann, "a bot please"), forBen = GmDecideGameTests.ticket(h, gm, ben, "bot, follow me");
+        var agents = Agents.of(Map.of("gm", "g".repeat(32), "gm-other", "o".repeat(32)));
+        Caller agent = new Caller(agents.get("gm"), "test"), other = new Caller(agents.get("gm-other"), "test");
+        var spawned = gm.dispatch().invoke(agent, "bot.spawn", params("{\"for\":\"%s\",\"name\":\"GmWalkAnns\",\"pos\":%s,\"gamemode\":\"survival\"}", forAnn, pos(h.absoluteVec(new Vec3(8.5, 2, 10.5)))));
+        String follow = "\"name\":\"GmWalkAnns\",\"actions\":[{\"walk_to\":\"walk-ben\",\"follow\":true,\"max_ticks\":400}],\"wait\":50}";
+        List<CompletableFuture<JsonElement>> run = new ArrayList<>();
+        h.startSequence().thenWaitUntil(() -> check(spawned.isDone(), "spawned")).thenExecute(() -> {
+            now(spawned);
+            check(ann.getUUID().equals(gm.bots().find("GmWalkAnns").spawnedFor), "the bot is Ann's");
+            try {
+                run.add(gm.dispatch().invoke(agent, "bot.act", params("{\"for\":\"" + forBen + "\"," + follow)));
+                check(refusal(gm.dispatch().invoke(other, "bot.act", params("{" + follow))).contains("bots.admin"), "another agent's bot");
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                check(e.getMessage().contains("bots.admin"), "another agent's bot: " + e.getMessage());
+            }
+        }).thenWaitUntil(() -> results(run.get(0), gm.bots().find("GmWalkAnns"))).thenExecute(() -> {
+            try {
+                arrived(results(run.get(0), gm.bots().find("GmWalkAnns")));
+                check(gm.bots().find("GmWalkAnns").player().distanceTo(ben) < 5, "with Ben");
+                var e = GmDecideGameTests.refused(gm, "bot.remove", params("{\"for\":\"%s\",\"name\":\"GmWalkAnns\"}", forBen));
+                check(e.getMessage().contains("undo.any"), "still Ann's: " + e.getMessage());
+            } finally {
+                gm.policies().set(before);
+                leave(h, "GmWalkAnns");
+                for (ServerPlayer p : List.of(ann, ben)) server.getPlayerList().remove(p);
+            }
+        }).thenSucceed();
+    }
+
+    private static String refusal(CompletableFuture<JsonElement> f) {
+        try {
+            return "answered: " + f.join();
+        } catch (java.util.concurrent.CompletionException e) {
+            return String.valueOf(e.getCause().getMessage());
+        }
     }
 
     /** Whoever is followed may leave the dimension or the server: the step ends with that. A creature is named by its UUID. */

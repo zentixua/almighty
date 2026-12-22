@@ -41,6 +41,7 @@ class CeilingsTest {
 
     /** Protections: not the owner's to raise, each with why. */
     static final Map<String, String> PROTECTION = Map.ofEntries(
+            Map.entry("act/Absent.MAX", HEAP + " (players who left, whose place is kept)"),
             Map.entry("act/ChatActions.MAX", HEAP + " (chat buttons waiting for a click)"),
             Map.entry("act/Deliveries.MAX_BUTTONS", INPUT + " (buttons on one line)"),
             Map.entry("act/Deliveries.MAX_DELIVERIES", INPUT + " (deliveries in one say)"),

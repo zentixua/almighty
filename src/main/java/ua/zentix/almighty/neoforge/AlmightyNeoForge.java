@@ -54,6 +54,9 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.LOWEST, (PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) FeedListeners.onLogin(p);
         });
+        bus.addListener(EventPriority.HIGHEST, (PlayerEvent.PlayerLoggedOutEvent e) -> {
+            if (e.getEntity() instanceof ServerPlayer p) FeedListeners.onLeaving(p);
+        });
         bus.addListener(EventPriority.LOWEST, (PlayerEvent.PlayerLoggedOutEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) FeedListeners.onLogout(p);
         });

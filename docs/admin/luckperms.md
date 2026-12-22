@@ -43,8 +43,8 @@ we tried them.
 ## NeoForge 26.4.1
 
 LuckPerms does not work with Almighty on NeoForge for Minecraft 26.4.1 yet. NeoForge changed its permission API in
-26.4.1.4-beta, and LuckPerms up to 5.5.96 is built for the old one. With it installed, every online player who is not an
-owner has only a guest's rights with the game master, whatever the plugin, the preset or `/almighty role` gives, and the
+26.4.1.4-beta, and LuckPerms up to 5.5.96 is built for the old one. With it installed, every player who is not an owner
+has only a guest's rights with the game master, whatever the plugin, the preset or `/almighty role` gives, and the
 log says so once. Leave LuckPerms out there, or use Fabric, until LuckPerms has a build for the new API.
 
 ## Without a permission plugin

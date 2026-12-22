@@ -82,6 +82,9 @@ public final class EffectReader {
         } catch (RpcException e) {
             refusal = e.getMessage();
         }
+        // Its player is away (#693): without an entity @s and a target left out are nobody, yet it is judged as theirs, as
+        // while they are here (attribute @s … base set: self.creative, of nobody a read).
+        boolean away = requester != null && server.getPlayerList().getPlayer(requester) == null;
         Map<UUID, String> others = new LinkedHashMap<>();
         boolean[] seen = new boolean[4]; // by Target ordinal
         boolean[] unknown = {false};
@@ -274,6 +277,7 @@ public final class EffectReader {
                             boolean[] storeSeen = new boolean[4];
                             for (CommandSourceStack src : at.sources()) {
                                 try {
+                                    if (away && self(s, src)) storeSeen[EffectTable.Target.SELF.ordinal()] = true;
                                     for (Entity e : s.findEntities(src)) {
                                         whom(e, requester, isBot, others, storeSeen);
                                         if (!(e instanceof net.minecraft.server.level.ServerPlayer) && targetPlaces.size() < MAX_TARGET_PLACES) {
@@ -304,6 +308,12 @@ public final class EffectReader {
                         Whom words = new Whom(!s.usesSelector());
                         for (CommandSourceStack src : at.sources()) {
                             try {
+                                if (away && self(s, src)) {
+                                    seen[EffectTable.Target.SELF.ordinal()] = true;
+                                    // As a destination (tp Bob @s) they are where they left (G105 below).
+                                    if ((name.equals("destination") || name.equals("vehicle"))
+                                            && deadly(src.getLevel(), BlockPos.containing(src.getPosition()), true)) belowWorld[0] = true;
+                                }
                                 for (Entity e : s.findEntities(src)) {
                                     words.add(e, requester, isBot);
                                     // G105: an entity as the destination (tp Bob <a strider in lava>, ride Bob mount <it>)
@@ -352,10 +362,10 @@ public final class EffectReader {
                             List<CommandSourceStack> forks = at.sources();
                             int n = forks.size();
                             for (int i = Math.max(0, n - MAX_TARGET_PLACES); i < n && !belowWorld[0]; i++) {
-                                // G116: only an absolute place may be unknown; a relative one (~, ^) starts where an
-                                // online entity stands, whose chunk is loaded.
-                                boolean absolute = !c.isXRelative() && !c.isYRelative() && !c.isZRelative();
-                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)), absolute)) belowWorld[0] = true;
+                                // G116: an absolute place may be unknown; a relative one (~, ^) starts where an online
+                                // entity stands, whose chunk is loaded, or where its player left (#693): unknown too.
+                                boolean unknownIsDeadly = !c.isXRelative() && !c.isYRelative() && !c.isZRelative() || away && forks.get(i).getEntity() == null;
+                                if (deadly(forks.get(i).getLevel(), c.getBlockPos(forks.get(i)), unknownIsDeadly)) belowWorld[0] = true;
                             }
                         }
                     } else if (v instanceof String) {
@@ -384,7 +394,10 @@ public final class EffectReader {
         // No target argument: the command acts on whoever runs it (kill, clear, gamemode creative): each fork's entity.
         if (!targeted[0]) {
             for (CommandSourceStack src : w.sources()) {
-                if (src.getEntity() == null) continue;
+                if (src.getEntity() == null) {
+                    if (away) seen[EffectTable.Target.SELF.ordinal()] = true;
+                    continue;
+                }
                 whom(src.getEntity(), requester, isBot, others, seen);
                 if (whose(src.getEntity(), requester, isBot) == EffectTable.Target.OTHERS) othersChanged[0] = true;
             }
@@ -582,7 +595,7 @@ public final class EffectReader {
      * ({@code @e[type=item]}); {@code @s} may (a pack's function runs as whoever calls it). Read from the parsed
      * selector (its type test has no getter: {@code mixin/EntitySelectorAccess}).
      */
-    static boolean mayHitPlayers(EntitySelector s) {
+    public static boolean mayHitPlayers(EntitySelector s) {
         // @s too: a pack's function runs as whoever calls it (execute as @a run function, an advancement's reward), so
         // only a type that is not a player keeps a selector off players (review of #542).
         if (!s.includesEntities()) return true;
@@ -590,6 +603,11 @@ public final class EffectReader {
             return "minecraft:player".equals(String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type)));
         }
         return true;
+    }
+
+    /** {@code @s} for a source without an entity. */
+    private static boolean self(EntitySelector s, CommandSourceStack src) {
+        return s.isSelfSelector() && src.getEntity() == null;
     }
 
     /** G114: a block that kills whoever stands in it: lava, fire, or one that suffocates. */

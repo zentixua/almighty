@@ -49,6 +49,9 @@ aircraft with a pilot's controls.
   `almighty.bots.disguise` right, which only the owner holds by default. While you let anyone below you have it, joining
   players are told.
 - A bot always has its own UUID. A player who joins with a bot's name takes that name over.
+- A bot belongs to the player it was made for. Anyone who may have bots can ask the game master to have it do something
+  ("bot, follow me"), but only its player, or someone with `almighty.undo.any`, can have it removed. A game master
+  session may also remove the bots it made itself, whoever they were for.
 - What a bot mines, builds or takes out of a chest is a player's work: no undo puts it back. Below the owner, a bot
   hitting another player, lighting explosives, setting fire or pouring a fluid waits for the owner's yes first.
 
@@ -58,6 +61,7 @@ aircraft with a pilot's controls.
 |---|---|---|
 | [`almighty.bots`](../reference/permission-nodes.md) | member | Bots in survival or adventure |
 | [`almighty.bots.admin`](../reference/permission-nodes.md) | admin | Bots in creative or spectator, a mod's packets, skins, a bot without the marker |
+| [`almighty.undo.any`](../reference/permission-nodes.md) | admin | Remove bots made for others |
 | [`almighty.bots.disguise`](../reference/permission-nodes.md) | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows |
 
 To let others disguise bots, lower the row in your own `config/almighty/rights/` file, for example `{"defaults":

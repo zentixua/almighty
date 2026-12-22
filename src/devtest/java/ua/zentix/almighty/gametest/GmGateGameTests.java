@@ -285,8 +285,59 @@ public final class GmGateGameTests {
     }
 
     /**
-     * Another agent's bot and prepared area (rights audit M7): below bots.admin an agent may not drive or remove a bot
-     * it did not spawn, below undo.any not release another agent's area, and nobody releases a build's lease.
+     * #577: a bot is the requester's it was spawned for, as a job is: the same agent asked by another player, or unasked,
+     * does not remove it (403 undo.any), its own requester does, and so does an admin. Driving stays everyone's: "bot, follow
+     * me" works for a second player.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_bot_requester", timeoutTicks = 400)
+    public static void aBotIsRemovedByWhomItWasSpawnedFor(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\""));
+        var ann = GmGameTests.player(h, "own-ann", java.util.UUID.randomUUID());
+        var ben = GmGameTests.player(h, "own-ben", java.util.UUID.randomUUID());
+        var admin = GmGameTests.player(h, "own-admin", java.util.UUID.randomUUID());
+        Gt.op(server, admin.getGameProfile(), 3);
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        String forAnn = GmDecideGameTests.ticket(h, gm, ann, "a bot please"), forBen = GmDecideGameTests.ticket(h, gm, ben, "remove the bots");
+        String forAdmin = GmDecideGameTests.ticket(h, gm, admin, "remove the bots");
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        String spawn = "{\"for\":\"%s\",\"name\":\"%s\",\"pos\":[%d,%d,%d]}";
+        Caller agent = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        var one = gm.dispatch().invoke(agent, "bot.spawn", params(spawn, forAnn, "AnnsBot", at.getX(), at.getY(), at.getZ()));
+        var two = gm.dispatch().invoke(agent, "bot.spawn", params(spawn, forAnn, "AnnsBot2", at.getX(), at.getY(), at.getZ()));
+        h.onEachTick(() -> {
+            if (!one.isDone() || !two.isDone() || gm.policies().current() == before) return;
+            try {
+                one.join();
+                two.join();
+                for (JsonObject p : new JsonObject[] {params("{\"for\":\"%s\",\"name\":\"AnnsBot\"}", forBen), params("{\"name\":\"AnnsBot\"}")}) {
+                    RpcException e = GmDecideGameTests.refused(gm, "bot.remove", p);
+                    check(e.status() == 403 && e.getMessage().contains("undo.any") && e.getMessage().contains("AnnsBot was made for someone else"),
+                            "not theirs to remove: " + e.getMessage());
+                }
+                // Answered in later ticks: only whether it is refused counts here.
+                var driven = gm.dispatch().invoke(agent, "bot.act", params("{\"for\":\"%s\",\"name\":\"AnnsBot\",\"actions\":[{\"wait\":1}],\"wait\":0}", forBen));
+                check(!driven.isCompletedExceptionally() && gm.bots().find("AnnsBot") != null, "Ann's bot stays, and Ben may drive it");
+                GmDecideGameTests.run(gm, "bot.remove", params("{\"for\":\"%s\",\"name\":\"AnnsBot\"}", forAnn));
+                GmDecideGameTests.run(gm, "bot.remove", params("{\"for\":\"%s\",\"name\":\"AnnsBot2\"}", forAdmin));
+                check(gm.bots().find("AnnsBot") == null && gm.bots().find("AnnsBot2") == null, "Ann and an admin may remove hers");
+            } catch (RpcException e) {
+                throw new GameTestAssertException("call failed: " + e.getMessage());
+            } finally {
+                for (String b : new String[] {"AnnsBot", "AnnsBot2"}) if (gm.bots().find(b) != null) gm.bots().remove(gm.bots().find(b), "test end");
+                gm.policies().set(before);
+                Gt.deop(server, admin.getGameProfile());
+                for (var p : new net.minecraft.server.level.ServerPlayer[] {ann, ben, admin}) server.getPlayerList().remove(p);
+            }
+            h.succeed();
+        });
+    }
+
+    /**
+     * Another agent's bot and prepared area (rights audit M7): below bots.admin an agent may not drive a bot it did not
+     * spawn, below undo.any it may not remove it or release another agent's area, and nobody releases a build's lease.
      */
     @GameTest(template = "floor", batch = "gm_gate_owned", timeoutTicks = 200)
     public static void othersBotsAndAreasNeedAdmin(GameTestHelper h) throws Exception {

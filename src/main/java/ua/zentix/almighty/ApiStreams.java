@@ -208,7 +208,7 @@ final class ApiStreams {
         ua.zentix.almighty.policy.Role floor = gm.policies().current().floor(caller.agent().name());
         // Once per author per read, never waiting on a permission plugin: this runs for every event a stream read examines.
         Map<UUID, Boolean> seen = new java.util.HashMap<>();
-        return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor, true));
+        return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor));
     }
 
     /** Whether this call's rights hold {@code node} (no refusal: a read leaves out what it may not see). */

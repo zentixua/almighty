@@ -514,6 +514,19 @@ public final class Gate implements Dispatch.Check {
     }
 
     public Rights rights(Caller caller, JsonObject params) throws RpcException {
+        Rights r = read(caller, params);
+        answered(r);
+        for (Rights w : r.with()) answered(w);
+        return r;
+    }
+
+    /** #693: a person who is away and whom the permission plugin has not answered for yet is refused, not guessed. */
+    private static void answered(Rights r) throws RpcException {
+        if (r.ticket() == null || Nodes.known(r.ticket().player())) return;
+        throw ua.zentix.almighty.act.Absent.away(r.ticket().name(), "the permission plugin has not answered for them yet: try again in a moment");
+    }
+
+    private Rights read(Caller caller, JsonObject params) throws RpcException {
         String agent = caller.name();
         Confirmations.Pending running = Confirmations.running();
         if (running != null && running.kind == Confirmations.Kind.ADMIN && running.decider != null) {
@@ -864,6 +877,20 @@ public final class Gate implements Dispatch.Check {
         e.detail("allowed", allowed(r));
         asks.notYours(e, r, node);
         throw e;
+    }
+
+    /**
+     * Whether what an agent made (a job, a change, a bot) is the caller's own: the same agent and the same requester (or
+     * none), or the calling mind's own whoever it was made for (B1: a mind's call is bound to its person by default).
+     */
+    public static boolean own(Caller caller, String agent, UUID requester, String scope) {
+        return caller.name().equals(agent) && (java.util.Objects.equals(requester, caller.requester())
+                || ua.zentix.almighty.scope.ScopePaths.ofMind(scope, caller.mind()));
+    }
+
+    /** Refuse unless {@code what} is the caller's {@link #own}: anyone else's needs {@code undo.any}. */
+    public void requireOwn(Caller caller, JsonObject params, String agent, UUID requester, String scope, String what) throws RpcException {
+        if (!own(caller, agent, requester, scope)) require(caller, params, Node.UNDO_ANY, what + " was made for someone else");
     }
 
     /**

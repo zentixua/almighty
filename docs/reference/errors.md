@@ -86,10 +86,12 @@ may act for.
 
 ### 409 `conflict`
 
-**Meaning:** the call cannot run in the state things are in: the player it acts for is offline, or its idempotency
-`key` was already used for a different call.
+**Meaning:** the call cannot run in the state things are in: the player it acts for is offline and it needs them,
+or its idempotency `key` was already used for a different call.
 
-**What to do:** wait for the player to come back, or use a new `key` for a new call.
+**What to do:** the message says what needs the player (`@p`, a condition about them, their yes to a question).
+Name the target, and the command runs while they are away; or wait for them to come back. For a used
+`key`, use a new one for a new call.
 
 ### 409 `stopped`
 

@@ -79,6 +79,16 @@ public final class FeedListeners {
         return true;
     }
 
+    /**
+     * A player is leaving and nothing of theirs is gone yet: what a permission plugin says of them is kept for the work
+     * they leave behind (#693). Before {@link #onLogout}, and before a permission plugin lets go of them.
+     */
+    public static void onLeaving(ServerPlayer p) {
+        ua.zentix.almighty.policy.Nodes.left(p);
+        GmServer gm = GmServer.of(Mc.server(p));
+        if (gm != null) gm.absent().left(p);
+    }
+
     public static void onLogout(ServerPlayer p) {
         add(p, "leave", where(p));
         ua.zentix.almighty.ui.UiChannel.left(p);

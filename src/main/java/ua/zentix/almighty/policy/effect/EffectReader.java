@@ -70,7 +70,7 @@ public final class EffectReader {
      */
     public static Effect read(MinecraftServer server, CommandSourceStack source, String command, UUID requester, Predicate<String> isBot,
                               EffectTable table) {
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         String refusal = null;
         ContentLimits.Amounts amounts = ContentLimits.Amounts.NONE;
@@ -221,7 +221,7 @@ public final class EffectReader {
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && !at.inExecute()) placed[0] = b.getState();
                     if (v instanceof net.minecraft.commands.arguments.blocks.BlockInput b && spreads(b.getState())) spreads[0] = true;
                     if (name.equals("filter") && !at.inExecute()) filter[0] = v;
-                    if (name.equals("sourceDimension") && v instanceof ResourceLocation dimension) cloneFrom[0] = dimension;
+                    if (name.equals("sourceDimension")) cloneFrom[0] = Mc.dimensionId(v);
                     if (v instanceof Number n && !at.inExecute()) numbers.merge(name, Math.max(0, n.doubleValue()) * Math.max(1, at.sources().size()), Double::sum);
                     if (at.inExecute()) {
                         // Who an execute runs it as or at, in plain words (not "positioned as" or "rotated as": a place).
@@ -361,8 +361,8 @@ public final class EffectReader {
                     } else if (v instanceof String) {
                         // A plain, quoted or greedy string: a mod's own player argument the parse cannot see.
                         unknown[0] = true;
-                    } else if (v instanceof Holder<?> h && h.value() instanceof MobEffect) {
-                        effect[0] = h;
+                    } else if (!Mc.mobEffects(v).isEmpty()) {
+                        effect[0] = v;
                     } else if (v instanceof Integer n) {
                         if (name.equals("amount") && n < 0) negative[0] = true;
                         if (name.equals("seconds")) effect[1] = n;
@@ -423,17 +423,20 @@ public final class EffectReader {
             othersChanged[0] = true;
         }
         if (explosives[0] > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = "world.explosive";
-        if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS && effect[0] instanceof Holder<?> h
-                && h.value() instanceof MobEffect me && me.getCategory() == MobEffectCategory.HARMFUL) {
-            @SuppressWarnings("unchecked") Holder<MobEffect> mob = (Holder<MobEffect>) h;
+        if (match != null && match.prefix().startsWith("effect.give") && target == EffectTable.Target.OTHERS) {
             int seconds = effect[1] instanceof Integer n ? n : PRANK_SECONDS;
             int amplifier = effect[2] instanceof Integer n ? n : 0;
-            // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
-            boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || mob.is(HARM)
-                    || mob.is(HARM_ABOVE_ONE) && amplifier >= 1
-                    // G94: levitation long enough to lift someone to a deadly fall (about a block a second per level).
-                    || mob.is(LIFTS) && (amplifier + 1) * seconds >= LETHAL_LIFT;
-            kind = harm ? "others.harm" : "others.prank";
+            // A tag (26.4: effect give Bob #ns:tag) gives all its effects: the worst of them decides.
+            for (Holder<MobEffect> mob : Mc.mobEffects(effect[0])) {
+                if (mob.value().getCategory() != MobEffectCategory.HARMFUL) continue;
+                // Strong ones (level III and up: levitation 255 kills) are harm whatever their length.
+                boolean harm = infinite[0] || seconds > PRANK_SECONDS || amplifier >= 2 || mob.is(HARM)
+                        || mob.is(HARM_ABOVE_ONE) && amplifier >= 1
+                        // G94: levitation long enough to lift someone to a deadly fall (about a block a second per level).
+                        || mob.is(LIFTS) && (amplifier + 1) * seconds >= LETHAL_LIFT;
+                kind = harm ? "others.harm" : "others.prank";
+                if (harm) break;
+            }
         }
         // G74: moving another player below the world's floor kills them and loses what they carry: harm undo cannot
         // bring back, whatever the table says of a move. This and the reads below (worldborder, the buried check of

@@ -11,9 +11,9 @@ Almighty не зависит ни от одного мода. Поддержка
 | Мод | Что он добавляет | Версии и загрузчики |
 |---|---|---|
 | [LuckPerms](https://luckperms.net/) | Выдаёт игрокам и группам узлы прав `almighty.*`, роли и квоты | Все версии и загрузчики |
-| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Ниже владельца ведущий строит только там, где может строить запросивший игрок | Все версии и загрузчики |
+| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Ниже владельца ведущий строит только там, где может строить запросивший игрок | Все версии и загрузчики, кроме 26.4.1: сборки для неё нет |
 | [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks-forge) | То же для приватов FTB Chunks | 1.21.1 NeoForge; 26.1.2 NeoForge и Fabric |
-| Common Protection API | То же для каждого мода защиты, который в нём регистрируется | 26.1.2 Fabric; 26.3 Fabric |
+| Common Protection API | То же для каждого мода защиты, который в нём регистрируется | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Боты летают на его самолётах теми же органами управления, что и игрок | 1.21.1 NeoForge; 26.1.2 NeoForge и Fabric |
 | Sable (библиотека физики, на которой работает Create Aeronautics) | Ведущий читает корабли; стройка на участке корабля отклоняется | 1.21.1 NeoForge |
 

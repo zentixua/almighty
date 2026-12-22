@@ -209,17 +209,14 @@ public final class GmConfirmGameTests {
             check(shown.endsWith(english ? "[Allow] [Deny] [Details] (answer within 2 min)" : "[Разрешить] [Отклонить] [Подробнее] (ответ в течение 2 мин)"),
                     lang + " the buttons say what they do, and how long it waits: " + shown);
             // Lead's P1: nothing in a question is bold, so no part of it inherits the marker's style.
-            q.visit((style, text) -> {
-                check(!style.isBold(), lang + " bold: " + text);
-                return java.util.Optional.empty();
-            }, net.minecraft.network.chat.Style.EMPTY);
+            for (var part : Gt.runs(q)) check(!part.getStyle().isBold(), lang + " bold: " + part.getString());
             check(!shown.contains("/kill @s"), lang + " the exact call is on hover, not in the line: " + shown);
             java.util.Set<String> clicks = new java.util.HashSet<>();
-            q.visit((style, text) -> {
-                if (style.getClickEvent() != null) clicks.add(String.valueOf(style.getClickEvent()));
-                if (text.contains("cake")) check(style.getClickEvent() == null, "the summary carries no click");
-                return java.util.Optional.empty();
-            }, net.minecraft.network.chat.Style.EMPTY);
+            for (var part : Gt.runs(q)) {
+                var click = part.getStyle().getClickEvent();
+                if (click != null) clicks.add(String.valueOf(click));
+                if (part.getString().contains("cake")) check(click == null, "the summary carries no click");
+            }
             String n = honest.nonce();
             check(clicks.size() == 3 && clicks.stream().allMatch(k -> k.contains("/almighty confirm " + n) || k.contains("/almighty deny " + n)
                     || k.contains("/almighty show " + n)), lang + " clicks: " + clicks);
@@ -277,10 +274,7 @@ public final class GmConfirmGameTests {
             }
             out.append(String.format(java.util.Locale.ROOT, t.getFallback(), args));
         } else {
-            c.getContents().visit(text -> {
-                out.append(text);
-                return java.util.Optional.empty();
-            });
+            out.append(c.plainCopy().getString());
         }
         for (net.minecraft.network.chat.Component s : c.getSiblings()) out.append(fallbacks(s));
         return out.toString();

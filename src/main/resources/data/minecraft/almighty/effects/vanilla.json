@@ -145,6 +145,7 @@
     "worldborder.get": "read",
     "fetchprofile": "read",
     "version": "read",
+    "environmentattribute": "read",
     "gm": "read",
     "almighty": "server.admin"
   }

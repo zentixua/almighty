@@ -73,7 +73,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   in `mods/`, set `server-ip=127.0.0.1`, call `script` through `mcp/almighty.py call`.
 - GameTest runs include Immersive Aircraft and Sable where the node has their build (`devtestRuntimeOnly` from
   Modrinth Maven, using the `devtest` set; Sable compile types also use sable-companion from maven.ryanhcode.dev):
-  Sable on 1.21.1 only, Immersive Aircraft on 1.21.1 and 26.1.2 (both loaders), neither on 26.3 (its four tests are
+  Sable on 1.21.1 only, Immersive Aircraft on 1.21.1 and 26.1.2 (both loaders), neither on 26.3 or 26.4.1 (its four tests are
   `//? if ia`). Mods send custom packets on player login, so test mock players need all mod channels
   (`Platform.configureMockConnection`: NeoForge's `NetworkRegistry.configureMockConnection`; nothing on Fabric), like bots.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no

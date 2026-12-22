@@ -622,7 +622,7 @@ public final class GmJournalGameTests {
         // Someone changes the agent's block afterwards: a conflict, left as it is.
         h.getLevel().setBlockAndUpdate(q, Blocks.LAPIS_BLOCK.defaultBlockState());
         // The owner's command parses a duration, a time of day with a dot or quoted with a colon, and force without an agent.
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer());
         for (String typed : new String[] {"almighty undo since 1h30m since-a", "almighty undo since 12.30 all force",
                 "almighty undo since \"12:30\" since-a", "almighty undo since 1m force"}) {
             var parse = dispatcher.parse(typed, h.getLevel().getServer().createCommandSourceStack());

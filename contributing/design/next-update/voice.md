@@ -1,5 +1,8 @@
 # Voice: the game master and its bots speak aloud (#741, related #663)
 
+**Postponed by Artem (22.12.2026).** Not part of this update: not in PLAN.md, the merge order or the release. A draft kept
+for later; the critic did not review it, and nothing should be built from it.
+
 Marks: (run) done for this design, (read) in code or a primary source on 2026-12-22, (assumed) neither.
 
 ## Decision

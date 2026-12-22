@@ -351,6 +351,7 @@ public final class GmAwayGameTests {
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
         ServerPlayer ann = player(h, "aw-rula", id);
+        Mc.teleport(ann, h.getLevel(), at.getX() + 1.5, at.getY(), at.getZ() + 0.5, 0, 0);
         GmGameTests.call(h, "role", params("{\"player\":\"aw-rula\",\"role\":\"builder\"}")).join();
         String t = ticket(h, gm, ann, "rules");
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":1,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));

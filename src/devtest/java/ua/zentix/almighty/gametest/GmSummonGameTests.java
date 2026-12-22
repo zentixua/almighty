@@ -177,7 +177,7 @@ public final class GmSummonGameTests {
         console(h, "data merge entity @e[tag=s575_burned,limit=1] {Fire:60s}");
         console(h, "data merge entity @e[tag=s575_older,limit=1] {Age:0}");
         console(h, "data merge entity @e[tag=s575_wool,limit=1] {Sheared:0b}");
-        console(h, "tp @e[tag=s575_moved] ~ ~ ~ 90 0");
+        console(h, "execute as @e[tag=s575_moved] at @s run tp @s ~ ~ ~ 90 0");
         ((Mob) all.get("after")).setTarget(bob);
         console(h, "item replace entity s575-ben weapon.mainhand with minecraft:bucket");
         Gt.click(bob, all.get("milked"));

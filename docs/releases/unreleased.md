@@ -28,6 +28,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Bots have the pick step: the pick-block key on what they look at, and in creative an item by name from the creative
   inventory. A new item is allowed and counted against the hourly quota as `give` is, and so is one a creative bot
   clones in a menu, which was not checked before.
+- Who changed what in the world: "who emptied my chest?" is answered from the log of Ledger (Fabric) or Neo-Ledger
+  (NeoForge), if the server has it. Players may ask about themselves and their own claim, admins about everyone
+  ([World history](../features/compatibility.md#world-history)). Nothing to install otherwise.
 
 ## Changed
 

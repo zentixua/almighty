@@ -10,7 +10,8 @@ import docs_blocks as db  # noqa: E402
 
 def tree(root: Path):
     for name, props in {
-        "1.21.1-neoforge": "java_version=21\nminecraft_version=1.21.1\nneo_version=21.1.264\n",
+        "1.21.1-neoforge": "java_version=21\nminecraft_version=1.21.1\nneo_version=21.1.268\n"
+                           "neo_version_min=21.1.264\n",
         "26.3-fabric": "java_version=25\nminecraft_version=26.3\nfabric_loader_version=0.20.1\n"
                        "fabric_api_version=0.167.0+26.3\n",
         "26.3-neoforge": "# a comment\njava_version=25\nminecraft_version=26.3\nneo_version=26.3.0.118\n",

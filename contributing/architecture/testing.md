@@ -94,6 +94,11 @@ The unit tests and GameTests behind the promises in the other architecture pages
   Sable on 1.21.1 only, Immersive Aircraft on 1.21.1 and 26.1.2 (both loaders), neither on 26.3 or 26.4.1 (its four tests are
   `//? if ia`). Mods send custom packets on player login, so test mock players need all mod channels
   (`Platform.configureMockConnection`: NeoForge's `NetworkRegistry.configureMockConnection`; nothing on Fabric), like bots.
+- World history: `ApiHistoryTest` (folding, the cursor), `ToolsTest.viewHistoryRoutes`; GameTest `GmHistoryGameTests` with a
+  source standing in for the logger (own rows, own claim, refusals, no logger, one call at a time, the time limit,
+  another interface), and `GmLedgerGameTests` with the real one on the nodes that set `test_ledger` (Neo-Ledger on 1.21.1,
+  Ledger on 26.3 Fabric): names, counts, TNT lit by a player. The logger writes on its own threads while GameTest ticks
+  without pauses: wait for its answer (`Asking`), never a number of ticks.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

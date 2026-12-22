@@ -157,7 +157,7 @@ The bridge serves calls from three separate pools, so standing polls never hold 
 | Pool | Methods | Threads | Queue | Keys |
 |---|---|---|---|---|
 | Calls | everything else | 8 | 64 | `bridge.call_threads`, `bridge.call_queue` |
-| Waits | `build`, `undo`, `map`, `look`, `see`, `job`, `area.prepare`, `bot.act`, `bot.spawn`, `pending` | 64 | 64 | `bridge.wait_threads`, `bridge.wait_queue` |
+| Waits | `build`, `undo`, `map`, `look`, `see`, `history`, `job`, `area.prepare`, `bot.act`, `bot.spawn`, `pending` | 64 | 64 | `bridge.wait_threads`, `bridge.wait_queue` |
 | Polls | `events`, `host.poll` | 128 | 128 | `bridge.poll_threads`, `bridge.poll_queue` |
 
 A full queue answers 503 `busy` at once, without running the call: retry shortly. While the server stops, queued

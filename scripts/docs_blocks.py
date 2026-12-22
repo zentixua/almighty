@@ -8,8 +8,8 @@ A block is the text between <!-- generated:<name> --> and <!-- /generated -->, o
 or inline (a version number in a sentence); the page's language picks the words (docs/ru/, *.ru.md: Russian).
 Blocks:
 - requirements: the table Minecraft | Loader | Java | Jar, one row per node, from versions/<node>/gradle.properties
-  (minecraft_version, java_version, neo_version or fabric_loader_version and fabric_api_version: the minimum the jar's
-  metadata declares, neoforge.mods.toml's [${neo_version},) and fabric.mod.json's >=);
+  (minecraft_version, java_version, neo_version_min (else neo_version) or fabric_loader_version and fabric_api_version: the minimum the jar's
+  metadata declares, neoforge.mods.toml's [${neo_version_min},) and fabric.mod.json's >=);
 - requirements-store: the same, one bold line per Minecraft version, for the store descriptions (store.py drops the
   markers from the assembled pages);
 - host-node: the GM host's minimum Node.js, from mcp/gm/host/package.json engines.node (">=X").
@@ -61,7 +61,7 @@ def nodes(root: Path = ROOT) -> list:
         loader = d.name.rsplit("-", 1)[1]
         n = {"name": d.name, "minecraft": p["minecraft_version"], "loader": loader, "java": p["java_version"]}
         if loader == "neoforge":
-            n["neoforge"] = p["neo_version"]
+            n["neoforge"] = p.get("neo_version_min", p["neo_version"])
         else:
             n["fabric_loader"] = p["fabric_loader_version"]
             n["fabric_api"] = p["fabric_api_version"].split("+")[0]

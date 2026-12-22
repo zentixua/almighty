@@ -16,6 +16,15 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   (MIT, shipped by Sable itself; `compileOnly` here). Do not touch Sable internals: no API guarantees, and some classes
   do not load on a dedicated server (signatures with `ClientLevel`; Groovy cannot see them either; scripts access
   ships only through `gm.ship`).
+  `ledger/LedgerHistory` reads who changed what in the world (#744) from Ledger (Fabric) or Neo-Ledger, its NeoForge port:
+  one mod id and one interface, `LedgerApi`. It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`
+  (field of `GmServer`) turns a source off with one log line when a `LinkageError` shows its interface has changed, also
+  one from inside a future, which runs on the logger's threads. `ApiHistory` is the bridge method `history`: one running
+  call per agent, 10 s for an answer (Ledger's queries wait while a level's `noSave` is set), `until` fixed in the page
+  cursor, rows of one act folded into one entry. Rights: `observe.self` calls it; `Gate.lacking` names the call's people
+  without `observe.players`, for whom the rows must be their own or the box their own claim (`Claims.claimedFor`; then
+  block and container rows only). No filter on action kinds goes to the logger: it answers nothing at all when one of
+  them was never logged yet.
 
 - Optional client part and voice (`ui/`, `voice/`, `client/`): the same jar on a client adds push-to-talk voice to
   the GM. Channel `almighty:ui` (`ui/UiProtocol`: one JSON payload type, loader version frozen at "1", our own

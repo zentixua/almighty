@@ -17,6 +17,7 @@ does.
 | Common Protection API | The same, for every protection mod that registers with it | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Bots fly its aircraft with the controls a player uses | 1.21.1 NeoForge; 26.1.2 NeoForge and Fabric |
 | Sable (the physics library behind Create Aeronautics) | The game master reads ships; building on a ship's plot is refused | 1.21.1 NeoForge |
+| [Ledger](https://modrinth.com/mod/ledger), or [Neo-Ledger](https://www.curseforge.com/projects/1848178), its NeoForge port | The game master answers who changed what in the world, and when ([World history](#world-history)) | Ledger: every Fabric version; Neo-Ledger: 1.21.1, 26.1.2 and 26.3 NeoForge |
 
 ## Permissions
 
@@ -34,6 +35,27 @@ a claim they belong to with `/gm restore` ([Building and undo](building.md#resto
 
 Common Protection API answers for every protection mod that registers with it. It checks each column of a chunk at the
 bottom of the world, at sea level and at the top, so a claim that lies wholly between those heights is not seen.
+
+## World history
+
+Almighty records only what the game master itself does. To answer "who emptied my chest?" it reads the log of a block
+logging mod, if the server has one; without one, it says so and names the mod to add. Who may ask what:
+[Views](views.md#who-may-use-it).
+
+- **On Fabric:** [Ledger](https://modrinth.com/mod/ledger) with Fabric Language Kotlin.
+- **On NeoForge:** Neo-Ledger with [Kotlin for Forge](https://modrinth.com/mod/kotlin-for-forge). It is a young mod by
+  one author, first released on 2 December 2026: try it on a copy of your world first, and keep backups. Four different
+  files carry the version number 1.3.5, and two of them have bugs that crashed servers or cost dying players their
+  items, so go by the file, not by the version:
+
+| Minecraft | CurseForge file | Checked by us |
+|---|---|---|
+| 1.21.1 | [10511436](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511436) of 21 December 2026, SHA-1 `6797237521facb6cbf0f04102796d4e62075a7df`; needs NeoForge 21.1.265 or newer | In our automatic tests, on NeoForge 21.1.268 |
+| 26.1.2 | [10511241](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511241) | Compiled against, not run |
+| 26.3 | [10511422](https://www.curseforge.com/minecraft/mc-mods/neo-ledger/files/10511422) | Compiled against, not run |
+
+The log starts the day the mod is installed and keeps its own database in the world folder; how long it keeps what is
+the mod's own setting. It does not see what WorldEdit-like tools change. Both mods log only on a dedicated server.
 
 ## Vehicles and ships
 

@@ -1,5 +1,7 @@
 package ua.zentix.almighty.audit;
 
+import ua.zentix.almighty.platform.Mc;
+
 /**
  * What a container or an entity holds, as a hash the journal keeps beside a change (a container a build write left,
  * record type 8; what a summoned entity held, record type 7): an undo reverts such a thing only while its fingerprint
@@ -40,15 +42,48 @@ public final class Fingerprints {
      * A fingerprint of the items an entity holds (equipment, a frame's item, a horse's saddle and chest, a villager's
      * inventory, a minecart's contents), through vanilla's slot access ({@code Entity.getSlot}, as {@code /item}).
      * An undo leaves a summoned entity whose fingerprint changed since: a player dressed the armour stand or loaded
-     * the donkey, and discarding it would destroy their items.
+     * the donkey, and discarding it would destroy their items. An item's wear is left out: a zombie's helmet burns away by
+     * itself. The owner counts too: a horse is tamed by riding it, some time after the player's click ({@link #TOUCHED}).
      */
     public static int held(net.minecraft.world.entity.Entity e) {
         int h = 1;
         for (int slot : entitySlots()) {
             net.minecraft.world.entity.SlotAccess a = e.getSlot(slot);
             net.minecraft.world.item.ItemStack st = a == null ? net.minecraft.world.item.ItemStack.EMPTY : a.get();
+            if (st.isDamaged()) {
+                st = st.copy();
+                st.setDamageValue(0);
+            }
             h = 31 * h + (st.isEmpty() ? 0 : net.minecraft.world.item.ItemStack.hashItemAndComponents(st) * 31 + st.getCount());
         }
-        return h;
+        return e instanceof net.minecraft.world.entity.OwnableEntity o ? 31 * h + java.util.Objects.hashCode(Mc.ownerId(o)) : h;
+    }
+
+    /**
+     * On a summoned entity a player's click changed (#575): a vanilla scoreboard tag, saved with the entity like
+     * {@link Journal#summonTag} beside it.
+     */
+    public static final String TOUCHED = "almighty.touched";
+
+    /**
+     * Whether people changed a summoned entity since: a player's click changed it ({@link #touching}), or it holds other
+     * items or has another owner than {@code held}. What a mob does by living (it walks, ages, burns, grows wool, picks a
+     * target) is neither, so an undo still removes it.
+     */
+    public static boolean changed(net.minecraft.world.entity.Entity e, int held) {
+        return Mc.tags(e).contains(TOUCHED) || held(e) != held;
+    }
+
+    /**
+     * Run a player's click on an entity and mark a summoned one it changed. Its whole saved data is compared right before
+     * and right after the click, within one tick, so only the click is seen, whatever it did and to whatever mob: a name
+     * tag, a dye, shears, a lead, a saddle, food, a pet told to sit, a mod's own item or mob.
+     */
+    public static <T> T touching(net.minecraft.world.entity.Entity e, java.util.function.Supplier<T> click) {
+        if (Mc.tags(e).stream().noneMatch(t -> t.startsWith(Journal.SUMMON_TAG)) || Mc.tags(e).contains(TOUCHED)) return click.get();
+        var before = Mc.savedData(e);
+        T out = click.get();
+        if (!e.isRemoved() && !before.equals(Mc.savedData(e))) e.addTag(TOUCHED);
+        return out;
     }
 }

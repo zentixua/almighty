@@ -30,7 +30,10 @@ Clicking `[Undo]` answers "Undoing it. Blocks changed since then stay as they ar
 already undone.". An undo runs within the same tick budget as a build.
 
 Undo is conflict-aware: a block goes back only where it still holds what the change put there (in any state: an opened
-door still counts). Anything someone built over, mined or filled since stays as it is, so later work survives. When
+door still counts). Anything someone built over, mined or filled since stays as it is, so later work survives. A summoned
+creature stays too once a player changed it: tamed, named, dyed, sheared, fed or leashed it, or gave it something to
+hold or wear. One that only lived since (it moved, grew, was hurt or grew its wool back) is removed. A trade with a
+villager does not count as a change, and neither does what another player's own command did to a creature. When
 something stayed, the player hears it in one line: "Undone, except \<n> that changed since (built over, drops someone
 has) and \<n> it could not reach (unloaded, offline or not recorded)." Blocks of a mod that is no longer installed are
 skipped, never replaced with air.

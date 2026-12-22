@@ -6,7 +6,8 @@
   "mixins": [
     "BlockMixin",
     "EntitySelectorAccess",
-    "PlayerListMixin"
+    "PlayerListMixin",
+    "PlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

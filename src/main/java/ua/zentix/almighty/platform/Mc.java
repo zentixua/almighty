@@ -457,6 +457,17 @@ public final class Mc {
         //?}
     }
 
+    /** An entity's whole saved data, as vanilla's {@code nbt} conditions read it. */
+    public static net.minecraft.nbt.CompoundTag savedData(net.minecraft.world.entity.Entity e) {
+        //? if >=26.3 {
+        /*return net.minecraft.advancements.predicates.NbtPredicate.getEntityTagToCompare(e);
+        *///?} else if >=26.1 {
+        /*return net.minecraft.advancements.criterion.NbtPredicate.getEntityTagToCompare(e);
+        *///?} else {
+        return net.minecraft.advancements.critereon.NbtPredicate.getEntityTagToCompare(e);
+        //?}
+    }
+
     /** The UUID of a tamed animal's owner; null when nobody owns it. */
     public static UUID ownerId(net.minecraft.world.entity.OwnableEntity e) {
         //? if >=26.1 {

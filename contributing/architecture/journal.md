@@ -119,9 +119,14 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); one's own teleport or effect does not, nor does
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a
-  fingerprint of what they hold (`Fingerprints.held`: every `/item` slot through `Entity.getSlot`). Undo
+  fingerprint of what they hold (`Fingerprints.held`: every `/item` slot through `Entity.getSlot`, wear left out; the owner of an `OwnableEntity`). What a player does to it is seen
+  where they do it: `PlayerMixin` compares its saved data around each click on a tagged entity (`Fingerprints.touching`, vanilla and
+  modded `interact` alike), and a difference puts the tag `almighty.touched` on it, saved with it. A hash of the whole
+  saved data would change by living (age, health, position, brain), and which keys do is each mob's own affair. Not seen: a
+  trade, another player's command, a modded taming that ends ticks later without `OwnableEntity`. A bot's click counts as a
+  player's. `GmSummonGameTests` holds both sides. Undo
   (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
-  entities that still hold what they held (`missing`, `kept` for the rest: a dressed armour stand stays) and
+  entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds
   what the change left (more of the same item keeps the later count, `slotBack`), and what the change took comes
   back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays

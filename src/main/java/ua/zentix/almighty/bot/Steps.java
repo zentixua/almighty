@@ -12,7 +12,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.LastSeenMessages;
 import net.minecraft.network.chat.PlayerChatMessage;
 import net.minecraft.network.RegistryFriendlyByteBuf;
-import net.minecraft.network.chat.SignableCommand;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.DiscardedPayload;
 import net.minecraft.network.protocol.game.ServerboundChatCommandPacket;
@@ -218,7 +217,7 @@ final class Steps {
     }
 
     static void rotate(ServerPlayer p, float yaw, float pitch) {
-        p.absRotateTo(Mth.wrapDegrees(yaw), Mth.clamp(pitch, -90.0F, 90.0F));
+        p.absRotateTo(Mth.wrapDegrees(yaw), Math.clamp(pitch, -90.0F, 90.0F));
         p.setYHeadRot(p.getYRot());
     }
 
@@ -480,7 +479,7 @@ final class Steps {
                 CommandSourceStack source = p.createCommandSourceStack();
                 // The deny list at run time, as CommandRunner checks every GM command: a bot's command reaches vanilla
                 // as its player, past the bridge's pre-check (the place it resolves ~ from is the bot's own here).
-                String denied = ua.zentix.almighty.policy.DenyList.botCommand(server.getCommands().getDispatcher(), source, command);
+                String denied = ua.zentix.almighty.policy.DenyList.botCommand(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
                 if (denied == null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
                     denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
@@ -493,7 +492,7 @@ final class Steps {
                     }
                     return true;
                 }
-                if (unsigned && SignableCommand.hasSignableArguments(server.getCommands().getDispatcher().parse(command, source))) {
+                if (unsigned && Mc.signable(ua.zentix.almighty.platform.CommandTree.of(server).parse(command, source))) {
                     out.addProperty("unsigned", true);
                     server.getCommands().performPrefixedCommand(source, command);
                 } else {

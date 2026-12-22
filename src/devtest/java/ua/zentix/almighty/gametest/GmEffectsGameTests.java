@@ -216,6 +216,11 @@ public final class GmEffectsGameTests {
             check(read(gm, alex, give + "wither 5 0").kind().equals("others.prank"), "wither I, short");
             check(read(gm, alex, give + "levitation 20 0").kind().equals("others.harm"), "20 s of levitation lifts to a deadly fall");
             check(read(gm, alex, give + "slowness 5 1").kind().equals("others.prank"), "slowness II, short");
+            // 26.4 gives every effect of a tag at once (speed, slowness, instant damage here): the worst decides.
+            //? if >=26.4 {
+            /*check(read(gm, alex, "effect give fx-bob9 #almighty_test:mixed 5 0").kind().equals("others.harm"), "a tag holding instant damage");
+            check(read(gm, alex, "effect give @s #almighty_test:mixed 5 0").kind().equals("self.state"), "the same tag on oneself");
+            *///?}
         } finally {
             h.getLevel().getServer().getPlayerList().remove(alex);
             h.getLevel().getServer().getPlayerList().remove(bob);
@@ -336,8 +341,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_mod")
     public static void unknownModCommandIsMods(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
-        dispatcher.register(Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
+        Gt.command(h.getLevel().getServer(), Commands.literal("almightytestmod").then(Commands.literal("status").executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex7", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestmod status");
@@ -352,8 +356,7 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_greedy")
     public static void greedyStringHasUnknownTargets(GameTestHelper h) {
         GmServer gm = gm(h);
-        var dispatcher = h.getLevel().getServer().getCommands().getDispatcher();
-        dispatcher.register(Commands.literal("almightytestnuke").then(Commands.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
+        Gt.command(h.getLevel().getServer(), Commands.literal("almightytestnuke").then(ua.zentix.almighty.platform.CommandTree.argument("where", StringArgumentType.greedyString()).executes(c -> 1)));
         ServerPlayer alex = player(h, "fx-alex8", UUID.randomUUID());
         try {
             Effect e = read(gm, alex, "almightytestnuke at fx-bob somewhere");

@@ -219,7 +219,7 @@ class FactsTest {
             for (int i = 0; i < args.length; i++) shown[i] = args[i] instanceof net.minecraft.network.chat.Component a ? fallbacks(a) : args[i];
             out.append(String.format(java.util.Locale.ROOT, t.getFallback(), shown));
         } else {
-            c.getContents().visit(text -> { out.append(text); return java.util.Optional.empty(); });
+            out.append(c.plainCopy().getString());
         }
         for (var sibling : c.getSiblings()) out.append(fallbacks(sibling));
         return out.toString();

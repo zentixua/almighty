@@ -7,7 +7,7 @@ demand (see "Where knowledge lives").
 principles, limits). Judge every feature, design and release against it. "VISION V<n>" in code and docs refers to the
 earlier checklist in [contributing/archive/VISION-2026-11-30.md](contributing/archive/VISION-2026-11-30.md).
 
-A server-side mod for Minecraft 1.21.1 (NeoForge), 26.1.2 and 26.3 (NeoForge and Fabric) through which an AI agent, the game master
+A server-side mod for Minecraft 1.21.1 (NeoForge), 26.1.2 and 26.3 (NeoForge and Fabric) and 26.4.1 (Fabric) through which an AI agent, the game master
 (GM), sees and acts in the world: an HTTP bridge on the server that also serves MCP itself (`/mcp`); `mcp/almighty.py`
 is an optional CLI and stdio relay. No custom blocks, items or player-visible registry entries (the 26.x chunk ticket type aside): only tags under `almighty:` and data
 under `data/<ns>/almighty/` (notes, effect tables, rights, profiles); one optional packet channel, `almighty:ui`, for

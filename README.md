@@ -5,7 +5,7 @@
 <h1 align="center">Almighty</h1>
 
 <p align="center"><b>An AI game master for your Minecraft server.</b><br>
-Minecraft 1.21.1 (NeoForge), 26.1.2 and 26.3 (NeoForge and Fabric). Server-side.</p>
+Minecraft 1.21.1 (NeoForge), 26.1.2 and 26.3 (NeoForge and Fabric), 26.4.1 (Fabric). Server-side.</p>
 
 <p align="center">
 <a href="https://github.com/zentixua/almighty/releases"><img alt="Latest release"
@@ -75,6 +75,7 @@ Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quic
 | 26.1.2 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.155.3 or newer | 25 | `almighty-<version>+26.1.2-fabric.jar` |
 | 26.3 | NeoForge 26.3.0.118 or newer | 25 | `almighty-<version>+26.3-neoforge.jar` |
 | 26.3 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.167.0 or newer | 25 | `almighty-<version>+26.3-fabric.jar` |
+| 26.4.1 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.170.0 or newer | 25 | `almighty-<version>+26.4.1-fabric.jar` |
 <!-- /generated -->
 
 Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md). The game

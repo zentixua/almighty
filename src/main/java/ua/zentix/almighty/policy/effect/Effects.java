@@ -110,7 +110,7 @@ public final class Effects {
      * skipped), so a refusal can name the command that needs more.
      */
     public List<Integer> levelsNeeded(CommandSourceStack source, List<String> commands) {
-        var dispatcher = server.getCommands().getDispatcher();
+        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
         List<Integer> out = new ArrayList<>();
         for (String c : commands) {
             String line = ua.zentix.almighty.policy.FunctionLines.command(c);

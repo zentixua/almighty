@@ -423,7 +423,7 @@ public final class ContentLimits {
                     // argument and its text, not the value's class: 1.21.1 hands a Holder, 26.x a ResourceOrIdArgument
                     // result record (review of #542).
                     refuse(UNCHECKED, raw + ": a named item modifier writes what cannot be checked first: needs the owner");
-                } else if (name.equals("modifier") && at.literals().contains("modify") || v instanceof Holder<?> h && !(h instanceof Holder.Reference<?>)) {
+                } else if (name.equals("modifier") && at.literals().contains("modify") || Mc.inlineValue(v)) {
                     // An inline value (item modify's loot function, a predicate, written as SNBT in the command): read with
                     // the game's SNBT parser and checked for the text it carries (set_written_book_pages, set_name, set_lore).
                     try {
@@ -558,7 +558,7 @@ public final class ContentLimits {
         boolean[] lifted = {false, false}; // never built, block data
         for (CommandSourceStack src : w.sources()) {
             net.minecraft.server.level.ServerLevel level = src.getLevel();
-            if (args.get("sourceDimension") != null && args.get("sourceDimension").getResult() instanceof ResourceLocation dim) {
+            if (args.get("sourceDimension") != null && Mc.dimensionId(args.get("sourceDimension").getResult()) instanceof ResourceLocation dim) {
                 level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dim));
                 if (level == null) return copies;
             }

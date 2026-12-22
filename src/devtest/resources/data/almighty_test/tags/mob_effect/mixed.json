@@ -1,0 +1,7 @@
+{
+  "values": [
+    "minecraft:speed",
+    "minecraft:slowness",
+    "minecraft:instant_damage"
+  ]
+}

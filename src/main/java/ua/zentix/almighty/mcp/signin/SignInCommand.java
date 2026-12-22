@@ -33,21 +33,21 @@ public final class SignInCommand {
         // almighty node, and AlmightyCommand's subcommands (confirm, whoami …) are for every player. Each
         // subcommand here carries its own. "deny <code>" is AlmightyCommand's deny node (codes are 4 digits).
         LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("almighty");
-        root.then(Commands.literal("approve").requires(s -> Mc.has(s, 4)).executes(c -> waiting(c.getSource()))
+        root.then(Commands.literal("approve").requires(ua.zentix.almighty.platform.CommandTree.level(4)).executes(c -> waiting(c.getSource()))
                 // Approving mints an agent (admin ceiling by default): the owner's, as `agent add` (rights audit m8).
                 // A server with no owners yet: the level-4 operator who approves becomes its first owner (setup in one step).
-                .then(Commands.argument("code", StringArgumentType.word()).requires(SignInCommand::ownerOrFirst)
+                .then(ua.zentix.almighty.platform.CommandTree.argument("code", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                         .executes(c -> approve(c, null, false, null))
-                        .then(Commands.argument("name", StringArgumentType.word()).executes(c -> approve(c, StringArgumentType.getString(c, "name"), false, null))
+                        .then(ua.zentix.almighty.platform.CommandTree.argument("name", StringArgumentType.word()).executes(c -> approve(c, StringArgumentType.getString(c, "name"), false, null))
                                 // An app with the owner's rights: only an owner (or the console) grants it (plan 4.4).
-                                .then(Commands.literal("owner").requires(SignInCommand::ownerOrFirst)
+                                .then(Commands.literal("owner").requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::ownerOrFirst))
                                         .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true, null))
                                         // From the console: the player who owns this app becomes an owner too.
-                                        .then(Commands.argument("player", StringArgumentType.word()).requires(SignInCommand::console)
+                                        .then(ua.zentix.almighty.platform.CommandTree.argument("player", StringArgumentType.word()).requires(ua.zentix.almighty.platform.CommandTree.asks(4, SignInCommand::console))
                                                 .executes(c -> approve(c, StringArgumentType.getString(c, "name"), true,
                                                         StringArgumentType.getString(c, "player"))))))));
-        root.then(Commands.literal("connect").requires(s -> Mc.has(s, 4)).executes(c -> connect(c.getSource())));
-        dispatcher.register(root);
+        root.then(Commands.literal("connect").requires(ua.zentix.almighty.platform.CommandTree.level(4)).executes(c -> connect(c.getSource())));
+        ua.zentix.almighty.platform.CommandTree.register(dispatcher, root);
     }
 
     private static Mcp mcp(CommandSourceStack source) {

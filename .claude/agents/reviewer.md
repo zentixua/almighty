@@ -31,4 +31,4 @@ Check, in this order:
 
 Verify each finding against the code before reporting it. Reply with a numbered list, most serious first, each with
 `file:line`, what is wrong, the failure it causes and the fix; mark which ones block (wrong behavior, crashes, a blown
-tick budget, a visible change without its docs). Say "none" when there is nothing.
+tick budget, an unproven hard ban or cap, a visible change without its docs). Say "none" when there is nothing.

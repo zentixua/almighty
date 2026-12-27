@@ -107,7 +107,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 Minds need the [GM host](../install/gm-host.md). The `host.*` methods (`host.poll`, `host.minds`, `host.session`,
 `host.ack`, `host.report`, `host.stopped`, `host.limit`) serve only the GM host's own agent ([the host
-protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
+protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol)).
 
 ## The owner's view
 

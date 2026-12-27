@@ -29,7 +29,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   another agent goes on, the build is audited with its job).
 - Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
-- Streams and deliveries (C3, C6): `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
+- Streams and deliveries: `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
   a reader's view, retention by count and age, restart keeps seq and events, old segments deleted, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
   GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
@@ -48,7 +48,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,
-  provenance, the base's pin, promises and host path), the MCP tools (`ToolsTest`: the 15 S6 tools, routing, the
+  provenance, the base's pin, promises and host path), the MCP tools (`ToolsTest`: the 15 tools, routing, the
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   nested execution), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
   script, a stuck thread is abandoned and keeps its slot), bot movement packets (`MovePacketsTest`).

@@ -124,7 +124,7 @@ could pass for the server's own is dropped.
 ### The GM host
 
 The [GM host](../install/gm-host.md) speaks its own `host.*` methods on `/rpc`; they serve only the host agent ([the
-host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol-c5)).
+host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol)).
 
 ## Workers
 

@@ -235,7 +235,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   make them stand again.
   (`GmHistoryUndoGameTests`, `HistoryJournalTest`, `GmLedgerGameTests`.)
 
-- Consistency under parallel workers (VISION V22, brief X3; `world/Consistency`, `Holds`, `GlobalLane`): block work for
+- Consistency under parallel workers (VISION V22; `world/Consistency`, `Holds`, `GlobalLane`): block work for
   one request holds its box while its journal change is open and `consistency.hold_seconds` (60) after it ends;
   `build` (plan bounds; claimed before the block quota is charged) and a `command`'s or `function`'s
   commands whose kind holds (E8.6, ADR-12: the effect tables' `holds`, vanilla's `blocks` and `world.explosive`, so a

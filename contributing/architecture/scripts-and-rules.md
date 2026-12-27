@@ -88,7 +88,7 @@ thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget
   the world (`<world>/almighty/rules.json`, `rules.state.json`); `neoforge/EventTypes`: all NeoForge and mod events
   from FML scan data.
 
-## Triggers, claims and the default route (gm-sessions WP4)
+## Triggers, claims and the default route
 
 `on` (`Trigger`) is one of: a stream or pattern (`Trigger.Stream`: `player/<p>`, `player/*`, `chat`, `game/<type>`,
 `out/<n>`, `file/<path>`, `system/<kind>`, `server/restart`, `to/<p>`, `mind/<m>`; globs as `Streams.matches`; a
@@ -124,7 +124,7 @@ claims it, no host is connected (`RuleActions.hostPresent`), the companion canno
 Who may claim: the creator for their own lines, one person's lines while that person's live `lines` grant reaches
 the creator (their join, [policy-gate](policy-gate.md#consent-grants); held at each line, `Rule.claimHeld`), anyone's
 with `observe.lines`. `/gm who` lists the claims on a player's lines with a [Take back] button (`/gm who release <rule>`: the person's
-release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (WP8's `Grants.onLeave`) releases
+release, kept in `rules.state.json`; others' lines stay claimed); `/gm leave <game>` (`Grants.onLeave`) releases
 the claims of every rule made in that scope or below (`Rules.left`, idempotent). `rule list` shows the caller's rules
 and every claiming rule. Tests: `TriggerTest` (bindings, claim order, leave), `GmClaimGameTests`.
 
@@ -149,7 +149,7 @@ a brief past 4000 characters; `speak.reply` below owner; `Minds.noted`); from a 
 note mints that person's ticket so the mind may act `for` them, capped by their rights
 (`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
 the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
-server could forge a person's consent, WP8: refused at add on the given path and at each fire on the filled one).
+server could forge a person's consent: refused at add on the given path and at each fire on the filled one).
 One rule lever (E5.1, ADR-5): a Groovy
 script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each

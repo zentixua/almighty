@@ -1,8 +1,8 @@
 # Minds
 
-A mind is one Claude Code session the GM host runs (gm-sessions WP3, contracts C1, C4, C5): its own brief, model,
+A mind is one Claude Code session the GM host runs: its own brief, model,
 budget and rights, an inbox stream `mind/<name>`, and a root scope `mind:<name>`. The server keeps the registry and
-the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (`Minds`, `Mind`, `Host`,
+the deliveries; the host (`mcp/gm/host`) runs the sessions. Code: `mind/` (`Minds`, `Mind`, `Host`,
 `MindMethods`; which mind takes a person's line is the rules', [scripts-and-rules](scripts-and-rules.md)).
 
 ## Registry and tokens
@@ -14,7 +14,7 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
   Claude Code's default; Claude Code refuses an unknown one and the host reports it as `host.limit failed`), effort
   (`low|medium|high|xhigh|max`; the `mind` tool says to choose effort by what the work needs), budget, spend, end time,
   delivery (`live` or `batch` every `batch_s`), the scope it was opened in, the host's session id and its live tasks.
-- C1: each mind has one bearer token (256 random bits), minted at open, revoked at close. Only its SHA-256 is kept
+- Tokens: each mind has one bearer token (256 random bits), minted at open, revoked at close. Only its SHA-256 is kept
   (in memory and on disk); `Minds.authenticate` looks the hash up. At a restart every live mind gets a new token: the
   host reads it from `host.minds` or from a `set` item with `token`. The bridge (`Bridge.MindTokens`) maps a mind's
   token to `Caller(host agent, address, null, null, mind)`: the host agent is `[minds] host_agent` (`gm`).
@@ -25,7 +25,7 @@ the deliveries; the host (`mcp/gm/host`, WP6) runs the sessions. Code: `mind/` (
   closes a mind. `minds` lists what the caller opened (everything for `undo.any`). Close revokes the token, tells each
   person whose line it never read (`almighty.gm.unheard`), sends the host a `close` item and stops `mind:<name>`
   (its rules, jobs, bots and the minds it opened). A mind past its `ttl_hours` closes the same way (`GmServer.tickEnd`).
-- Scopes (C2): a mind opened inside a scope is that scope's item (`ScopeHolders`, kind `mind`): stopping the scope
+- Scopes: a mind opened inside a scope is that scope's item (`ScopeHolders`, kind `mind`): stopping the scope
   closes the mind and stops its tree. `/almighty minds` lists them for the owner.
 
 ## The server's own changes to a mind's work
@@ -94,7 +94,7 @@ closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own
 (`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
 can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;
 `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the
-mind (`FileTree.hide`, WP5): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+mind (`FileTree.hide`): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and
@@ -105,9 +105,9 @@ so they are dropped and capped like any node. A mind lends its box and web
 to everyone it serves; a line tells it when the speaker lacks one (`lacks`, below). The name
 `companion-<person>` is the default route's alone (`mind.open` refuses it; the route takes only its own).
 
-## Lines and notes (C4)
+## Lines and notes
 
-- A person's line addressed to the host agent goes to a mind through the rules (gm-sessions WP4: the claiming rule
+- A person's line addressed to the host agent goes to a mind through the rules (the claiming rule
   of the highest priority, else the owner's default route rule to the person's companion `companion-<name>`, opened
   on first use by `Minds.companion` with the owner's per-person budget `[minds] person_budget_usd` on its
   root, its root serving the person so their `/gm stop` stops it). The line is appended to `mind/<m>` as `type: line,
@@ -124,7 +124,7 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   and journal entry (`Dispatch.Delivery`, `Journal.begin`), and each call with effects is remembered on it
   (`Minds.effect`, at most 20). Other agents still pass a line's ticket as `for`.
 
-## The host protocol (C5)
+## The host protocol
 
 `host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is
 refused; no MCP tool reaches them). `host.poll {after, wait ≤55}` returns `{next, items}`: control items first (`open`,
@@ -189,5 +189,5 @@ Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restar
 (thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the
 host's confirmation), `GmMindGameTests.aMindsPowersComeFromTheRightsTable` and `egressIsAuditedAndAWorkspaceLimitIsShown`.
 
-What the game masters remember is files (gm-sessions WP5; [documents](documents.md#the-file-tree)); privacy is a
+What the game masters remember is files ([documents](documents.md#the-file-tree)); privacy is a
 file's `readers`.

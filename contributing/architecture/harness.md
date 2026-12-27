@@ -4,7 +4,7 @@ What ships beside the mod for agents and owners: the plugin and the GM host; and
 
 Plugin `plugin/almighty/` (README; marketplaces `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`):
 GM skills in Claude and Agent Plugins formats, generated from the jar's notes `data/almighty/almighty/notes/`
-(`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/host/` (README, contract C5 of the GM-session plan): the GM host, TypeScript on the official
+(`scripts/export_skills.py`, CI `--check`); edit the notes, not `skills/`. Alongside it, `mcp/gm/host/` (README; its protocol: [minds](minds.md#the-host-protocol)): the GM host, TypeScript on the official
 Agent SDK (`@anthropic-ai/claude-agent-sdk`, pinned with a lock file). One stock Claude Code session (`query()` with
 streaming input) per mind the mod opens; the mod owns routing, rights, scopes, files, the fence and every inbox, the
 host only keeps processes. It is the mod's host agent on `/rpc` (`host.minds`, then a long poll `host.poll {after,

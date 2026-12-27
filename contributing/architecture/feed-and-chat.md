@@ -9,7 +9,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `/gm` suggestions, the owner every standard tag; a tag not in the set stays literal text; the tree is flattened to
   one level and built as vanilla components through `Mc` (`Markup.toGame`); each button tag mints once (MiniMessage resolves a tag twice, `Markup.once`); a line renders once per language; in-process lines are never parsed, except a rule's say to people: its creator's template renders with the creator's rights while each filled field value is escaped (`Declarative.fillText`, `Markup.line` with `rule`; it mints no actions, an untagged line is shown unescaped);
   each recipient reads it in their language (`Markup.Line.forPlayer`). Buttons (`ChatActions`): a delivery's
-  `buttons: [{label, call: {tool, args}, ttl_minutes}]` (C6) and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
+  `buttons: [{label, call: {tool, args}, ttl_minutes}]` and the sugar tags `<action:tp x y z [dim]>`, `<coords:x y z>`
   and `<action:undo>`; minted once per line, bound to its recipients (each once) and the sender, `ttl_minutes` (default
   60, 0.1 to 10080); `/almighty act <id>` accepts only the player's own click (`Mc.typedBy`). A call button is routed
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
@@ -29,7 +29,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   own command (`self.move` at the role's level; refused, the clicker is told who can allow it;
   `GmMarkupGameTests.aTeleportButtonIsDecidedByEffect`). Markup over 8192 characters, a tag over 512 and more than 32
   open tags stay literal: the parse runs on the server thread once per recipient.
-- `stream/Streams` (C3): the one durable event log, replacing the feed ring. Every event carries `seq` (one global
+- `stream/Streams`: the one durable event log, replacing the feed ring. Every event carries `seq` (one global
   number across streams that survives restarts), `time`, `stream` and `source {kind: player|agent|mind|rule|server|out,
   name}`, all stamped by the mod (a caller's fields of those names are dropped); `type` is a field of the event.
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
@@ -56,7 +56,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
-- `say {deliveries: [{to, text | component, style, as, buttons}], done, ask, keep_private}` (C6, `act/Deliveries`):
+- `say {deliveries: [{to, text | component, style, as, buttons}], done, ask, keep_private}` (`act/Deliveries`):
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
   delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
   a refused delivery sends none. Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next
@@ -66,14 +66,14 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no
   player's name. Everyone is `to/@all`, a form no name can take (a player named All is `to/All`; `Deliveries.personName`).
   `MethodNodes.replyToRequester`, by the parsed audience: speak.reply covers chat or actionbar lines to the requester alone and
-  notes to minds; anything else is speak.all. `Dispatch.delivery(...)` is the hook C4 fills (`d<seq>` per call; the audit
+  notes to minds; anything else is speak.all. `Dispatch.delivery(...)` names the delivery a mind's call serves (`Minds.deliveryOf`, `d<seq>`; the audit
   row stamps it). `GmStreamsGameTests`, `DeliveriesTest`.
 - `feed/`: a player's
   private channel to the GM: `/gm <text>` (any player) puts `gm` on `player/<p>`, invisible to others, and echoes "You → Almighty: <text>"
   ("Вы → Almighty: …") to the sender alone (`GmCommand.echo`, both loaders) before any away or paused notice
   (`GmCommand.submit`, the one entry, also for the client mod's voice); reply with `say` to `to/<p>`. Status
   (`feed/Status`, vanilla UI only): a line the agent took (/gm, its name, an open conversation) shows "Almighty
-  heard you · thinking…" on the sender's actionbar, sent again every 2 s, until the first real answer (brief X5, V2):
+  heard you · thinking…" on the sender's actionbar, sent again every 2 s, until the first real answer:
   the first `say` reaching that player for their line, `/gm stop`, logout or stop. It turns to "Almighty is on it…" at
   once when work for them starts (a job, a script, any call with effects). With a line to a mind ([minds](minds.md),
   `Host.waiting`) the line holds while the host has it (thinking), shows "Almighty is busy · you are #2 in line" or "has
@@ -85,7 +85,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   its end, logout, stop); a question waiting for the player's answer chimes. Controls, each the whole `/gm` text
   (`GmCommand.CONTROLS`): `/gm stop` stops every scope that serves that player (work for a player acts in one, [scopes](scopes.md): its rules, jobs,
   bots, programs, areas and buttons in one tick; the fence holds until their next line; feed event `gm_stop`), `/gm leave [mind or scope]`
-  ends their consent there at once (gm-sessions WP8, [policy-gate](policy-gate.md#consent-grants): every grant of theirs that reaches it is
+  ends their consent there at once ([policy-gate](policy-gate.md#consent-grants): every grant of theirs that reaches it is
   removed, all of them without a name; `Grants.onLeave` listeners hear it; stream event `gm_leave`; "leave <word>" is a control only when the word
   names a live mind, a scope or something they granted, else it is a message), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone opens the long-text box

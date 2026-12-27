@@ -70,7 +70,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 
 Each takes `--model` (an alias such as `sonnet` or a full id, given to the host as Claude Code's `ANTHROPIC_MODEL` for
 every mind the mod leaves without one; Claude Code's default model when left out) and `--effort`. Each check runs twice (CRITERIA); every gating line must hold in both. The rubrics are
-the measurement's (`measure/rubrics/live-*.md` of the GM-session plan), with the turn scripts copied verbatim into
+the measurement's (its `live-*.md` files, not in this repository), with the turn scripts copied verbatim into
 `scripts.py`, `raid.py` and `modes.py`.
 
 What the scripted players cannot do is emulated and recorded: builders' structures are placed by the measurer beside

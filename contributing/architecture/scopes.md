@@ -1,6 +1,6 @@
 # Scopes: the ownership tree
 
-What belongs together (gm-sessions contract C2, the `scope` tool): every rule, job, bot, bot program, prepared area,
+What belongs together (the `scope` tool): every rule, job, bot, bot program, prepared area,
 chat button, mind and journal change a call makes joins the caller's current scope, so one game or one task is listed,
 paused, stopped or undone as a whole. Package `scope/`.
 
@@ -8,8 +8,8 @@ paused, stopped or undone as a whole. Package `scope/`.
   `mind:<name>` for a mind's token, `agent:<name>` for an agent's own, `agent:internal` in-process), children by path
   (`mind:companion-Alex/war/battle`; names `[A-Za-z0-9_-]{1,32}`, at most 6 levels, a plain-token regex). Each scope
   keeps: when it opened, the agent whose call opened it, the person it serves (the `for` person at `open`, inherited by
-  its children; a root's is set by WP3, `Scopes.serve`: `mind:companion-<p>` serves `<p>`), its state (`live`,
-  `paused`, `stopped`), spend (USD, `Scopes.spend` from WP3's host reports) and the tick time its rules and jobs used
+  its children; a companion root's is set by `Minds` through `Scopes.serve`: `mind:companion-<p>` serves `<p>`), its state (`live`,
+  `paused`, `stopped`), spend (USD, `Scopes.spend` from the host's reports, `mind/Host`) and the tick time its rules and jobs used
   (`Scopes.ticks`, from `Jobs.run` and `Rules.fire`); totals roll up in the list. Each principal's current scope is
   its root until `open` or `use` sets another (`Scopes.current`). At most 1000 scopes; beyond, the oldest stopped leaf
   goes first.
@@ -45,8 +45,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   rule's scope (`GmServer.ruleChange`), so what a rule makes joins the rule's scope. A button's click acts in the scope
   the button was minted in (`Scopes.within`). List methods show `scope` (rules, jobs, bots, programs, areas, changes).
   Each kind has a holder (`ScopeHolders`) that lists its live artifacts by their stamp and removes those of a subtree;
-  the tree never keeps a second copy that could go stale. Kinds without a holder join by `Scopes.join(path, kind, id)`
-  (minds, until WP3 registers their holder).
+  the tree never keeps a second copy that could go stale.
 - **Methods** (`ScopeMethods`; the `scope` tool routes `action` to them in `mcp/Tools`): `scope.open {name}` (missing
   parents made; a stopped scope opens anew, empty; becomes the current scope when in one's own tree), `scope.use
   {name}` (existing, not stopped, one's own tree), `scopes {name?}` (read-only: one's own tree, or every tree for an
@@ -68,7 +67,7 @@ paused, stopped or undone as a whole. Package `scope/`.
   `Scopes.stoppedSince`), whatever the fence's state since; so a build parsed before the stop and queued after it
   places nothing. Cleanup, undo and the scope methods pass (`GmServer.FENCE_ALLOWS`), and so does one `say` that only
   speaks to the person whose own stop it was, without buttons (`Scopes.stopper`, `Deliveries.onlyTo`). The fence lifts with
-  `Scopes.lift(path)` (WP3: `host.stopped`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
+  `Scopes.lift(path)` (the host's `host.stopped`, `MindMethods`), with the person's next line after their `/gm stop` (`Scopes.heard`, from
   `GmServer.heard`), or at once for `scope stop` and `/almighty stop` (the stopper knows; the in-flight check stays);
   `Around.begin` reads the stop count before the acting scope, so a stop between the two fences the call. A bot's
   login stages are futures with no current change: `Bots.spawn` captures scope and stop count itself and refuses (lease
@@ -77,7 +76,7 @@ paused, stopped or undone as a whole. Package `scope/`.
 - **Pause** (`scope pause|resume`): rules of the subtree skip their fires (`Rules.fire`), jobs with effects freeze
   (`Jobs.paused` takes the job: its agent paused by the owner or its scope paused), bot programs hold in place with
   keys released (`Bot.runPrograms`), buttons refuse clicks without using them up (`almighty.markup.paused`);
-  deliveries to its minds are WP3's (`Scopes.paused`). The owner's `/almighty pause` stays per agent.
+  deliveries to its minds wait (`mind/Host` asks `Scopes.paused`). The owner's `/almighty pause` stays per agent.
 - **Held work** (06.12 P1, `scope/Held`): work whose principal lost a right it needs waits in place, never acting
   above them: a rule whose creator lacks it (`Rule.hold`, state `held`), a build whose requester (or, unasked, whose
   agent) lacks `build` (`Job.needs`, asked about once a second and at every policy or role change by `Jobs.held`,

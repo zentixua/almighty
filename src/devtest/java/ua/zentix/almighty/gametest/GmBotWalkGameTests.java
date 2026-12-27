@@ -58,6 +58,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 
 /**
  * {@code walk_to} on foot (#740): the way a player would take, and an honest reason where there is none. Every walk here
@@ -139,15 +140,6 @@ public final class GmBotWalkGameTests {
     private static JsonArray results(CompletableFuture<JsonElement> f, Bot bot) {
         if (!f.isDone()) throw new GameTestAssertException("still walking, at " + (bot.online() ? bot.player().position() : "left"));
         return f.join().getAsJsonObject().getAsJsonArray("results");
-    }
-
-    /**
-     * {@link #results} for a walk that ends once a bot's new dimension ticks it: its chunks come in real time while empty
-     * ticks run by the thousand a second, so a waiting tick takes a millisecond and the test's ticks are real seconds.
-     */
-    private static JsonArray elsewhere(CompletableFuture<JsonElement> f, Bot bot) {
-        if (!f.isDone()) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
-        return results(f, bot);
     }
 
     private static JsonObject last(JsonArray results) {
@@ -774,7 +766,7 @@ public final class GmBotWalkGameTests {
             ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
             for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
         }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
-                .thenWaitUntil(() -> elsewhere(f.get(1), bot)).thenExecute(() -> {
+                .thenWaitUntil(() -> inRealTime(f.get(1).isDone(), "still walking, at " + (bot.online() ? bot.player().position() : "left"))).thenExecute(() -> {
                     JsonArray r = results(f.get(1), bot);
                     leave(h, "GmWalkPortal");
                     ended(r, "another dimension");

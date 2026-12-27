@@ -19,7 +19,8 @@ report and adding a test class: the `gametest` skill.
   `survival-friends`; a test needing another profile uses `GmGameTests.useProfile` and puts the default back with
   `restoreProfile`.
 - Hold the job clock with `Ticks.testClock(ticks)` for per-tick slices without wall-clock timing, and release it.
-- A GameTest tick is not 50 ms: never assume async work finishes within N ticks; `wait: 0` answers in the call's own
+- A GameTest tick is not 50 ms: never assume async work finishes within N ticks: a `thenWaitUntil` on real-time work
+  checks with `GmGameTests.inRealTime`; `wait: 0` answers in the call's own
   tick; await job completion by ticks and a response with a timed `get`. Snapshot responses complete off the server
   thread (`thenApplyAsync`).
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that

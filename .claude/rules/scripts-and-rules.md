@@ -19,7 +19,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   (they decide `cancel` inside the event). Never `join` a script's future on the server thread: its job starts in a
   later tick (GameTests wait with `succeedWhen`).
 - Groovy 4 ships as a nested jar (`jarJar`; dedicated NeoForge servers load it into the game layer, exposing game
-  and mod classes). Gradle runs use `additionalRuntimeClasspath` (nested jars are not read there). Each script has
+  and mod classes). Gradle runs do not read nested jars: 1.21.1 adds Groovy by
+  `additionalRuntimeClasspath`, for 26.x the `implementation` dependency is enough. Each script has
   its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.
 - Script deadline: `@ConditionalInterrupt` with `Scripts.expired()`, checked at loop, method and closure entry
   (except static methods; the transform leaves them alone, as does `@TimedInterrupt`). The deadline is `ThreadLocal`,

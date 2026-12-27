@@ -12,8 +12,8 @@ A test supports a promise made in a comment, tool description or README; what ca
 each suite covers: [contributing/architecture/testing.md](../../contributing/architecture/testing.md). Running GameTest, reading its
 report and adding a test class: the `gametest` skill.
 
-- Unit tests in `src/test` need no world; GameTests in `src/devtest` run on a headless server with only this mod (plus
-  Immersive Aircraft and Sable where the node has them).
+- Unit tests in `src/test` need no world; GameTests in `src/devtest` run on a headless server with this mod and the
+  mods its node adds as `devtestRuntimeOnly` (Immersive Aircraft, Sable, Ledger, Common Protection API).
 - `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - One batch per test (job clock and GM tickets are shared server-wide). The test world decides by effect on
   `survival-friends`; a test needing another profile uses `GmGameTests.useProfile` and puts the default back with

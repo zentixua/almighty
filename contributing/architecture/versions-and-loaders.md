@@ -5,7 +5,7 @@ The Stonecutter build, per-node differences, the GameTest wiring per loader, CI 
 ```sh
 ./gradlew build                          # every node: compile (-Xlint:all, no warnings) and run unit tests
 ./gradlew :1.21.1-neoforge:build         # one node (versions/<node>)
-./gradlew runGameTestServer              # GameTest: headless server, only this mod (run/<node>/gametest)
+./gradlew runGameTestServer              # GameTest: headless server, this mod and the node's test mods (run/<node>/gametest)
 ./gradlew :1.21.1-neoforge:runServer     # trial dedicated server with the bridge (run/<node>/server)
 uv run mcp/almighty.py call status       # one bridge call (address and token at the top of the script)
 ```

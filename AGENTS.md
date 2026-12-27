@@ -22,10 +22,10 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 
 - **Artem** (GitHub zentixua, in game ZentixUA) is the author. Chat with him in Russian, briefly and to the point.
 - **Languages.** Everything in the repository is English: code, comments, logs, rules, docs, tools, CI,
-  commits, PRs; also text for owners and agents (README, settings, bridge errors, tool descriptions). English plus
+  commits, PRs; also text for owners and agents (settings, bridge errors, tool descriptions). English plus
   Russian only for what players need: the public docs (README, `docs/` and its Russian twin
   `docs/ru/`, release notes, store pages) and the mod's interface (`en_us`/`ru_ru`). No mixing inside one file.
-- **Delete boldly.** The mod is unreleased: no legacy paths, migrations or backward compatibility. Replace, then delete
+- **Delete boldly.** The mod is in alpha: no legacy paths, migrations or backward compatibility. Replace, then delete
   what the new way makes dead (code, settings, docs, tests).
 - **Mechanism, not policy** (VISION principle 1). Widen a general mechanism (a row in the rights table, a kind in the
   effect tables, a lever an agent already has) instead of adding a narrow special case for one scenario or mode.
@@ -91,14 +91,15 @@ Task → branch → code → build and tests → PR → CI → one review round 
 ```sh
 ./gradlew build                          # every node: compile (-Xlint:all, no warnings) and unit tests
 ./gradlew :1.21.1-neoforge:build         # one node (versions/<node>)
-./gradlew runGameTestServer              # GameTest: headless server, only this mod (run/<node>/gametest)
+./gradlew runGameTestServer              # GameTest: headless server, this mod and the node's test mods (run/<node>/gametest)
 ./gradlew :1.21.1-neoforge:runServer     # trial dedicated server with the bridge (run/<node>/server)
 uv run mcp/almighty.py call status       # one bridge call
 ```
 
 One source in `src/`, one Stonecutter node per game version and loader in `versions/`; the committed source is written
-for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node; the required check is "Сборка и
-тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
+for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node, unless it
+changes only files Gradle never reads (docs, tools, `.claude/`: the `plan` job in `build.yml`); the required check is
+"Сборка и тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
 files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`. The
 docs workflow (`docs.yml`) checks links and anchors (lychee, `lychee.toml`), Markdown lint (`.markdownlint-cli2.jsonc`)
 and English/Russian twins (`python3 scripts/docs_check.py`).

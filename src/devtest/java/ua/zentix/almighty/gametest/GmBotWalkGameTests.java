@@ -372,7 +372,7 @@ public final class GmBotWalkGameTests {
         CompletableFuture<JsonElement> first = act(h, "GmWalkStays", "{\"walk_to\":\"" + stand.getStringUUID() + "\"}," + follow);
         List<CompletableFuture<JsonElement>> second = new ArrayList<>();
         var seq = h.startSequence().thenIdle(200).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkGoes 0 200 0\"]}"))))
-                .thenWaitUntil(() -> elsewhere(first, bot)).thenExecute(() -> {
+                .thenWaitUntil(() -> results(first, bot)).thenExecute(() -> {
                     JsonArray r = results(first, bot);
                     check(r.get(0).getAsJsonObject().get("reached").getAsBoolean(), "at the armor stand: " + r);
                     ended(r, "another dimension");

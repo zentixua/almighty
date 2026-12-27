@@ -43,7 +43,7 @@ home-made versions of them.**
 
 - **Prior art first.** Before writing a mechanism, take the first that fits: (1) vanilla (Brigadier parse trees, `Component`
   codecs, `GameRules`, tags, data components, translation keys, `/dialog` on 26.x); (2) the loader's API; (3) a proven,
-  maintained library bundled jar-in-jar (relocated when other mods may ship it, permissive licence, builds on every
+  maintained library bundled jar-in-jar (relocated when other mods may ship it, GPL-3.0-compatible licence, builds on every
   node: Adventure/MiniMessage for rich text, NightConfig for config on Fabric, Groovy's compiler customizers for script
   checks); (4) our own code, only when none fits.
 - **Own code carries its reason.** A PR adding a mechanism that has an established equivalent names it and why it does
@@ -56,7 +56,7 @@ home-made versions of them.**
   (Brigadier, `ComponentSerialization`, `TagParser`, the Groovy AST, NightConfig). A regex is for plain tokens (names, ids, numbers).
 - **One mechanism per job.** Search for the helper that exists and extend it; no parallel versions of one thing (two text renderers, two selector checks). A class
   does one job; a file past about 500 lines or a method past one screen is a sign to split.
-- **Dependencies are chosen, not collected:** active maintenance, an MIT-compatible licence, a version pinned in
+- **Dependencies are chosen, not collected:** active maintenance, a GPL-3.0-compatible licence, a version pinned in
   `gradle.properties`, every node building with its GameTests passing, the jar size noted in the PR. Prefer what
   Minecraft or the loader ship (Gson, Brigadier, DataFixerUpper codecs, SLF4J; NightConfig on NeoForge). One exception is
   source in our tree: `engine/`, Baritone's walking core (LGPL-3.0), because upstream ships only a client mod. Change it
@@ -75,7 +75,7 @@ Task → branch → code → build and tests → PR → CI → one review round 
   chunks, rules disabled on budget overrun) needs a unit test or GameTest, and every test supports a promise
   in a comment, tool description or README; what cannot be tested says so beside it.
 - **One review round** by a fresh agent that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
-  body. Only serious errors block (wrong behavior, crashes, a blown tick budget); the author fixes the rest.
+  body. Only serious errors block (wrong behavior, crashes, a blown tick budget, an unproven hard ban or cap, a visible change without its docs); the author fixes the rest.
   The one exception: Dependabot's patch bumps of `@anthropic-ai/claude-agent-sdk` merge themselves on green CI (`.github/dependabot.yml`).
 - **Docs and changelog in the same PR.** A change that alters what an owner, a player or an agent sees (a command, a
   setting, a default, a message, a right, a requirement, a limit) updates the page that explains it and its reference

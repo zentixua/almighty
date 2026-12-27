@@ -38,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.within;
 
 /**
@@ -157,7 +158,7 @@ public final class GmRestoreGameTests {
      * the server thread; completing it there ends the change at once, so the players' deltas must be recorded before
      * it completes, or the change is dropped and neither undo nor /gm restore can give the items back.
      */
-    @GameTest(template = "floor", batch = "gm_restore_bridge", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_restore_bridge", timeoutTicks = 2000)
     public static void aBridgeCallKeepsWhatItDidToAPlayer(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard lena = heard(h, "g46lena");
@@ -175,7 +176,7 @@ public final class GmRestoreGameTests {
             }
         }).thenCompose(f -> f);
         h.startSequence()
-                .thenWaitUntil(() -> check(call.isDone(), "the call has not run yet"))
+                .thenWaitUntil(() -> inRealTime(call.isDone(), "the call has not run yet"))
                 .thenExecute(() -> {
                     check(count(lena.player(), net.minecraft.world.item.Items.DIAMOND) == 0, "cleared");
                     // Other tests write changes meanwhile: find the call's own by its player.
@@ -188,7 +189,7 @@ public final class GmRestoreGameTests {
                     check(c != null, "the change keeps Lena's delta: " + gm.journal().list(5));
                     type(h, lena.player(), "almighty restore " + c.get("id").getAsLong());
                 })
-                .thenWaitUntil(() -> check(count(lena.player(), net.minecraft.world.item.Items.DIAMOND) == 5, "her diamonds are not back yet"))
+                .thenWaitUntil(() -> inRealTime(count(lena.player(), net.minecraft.world.item.Items.DIAMOND) == 5, "her diamonds are not back yet"))
                 .thenExecute(() -> leave(h, lena))
                 .thenSucceed();
     }
@@ -197,7 +198,7 @@ public final class GmRestoreGameTests {
      * Bob's list names the change that touched him (items it gave him, his own build overwritten, a pig summoned at him),
      * with who it was for and [Restore]; his own request's change is not in it; the list comes only when he asks.
      */
-    @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_restore_list", timeoutTicks = 2000)
     public static void victimListsChangesToThem(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard bob = heard(h, "f7bob");
@@ -231,7 +232,7 @@ public final class GmRestoreGameTests {
             throw ex;
         }
         h.startSequence()
-                .thenWaitUntil(() -> check(!bob.ours().isEmpty(), "no answer yet"))
+                .thenWaitUntil(() -> inRealTime(!bob.ours().isEmpty(), "no answer yet"))
                 .thenExecute(() -> {
                     check(bob.ours().size() == 1, "one answer when he asks: " + bob.ours());
                     String shown = bob.ours().get(0).toString();
@@ -239,7 +240,7 @@ public final class GmRestoreGameTests {
                     check(!shown.contains("almighty restore " + ids[0] + "\""), "not his own request");
                     type(h, bob.player(), "almighty restore " + ids[1]);
                 })
-                .thenWaitUntil(() -> check(level.getBlockState(built).is(Blocks.OAK_PLANKS), "his planks are not back yet"))
+                .thenWaitUntil(() -> inRealTime(level.getBlockState(built).is(Blocks.OAK_PLANKS), "his planks are not back yet"))
                 .thenExecute(() -> {
                     check(count(bob.player(), Items.POISONOUS_POTATO) == 0, "the potatoes are taken back");
                     var left = level.getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(built).inflate(16),
@@ -255,7 +256,7 @@ public final class GmRestoreGameTests {
      * Carol's own request (a block beside Bob's build, a pig at her) and a claim Bob makes afterwards: none of it is
      * Bob's to restore, even standing next to it; his restore puts back nothing of hers.
      */
-    @GameTest(template = "floor", batch = "gm_restore_others", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_restore_others", timeoutTicks = 2000)
     public static void othersWorkStaysOthers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard bob = heard(h, "f7near"), carol = heard(h, "f7owns");
@@ -295,7 +296,7 @@ public final class GmRestoreGameTests {
             throw ex;
         }
         h.startSequence()
-                .thenWaitUntil(() -> check(!bob.ours().isEmpty(), "no answer yet"))
+                .thenWaitUntil(() -> inRealTime(bob.ours().size() >= 2, "the list and the restore have not both answered: " + bob.ours()))
                 .thenExecuteAfter(20, () -> {
                     String all = bob.ours().toString();
                     check(!all.contains("almighty restore " + id[0] + "\""), "Carol's change is not offered to Bob: " + all);
@@ -312,7 +313,7 @@ public final class GmRestoreGameTests {
      * Alex's request took Bob's emeralds and gave them to Alex: Bob's restore gets them back from Alex; had Alex
      * stashed them, Bob would get nothing yet (no duplicate) and could restore again later.
      */
-    @GameTest(template = "floor", batch = "gm_restore_stolen", timeoutTicks = 300)
+    @GameTest(template = "floor", batch = "gm_restore_stolen", timeoutTicks = 2000)
     public static void stolenItemsComeBackOnlyFromTheThief(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -340,8 +341,8 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.succeedWhen(() -> {
-            check(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
-            check(!gm.undo().reverting(id[1]), "the second restore has not run yet");
+            inRealTime(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
+            inRealTime(!gm.undo().reverting(id[1]), "the second restore has not run yet");
             check(count(bob.player(), Items.GOLD_INGOT) == 0, "no gold out of nothing while Alex's cannot be taken back");
             check(Affected.one(gm, bob.player(), id[1]) != null, "the gold stays Bob's to restore later");
             check(Affected.one(gm, bob.player(), id[0]) == null, "the emeralds are done");
@@ -353,7 +354,7 @@ public final class GmRestoreGameTests {
      * One change gave Bob and Carol diamonds and wrote in Bob's claim and outside it: Bob's restore takes back only his
      * diamonds and his claim's block; Carol keeps hers, the outside block stays, the change is not marked undone.
      */
-    @GameTest(template = "floor", batch = "gm_restore_part", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_part", timeoutTicks = 2000)
     public static void victimRestoresOnlyTheirPart(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard bob = heard(h, "f7part"), carol = heard(h, "f7carol");
@@ -387,7 +388,7 @@ public final class GmRestoreGameTests {
             throw ex;
         }
         h.succeedWhen(() -> {
-            check(h.getLevel().getBlockState(in).isAir(), "the block in Bob's claim is back: " + h.getLevel().getBlockState(in));
+            inRealTime(h.getLevel().getBlockState(in).isAir(), "the block in Bob's claim is back: " + h.getLevel().getBlockState(in));
             check(count(bob.player(), Items.DIAMOND) == 0, "Bob's diamonds taken back");
             check(count(carol.player(), Items.DIAMOND) == 3, "Carol keeps hers");
             check(h.getLevel().getBlockState(out).is(Blocks.GOLD_BLOCK), "the block outside his claim stays");
@@ -403,7 +404,7 @@ public final class GmRestoreGameTests {
      * Alex (an owner) asks for a prank on Bob: Alex gets the receipt; Bob is sent nothing by the server, neither
      * while it runs nor after.
      */
-    @GameTest(template = "floor", batch = "gm_restore_prank", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_prank", timeoutTicks = 2000)
     public static void prankSendsNothingToVictim(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -423,7 +424,7 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.succeedWhen(() -> {
-            check(gm.receiptSender().receiptsSent() > sent, "Alex's receipt not sent yet");
+            inRealTime(gm.receiptSender().receiptsSent() > sent, "Alex's receipt not sent yet");
             check(bob.ours().isEmpty(), "the server told Bob nothing: " + bob.ours());
             check(!alex.ours().isEmpty(), "Alex heard the receipt and the reply");
             leave(h, alex, bob);
@@ -434,7 +435,7 @@ public final class GmRestoreGameTests {
      * Bob, a member on friends, restores his part of a change made for an owner: no question to anyone, nothing to
      * the requester; and the agent can do the same with Bob's own ticket (his part only), though he lacks undo.any.
      */
-    @GameTest(template = "floor", batch = "gm_restore_nobody", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_nobody", timeoutTicks = 2000)
     public static void restoreNeedsNoOneElse(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -463,7 +464,7 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.startSequence()
-                .thenWaitUntil(() -> check(count(bob.player(), Items.POISONOUS_POTATO) == 0, "his potatoes are not taken back yet"))
+                .thenWaitUntil(() -> inRealTime(count(bob.player(), Items.POISONOUS_POTATO) == 0, "his potatoes are not taken back yet"))
                 .thenExecuteAfter(20, () -> {
                     check(!gm.journal().describe(ids[1]).has("undone_by") && !gm.journal().describe(ids[0]).has("undone_by"),
                             "the changes themselves stay");

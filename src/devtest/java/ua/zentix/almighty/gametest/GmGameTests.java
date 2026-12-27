@@ -218,6 +218,15 @@ public final class GmGameTests {
     }
 
     /**
+     * {@link #check} for {@code thenWaitUntil} on work done in real time (another thread, chunks): empty ticks run by the
+     * thousand a second, so a tick that still waits takes a millisecond and a timeout in ticks is no shorter than that.
+     */
+    static void inRealTime(boolean ok, String message) {
+        if (!ok) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        check(ok, message);
+    }
+
+    /**
      * Runs commands as the server at the level's origin inside {@code change}, the way a GM call does: the journal
      * records what the commands record at the operation (a test's own {@code setBlock} is not recorded).
      */

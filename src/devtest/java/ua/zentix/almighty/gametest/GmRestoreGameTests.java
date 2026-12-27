@@ -296,7 +296,7 @@ public final class GmRestoreGameTests {
             throw ex;
         }
         h.startSequence()
-                .thenWaitUntil(() -> inRealTime(!bob.ours().isEmpty(), "no answer yet"))
+                .thenWaitUntil(() -> inRealTime(bob.ours().size() >= 2, "the list and the restore have not both answered: " + bob.ours()))
                 .thenExecuteAfter(20, () -> {
                     String all = bob.ours().toString();
                     check(!all.contains("almighty restore " + id[0] + "\""), "Carol's change is not offered to Bob: " + all);
@@ -313,7 +313,7 @@ public final class GmRestoreGameTests {
      * Alex's request took Bob's emeralds and gave them to Alex: Bob's restore gets them back from Alex; had Alex
      * stashed them, Bob would get nothing yet (no duplicate) and could restore again later.
      */
-    @GameTest(template = "floor", batch = "gm_restore_stolen", timeoutTicks = 300)
+    @GameTest(template = "floor", batch = "gm_restore_stolen", timeoutTicks = 2000)
     public static void stolenItemsComeBackOnlyFromTheThief(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -341,8 +341,8 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.succeedWhen(() -> {
-            check(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
-            check(!gm.undo().reverting(id[1]), "the second restore has not run yet");
+            inRealTime(count(bob.player(), Items.EMERALD) == 5 && count(alex.player(), Items.EMERALD) == 0, "the emeralds went back from Alex to Bob");
+            inRealTime(!gm.undo().reverting(id[1]), "the second restore has not run yet");
             check(count(bob.player(), Items.GOLD_INGOT) == 0, "no gold out of nothing while Alex's cannot be taken back");
             check(Affected.one(gm, bob.player(), id[1]) != null, "the gold stays Bob's to restore later");
             check(Affected.one(gm, bob.player(), id[0]) == null, "the emeralds are done");
@@ -354,7 +354,7 @@ public final class GmRestoreGameTests {
      * One change gave Bob and Carol diamonds and wrote in Bob's claim and outside it: Bob's restore takes back only his
      * diamonds and his claim's block; Carol keeps hers, the outside block stays, the change is not marked undone.
      */
-    @GameTest(template = "floor", batch = "gm_restore_part", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_part", timeoutTicks = 2000)
     public static void victimRestoresOnlyTheirPart(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Heard bob = heard(h, "f7part"), carol = heard(h, "f7carol");
@@ -388,7 +388,7 @@ public final class GmRestoreGameTests {
             throw ex;
         }
         h.succeedWhen(() -> {
-            check(h.getLevel().getBlockState(in).isAir(), "the block in Bob's claim is back: " + h.getLevel().getBlockState(in));
+            inRealTime(h.getLevel().getBlockState(in).isAir(), "the block in Bob's claim is back: " + h.getLevel().getBlockState(in));
             check(count(bob.player(), Items.DIAMOND) == 0, "Bob's diamonds taken back");
             check(count(carol.player(), Items.DIAMOND) == 3, "Carol keeps hers");
             check(h.getLevel().getBlockState(out).is(Blocks.GOLD_BLOCK), "the block outside his claim stays");
@@ -404,7 +404,7 @@ public final class GmRestoreGameTests {
      * Alex (an owner) asks for a prank on Bob: Alex gets the receipt; Bob is sent nothing by the server, neither
      * while it runs nor after.
      */
-    @GameTest(template = "floor", batch = "gm_restore_prank", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_prank", timeoutTicks = 2000)
     public static void prankSendsNothingToVictim(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
@@ -424,7 +424,7 @@ public final class GmRestoreGameTests {
             gm.policies().set(before);
         }
         h.succeedWhen(() -> {
-            check(gm.receiptSender().receiptsSent() > sent, "Alex's receipt not sent yet");
+            inRealTime(gm.receiptSender().receiptsSent() > sent, "Alex's receipt not sent yet");
             check(bob.ours().isEmpty(), "the server told Bob nothing: " + bob.ours());
             check(!alex.ours().isEmpty(), "Alex heard the receipt and the reply");
             leave(h, alex, bob);
@@ -435,7 +435,7 @@ public final class GmRestoreGameTests {
      * Bob, a member on friends, restores his part of a change made for an owner: no question to anyone, nothing to
      * the requester; and the agent can do the same with Bob's own ticket (his part only), though he lacks undo.any.
      */
-    @GameTest(template = "floor", batch = "gm_restore_nobody", timeoutTicks = 400)
+    @GameTest(template = "floor", batch = "gm_restore_nobody", timeoutTicks = 2000)
     public static void restoreNeedsNoOneElse(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();

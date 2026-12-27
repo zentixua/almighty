@@ -98,7 +98,7 @@ uv run mcp/almighty.py call status       # one bridge call
 
 One source in `src/`, one Stonecutter node per game version and loader in `versions/`; the committed source is written
 for `1.21.1-neoforge`. Gradle runs on Java 25. CI checks every PR on every node, unless it
-changes only files Gradle never reads (docs, tools, `.claude/`: the `plan` job in `build.yml`); the required check is
+changes only files Gradle never reads (most docs, tools, `.claude/`: the `plan` job in `build.yml`); the required check is
 "Сборка и тесты". Python tools have their own unit tests (`python3 -m unittest discover -s <dir>/tests`); generated
 files are checked with `python3 scripts/export_skills.py --check`, `gen_tools_md.py --check` and `store.py --check`. The
 docs workflow (`docs.yml`) checks links and anchors (lychee, `lychee.toml`), Markdown lint (`.markdownlint-cli2.jsonc`)

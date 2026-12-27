@@ -52,7 +52,7 @@ for every node in parallel (`versions/*`), each node in one Gradle run with the 
 run while its GameTest server does) and `~/.gradle` cached by `gradle/actions/setup-gradle` (written by `main`, read
 by PRs); each node's jar is the `almighty-<node>` artifact; the required check is "Сборка и тесты", which waits for all
 of them. A PR that changes only files the Gradle build never reads (the `plan` job's pattern in `build.yml` is the list:
-docs, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md`, issue and PR templates, `.github/scripts/`,
+docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`, `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`,
 the publish workflow; renames count both paths) skips the node jobs and passes on the toolkit; any other path
 builds every node. Release: bump `mod_version` (`gradle.properties`) and both `plugin/almighty` manifests (CI checks), write `docs/releases/<version>.md`, merge
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job

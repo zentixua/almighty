@@ -16,7 +16,7 @@ after build changes, bridge or MCP changes, or to see a change work for real.
 
 ## From the installer (the nested Groovy jar)
 
-Gradle runs put Groovy on `additionalRuntimeClasspath`, so they do not test the jar-in-jar. After build changes:
+Gradle runs put Groovy on `additionalRuntimeClasspath` on 1.21.1, so they do not test the jar-in-jar. After build changes:
 
 1. `./gradlew :1.21.1-neoforge:build`.
 2. In a directory under `run/`: `java -jar neoforge-<version>-installer.jar --installServer`.

@@ -281,7 +281,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
 ## Consent grants
 
 A person lets a mind, or every mind of a scope, do to them what they may do to themselves, so a game acts on its
-participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL example 3, the build battle).
+participants between their lines (a build battle, for example).
 
 - **The file** (`policy/Grants`; storage in [documents](documents.md#the-file-tree)): `rights/grants/<person>/<name>.json`,
   text `{grantor, grantor_id, grantee, kinds, zone?, until, grantee_since?}`. The writer gives `grantee` (a mind's name, which is its
@@ -327,8 +327,8 @@ participants between their lines (gm-sessions WP8; JUDGMENT X4, X12; PROPOSAL ex
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee
   is the target, lies below it or reaches it (a mind's name also covers the scope it plays in) is removed; with no
-  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (WP4 removes the person's claim
-  rules there).
+  name, all of them. `Grants.onLeave` listeners hear each leave and each removed grant (`Rules.left` ends the claims
+  on the person's lines there).
 - Tests: `GrantsTest` (who writes, filing, reach, zone, end, leave), GameTest
   `GmConsentGameTests.aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave` (three participants clicked the join
   button; the judge at a member floor, where another player's mode is the admin's, sets adventure and teleports all

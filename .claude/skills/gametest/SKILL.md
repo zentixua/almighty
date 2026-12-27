@@ -15,7 +15,8 @@ Conventions for writing tests are in `.claude/rules/tests.md`; what each suite c
   (NeoForge and Fabric alike). Read failures from `report.xml`, details from the log.
 - Unit tests: `./gradlew :<node>:test` (26.x NeoForge nodes run them under moddev's `unitTest`, Fabric nodes under Loom's `test`; Fabric unit tests bootstrap the
   game first through `fabric/GameBootstrap`).
-- CI runs build, unit tests and GameTest for every node in parallel; the required check is "Сборка и тесты".
+- CI runs build, unit tests and GameTest for every node in parallel, unless a PR changes only files Gradle never
+  reads (the `plan` job in `build.yml`); the required check is "Сборка и тесты".
 
 ## Add a test
 

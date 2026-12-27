@@ -35,7 +35,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
   path `world.toml`); none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
   `style`; `style.reply_privately` tells the agent whether a reply belongs to the requester alone now (`private`, or
-  `auto` above `public_fallback_at` online): `say` names every audience itself (C6), so the style is a hint, not a
+  `auto` above `public_fallback_at` online): `say` names every audience itself, so the style is a hint, not a
   default address.
 
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
@@ -49,7 +49,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`kind: "lan_guest"`, `lan = "asked"` in world.toml) telling the agent to ask the host once (`GmSetupGameTests`,
   `SetupSummaryTest`).
 
-- `knowledge/`: what the agent learns about this server, read through `file` (WP5; [documents](documents.md#the-file-tree)).
+- `knowledge/`: what the agent learns about this server, read through `file` ([documents](documents.md#the-file-tree)).
   `Notes`: notes from mods and datapacks (`data/<namespace>/almighty/notes/<name>.md` in the server's current data,
   refreshed after `/reload`; a datapack overrides a mod note at the same path, an empty file removes it), served by
   `Knowledge.manual` as the read-only files `notes/<namespace>/<name>.md` (the base with the default agent's role

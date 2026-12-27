@@ -119,7 +119,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   file changes). Every world decides by effect from its profile (ADR-4); a world without one gets setup's suggestion
   at start (`GmServer.setupFresh`), and an unreadable or unknown profile is the built-in `locked` one (only the owner
   acts). A command above the decided level is refused before it runs (403 with `needs_level`). The `legacy` template, policy.toml's `version`, `[compat]`, the migration offer and the v1 replay
-  gate are deleted (PURGE-345: the mod is unreleased, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
+  gate are deleted (PURGE-345: the mod is in alpha, no compatibility paths). One path (E1.6): an agent's `command`/`function` call is
   always decided by effect (the `BY_EFFECT` marker, `Gate.byEffect`, `askAdmin` and the shadow log are deleted; an
   in-process call runs at level 4). `[safety] ask_admin`, keyed by effect kinds or methods, is the one admin-ask outcome: a call it lists that `Decide` refuses at the allowance or level layer waits
   for an admin (`OwnerAsks.askAdmins`, 202; `GmDecideGameTests.askAdminByKindOnAProfile`), other methods by their node in

@@ -87,7 +87,7 @@ Which files agents may change, friction by origin, the document store with histo
 ## The file tree
 
 One method and tool, `file {action: read|write|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
-subject?, query?, offset?}` (gm-sessions WP5, S6), is everything that outlives a conversation: memory about people,
+subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
 agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
 `documents/FileAccess` holds who may read, change and purge.
 
@@ -105,7 +105,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
   none for `world.toml` and `datapacks/`). `readers`/`writers`/`subject` and `purge` are 400 on a table.
 - **Grants are world files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
-  person's consent (gm-sessions WP8, [policy-gate](policy-gate.md#consent-grants)) is a world file
+  person's consent ([policy-gate](policy-gate.md#consent-grants)) is a world file
   `rights/grants/<person>/<name>.json`. A person's write of `rights/grants/<name>.json` is filed under their own
   folder (`FileTree.grantPath`), so one join button gives every clicker their own file; the text is checked and
   stored by `Grants.normalize` (the grantor from the request, an absolute `until`), its metadata forced (readers: the
@@ -137,7 +137,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
   file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history, metadata and the
   journal's text copies; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
-  per-mind hiding (WP3: a drop `file:<path>`).
+  per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
 - **Journal and announcements.** Every world write is declared to the store's listener, so `DocumentChanges` lists it
   in the call's change and `undo {change}` restores it (`GmDocumentsGameTests.aFileWriteIsUndoneWithItsChange`);
   `file undo` walks back one version. A journal undo by an agent or mind puts world files back only when the caller
@@ -147,7 +147,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   document's change points at it (texts live once by hash; `aPurgeKeepsTextsOtherFilesStillNeed`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
-  who and metadata (for WP1's stream; not wired here). Rights: `file` reads are node `knowledge`; world writes,
+  who and metadata (`GmServer` appends it to the stream). Rights: `file` reads are node `knowledge`; world writes,
   undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
   rules above); table paths are node `policy` and their `file.<area>` rows.
 - Tests: `FileTreeTest` (CAS, hiding in list and search, owner keyword, purge by subject and owner, history and undo,

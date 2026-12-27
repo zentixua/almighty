@@ -141,6 +141,15 @@ public final class GmBotWalkGameTests {
         return f.join().getAsJsonObject().getAsJsonArray("results");
     }
 
+    /**
+     * {@link #results} for a walk that ends once a bot's new dimension ticks it: its chunks come in real time while empty
+     * ticks run by the thousand a second, so a waiting tick takes a millisecond and the test's ticks are real seconds.
+     */
+    private static JsonArray elsewhere(CompletableFuture<JsonElement> f, Bot bot) {
+        if (!f.isDone()) java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+        return results(f, bot);
+    }
+
     private static JsonObject last(JsonArray results) {
         return results.get(results.size() - 1).getAsJsonObject();
     }
@@ -765,7 +774,7 @@ public final class GmBotWalkGameTests {
             ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
             for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
         }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
-                .thenWaitUntil(() -> results(f.get(1), bot)).thenExecute(() -> {
+                .thenWaitUntil(() -> elsewhere(f.get(1), bot)).thenExecute(() -> {
                     JsonArray r = results(f.get(1), bot);
                     leave(h, "GmWalkPortal");
                     ended(r, "another dimension");
@@ -799,6 +808,8 @@ public final class GmBotWalkGameTests {
     public static void farGoalLoadsNothing(GameTestHelper h) {
         ServerLevel level = h.getLevel();
         BlockPos o = h.absolutePos(new BlockPos(0, 2, 0));
+        // Eight bots fill bots.max: one left behind by a failed test would end the whole run here, not just that test.
+        for (Bot left : gm(h).bots().all()) leave(h, left.name());
         Bot control = spawn(h, "GmWalkCtl", 10.5, 2, 5.5, "survival");
         GameTestSequence seq = h.startSequence().thenIdle(5).thenExecute(() -> {
             ChunkLoads.reset();

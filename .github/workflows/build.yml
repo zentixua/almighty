@@ -53,10 +53,13 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             # Paths the Gradle build never reads (it reads settings.gradle, stonecutter.gradle, build.*.gradle,
             # gradle*, gradle/, src/, versions/ and LICENSE, which goes into the jar). Any other path builds, so a new
-            # build input is never skipped.
+            # build input is never skipped. Read after all, inside those paths: the reference pages, which tests hold
+            # against the code (ReferenceCoverageTest, GmReferenceGameTests), and NOTICE.md, which goes into the jar.
             outside='^(docs/|contributing/|publish/|mcp/|plugin/|tools/|scripts/|\.claude/|\.github/scripts/|\.github/ISSUE_TEMPLATE/|\.github/PULL_REQUEST_TEMPLATE\.md$|\.github/workflows/(publish|docs)\.yml$|\.markdownlint-cli2\.jsonc$|lychee\.toml$|[^/]+\.md$)'
+            inside='^(docs/(ru/)?reference/|NOTICE\.md$)'
             git diff --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed"
-            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed"; then mod=false; fi
+            if [ -s "$RUNNER_TEMP/changed" ] && ! grep -Evq "$outside" "$RUNNER_TEMP/changed" \
+              && ! grep -Eq "$inside" "$RUNNER_TEMP/changed"; then mod=false; fi
             { echo "Mod build: $mod. Changed files:"; sed 's/^/- /' "$RUNNER_TEMP/changed"; } >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "mod=$mod" >> "$GITHUB_OUTPUT"

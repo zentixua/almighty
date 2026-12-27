@@ -36,7 +36,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 ## How it works
 
 - **The mod's protocol, nothing else.** The host is the mod's host agent (`[minds] host_agent`, `gm` by default) and
-  speaks only the host methods on `/rpc` (contract C5): `host.minds` at start, then a long poll `host.poll {after,
+  speaks only the host methods on `/rpc` ([the host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol)): `host.minds` at start, then a long poll `host.poll {after,
   wait}` that yields `open`, `set`, `close`, `line`, `note` and `stop` items. The mod keeps the cursor; the host also
   keeps the last one in its state file, so a crash re-reads nothing it already handled.
 - **One session per mind.** Each mind is one `query()` with streaming input, started on its first delivery (or

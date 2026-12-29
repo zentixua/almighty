@@ -41,11 +41,14 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
   queue: a full queue keeps events in memory only and says so once); `seq` holds the newest number flushed to disk
   (written after the lines, never past them), so numbering continues even when every segment is gone. A torn last line
-  is cut before a segment is appended to again; an unreadable line is skipped and the rest kept: the index allows gaps
-  in seq (binary search by seq, never index arithmetic). Retention `[streams] max_events` (50000) and
-  `days` (7) in memory; a segment whose every event is past it is deleted, never the newest. Each stream has an index:
-  a read of names only walks the indexes; a pattern with `*` scans (`Patterns`: a plain glob, case-insensitive, no
-  regex). `read(patterns, after, limit, wait, reader)` long-polls and returns `{next, dropped, events}`; the lock is held only
+  is cut before a segment is appended to again; an unreadable line is skipped and the rest kept: seq has gaps
+  (events are found by seq, never by index arithmetic). Retention `[streams] days` (7), then `max_events` (50000): past the
+  count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) never pushes
+  out another, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
+  (`StreamFiles.compact`: written again with the kept events, deleted when none is left, the newest never touched), so
+  an old line does not keep the noise around it for `days`, and a start does not load it. A read walks every kept
+  event after the cursor (`Patterns`: names and a plain glob, case-insensitive, no regex); `dropped` counts the gaps between the
+  cursor and `next`, of any stream, each once over a run of pages. `read(patterns, after, limit, wait, reader)` long-polls and returns `{next, dropped, events}`; the lock is held only
   to copy references (`Streams.HOLD`, 1024 events a hold), the reader's view runs outside it, so an append on the
   server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.

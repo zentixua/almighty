@@ -296,6 +296,20 @@ class MindsTest {
         assertTrue(kind(poll(m, null), "line").isEmpty(), "acked: never again");
     }
 
+    /** C4: a line is kept until its mind reads it: a flood on another stream meanwhile does not take its words. */
+    @Test
+    void aWaitingLineKeepsItsTextThroughAFlood() throws Exception {
+        Streams small = new Streams(null, () -> new Streams.Retention(1000, Long.MAX_VALUE), now::get);
+        Minds m = new Minds(null, small, scopes, now::get);
+        m.load();
+        m.open(opening("judge", List.of(), 0));
+        line(m, "judge", "stop the fight");
+        JsonObject noise = new JsonObject();
+        noise.addProperty("type", "bot_done");
+        for (int i = 0; i < 5000; i++) small.append("game/bot_done", Streams.Source.SERVER, noise);
+        assertEquals("stop the fight", kind(poll(m, null), "line").getFirst().get("text").getAsString());
+    }
+
     /** Budgets: past a mind's budget its lines wait, the system stream says so once, and the person reads why. */
     @Test
     void overBudgetHoldsDeliveriesAndIsTold() throws Exception {

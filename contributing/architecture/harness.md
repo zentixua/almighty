@@ -43,7 +43,8 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
 denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
-`AskUserQuestion`; without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
+`AskUserQuestion`, `ListAgents`; `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
+messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
@@ -59,7 +60,8 @@ goes into its instruction where it lacks a power. The plugin is loaded by path w
 `worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
-`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both go in with `priority: next`: Claude Code hands them to the model at the next
+`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being
+that syntax). Both go in with `priority: next`: Claude Code hands them to the model at the next
 tool boundary of the running turn. A person's line does not wait for work that can step aside (`Mind.handOver`,
 `stepAside`): a main-thread call Claude Code announced as a task (`task_started` with its `tool_use_id`: a shell command
 after about 3 s, a subagent at once) goes to the background by `backgroundTasks`, which never cuts a turn; for a step
@@ -104,7 +106,8 @@ is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
 `stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick
 as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
-`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server; `npm run pack && npm run
+`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; `engine.test.ts` runs the real one against a local
+stand-in for the model; no paid model, no server; `npm run pack && npm run
 test:packed` runs the npm package an owner gets, installed into an empty folder).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,

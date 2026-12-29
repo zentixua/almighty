@@ -49,12 +49,14 @@ export class FakeBridge {
     let body = '';
     for await (const c of req) body += c;
     if (this.down) { res.destroy(); return; }
-    const { method, params } = JSON.parse(body);
+    if (req.method !== 'POST') return this.reply(res, 405, {});   // Claude Code asks for a notification stream
+    const { id, method, params } = JSON.parse(body);
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const mind = this.minds.find(m => m.token === token);
     if (token !== 'host-token' && !mind) return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
     this.calls.push({ method, params, token });
     if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
+    if (req.url === '/mcp') return this.mcp(res, id, method, params);
     const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
     switch (method) {
       case 'host.poll': {
@@ -81,6 +83,16 @@ export class FakeBridge {
       default:
         return ok({});
     }
+  }
+
+  /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): one tool, `say`. */
+  private mcp(res: http.ServerResponse, id: unknown, method: string, params: any) {
+    if (id === undefined) { res.writeHead(202).end(); return; }
+    const result = method === 'initialize'
+      ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' } }
+      : method === 'tools/list' ? { tools: [{ name: 'say', description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] }
+        : method === 'tools/call' ? { content: [{ type: 'text', text: 'said' }] } : {};
+    this.reply(res, 200, { jsonrpc: '2.0', id, result });
   }
 
   private reply(res: http.ServerResponse, status: number, body: unknown) {

@@ -31,11 +31,13 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `CLAUDE_CODE_RETRY_WATCHDOG` | every mind | It would wait out a limit silently inside a turn; the host stops new turns of all minds and tells people when the limit lifts | [Retry behavior](https://code.claude.com/docs/en/errors#tune-retry-behavior) |
 | `perTaskStopAffordance` | every mind | With it an interrupt spares subagents; `/gm stop` must end them | seen |
 | Agent teams, Code Mode, MCP events, advisor | every mind | Experimental or deprecated, and off in Claude Code too | [Environment variables](https://code.claude.com/docs/en/env-vars) |
+| `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
+| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
 | Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
 
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1` switches nothing off. It lets the host declare a note as a scheduled run, which
-Claude Code then frames as "not typed live by the user" (seen; without it, or when the host itself was started from a
-Claude Code shell and inherited `CLAUDECODE`, a note reads as bare text).
+Claude Code then frames as "not typed live by the user". It needs a session of its own: the host drops `CLAUDECODE` and
+`CLAUDE_CODE_CHILD_SESSION`, which a Claude Code shell sets (`engine.test.ts`).
 
 ## What a host application has to do itself
 
@@ -45,6 +47,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 |---|---|
 | Hand over a message while a turn runs (`priority`), move work aside for it (`backgroundTasks`) | yes |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
+| Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
 | Know what became of each message | by the result's list of messages and their order; planned: `command_lifecycle`, which names each one's end |
 | Know whether a session works or rests | from messages and a 15 s guess after a background task; planned: `session_state_changed` |

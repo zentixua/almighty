@@ -96,11 +96,15 @@ function fireReason(kind: string): string {
   return r || 'note';
 }
 
+/** What every message the host builds from others' words carries: Claude Code delivers the text as written and reads no
+ * syntax of its own in it. The host's `/compact` is the one message without it: that one is Claude Code's syntax. */
+const AS_WRITTEN = { client_composed: true } as const;
+
 /** A person's words (their line, their stop): human input. */
 export function humanMessage(text: string): Msg {
   return {
     type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
-    priority: 'next', origin: { kind: 'human' }, uuid: randomUUID(), session_id: '',
+    priority: 'next', origin: { kind: 'human' }, ...AS_WRITTEN, uuid: randomUUID(), session_id: '',
   };
 }
 
@@ -109,7 +113,7 @@ export function noteMessage(text: string, reason: string): Msg {
   return {
     type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
     priority: 'next', origin: { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: fireReason(reason) },
-    uuid: randomUUID(), session_id: '',
+    ...AS_WRITTEN, uuid: randomUUID(), session_id: '',
   };
 }
 

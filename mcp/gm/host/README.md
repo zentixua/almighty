@@ -121,9 +121,12 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   Always denied, each for its reason: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` (a durable timer is a
   mod rule; these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
   a claude.ai account or a desktop the server does not own), `AskUserQuestion` (nobody answers it; people are reached
-  with `say`). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
+  with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
+  and messages from the user's other Claude Code sessions are refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user
-  setting is read (`settingSources: []`), auto memory is off, and the skills are the plugin's and Claude Code's own.
+  setting is read (`settingSources: []`), auto memory is off, no MCP server but
+  the bridge is connected (`strictMcpConfig`), and the skills are the plugin's and Claude Code's own. What people and
+  notes say reaches the model as written (`client_composed`): Claude Code reads no syntax of its own in it.
 - **Speakers' powers.** A shared mind lends its box and web to everyone it serves (it cannot raise world rights: the
   bridge uses the mind's capped rights and the speaker's `for`). A person's line whose speaker lacks one of them says
   so (the mod's `lacks`), with who can allow them (the mod's `allow`): `[player Alex · via chat · 10:02:15 · delivery
@@ -257,13 +260,14 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 
 ## Tests
 
-`npm test` (no model, no server): a fake bridge speaks the host protocol over HTTP and a fake Claude Code answers
+`npm test` (no paid model, no server): a fake bridge speaks the host protocol over HTTP and a fake Claude Code answers
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
 resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
 options each mind is started with (each shape: box, bridge only, `isolation = "none"`), egress reports, workspace
 removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
-runner ends every process in it. CI runs them on every pull request.
+runner ends every process in it. `engine.test.ts` runs the real Claude Code of the Agent SDK against a stand-in for the
+model on a local port (nothing is paid): what a mind is offered and what its messages become. CI runs them on every pull request.
 
 CI also runs them on Windows and macOS, where the tests of what does not exist there are skipped (each says why): real boxes, the
 box's POSIX paths, Unix sockets, `/proc`. `npm run pack && npm run test:packed` installs the packed file into an empty

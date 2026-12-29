@@ -143,9 +143,10 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
   assert.equal(o.permissionMode, 'dontAsk');
   assert.deepEqual(o.settingSources, []);
+  assert.equal(o.strictMcpConfig, true, 'no server but the bridge, the user\'s claude.ai connectors included');
   assert.deepEqual(o.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill']);
   for (const t of ['Bash', 'Write', 'Edit', 'Read', 'Glob', 'Grep', 'WebFetch', 'WebSearch', 'CronCreate', 'ScheduleWakeup',
-    'RemoteTrigger', 'PushNotification', 'Monitor', 'Artifact', 'SendUserFile', 'AskUserQuestion'])
+    'RemoteTrigger', 'PushNotification', 'Monitor', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents'])
     assert.ok(o.disallowedTools!.includes(t), `${t} denied`);
   assert.ok(o.allowedTools!.includes('mcp__almighty__*'));
   assert.equal(o.spawnClaudeCodeProcess, undefined, 'no box: Claude Code runs as the host starts it');

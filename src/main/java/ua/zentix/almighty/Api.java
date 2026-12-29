@@ -216,7 +216,7 @@ public final class Api {
             boolean detail = ApiDetail.job(a);
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
-                if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs)");
+                if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs): what it changed is undone by its change id, not by the job");
                 return job;
             }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
                     ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));

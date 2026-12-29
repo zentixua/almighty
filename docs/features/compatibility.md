@@ -11,8 +11,8 @@ does.
 
 | Mod | What it adds | Versions and loaders |
 |---|---|---|
-| [LuckPerms](https://luckperms.net/) | Grants the `almighty.*` permission nodes, roles and quotas to players and groups | Every version and loader except NeoForge 26.4.1 ([why](../admin/luckperms.md#neoforge-2641)); on NeoForge 1.21.1 [take 5.4.149 or 5.4.150](../admin/luckperms.md#neoforge-1211) |
-| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Below the owner, the game master builds only where the requesting player may build | Every version and loader except 26.4.1, which it has no build for |
+| [LuckPerms](https://luckperms.net/) | Grants the `almighty.*` permission nodes, roles and quotas to players and groups | Every version and loader; on NeoForge 26.4.1 not yet tested ([why](../admin/luckperms.md#neoforge-2641)); on NeoForge 1.21.1 [take 5.4.149 or 5.4.150](../admin/luckperms.md#neoforge-1211) |
+| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Below the owner, the game master builds only where the requesting player may build | Every version and loader except 26.4.1: Almighty does not support its beta build there yet |
 | [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks-forge) | The same, for FTB Chunks claims | 1.21.1 NeoForge; 26.1.2 NeoForge and Fabric |
 | Common Protection API | The same, for every protection mod that registers with it | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Bots fly its aircraft with the controls a player uses | 1.21.1 NeoForge; 26.1.2 NeoForge and Fabric |

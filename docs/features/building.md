@@ -83,6 +83,8 @@ contents, blocks placed go, and what was taken from containers is in them again.
   come back, and the answer counts them. Waterlogged blocks come back dry.
 - It is one change like any other: undo it by its number or as your latest change, and the world is as it was before the
   rollback.
+- Asked right after a big blast or collapse, it first waits until the logging mod has written all of it. If that takes
+  longer than half a minute it is refused with nothing changed: ask again in a minute.
 - While the world's saving is off (`save-off`, a running backup) it is refused: the log could not be written.
 - If the server stops half way, the game master's list of changes and the server's log say so, and undoing that change
   puts everything back as it was before the rollback.

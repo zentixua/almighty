@@ -55,3 +55,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Bots](../features/bots.md#limits)).
 - The voice setting `language` takes several languages, the main one first (`ru, en, uk`). Set it when your words come
   back in a language you do not speak: only the ones you list are recognised.
+- **Rolling back right after a big collapse puts all of it back.** The game master now waits until the logging mod has
+  written every row, and its history answers say while that mod is behind. Before, it put back only what was already
+  written and counted the rest as changed since ([Roll back what others
+  did](../features/building.md#roll-back-what-others-did)).

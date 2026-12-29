@@ -109,7 +109,13 @@ public final class WorldHistory {
 
         CompletableFuture<Page> read(Query query, int page);
 
-        /** Rows of {@code query} that stand, or with {@code rolledBack} those rolled back already; those logged up to now included. */
+        /**
+         * How many rows the logger has in hand and not yet in its log, while some of them may be {@code query}'s; 0: its log
+         * holds all of those. A mod that logs a collapse hands it hundreds of thousands at once.
+         */
+        CompletableFuture<Integer> unwritten(Query query);
+
+        /** Rows of {@code query} that stand, or with {@code rolledBack} those rolled back already. */
         CompletableFuture<Long> count(Query query, boolean rolledBack);
 
         /** Those rows, marked in the logger as rolled back: neither it nor we take them again. */
@@ -141,6 +147,11 @@ public final class WorldHistory {
     /** One page of what the logging mod recorded; fails when there is none. */
     public CompletableFuture<Page> read(Query query, int page) {
         return ask(s -> s.read(query, page));
+    }
+
+    /** {@link Source#unwritten}. */
+    public CompletableFuture<Integer> unwritten(Query query) {
+        return ask(s -> s.unwritten(query));
     }
 
     /** {@link Source#count}. */

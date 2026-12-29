@@ -80,10 +80,11 @@ export interface MindEvents {
  * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
  * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
  * reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and undo apply
- * (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents). */
+ * (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents); a skill for scheduled tasks on a
+ * claude.ai account (`Skill(schedule)`, Claude Code's permission rule for one skill). */
 export const ALWAYS_DENIED = [
   'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
-  'SendUserFile', 'AskUserQuestion', 'ListAgents',
+  'SendUserFile', 'AskUserQuestion', 'ListAgents', 'Skill(schedule)',
 ];
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */

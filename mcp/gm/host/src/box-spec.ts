@@ -84,33 +84,42 @@ function real(p: string): string {
 }
 
 /** Whether `p` is `dir` or lies under it, both as the disk resolves them. */
-function under(p: string, dir: string): boolean {
+export function under(p: string, dir: string): boolean {
   const rel = path.relative(real(dir), real(p));
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
 }
 
+/** Linux's limit on a socket path (sun_path, 108 bytes with its NUL): Node binds a cut-off path past it. */
+export const MAX_SOCKET_PATH = 107;
+/** The longest name the sandbox runtime gives a socket in its temp folder (`claude-socks-<16 hex>.sock`), with some room. */
+const SOCKET_NAME = 40;
+
 /**
- * The folder the sandbox runtime keeps its proxy sockets in (it uses the runner's temp folder). The box must reach
- * them, so a temp folder under a denied path (a TMPDIR in the host user's home: every box would lose its proxy and
- * its relay) is replaced by the system's `/tmp` (which no box denies unless the owner lists it in `deny_read`).
+ * A new folder for one box's proxy sockets (the sandbox runtime keeps them in the runner's temp folder, and the box must
+ * reach them): in `base`, or in `/tmp` when a socket's path there would be too long. It belongs to one box and is
+ * the only thing of the machine's temp folder that box sees. `startRunner` removes it.
  */
-export function runtimeTmp(tmp: string, denyRead: string[], allowRead: string[]): string {
-  const denied = denyRead.some(d => under(tmp, d)) && !allowRead.some(a => under(tmp, a));
-  return denied ? '/tmp' : tmp;
+export function socketDir(base = os.tmpdir()): string {
+  const name = 'gm-box-';
+  const longest = Buffer.byteLength(path.join(base, `${name}XXXXXX`)) + 1 + SOCKET_NAME;
+  return fs.mkdtempSync(path.join(longest > MAX_SOCKET_PATH ? '/tmp' : base, name));
 }
 
-/** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, the temp
- * folder where the runtime keeps its proxy sockets (`runtimeTmp`), and the package stores of Nix and Guix, whose
- * programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the runtime mounts itself. */
-export const PROGRAM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/libexec', '/etc', '/tmp', '/nix', '/gnu'];
+/** The sandbox runtime's default temp folder. A box uses its mind's own instead, so this one is closed (box-run.ts). */
+export const RUNTIME_SHARED_TMP = '/tmp/claude';
+
+/** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, and the
+ * package stores of Nix and Guix, whose programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the
+ * runtime mounts itself. */
+export const PROGRAM_ROOTS = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/libx32', '/libexec', '/etc', '/nix', '/gnu'];
 
 /**
  * A box reads only what it is given (VISION, Limits; game 07.12b D: workers listed other servers' uploaded backups
  * under `/srv`). The deny list holds `/` itself, and the program roots that exist are re-opened read-only: the sandbox
  * runtime expands a `/` deny into the root's children at each box start, skipping `/proc`, `/dev`, `/sys` and every
  * child an allowed path covers by where it lands (so `/bin -> usr/bin` stays, and a closed name never denies a program
- * root through a link). Every other top-level folder (`/srv`, `/opt`, `/mnt`, `/var`, `/run`, `/home`, ...) is an empty
- * folder inside; the mind's folders and `[workspace] read_only` are re-opened as before.
+ * root through a link). Every other top-level folder (`/srv`, `/opt`, `/mnt`, `/var`, `/run`, `/home`, `/tmp`, ...) is an
+ * empty folder inside; the mind's folders and `[workspace] read_only` are re-opened as before.
  */
 export const CLOSED_ROOT = '/';
 

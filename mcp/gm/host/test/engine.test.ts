@@ -144,3 +144,13 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
   assert.deepEqual(owner.holding('TO-OWNER'), []);
   assert.deepEqual(model.holding('TO-MIND'), []);
 });
+
+test('a mind\'s subagents run here, in a worktree when it asks for one, never in a cloud session', async () => {
+  const start = (isolation: string) => ({ tools: [{ name: 'Agent', input: { description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: false, isolation } }] });
+  const { model, bridge, acked } = await setup(r => said(r).includes('delivery d1') ? [start('remote'), start('worktree')][results(r).length] : { text: 'helped' });
+  bridge.push(line('d1', 'go'));
+  await acked('d1');
+  const [remote, worktree] = results(model.requests.find(r => results(r).length === 2)!);
+  assert.match(remote, /Subagents run here/);
+  assert.doesNotMatch(worktree, /Subagents run here/);
+});

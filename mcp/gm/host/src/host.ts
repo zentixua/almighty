@@ -563,15 +563,15 @@ export class Host implements MindEvents {
     for (const m of this.minds.values()) {
       if (m.state === 'down' || !m.shape?.boxed) continue;
       const procs = boxProcesses(mindDirs(this.store.dir, m.name).root);
-      // The box's own /dev/shm is memory no process holds: seen through a box process's root. Over the cap, ending a
-      // process frees none of it, so the box stops (and the mind resumes with the notice).
+      // The box's own /dev/shm and /tmp are memory no process holds: seen through a box process's root. Over the cap,
+      // ending a process frees none of it, so the box stops (and the mind resumes with the notice).
       const inBox = procs.find(p => p.inside);
-      const shmMb = inBox ? Math.round(diskBytes(`/proc/${inBox.pid}/root/dev/shm`) / 1024 / 1024) : 0;
+      const shmMb = inBox ? Math.round(['dev/shm', 'tmp'].reduce((s, p) => s + diskBytes(`/proc/${inBox.pid}/root/${p}`), 0) / 1024 / 1024) : 0;
       if (shmMb > cap) {
         this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
         m.kill();
         m.backlog.push({ kind: 'notice', id: 'memory', msg: noteMessage(hostText(
-          `Your box was stopped: /dev/shm held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`,
+          `Your box was stopped: /dev/shm and /tmp held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`,
           this.now(), this.at), 'memory') });
         this.pump(m);
         continue;

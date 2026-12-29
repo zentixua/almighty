@@ -42,7 +42,7 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `shapeOf`, from `powers` in `open`/`set`): box + `workspace` = the `claude_code` tools preset with
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
-denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
+denied: `ScheduleWakeup` (cron tools and `/loop`: `CLAUDE_CODE_DISABLE_CRON`), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
 `AskUserQuestion`, `ListAgents`; `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
 messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, no other loopback port, the relay
@@ -73,12 +73,15 @@ result acks nothing, and a host `cut` note after the line sends the mind back to
 acked with that note's turn). Checked live on Claude Code 2.1.352, the main cases on 2.1.358 too (PR #781). Both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
-new process or a compaction, and on a redelivery). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
-read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`,
-which names notes too, at most 64 messages: the rest
-of a longer turn go by its last tool boundary; a zeroed result acks
+new process or a compaction, and on a redelivery). `host.ack` with the turn that read the message, with the turn's last text as `reply` when the turn
+read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them). What a turn read
+is Claude Code's own word (`command_lifecycle` per message: `started`, then `completed` or `cancelled`; announced in the SDK's
+changelog, not in its types: `engine.test.ts` fails when it goes); the turn ends when its result is here and nothing it read is
+open (`Mind.endTurn`). A failed start acks
 nothing and the delivery goes in again; a turn that failed at the provider acks nothing, keeps what it read
-outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn);
+outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn, which takes it
+(`Pending.resumedBy`). Whether a mind works is `session_state_changed` and its live tasks; its rest is told once it has lasted half a
+second (`timing.restMs`), since Claude Code wakes a turn on a finished task a few milliseconds later. After a host restart every mind's is told;
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
 each result (spend as differences of the session's running `total_cost_usd`); stop = `interrupt()` + `stopTask` for
 every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +

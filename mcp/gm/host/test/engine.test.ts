@@ -91,14 +91,14 @@ test('every message of a turn is acked with it, those read at a tool boundary to
   const { bridge, host, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));
   bridge.callMs = 1500;
   bridge.push(line('d1', 'work'));
-  await waitFor(() => bridge.of('mcp:say').length === 1, 'the call', SLOW);
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
   bridge.push(...Array.from({ length: 70 }, (_, i) => note(`n${i}`, `note ${i}`)));
   await acked('d1');
   const mind = host.minds.get('alex')!;
   await waitFor(() => mind.idle && !mind.busy, 'rest', SLOW);
   assert.deepEqual(new Set(bridge.of('host.ack').map(a => a.delivery)), new Set(['d1', ...Array.from({ length: 70 }, (_, i) => `n${i}`)]));
   assert.equal(bridge.of('host.ack').length, 71, 'each once');
-  assert.equal(bridge.of('host.report').at(-1)!.busy, false);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'the mod hears of the rest', SLOW);
 });
 
 test('a turn the provider refused acks nothing; the retry\'s turn acks what it had read', async () => {

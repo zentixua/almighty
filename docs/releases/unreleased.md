@@ -29,5 +29,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The GM host keeps a closed mind's transcripts for 30 days in `transcripts/` ([Privacy](../admin/privacy.md)).
 - Minds use the Almighty tools without looking them up first, and call them from their shell by the same names and
   arguments.
+- The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
+  also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
 - The GM host hardens minds without a box: what people write reaches the game master exactly as written, and a mind
   is kept apart from your other Claude Code sessions and connectors.

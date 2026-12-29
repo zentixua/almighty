@@ -23,6 +23,7 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
+import ua.zentix.almighty.world.Areas;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -88,8 +89,8 @@ public final class Searches {
     /** Called at each step of a structure search: ends one that was cancelled or ran out of time. */
     private static void goOn() {
         SearchThread t = (SearchThread) Thread.currentThread();
-        if (t.job.over) throw new IllegalStateException("the search was cancelled");
-        if (System.nanoTime() - t.since > SEARCH_NANOS) throw new IllegalStateException("gave up after 60 s: nothing found so far from here");
+        if (t.job.over) throw new Ended("The search was cancelled");
+        if (System.nanoTime() - t.since > SEARCH_NANOS) throw new Ended("Nothing found within 60 s from here: search from another place (execute positioned)");
     }
 
     /** The search thread's own record beside the level's. */
@@ -104,29 +105,33 @@ public final class Searches {
     }
 
     /**
-     * A chunk a search needs, waited for on the search thread while the server ticks on. The game master's own tickets
-     * hold it meanwhile: vanilla's for one request lasts a tick, and a chunk slower than that would be given up.
+     * A chunk a search needs, waited for on the search thread while the server ticks on. A ticket of the mod's own holds it
+     * meanwhile: vanilla's for one request lasts a tick, and a chunk slower than that would be given up.
      */
     public static ChunkAccess chunk(ServerLevel level, int x, int z, ChunkStatus status) {
         goOn();
-        if (!(GmServer.of(level.getServer()) instanceof GmServer gm)) throw new IllegalStateException("the server is stopping");
+        MinecraftServer server = level.getServer();
         try {
-            var lease = gm.onMain(() -> gm.areas().acquire(level, "search", x << 4, z << 4, x << 4, z << 4, 0)).get();
+            server.submit(() -> Areas.hold(level, x, z, status)).get();
             try {
                 ChunkAccess chunk = level.getChunkSource().getChunkFuture(x, z, status, true).get().orElse(null);
                 if (chunk == null) throw new IllegalStateException("chunk " + x + " " + z + " did not load");
                 return chunk;
             } finally {
-                gm.onMain(() -> {
-                    lease.release();
-                    return null;
-                });
+                server.execute(() -> Areas.letGo(level, x, z, status));
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("the server is stopping");
+            throw new Ended("the server is stopping");
         } catch (ExecutionException e) {
-            throw new IllegalStateException(e.getCause().getMessage(), e.getCause());
+            throw new IllegalStateException(e.getCause());
+        }
+    }
+
+    /** A search ended before it was done, as it should. */
+    private static final class Ended extends RuntimeException {
+        Ended(String why) {
+            super(why, null, false, false);
         }
     }
 
@@ -188,10 +193,13 @@ public final class Searches {
             } catch (CommandSyntaxException e) {
                 r.context().getSource().sendFailure(ComponentUtils.fromMessage(e.getRawMessage()));
                 capture.callback().onResult(false, 0);
+            } catch (Ended e) {
+                capture.errors.add(e.getMessage());
+                capture.callback().onResult(false, 0);
             } catch (Throwable e) {
                 // A mod's world generation may fail in any way: the line says so, and the call is still answered.
                 LOG.warn("GM: /{} failed", command, e);
-                capture.errors.add(e instanceof IllegalStateException ? e.getMessage() : e.toString());
+                capture.errors.add(e.toString());
                 capture.callback().onResult(false, 0);
             }
             if (next < runs.size()) return false;

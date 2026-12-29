@@ -21,12 +21,14 @@ The levers that act on the server as a whole.
   is what world generation samples on its workers; a structure search asks `StructureCheck`, hash maps the server
   thread writes as chunks load, so the search thread has a second one of its own (`StructureCheckMixin`,
   `StructureManagerMixin`; it is a cache, no lock shared with the tick), and it waits on its own thread for the chunk
-  that confirms a find (`ChunkGeneratorMixin`, `Searches.chunk`), held by an `Areas` lease: vanilla's ticket for one
-  request lasts a tick, and a slower chunk would be given up. Refused by `DenyList` where the caller cannot wait: a
-  function, a rule, `gm.sync`, a bot, `execute store`. Not covered: `locate poi` (server thread only, saved chunks
-  within 256 blocks), a loot table's exploration map and a pack's or player's own `locate`, which vanilla runs. A
-  cancel begins no further search and ends a structure search at its next candidate, as 60 s do (a world without
-  structures would load all 40 401 candidate chunks); a biome search under way runs its few seconds to the end, as
+  that confirms a find (`ChunkGeneratorMixin`, `Searches.chunk`), held by a ticket at that status' own level
+  (`Areas.hold`, one chunk and nothing around it): vanilla's ticket for one request lasts a tick, and a slower chunk
+  would be given up. Refused by `DenyList` where the caller cannot wait: a function, a rule, `gm.sync`, a bot,
+  `execute store`. Not covered: `locate poi` (server thread only, saved chunks within 256 blocks), a loot table's
+  exploration map and a pack's or player's own `locate`, which vanilla runs. A cancel begins no further search and
+  ends a structure search at its next candidate, as 60 s do (a world without structures would load all 40 401
+  candidate chunks; off the tick one takes about 3 ms idle, one held at a time, and about three ticks on an overloaded
+  server, so 60 s reach some 18 000 or some 400); a biome search under way runs its few seconds to the end, as
   vanilla's loop has no way out (`GmSearchGameTests`).
 
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any

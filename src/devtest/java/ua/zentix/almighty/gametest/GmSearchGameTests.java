@@ -131,10 +131,16 @@ public final class GmSearchGameTests {
         CompletableFuture<JsonElement> endless = commands(h, "execute in minecraft:the_nether positioned 90000 64 90000 run locate structure minecraft:fortress");
         var job = searching(gm);
         int asked = gm.server().getTickCount();
+        var chunks = h.getLevel().getServer().getLevel(Level.NETHER).getChunkSource();
+        int[] before = {-1};
         List<CompletableFuture<JsonElement>> after = new ArrayList<>();
         h.succeedWhen(() -> {
             if (after.isEmpty()) {
-                inRealTime(gm.server().getTickCount() > asked + 50, "well under way");
+                if (before[0] < 0) before[0] = chunks.chunkMap.size();
+                // One chunk a candidate, never the hundreds around a full one.
+                int held = chunks.chunkMap.size() - before[0], ticks = gm.server().getTickCount() - asked;
+                check(ticks < 200 || held < 2_000, held + " chunks held after " + ticks + " ticks");
+                inRealTime(ticks > 1_000, "well under way");
                 check(!endless.isDone() && gm.jobs().cancel(job.id()), "it was still searching");
                 after.add(commands(h, ABSENT));
             }

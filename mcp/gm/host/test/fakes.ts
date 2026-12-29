@@ -49,13 +49,14 @@ export class FakeBridge {
     let body = '';
     for await (const c of req) body += c;
     if (this.down) { res.destroy(); return; }
-    if (req.url === '/mcp') return this.mcp(req, res, body);
-    const { method, params } = JSON.parse(body);
+    if (req.method !== 'POST') return this.reply(res, 405, {});   // Claude Code asks for a notification stream
+    const { id, method, params } = JSON.parse(body);
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
     const mind = this.minds.find(m => m.token === token);
     if (token !== 'host-token' && !mind) return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
     this.calls.push({ method, params, token });
     if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
+    if (req.url === '/mcp') return this.mcp(res, id, method, params);
     const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
     switch (method) {
       case 'host.poll': {
@@ -86,15 +87,9 @@ export class FakeBridge {
 
   /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): one tool, `say`, which takes `callMs`. */
   callMs = 0;
-  private async mcp(req: http.IncomingMessage, res: http.ServerResponse, body: string) {
-    if (req.method !== 'POST') return this.reply(res, 405, {});
-    const { id, method, params } = JSON.parse(body);
+  private async mcp(res: http.ServerResponse, id: unknown, method: string, params: any) {
     if (id === undefined) { res.writeHead(202).end(); return; }
-    const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-    if (method === 'tools/call') {
-      this.calls.push({ method: `mcp:${params.name}`, params: params.arguments, token });
-      if (this.callMs) await new Promise(r => setTimeout(r, this.callMs));
-    }
+    if (method === 'tools/call' && this.callMs) await new Promise(r => setTimeout(r, this.callMs));
     const result = method === 'initialize'
       ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' } }
       : method === 'tools/list' ? { tools: [{ name: 'say', description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] }

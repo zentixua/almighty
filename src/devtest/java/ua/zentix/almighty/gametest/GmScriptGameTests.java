@@ -238,7 +238,8 @@ public final class GmScriptGameTests {
      */
     @GameTest(template = "floor", batch = "gm_script_tools", timeoutTicks = 2000)
     public static void aScriptCallsItsTools(GameTestHelper h) {
-        GmGameTests.player(h, "gt-tooler", java.util.UUID.randomUUID());
+        var players = h.getLevel().getServer().getPlayerList();
+        var tooler = GmGameTests.player(h, "gt-tooler", java.util.UUID.randomUUID());
         BlockPos p = h.absolutePos(new BlockPos(1, 2, 1));
         JsonObject args = new JsonObject();
         args.addProperty("x", p.getX());
@@ -258,6 +259,8 @@ public final class GmScriptGameTests {
                 """, args, null);
         h.succeedWhen(() -> {
             JsonObject r = answer(main);
+            // The test server has one player slot, which other tests count on.
+            if (players.getPlayer(tooler.getUUID()) != null) players.remove(tooler);
             check(r.get("ok").getAsBoolean(), "script: " + r);
             JsonObject v = r.getAsJsonObject("value");
             check(v.get("area").getAsBoolean(), "area prepare with start/end: " + v);

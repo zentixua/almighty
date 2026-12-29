@@ -1375,7 +1375,8 @@ public final class GmBotGameTests {
         MinecraftServer server = h.getLevel().getServer();
         h.startSequence()
                 .thenWaitUntil(() -> {
-                    if (!BotPlayer.people(server.getPlayerList().getPlayers()).isEmpty()) throw new GameTestAssertException("another test's player is online");
+                    var others = BotPlayer.people(server.getPlayerList().getPlayers());
+                    if (!others.isEmpty()) throw new GameTestAssertException("another test's player is online: " + others);
                 })
                 .thenExecute(() -> {
                     ServerPlayer person = null;

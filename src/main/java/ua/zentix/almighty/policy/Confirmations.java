@@ -230,16 +230,30 @@ public final class Confirmations {
         return method.equals("build") ? Undo.REVERTIBLE : Undo.UNSTATED;
     }
 
-    /** The exact call as the decider sees it: commands verbatim, other calls as method and clipped parameters. */
+    /**
+     * The exact call as the decider sees it: commands verbatim, other calls as method and clipped parameters. A call
+     * longer than {@link #MAX_SHOWN} is not rendered to its end, only past that length.
+     */
     public static String render(String method, JsonObject p) {
         String text;
         if (method.equals("command") || method.equals("function")) {
-            text = String.join(" ; ", commands(method, p).stream().map(c -> c.startsWith("/") ? c : "/" + c).toList());
+            StringBuilder all = new StringBuilder();
+            for (String c : commands(method, p)) {
+                // Too long already: a question is refused, a receipt clips it; the rest of a long function is not joined.
+                if (all.length() > MAX_SHOWN) break;
+                if (!all.isEmpty()) all.append(" ; ");
+                all.append((c.startsWith("/") ? c : "/" + c).replace("§", ""));
+            }
+            text = all.toString();
         } else {
             JsonObject shown = p.deepCopy();
             shown.remove("for");
             shown.remove(Summary.PARAM);
-            text = method + " " + Dispatch.clipped(shown, MAX_SHOWN + 1);
+            // Clipped only past what a question may show once the § are gone, so a clipped call is always refused as too long.
+            int max = MAX_SHOWN + 1;
+            String json = Dispatch.clipped(shown, max);
+            while (json.length() > max && json.replace("§", "").length() <= MAX_SHOWN + 1) json = Dispatch.clipped(shown, max *= 2);
+            text = method + " " + json;
         }
         // Shown verbatim, never styled by the text itself: only the § goes, so a code's letter stays and the line shows
         // what was written (PlainText.noFormatting would hide it, as the client does).
@@ -247,7 +261,7 @@ public final class Confirmations {
     }
 
     /** A call too long to show in full is refused rather than shown clipped (the decider must see all of it). */
-    static final int MAX_SHOWN = 1000;
+    public static final int MAX_SHOWN = 1000;
 
     /** F10: [No] to an owner's ask quiets that right from that requester until {@code until} (the evening). */
     private final Map<String, Long> quiet = new java.util.HashMap<>();

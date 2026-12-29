@@ -240,7 +240,7 @@ public final class Prompts {
 
     /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
-        return line(Component.literal(text));
+        return line(Component.literal(ua.zentix.almighty.platform.PlainText.fit(text)));
     }
 
     /** A server line around text already built (gray unless the text sets its own colour). */

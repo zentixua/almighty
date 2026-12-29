@@ -46,7 +46,8 @@ The mod sends no telemetry and checks for no updates. The server connects out in
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
 With voice, the player's client streams the speech to ElevenLabs with that token, and names the languages the game
-and the system are set to if the player chose none; the audio never passes through the server, and the text that comes back goes to the game master as `/gm <text>` would ([Voice](../features/voice.md)).
+and the system are set to if the player chose none; the audio never passes through the server, and the
+text that comes back goes to the game master as `/gm <text>` would ([Voice](../features/voice.md)).
 Without a key, voice is off and nothing is sent.
 
 ## What players are told

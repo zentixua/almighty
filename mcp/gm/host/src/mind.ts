@@ -397,6 +397,7 @@ export class Mind {
       mcpServers: box ? this.bridgeServer(`http://127.0.0.1:${box.relayPort}`, box.relayKey) : this.bridgeServer(this.cfg.url, this.info.token),
       env,
       hooks: this.subscopes.hooks(),
+      agentProgressSummaries: true,
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
     };
     if (box) {
@@ -554,8 +555,17 @@ export class Mind {
           this.compactFloor = this.context;
           this.said.clear();
           this.compactAskedAt = 0;
+        } else if (m.subtype === 'task_progress') {
+          // Sent after every tool call too, without a summary or with the last one.
+          const task = this.tasks.find(t => t.id === m.task_id);
+          if (task && m.summary && m.summary !== task.summary) {
+            task.summary = m.summary;
+            this.store.save();
+            this.events.tasks(this, this.tasks);
+          }
         } else if (m.subtype === 'background_tasks_changed') {
-          const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
+          const summaries = new Map(this.tasks.map(t => [t.id, t.summary]));
+          const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description, summary: summaries.get(t.task_id) }));
           this.store.mind(this.name).tasks = tasks;
           this.store.save();
           this.events.tasks(this, tasks);

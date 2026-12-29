@@ -355,8 +355,9 @@ public final class GmScriptGameTests {
         String run = "{\"path\":\"games/gm-test-path/run.groovy\"%s}";
         check(rejected(h, "script", params(run, "")).contains("version"), "the caller names the version it knows");
         now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/run.groovy\",\"text\":\"'later'\"}")));
-        check(rejected(h, "script", params(run, ",\"version\":\"" + version + "\"")).contains("changed since"), "somebody's later text does not run");
+        check(rejected(h, "script", params(run, ",\"version\":\"" + version + "\"")).contains("not run"), "somebody's later text does not run");
         now(call(h, "file", params("{\"action\":\"undo\",\"path\":\"games/gm-test-path/run.groovy\"}")));
+        check(rejected(h, "script", params(run, ",\"version\":\"" + version.substring(0, 10) + "\"")).contains("not run"), "a part of the version pins nothing");
         var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"version\":\"" + version + "\",\"args\":{\"n\":21}}"));
         h.succeedWhen(() -> {
             pace(5);

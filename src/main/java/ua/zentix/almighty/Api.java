@@ -573,9 +573,10 @@ public final class Api {
         if (!file.has("text") || !file.has("version")) throw RpcException.badRequest("path: " + p.get("path") + " has no text to run");
         String known = p.get("version") instanceof com.google.gson.JsonPrimitive v ? v.getAsString() : "";
         String now = file.get("version").getAsString();
-        if (known.length() < 6) throw RpcException.badRequest("version: which text of the file to run, as file write or file read answered it");
-        if (!now.startsWith(known)) {
-            throw RpcException.conflict(p.get("path") + " changed since version " + known + ": not run; it is " + now + " now. Read it before you run it")
+        if (known.isEmpty()) throw RpcException.badRequest("version: which text of the file to run, as file write or file read answered it");
+        // The whole version, never a prefix as base takes: it pins the code that runs.
+        if (!now.equals(known)) {
+            throw RpcException.conflict(p.get("path") + " is not version " + known + " (a version is given whole): not run; it is " + now + " now. Read it before you run it")
                     .detail("version", now);
         }
         JsonObject out = new JsonObject();

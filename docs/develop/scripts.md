@@ -30,7 +30,7 @@ script that sleeps, waits for a call's answer or is paused does not count, and a
 |---|---|---|
 | `code` | | Groovy source, up to 64 KB; the last expression is the result |
 | `path` | | Instead of `code`: a file of the [file tree](../reference/files.md) with the Groovy, read as the caller. The audit names its path and version, not its text |
-| `version` | | With `path`, required: the version a `file` write or read answered. A file changed since is not run (409 `conflict`) |
+| `version` | | With `path`, required: the version a `file` write or read answered, whole. A file changed since is not run (409 `conflict`) |
 | `name` | | Instead of `code`: an approved script ([Approved scripts](#approved-scripts)) |
 | `args` | `{}` | Values the script reads as `args` |
 | `wait` | 30 | Seconds to wait for the result (at most 50); past it the call answers with the running job |

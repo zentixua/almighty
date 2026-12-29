@@ -128,7 +128,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   mind's `file:` drop hides a table from `read`, the root `list` and `search` alike. The root `list` names the
   tables (`settings.toml`, the mod's settings file, among them), so "search, else list" never answers a false
   "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
-- **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
+- **Versions.** A version is the first 32 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the current text and
   version. Empty `text` removes the file (history kept). At most `max_files` world files (policy, 2000; 429 `limit`).
 - **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's

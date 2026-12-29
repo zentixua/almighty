@@ -137,8 +137,8 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 ## Limits
 
 - Rules on the server: `max_rules` (100).
-- Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner, `live_scripts` per player in the world's profile (1
-  in every shipped profile).
+- Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner,
+  `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.
 - A rule's actions: 1 to 8.

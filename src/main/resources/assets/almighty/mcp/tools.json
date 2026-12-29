@@ -266,7 +266,7 @@
      },
      "version": {
       "type": "string",
-      "description": "With path: the file's version you wrote or read (file write and file read answer it); a file changed since is not run (409)"
+      "description": "With path: the file's version you wrote or read (file write and file read answer it), whole; a file changed since is not run (409)"
      },
      "name": {
       "type": "string",

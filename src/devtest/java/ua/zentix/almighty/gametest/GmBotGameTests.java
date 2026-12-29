@@ -687,8 +687,12 @@ public final class GmBotGameTests {
             ServerPlayer p = gm(h).bots().find("GmTestTeam").player();
             check(p.getTeam() != null && p.getTeam().getName().equals("gmbotred"), "still in the owner's team: " + p.getTeam());
             check(p.getDisplayName().getString().equals("[bot] GmTestTeam"), "chat marks it once: " + p.getDisplayName().getString());
-            check(p.getDisplayName().toFlatList().stream().anyMatch(c -> c.getString().equals("GmTestTeam")
-                    && c.getStyle().getColor() != null && c.getStyle().getColor().serialize().equals("red")), "the team's colour: " + p.getDisplayName());
+            StringBuilder red = new StringBuilder();
+            p.getDisplayName().getVisualOrderText().accept((i, style, c) -> {
+                if (style.getColor() != null && style.getColor().serialize().equals("red")) red.appendCodePoint(c);
+                return true;
+            });
+            check(red.toString().equals("GmTestTeam"), "the name, and only it, in the team's colour: " + red + " in " + p.getDisplayName());
             check(p.getTabListDisplayName() != null && p.getTabListDisplayName().getString().equals("[bot] GmTestTeam"), "tab: " + p.getTabListDisplayName());
         };
         h.startSequence()

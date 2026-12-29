@@ -381,6 +381,8 @@ class ScopesTest {
         assertEquals("mind:host", s.opened(s.callScope(m, "mind:host/worker-bbbbbbbb", true)), "no game: the mind");
         s.open(m, "mind:host/for-fun", bob, "Bob");
         assertEquals("mind:host/for-fun", s.opened("mind:host/for-fun"));
+        s.open(m, "mind:host/for-Bob", bob, "Bob");
+        assertEquals("mind:host/for-Bob", s.opened("mind:host/for-Bob"), "opened by name: a game like any other");
         s.pause(forBob);
         assertEquals(forBob, s.opened(forBob), "paused in a live game: told by itself");
         s.pause("mind:host/war");

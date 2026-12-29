@@ -1171,14 +1171,15 @@ public final class GmServer {
      * Where the person of a line stands and what is under their crosshair as it goes to mind {@code to} ({@code dimension},
      * {@code x}, {@code y}, {@code z}, {@code looking_at} as {@code status {player}} shows it, an entity with the
      * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
-     * own call would be refused. Server thread, in the tick the line came.
+     * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
      */
     public JsonObject place(ua.zentix.almighty.rules.Rules.Line line, String to) {
         if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
         JsonObject out = new JsonObject();
         for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
         net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(line.person());
-        net.minecraft.world.phys.HitResult hit = p == null ? null : ua.zentix.almighty.world.Observe.crosshair(p);
+        net.minecraft.world.phys.HitResult hit = p == null ? null : ua.zentix.almighty.world.Observe.crosshair(p,
+                gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, to));
         if (hit == null) return out;
         JsonObject look = ua.zentix.almighty.world.Observe.lookingAt(p, hit);
         // Whose work it is is a look at the world (changes, scope list), a right of its own.

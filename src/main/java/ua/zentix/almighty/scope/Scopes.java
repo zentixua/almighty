@@ -158,11 +158,12 @@ public final class Scopes {
             name = null;
         }
         synchronized (this) {
+            String hex = person.toString().replace("-", "");
             String seg = name != null ? ScopePaths.forSegment(name) : null;
             String path = seg != null ? at + "/" + seg : null;
             Scope child = path != null ? tree.get(path) : null;
             if (path == null || child != null && !person.equals(child.serves)) {
-                path = at + "/" + ScopePaths.forSegment(person);
+                path = at + "/for-" + hex.substring(0, 28);
                 child = tree.get(path);
             }
             if (child == null) {
@@ -170,6 +171,7 @@ public final class Scopes {
                 child = new Scope(path, clock.getAsLong());
                 Scope parent = tree.get(at);
                 child.agent = parent != null ? parent.agent : null;
+                child.personal = true;
                 tree.put(path, child);
             } else if (child.state != Scope.State.STOPPED || child.fenced) {
                 // Live or paused: acts there; stopped and fenced: the fence refuses the call.
@@ -303,7 +305,7 @@ public final class Scopes {
      * scope above it keeps its own path.
      */
     public synchronized String opened(String path) {
-        for (Scope s = tree.get(path); s != null && !ScopePaths.isRoot(path) && (s.implicit || s.personal()); s = tree.get(path)) {
+        for (Scope s = tree.get(path); s != null && !ScopePaths.isRoot(path) && (s.implicit || s.personal); s = tree.get(path)) {
             String above = ScopePaths.parent(path);
             if (paused(above) != paused(path)) break;
             path = above;
@@ -389,6 +391,7 @@ public final class Scopes {
         }
         if (budgetUsd != null) tree.get(path).budgetUsd = budgetUsd;
         tree.get(path).implicit = false;
+        tree.get(path).personal = false;
         // Opening in another principal's tree (an admin's, the owner's) makes the scope, not their current one; a call
         // acting in its own scope (a mind's subagent) makes it without moving its principal's.
         boolean own = root.equals(caller.principal()) && caller.scope() == null;

@@ -67,11 +67,6 @@ public final class ScopePaths {
         return SEGMENT.matcher(seg).matches() ? seg : null;
     }
 
-    /** As {@link #forSegment(String)} for a person whose name is not known or is taken there: their id, cut to fit. */
-    static String forSegment(java.util.UUID person) {
-        return "for-" + person.toString().replace("-", "").substring(0, 28);
-    }
-
     /**
      * {@code name} as an absolute path: absolute when its first part is a root ({@code mind:x/war}), else below
      * {@code root}. 400 for anything that is not a path of plain names. A mind's root is lowercased: mind names are

@@ -683,7 +683,7 @@ public final class Bot {
 
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
     public JsonObject describe(long after, java.util.function.Predicate<java.util.UUID> heard) {
-        JsonObject o = Observe.details(Mc.server(player()), player());
+        JsonObject o = Observe.details(Mc.server(player()), player(), true);
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
         o.addProperty("auto_respawn", autoRespawn);

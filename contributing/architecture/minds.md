@@ -131,7 +131,8 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 - Each line carries where its person stood and what was under their crosshair as it came (`GmServer.place`: `dimension`,
   `x`, `y`, `z`, `looking_at`, the same `Observe.crosshair` as `status {player}`; an entity with the `scope` of the bot
   or of the change that summoned it). Only what the mind could read by its own call: nothing without `observe.self` for
-  that person (a mind's drop counts), no scope without `observe.world`. The host renders `at …` and `looking at …`; a
+  that person (a mind's drop counts), no other player without `observe.players` (as `see`), no scope
+  without `observe.world`. The host renders `at …` and `looking at …`; a
   mob's name never enters the head, since a player wrote it. A block's scope is not told: the journal's index knows
   a change's chunks, not its blocks. A spoken line has the place and look of the moment its text arrived
   (`GmClaimGameTests.aLineSaysWhereItsPersonStandsAndLooks`).

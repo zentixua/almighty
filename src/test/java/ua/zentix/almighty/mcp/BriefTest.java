@@ -19,4 +19,11 @@ class BriefTest {
         assertFalse(line.contains("undo"));
         assertEquals("The function ran (2 lines).", Brief.of("function", JsonParser.parseString("{\"function\":\"2 lines\",\"ok\":true}")));
     }
+
+    /** While the logging mod is still writing, "nothing logged" is not the whole truth. */
+    @Test
+    void aLogStillBeingWrittenIsSaid() {
+        assertEquals("Nothing logged there in that time; the newest may be missing.", Brief.of("history",
+                JsonParser.parseString("{\"entries\":[],\"incomplete\":\"the newest may be missing\"}")));
+    }
 }

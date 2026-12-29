@@ -7,6 +7,7 @@ import tomllib
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import common  # noqa: E402
 import records as R  # noqa: E402
 import server  # noqa: E402
 
@@ -14,6 +15,17 @@ import server  # noqa: E402
 def to_event(seq, t, player, text, source=("mind", "companion-Alex"), address=None, **extra):
     return dict({"seq": seq, "time": t, "stream": f"to/{player}", "source": {"kind": source[0], "name": source[1]},
                  "type": "line", "player": player, "text": text, "style": "chat", "address": address or f"to/{player}"}, **extra)
+
+
+class Files(unittest.TestCase):
+    def test_a_run_clears_what_a_gm_wrote_and_no_table_of_the_owner(self):
+        class Rpc:
+            def call(self, method, params):
+                return {"files": [{"path": "world/keep.md", "first": "The keep"}, {"path": "notes/a.md"},
+                                  {"path": "notes/manual.md", "read_only": True},
+                                  {"path": "world/world.toml", "first": "the owner's table"},
+                                  {"path": "policy.toml", "first": "the owner's table"}]}
+        self.assertEqual(common.gm_files(Rpc()), ["world/keep.md", "notes/a.md"])
 
 
 class Text(unittest.TestCase):

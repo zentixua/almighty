@@ -144,6 +144,7 @@ final class Brief {
             for (JsonElement e : entries) who.merge(string(e.getAsJsonObject(), "who", "?"), 1, Integer::sum);
             out.append(entries.size()).append(entries.size() == 1 ? " entry" : " entries").append(", newest first (").append(tally(who)).append(")");
         }
+        if (h.has("incomplete")) out.append("; ").append(string(h, "incomplete", ""));
         if (h.has("next")) out.append("; older ones: the same call with page = next");
         JsonArray own = array(h, "own_changes");
         if (own != null) out.append("; the game master itself changed blocks in these chunks (own_changes)");

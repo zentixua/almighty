@@ -10,8 +10,8 @@ Almighty не зависит ни от одного мода. Поддержка
 
 | Мод | Что он добавляет | Версии и загрузчики |
 |---|---|---|
-| [LuckPerms](https://luckperms.net/) | Выдаёт игрокам и группам узлы прав `almighty.*`, роли и квоты | Все версии и загрузчики, кроме NeoForge 26.4.1 ([почему](../admin/luckperms.md#neoforge-2641)); на NeoForge 1.21.1 [берите 5.4.149 или 5.4.150](../admin/luckperms.md#neoforge-1211) |
-| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Ниже владельца ведущий строит только там, где может строить запросивший игрок | Все версии и загрузчики, кроме 26.4.1: сборки для неё нет |
+| [LuckPerms](https://luckperms.net/) | Выдаёт игрокам и группам узлы прав `almighty.*`, роли и квоты | Все версии и загрузчики; на NeoForge 26.4.1 ещё не проверен ([почему](../admin/luckperms.md#neoforge-2641)); на NeoForge 1.21.1 [берите 5.4.149 или 5.4.150](../admin/luckperms.md#neoforge-1211) |
+| [Open Parties and Claims](https://modrinth.com/mod/open-parties-and-claims) | Ниже владельца ведущий строит только там, где может строить запросивший игрок | Все версии и загрузчики, кроме 26.4.1: её бета-сборку там Almighty пока не поддерживает |
 | [FTB Chunks](https://www.curseforge.com/minecraft/mc-mods/ftb-chunks-forge) | То же для приватов FTB Chunks | 1.21.1 NeoForge; 26.1.2 NeoForge и Fabric |
 | Common Protection API | То же для каждого мода защиты, который в нём регистрируется | 26.1.2 Fabric; 26.3 Fabric; 26.4.1 Fabric |
 | [Immersive Aircraft](https://modrinth.com/mod/immersive-aircraft) | Боты летают на его самолётах теми же органами управления, что и игрок | 1.21.1 NeoForge; 26.1.2 NeoForge и Fabric |

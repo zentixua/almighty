@@ -206,6 +206,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   and hands them over (`WorldHistory.Source.take`); blocks go back through `BuildJob.revert` (pieces: `RevertPieces`, as
   in an undo), then one `HistoryItems` job moves the container items with the logger's own code, both halves of a double
   chest recorded, each piece with its own lease (`LeasedRows`) and every row only where `getChunkNow` finds its chunks.
+  A logger writes from a queue, and a mod that logs a collapse fills it with hundreds of thousands of rows at once:
+  `WorldHistory.Source.unwritten` says whether rows of the query are still in it, and the rollback waits for them (30 s, then
+  409), since a part of a place's rows leaves it as the rest made it and reads as changed since.
   Everything the jobs need is worked out off the server thread first. `HistoryPlan` joins the rows of a position into one
   step, from what its last row left to what stood before its first: taken back one by one, a chest placed, filled and
   broken in between came back full. Item rows apply only to the container that stands there afterwards; a gap (somebody

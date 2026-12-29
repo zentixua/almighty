@@ -167,11 +167,30 @@ class MindsTest {
         m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
         poll(m, null);
         assertEquals(List.of("Artem", "Alex"), acting(m, "judge"));
-        assertEquals(List.of(new Gate.Request(true, List.of(new Gate.Actor(alex, "Alex"))), new Gate.Request(false, from)), m.work("judge"),
+        assertEquals(List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(alex, "Alex"))), new Gate.Request(Gate.Request.Kind.NOTE, from)), m.work("judge"),
                 "side by side; the server's note is nobody's");
         assertTrue(m.serves("judge", q));
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(ARTEM, "Artem")), true);
+        poll(m, null);
+        assertEquals(Gate.Request.Kind.RULE, m.work("judge").getLast().kind(), "a rule's note is nobody asking now");
+        List<Gate.Request> held = m.work("judge");
         m.close();
-        assertEquals(m.work("judge"), minds(dir.resolve("minds.json")).work("judge"));
+        assertEquals(held, minds(dir.resolve("minds.json")).work("judge"));
+    }
+
+    /** P1: a turn the server's own note woke is the owner's own only while nobody asks: the first who does is who it serves. */
+    @Test
+    void theOwnersOwnTurnEndsWhenSomebodyAsks() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        poll(m, null);
+        m.host().report("judge", new JsonArray(), 0, true);
+        assertEquals(List.of("Artem"), acting(m, "judge"));
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of(new Gate.Actor(alex, "Alex")));
+        poll(m, null);
+        assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "a newcomer's note never runs as the owner's own turn");
     }
 
     /**

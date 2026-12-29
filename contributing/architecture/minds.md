@@ -60,17 +60,18 @@ records who asked; what those people may do is read live at each check, from the
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
-- Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether a person
-  spoke it), never merged. A delivery handed to the host while the mind is idle starts new work; while it is busy (a turn
+- Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether it is a
+  person's line, a note, or a rule's note), never merged. A delivery handed to the host while the mind is idle starts new work; while it is busy (a turn
   runs, a background task lives, or one just ended: `host.report busy`) each handed delivery's request joins
   (`Minds.handed`). The host says idle only after its turns and tasks have ended (`Mind.busy` in the host,
-  `timing.settleMs` after a task ends); no clock ends work. A note nobody wrote starts the owner's own turn and adds
-  nobody to work that runs.
+  `timing.settleMs` after a task ends); no clock ends work. A note nobody wrote (the server's) adds nobody: while
+  nobody asks anything, the work is the owner's own turn.
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
   several did; when nobody spoke, for whoever's note started the work (`Gate.asking`). A note that arrives meanwhile
   informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
 - `for: "<name>"` picks one person whose own request is in the work (`Gate.request`, by UUID; one they alone bound before
-  a mixed note); anyone else is 403 `for`, the mind's owner included when they asked nothing in it.
+  a mixed note); their own line first); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
+  is its maker's standing order: work it starts acts for them, but it is not their asking, so `for` cannot name them by it.
 - Every one of a request's actors bounds the call, and so does the mind's owner when a person: it never acts above whoever
   opened it or whom it serves (`Gate.bounded`, `Gate.Rights.with`, `RightsTable.Subject.also`): a kind passes only when
   each of them is allowed it, each amount is the smallest of theirs. It is recorded as one of them (the requester:
@@ -79,7 +80,7 @@ records who asked; what those people may do is read live at each check, from the
   carried on `Caller.acts` by a script and its calls, a button, a note and a waiting confirmation, so nothing that arrives
   later changes it. A rule, a job, a bot and a helper mind keep the person the call was recorded as, the weakest of those
   who bound it. An admin's yes lends rights to that one call; the mind it opens is the asker's. A click on a button runs
-  with that click's ticket (`ChatActions`), and only what the whole request behind the button may.
+  with that click's ticket (`ChatActions`), and only what whoever the button was made for may.
 - The result of every mind call names whom it acted as: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
   several) (`Dispatch.As`, `Gate.as`), and so does every 403 to a mind (the error's `as` detail); `status` shows it too.
   When somebody who asked holds the right the call lacked, the refusal names them and the way (`Gate.narrowed`): `for`,

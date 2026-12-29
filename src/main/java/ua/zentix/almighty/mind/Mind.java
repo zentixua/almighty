@@ -102,6 +102,8 @@ final class Mind {
         final long time;
         /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: nobody's words. */
         List<Gate.Actor> by = List.of();
+        /** A rule's note: its maker's standing order, nobody's asking now. */
+        boolean rule;
         /** A line's ticket: the key its receipts go by (in memory only; never authority). Not saved: tickets die with the
          * server, so a line redelivered after a restart gets no receipt or "on it" line; its answer still reaches the person. */
         transient String ticket;
@@ -133,6 +135,7 @@ final class Mind {
             o.addProperty("time", time);
             if (item > 0) o.addProperty("handed", true);
             if (!by.isEmpty()) o.add("by", actors(by));
+            if (rule) o.addProperty("rule", true);
             JsonArray e = new JsonArray();
             effects.forEach(e::add);
             if (!e.isEmpty()) o.add("effects", e);
@@ -147,6 +150,7 @@ final class Mind {
             d.redelivered = o.has("handed");
             if (o.get("effects") instanceof JsonArray e) e.forEach(x -> d.effects.add(x.getAsString()));
             d.by = actors(o.get("by"));
+            d.rule = o.has("rule");
             return d;
         }
     }
@@ -256,7 +260,7 @@ final class Mind {
         JsonArray w = new JsonArray();
         for (Gate.Request q : work) {
             JsonObject one = new JsonObject();
-            one.addProperty("spoke", q.spoke());
+            one.addProperty("kind", q.kind().name());
             one.add("by", actors(q.by()));
             w.add(one);
         }
@@ -315,7 +319,7 @@ final class Mind {
             m.inbox.put(d.id, d);
         });
         if (o.get("work") instanceof JsonArray w) for (var q : w) {
-            m.work.add(new Gate.Request(q.getAsJsonObject().get("spoke").getAsBoolean(), actors(q.getAsJsonObject().get("by"))));
+            m.work.add(new Gate.Request(Gate.Request.Kind.valueOf(q.getAsJsonObject().get("kind").getAsString()), actors(q.getAsJsonObject().get("by"))));
         }
         m.idle = !o.has("busy");
         list(o, "read_from").forEach(p -> m.readFrom.add(UUID.fromString(p)));

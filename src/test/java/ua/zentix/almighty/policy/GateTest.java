@@ -175,7 +175,7 @@ class GateTest {
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, as.apply(offline, "Guest"), Node.OBSERVE_PLAYERS), "a taken name");
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, new JsonObject(), Node.OBSERVE_PLAYERS), "nobody asked");
         pub.minds(m -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()));
-        pub.work(m -> List.of(new Gate.Request(true, List.of(new Gate.Actor(admin, "Admin"))), new Gate.Request(true, List.of(new Gate.Actor(guest, "Guest")))));
+        pub.work(m -> List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(admin, "Admin"))), new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(guest, "Guest")))));
         assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, null, "main", null), new JsonObject(),
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
@@ -423,11 +423,11 @@ class GateTest {
     }
 
     private static Gate.Request line(Gate.Actor who) {
-        return new Gate.Request(true, List.of(who));
+        return new Gate.Request(Gate.Request.Kind.LINE, List.of(who));
     }
 
     private static Gate.Request note(Gate.Actor... by) {
-        return new Gate.Request(false, List.of(by));
+        return new Gate.Request(Gate.Request.Kind.NOTE, List.of(by));
     }
 
     private static final String ENGINE = "{\"code\":\"1\"}", FOR_OWNER = "{\"code\":\"1\",\"for\":\"Artem\"}";
@@ -463,6 +463,11 @@ class GateTest {
             }
             assertEquals("for", w.refused("{\"for\":\"Carl\"}").code());
             assertEquals("Newcomer (member) with Artem (owner)", w.as("{\"for\":\"newcomer\"}"), "in any case");
+            // The owner's rule fired meanwhile (they entered an arena, say): the rule's order, not the owner asking now.
+            w.held = List.of(line(w.newcomer), new Gate.Request(Gate.Request.Kind.RULE, List.of(w.owner)));
+            assertEquals("for", w.refused(FOR_OWNER).code());
+            w.held = List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.owner)));
+            w.allowed(FOR_OWNER);
             // Words a rule overheard are bound by the rule's maker and their author, for whoever names either.
             w.held = List.of(note(w.owner, w.newcomer));
             assertEquals("policy", w.refused(FOR_OWNER).code());
@@ -479,7 +484,10 @@ class GateTest {
             w.held = List.of(line(w.owner), line(w.newcomer));
             RpcException all = w.refused(ENGINE);
             assertEquals("[\"Artem\"]", all.details().get("who_can_allow").toString());
-            assertTrue(all.details().get("plain").getAsString().contains("if this is what Artem asked for, say so with for"), "the way: " + all.details());
+            assertTrue(all.details().get("plain").getAsString().contains("if this is what Artem asked for, name them in for"), "the way: " + all.details());
+            w.allowed(FOR_OWNER);
+            // Their own line, not a later note of a mind of theirs that may do less.
+            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through("gm", Set.of("engine"))));
             w.allowed(FOR_OWNER);
             String area = "{\"x\":0,\"z\":0,\"radius\":1%s}";
             for (List<Gate.Request> both : List.of(List.of(line(w.ann), line(w.newcomer)), List.of(line(w.newcomer), line(w.ann)))) {
@@ -525,6 +533,33 @@ class GateTest {
             assertThrows(RpcException.class, () -> w.g.check(script, "script", json(ENGINE)), "a drop holds at once");
             w.g.minds(m -> null);
             assertEquals("mind", assertThrows(RpcException.class, () -> w.g.check(script, "script", json(ENGINE))).code(), "a closed mind's too");
+        }
+    }
+
+    /** P1: an admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
+    @Test
+    void anAdminsYesNeverMakesTheAskersWorkTheirs() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(line(w.newcomer));
+            String t = Tickets.newId();
+            tickets.mint(t, guest, "Newcomer", "gm", 1, true);
+            for (Caller asker : List.of(w.god, gm)) {
+                JsonObject p = asker == gm ? json("{\"for\":\"" + t + "\"}") : new JsonObject();
+                java.util.concurrent.atomic.AtomicReference<Caller> ran = new java.util.concurrent.atomic.AtomicReference<>();
+                ua.zentix.almighty.bridge.Dispatch d = new ua.zentix.almighty.bridge.Dispatch(Map.of("engine", a -> {
+                    assertTrue(w.g.rights(a.caller(), a.raw()).owner(), "the admin's rights for this call");
+                    ran.set(a.caller());
+                    return java.util.concurrent.CompletableFuture.completedFuture(new JsonObject());
+                }));
+                d.requester(w.g::designate);
+                Confirmations.Pending yes = new Confirmations.Pending(Confirmations.Kind.ADMIN, w.g.designate(asker, p), "engine", p, "x", null,
+                        Node.ENGINE, guest, "Newcomer", Long.MAX_VALUE);
+                yes.decider = w.owner.person();
+                yes.deciderName = "Artem";
+                Confirmations.run(yes, d, p, false).join();
+                assertEquals(guest, ran.get().requester(), "recorded as the asker's");
+                assertFalse(w.g.rights(ran.get(), p).owner(), "and their rights again once the call ended");
+            }
         }
     }
 

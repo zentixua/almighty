@@ -17,8 +17,8 @@ import java.util.function.Predicate;
  * <ul>
  * <li>no ticket ({@code for} absent): the agent's trust floor;</li>
  * <li>a ticket of a player's addressed message: that player's rights, capped by the agent's ceiling;</li>
- * <li>a mind's call: its principal, the person whose words or request the turn carries ({@link Actor}, P1), which the
- * mind registry tracks along the causal chain; the model never picks it ({@code for} only narrows).</li>
+ * <li>a mind's call: whoever asked for it ({@link Request}, P1), as the mind registry recorded what reached the mind;
+ * {@code for} picks one of those requests, never anybody else's.</li>
  * </ul>
  * A ticket therefore never raises anything above what the requester could do. Refusals are 403 {@code policy}
  * with the node and an {@code allowed} list. In-process calls ({@link Caller#INTERNAL}) are not gated.
@@ -525,6 +525,12 @@ public final class Gate implements Dispatch.Check {
                     System.currentTimeMillis(), Identity.verified(running.decider));
             return capped(agent, approved, caller.mind());
         }
+        return asked(caller, params);
+    }
+
+    /** The rights of whoever asked for the call, an admin's yes aside. */
+    private Rights asked(Caller caller, JsonObject params) throws RpcException {
+        String agent = caller.name();
         String given = params.get("for") instanceof com.google.gson.JsonPrimitive f && f.isString() ? f.getAsString() : null;
         if (params.has("for") && !params.get("for").isJsonNull() && given == null) {
             throw RpcException.badRequest(caller.mind() != null ? "for: a person's name" : "for: the ticket of the player's message");
@@ -559,7 +565,8 @@ public final class Gate implements Dispatch.Check {
             } else if (acts == null && caller.mind() != null) acts = request(caller.mind(), given);
             Caller fixed = caller.withActs(acts, caller.requester());
             if (caller.requester() != null) return fixed;
-            Tickets.Ticket t = rights(fixed, params).ticket();
+            // Whoever asked, also while an admin's yes lends the call their rights: what it makes is the asker's.
+            Tickets.Ticket t = asked(fixed, params).ticket();
             return fixed.withRequester(t == null ? null : t.player());
         } catch (RpcException e) {
             return acts == null ? caller : caller.withActs(acts, caller.requester());
@@ -568,10 +575,12 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * One request a mind's current work holds: whose authority its delivery carries ({@code by}: all of them bound it;
-     * empty: nobody's words, the mind's owner's own turn), and whether a person spoke it to the mind ({@code spoke}: their
-     * line) or it is a note.
+     * the opener's own turn: its owner), and how it came: a person's line, a note somebody wrote for it now, or the note of
+     * a rule, its maker's standing order, which nobody asks for at the moment.
      */
-    public record Request(boolean spoke, java.util.List<Actor> by) {}
+    public record Request(Kind kind, java.util.List<Actor> by) {
+        public enum Kind { LINE, NOTE, RULE }
+    }
 
     /** The requests a mind's current work holds, the one that started it first. */
     private volatile java.util.function.Function<String, java.util.List<Request>> work = m -> java.util.List.of();
@@ -586,15 +595,19 @@ public final class Gate implements Dispatch.Check {
      * mind's own turn.
      */
     public static java.util.List<Actor> asking(java.util.List<Request> work) {
-        java.util.List<Actor> spoke = work.stream().filter(Request::spoke).flatMap(q -> q.by().stream()).distinct().toList();
+        java.util.List<Actor> spoke = work.stream().filter(q -> q.kind() == Request.Kind.LINE).flatMap(q -> q.by().stream()).distinct().toList();
         return !spoke.isEmpty() || work.isEmpty() ? spoke : work.getFirst().by();
     }
 
-    /** The request in {@code work} that {@code person} made: one they alone bound, else the newest that carries them; null: none. */
+    /**
+     * The request in {@code work} that {@code person} made: their own line, else a note they alone bound, else the newest
+     * that carries them; null: none (a rule of theirs that fired is not their asking).
+     */
     private static java.util.List<Actor> requestOf(java.util.List<Request> work, UUID person) {
         java.util.List<Actor> out = null;
         for (Request q : work) {
-            if (q.by().stream().noneMatch(a -> person.equals(a.person()))) continue;
+            if (q.kind() == Request.Kind.RULE || q.by().stream().noneMatch(a -> person.equals(a.person()))) continue;
+            if (q.kind() == Request.Kind.LINE) return q.by();
             if (out == null || out.size() > 1 || q.by().size() == 1) out = q.by();
         }
         return out;
@@ -607,13 +620,14 @@ public final class Gate implements Dispatch.Check {
     private java.util.List<Actor> request(String mind, String named) throws RpcException {
         java.util.List<Request> held = work.apply(mind);
         if (named == null) return asking(held);
-        java.util.List<Actor> people = held.stream().flatMap(q -> q.by().stream()).filter(a -> a.person() != null).distinct().toList();
+        java.util.List<Actor> people = held.stream().filter(q -> q.kind() != Request.Kind.RULE).flatMap(q -> q.by().stream()).filter(a -> a.person() != null).distinct().toList();
         java.util.Set<UUID> hit = new java.util.HashSet<>();
         for (Actor a : people) if (named.equals(a.name())) hit.add(a.person());
         if (hit.isEmpty()) for (Actor a : people) if (named.equalsIgnoreCase(a.name())) hit.add(a.person());
-        // The mind's owner on its own turn: naming whom it acts for anyway.
+        // Whom the call acts for alone anyway (the mind's own turn, its owner's rule): naming them changes nothing.
         MindCap cap = minds.apply(mind);
-        if (hit.isEmpty() && asking(held).isEmpty() && cap != null && named.equalsIgnoreCase(cap.owner().name())) return java.util.List.of();
+        java.util.List<Actor> now = asking(held).isEmpty() && cap != null ? java.util.List.of(cap.owner()) : asking(held);
+        if (hit.isEmpty() && now.size() == 1 && named.equalsIgnoreCase(now.getFirst().name())) return now;
         if (hit.size() == 1) return requestOf(held, hit.iterator().next());
         throw new RpcException(403, "for", "Not allowed: for " + named + ": " + (hit.isEmpty() ? "nothing they asked is in this work"
                 : "two people here go by that name") + (people.isEmpty() ? "" : " (it holds requests of " + String.join(", ", people.stream()
@@ -671,7 +685,7 @@ public final class Gate implements Dispatch.Check {
             return own ? new Narrowed(name, "This mind works for " + cap.owner().name() + " and never does more than they may (%s). " + name
                     + " may, and can ask their own companion for it.")
                     : new Narrowed(name, "Several people spoke to you in this work, and a call that names none of them does only what all of them"
-                    + " may (%s). " + name + " may: if this is what " + name + " asked for, say so with for.");
+                    + " may (%s). " + name + " may: if this is what " + name + " asked for, name them in for (for a script, on the script call itself).");
         }
         return null;
     }

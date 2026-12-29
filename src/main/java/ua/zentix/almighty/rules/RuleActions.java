@@ -112,7 +112,7 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, noteActors(c, fields));
+        gm.minds().noted(mind, seq, noteActors(c, fields), true);
         return "d" + seq;
     }
 

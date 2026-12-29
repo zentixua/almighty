@@ -63,8 +63,8 @@ public final class Tools {
 
     /**
      * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the person the call is
-     * made for. A mind need not pass it (P1: the server knows whose words its turn carries and acts as them); naming one
-     * only narrows. Another agent passes the ticket of the person's line. The server then acts with that person's rights
+     * made for. A mind passes it when several people spoke to it (P1: the server knows who did, and takes nobody
+     * else). Another agent passes the ticket of the person's line. The server then acts with that person's rights
      * (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends them a
      * receipt.
      */

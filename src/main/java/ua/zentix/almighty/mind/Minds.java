@@ -389,15 +389,21 @@ public final class Minds {
     /**
      * Under the lock: a delivery is handed to the host. Work started while the mind was idle (no turn, no background
      * task, nothing handed unacked) is new; otherwise its request joins the work's, and none is merged into another. A
-     * note nobody wrote (a timer, the server's) starts the owner's own turn, and adds nobody to work that runs.
+     * note nobody wrote (the server's) adds nobody: while nobody asks anything, the work is the owner's own turn.
      */
     void handed(Mind m, Mind.Delivery d) {
         boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
         if (m.idle && !open) m.work.clear();
         m.idle = false;
-        Gate.Request q = new Gate.Request("line".equals(d.kind), d.by);
-        // No bound but the people themselves: dropping one could drop a limit while their work still runs.
-        if ((m.work.isEmpty() || !d.by.isEmpty()) && !m.work.contains(q)) m.work.add(q);
+        Gate.Request q = new Gate.Request("line".equals(d.kind) ? Gate.Request.Kind.LINE : d.rule ? Gate.Request.Kind.RULE : Gate.Request.Kind.NOTE, d.by);
+        // No bound but the people themselves: dropping one could drop a limit while their work still runs. The newest last.
+        if (!d.by.isEmpty()) {
+            boolean first = !m.work.isEmpty() && m.work.getFirst().equals(q);
+            if (!first) {
+                m.work.remove(q);
+                m.work.add(q);
+            }
+        }
         saveSoon();
     }
 
@@ -437,7 +443,7 @@ public final class Minds {
             m.personName = o.personName();
             m.capAgent = o.capAgent();
             // Its opening request's turn is its owner's: the work starts as them.
-            m.work.add(new Gate.Request(false, List.of()));
+            m.work.add(new Gate.Request(Gate.Request.Kind.NOTE, List.of(m.owner())));
             m.drop = List.copyOf(o.drop());
             m.dropAll = Set.copyOf(o.dropAll());
             m.brief = o.brief();
@@ -706,11 +712,17 @@ public final class Minds {
      * stream; nobody reads it).
      */
     public boolean noted(String mind, long seq, List<Gate.Actor> by) {
+        return noted(mind, seq, by, false);
+    }
+
+    /** As above; {@code rule}: a rule's note, its maker's standing order ({@link Gate.Request.Kind#RULE}). */
+    public boolean noted(String mind, long seq, List<Gate.Actor> by, boolean rule) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return false;
             Mind.Delivery d = new Mind.Delivery("d" + seq, seq, "note", null, null, clock.getAsLong());
             d.by = List.copyOf(new LinkedHashSet<>(by));
+            d.rule = rule;
             add(m, d);
             saveSoon();
             host.changed();

@@ -319,7 +319,7 @@ public final class Deliveries {
                 result.addProperty("seq", seq);
                 if (d.audience() instanceof ToMind m) {
                     // The note carries its writer's authority (P1): the turn it wakes acts as no more than the call that wrote it.
-                    gm.minds().noted(m.name(), seq, by);
+                    gm.minds().noted(m.name(), seq, by, rule);
                     result.addProperty("delivery", "d" + seq);
                 }
                 results.add(result);

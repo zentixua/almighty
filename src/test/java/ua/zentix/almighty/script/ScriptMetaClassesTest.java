@@ -1,156 +1,166 @@
 package ua.zentix.almighty.script;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
+import javax.tools.ToolProvider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Scripts read what can be read of a class that names one missing on a server, and hear their own mistake. */
-public class ScriptMetaClassesTest {
-    public interface ClientOnly {}
+class ScriptMetaClassesTest {
+    private static final String MOD = """
+            public class Mod {
+                public interface ClientOnly {}
 
-    public interface Named {
-        String label();
-    }
+                public interface Named {
+                    String label();
+                }
 
-    /** Stands for an interface a mixin adds: a lookup of its BeanInfo is an error, not "not found". */
-    public interface Mixed {
-        default int mixed() {
-            return 4;
-        }
-    }
+                /** Stands for an interface a mixin adds: a lookup of its BeanInfo is an error, not "not found". */
+                public interface Mixed {
+                    default int mixed() {
+                        return 4;
+                    }
+                }
 
-    public interface ClientFacing {
-        void draw(ClientOnly screen);
-    }
+                public interface ClientFacing {
+                    void draw(ClientOnly screen);
+                }
 
-    public static class Base {
-        private final float yaw = 1;
-        private int level = 1;
+                public static class Base {
+                    private final float yaw = 1;
+                    private int level = 1;
 
-        public float getYaw() {
-            return yaw;
-        }
+                    public float getYaw() {
+                        return yaw;
+                    }
 
-        public int getLevel() {
-            return level;
-        }
+                    public int getLevel() {
+                        return level;
+                    }
 
-        public void setLevel(int level) {
-            this.level = level;
-        }
+                    public void setLevel(int level) {
+                        this.level = level;
+                    }
 
-        public boolean isReady() {
-            return true;
-        }
+                    public boolean isReady() {
+                        return true;
+                    }
 
-        public String send(String text) {
-            return "sent " + text;
-        }
+                    public String send(String text) {
+                        return "sent " + text;
+                    }
 
-        public String fail() {
-            throw new IllegalArgumentException("its own");
-        }
-    }
+                    public String fail() {
+                        throw new IllegalArgumentException("its own");
+                    }
+                }
 
-    public static class Mob extends Base implements Mixed {}
+                public static class Mob extends Base implements Mixed {}
 
-    /** Java cannot list its methods without {@link ClientOnly}. */
-    public static class Gun extends Base implements Named {
-        public int ammo = 7;
-        public static int made = 3;
+                /** Java cannot list its methods without ClientOnly. */
+                public static class Gun extends Base implements Named {
+                    public int ammo = 7;
+                    public static int made = 3;
 
-        @Override
-        public String label() {
-            return "gun";
-        }
+                    @Override
+                    public String label() {
+                        return "gun";
+                    }
 
-        public String own(String text) {
-            return "own " + text;
-        }
+                    public String own(String text) {
+                        return "own " + text;
+                    }
 
-        public void render(ClientOnly screen) {}
-    }
+                    public void render(ClientOnly screen) {}
+                }
 
-    /** Reads itself; its superclass does not. */
-    public static class Rifle extends Gun {
-        public String scope() {
-            return "x4";
-        }
-    }
+                /** Reads itself; its superclass does not. */
+                public static class Rifle extends Gun {
+                    public String scope() {
+                        return "x4";
+                    }
+                }
 
-    public static class Panel extends Base implements ClientFacing, Named {
-        @Override
-        public void draw(ClientOnly screen) {}
+                public static class Panel extends Base implements ClientFacing, Named {
+                    @Override
+                    public void draw(ClientOnly screen) {}
 
-        @Override
-        public String label() {
-            return "panel";
-        }
-    }
+                    @Override
+                    public String label() {
+                        return "panel";
+                    }
+                }
 
-    /** An abstract class, which Groovy lists already to know it. */
-    public abstract static class Connection extends Base implements Named {
-        public static int open = 2;
+                /** An abstract class, which Groovy lists already to know it. */
+                public abstract static class Connection extends Base implements Named {
+                    public static int open = 2;
 
-        @Override
-        public String label() {
-            return "connection";
-        }
+                    @Override
+                    public String label() {
+                        return "connection";
+                    }
 
-        public abstract void show(ClientOnly screen);
-    }
+                    public abstract void show(ClientOnly screen);
+                }
 
-    public static class PlayerConnection extends Connection {
-        @Override
-        public void show(ClientOnly screen) {}
-    }
+                public static class PlayerConnection extends Connection {
+                    @Override
+                    public void show(ClientOnly screen) {}
+                }
 
-    public static class ClientMade extends Base {
-        public ClientMade() {}
+                public static class ClientMade extends Base {
+                    public ClientMade() {}
 
-        public ClientMade(ClientOnly screen) {}
+                    public ClientMade(ClientOnly screen) {}
+                }
+            }
+            """;
+    @TempDir
+    static Path compiled;
+
+    /**
+     * Compiled here and not with the tests: FML 26 blanks a mod's own class (the tests' too) that another class loader
+     * defines.
+     */
+    @BeforeAll
+    static void compile() throws Exception {
+        Path source = Files.writeString(compiled.resolve("Mod.java"), MOD);
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none", "-d", compiled.toString(), source.toString()));
+        Files.delete(compiled.resolve("Mod$ClientOnly.class"));
     }
 
     /** A dedicated server's loader: a client-only class is missing, or refused with an error of the loader's own. */
-    private static final class Server extends ClassLoader {
+    private static final class Server extends URLClassLoader {
         private final String way;
 
-        Server(String way) {
-            super(ScriptMetaClassesTest.class.getClassLoader());
+        Server(String way) throws Exception {
+            super(new URL[] {compiled.toUri().toURL()}, ScriptMetaClassesTest.class.getClassLoader());
             this.way = way;
         }
 
         @Override
-        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(ScriptMetaClassesTest.class.getName())) return super.loadClass(name, resolve);
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
             if (name.endsWith("MixedBeanInfo")) throw new Error(name + " is in a defined mixin package");
-            if (name.endsWith("ClientOnly")) {
-                if (way.equals("refused")) throw new RuntimeException("Attempted to load class " + name + " for invalid dist");
-                throw new ClassNotFoundException(name);
-            }
-            Class<?> c = findLoadedClass(name);
-            if (c != null) return c;
-            try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
-                if (in == null) throw new ClassNotFoundException(name);
-                byte[] b = in.readAllBytes();
-                return defineClass(name, b, 0, b.length);
-            } catch (IOException e) {
-                throw new ClassNotFoundException(name, e);
-            }
+            if (name.endsWith("ClientOnly") && way.equals("refused")) throw new RuntimeException("Attempted to load class " + name + " for invalid dist");
+            return super.findClass(name);
         }
 
         Class<?> type(String simple) throws ClassNotFoundException {
-            return loadClass(ScriptMetaClassesTest.class.getName() + "$" + simple);
+            return loadClass("Mod$" + simple);
         }
     }
 

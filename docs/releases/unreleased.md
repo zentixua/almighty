@@ -10,6 +10,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
 - A refusal names the person who asked when they can allow it themself, making an owner says how it is done, and a
   refused button tells the game master why.
+- Scripts can use modded objects whose class names a client-only class: inherited and interface methods, their
+  properties and public fields work, and for the rest the error says why and shows the way. A mistyped property on
+  such an object or on one a mixin extended is now said as "No such property" instead of a class loading error.
+- Scripts may read region files, and do anything with a copy of a world in another folder. Only writing the running
+  world's own region files is refused, by the place of the file and not by its name.
 - A bot stays in the scoreboard team it was put in, so team games work with bots: death messages, friendly fire, colours
   and `@a[team=...]`. It keeps its `[bot]` in chat and the tab list; over its head it has it while it is in no other team.
 - The game master hears you while it works: a long command, job or helper it is waiting on moves to the background

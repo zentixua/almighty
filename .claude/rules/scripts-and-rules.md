@@ -22,6 +22,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   and mod classes). Gradle runs do not read nested jars: 1.21.1 adds Groovy by
   `additionalRuntimeClasspath`, for 26.x the `implementation` dependency is enough. Each script has
   its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.
+- Scripts reach Java classes through one `MetaClassCreationHandle` (`ScriptMetaClasses`), global to the Groovy copy.
+  Groovy's fast call path takes only its own metaclass classes, so a subclass goes to the classes that need one, never to all.
 - Script deadline: `@ConditionalInterrupt` with `Scripts.expired()`, checked at loop, method and closure entry
   (except static methods; the transform leaves them alone, as does `@TimedInterrupt`). The deadline is `ThreadLocal`,
   present only while `Scripts.run` executes on that thread. Nested runs (a rule triggered by a script command) have

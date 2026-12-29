@@ -197,6 +197,8 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   assert.equal(conns, 2);
   allow = false;
   assert.equal(await raw(relay.port, '/v1/models', key), 429, 'the hourly budget is spent');
+  const spent = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: key, body: '{}' });
+  assert.equal(spent.headers.get('x-should-retry'), 'false', 'Claude Code does not try again for minutes');
   assert.equal(await raw(relay.port, '/mcp', key), 200, 'the bridge stays reachable');
   await relay.close();
   up.close();

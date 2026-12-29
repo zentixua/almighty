@@ -91,7 +91,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
   host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
-  `host.minds` again; the mod hands every unacked delivery back with `redelivered` and the effects already made for
+  `host.minds` again; after a server's restart each session gets a new connection to the bridge and goes on (it starts
+  again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
   note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
@@ -105,10 +106,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else
-  `model_limit_pause_s`) and the mod hears `host.limit model_limit` with `until`, so the people waiting read how long.
-  A boxed mind reaches the model through its relay as a custom endpoint, where Claude Code reports no reset time: the
-  relay reads it from the provider's 429 itself (`anthropic-ratelimit-unified-reset`, `retry-after`). The budget's
-  hold is told with its free time the same way.
+  `model_limit_pause_s`, or until a turn is answered) and the mod hears `host.limit model_limit` with `until`, so the
+  people waiting read how long. Claude Code tries again by itself for minutes: the mod hears at its first retry
+  (`api_retry`). A refused account (sign-in, key, billing) is told at the first refusal too, as `host.limit failed` with
+  what the owner checks. The budget's hold is told with its free time the same way.
 - **What a mind may use.** Its shape follows its powers (`powers` in `open` and `set`, computed by the mod like
   every right) and this machine (FINAL §5):
 
@@ -139,11 +140,14 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   and effort per task) for long world work, so the conversation stays free to answer.
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
-  it (`model_not_found`), the mod hears `host.limit failed` at once, with what to change, and the game master reads it
-  on `system`. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
+  it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
+  on `system`. While a mind's model is overloaded or missing, Sonnet answers for it (`fallbackModel`; a mind on Sonnet has
+  no stand-in, and no weaker model ever acts with a mind's rights); each switch is in `host.jsonl` (`model_fallback`). A
+  new model, effort or token reaches the running session at once, background work included; a new brief, new powers or a
+  cleared model restart it once it is idle. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
   `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and
   `CLAUDE_CODE_SUBAGENT_MODEL` ([model configuration](https://code.claude.com/docs/en/model-config)); boxes get them
-  too. Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;
+  and Claude Code's other settings for models and requests (`ownerEnv` in `box.ts`). Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;
   heavy work goes to the background).
 
 ## The box
@@ -166,8 +170,9 @@ unattended runs.
   (the kernel counts processes per user, and every box shares the host's), so the unit's `TasksMax` bounds them all.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
   to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
-  go there with the host's credential added; anything else, an absolute target or a call without the box's key is
-  refused. The box holds neither secret: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are the relay's random key,
+  go there with the host's credential and the owner's `ANTHROPIC_CUSTOM_HEADERS` added; anything else, an absolute target or a call without the box's key is
+  refused. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
   takes the bridge's raw methods, which are named differently), so a 5 MB build

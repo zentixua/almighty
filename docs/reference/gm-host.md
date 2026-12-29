@@ -61,10 +61,15 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 The host has no model setting. A mind the server names no model for runs on Claude Code's default model; a model the
 server names (an alias such as `opus`, or a full id) goes to Claude Code as it is, and a name Claude Code refuses is
-reported to the game master as a limit on the `system` stream. To pin models, set Claude Code's own variables in the host's
+reported to the game master as a limit on the `system` stream. While a mind's model is overloaded or missing, Sonnet
+answers for it; a mind already on Sonnet waits. To pin models, set Claude Code's own variables in the host's
 environment, boxed minds included: `ANTHROPIC_MODEL` (the default model), `ANTHROPIC_DEFAULT_OPUS_MODEL`,
 `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (what each alias means) and
 `CLAUDE_CODE_SUBAGENT_MODEL` ([Claude Code model configuration](https://code.claude.com/docs/en/model-config)).
+Claude Code's other variables for models and requests reach boxed minds the same way, for example
+`CLAUDE_CODE_SUBAGENT_EFFORT`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `ANTHROPIC_CUSTOM_HEADERS` for a gateway, or
+`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: with an API key it keeps a conversation cached through pauses of up to an hour, for
+dearer cache writes (a subscription has this by itself).
 Claude Code's default depends on the account it signs in with, and boxed minds reach the model through the host's
 relay, so set `ANTHROPIC_MODEL` if every mind must run on the same model.
 

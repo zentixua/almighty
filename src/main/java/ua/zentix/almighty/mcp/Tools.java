@@ -30,6 +30,17 @@ public final class Tools {
     /** The compact profile for small-context local models: the rest through files (the manual, skills). */
     public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file");
 
+    /**
+     * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
+     * its first 2 KB (an agent without file tools cannot read that): the longest they may be, in characters of JSON.
+     * {@code view} by its largest budget, {@code file} by a whole file, whose line breaks and quotes JSON doubles.
+     */
+    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.MAX,
+            "file", 2 * ua.zentix.almighty.documents.FileTree.MAX_CHARS + 2_000);
+    /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
+    static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
+
+    /** Last of the constants: loading reads those above. */
     private static final Map<String, JsonObject> FULL = load();
 
     private Tools() {}
@@ -105,16 +116,6 @@ public final class Tools {
         s.addProperty("description", SCOPE);
         props.add("scope", s);
     }
-
-    /**
-     * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
-     * its first 2 KB (an agent without file tools cannot read that): the longest they may be, in characters of JSON.
-     * {@code view} by its largest budget, {@code file} by a whole file, whose line breaks and quotes JSON doubles.
-     */
-    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.MAX,
-            "file", 2 * ua.zentix.almighty.documents.FileTree.MAX_CHARS + 2_000);
-    /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
-    static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
 
     private static void withResultSize(JsonObject tool) {
         Integer chars = LONG_RESULTS.get(tool.get("name").getAsString());

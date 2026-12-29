@@ -337,7 +337,9 @@ public final class Profiles {
             } catch (Invalid e) {
                 return LOCKED;
             }
-            return all.getOrDefault(name == null ? suggested : name, LOCKED);
+            // A server file naming none still ends setup (fresh): its worlds are on the default, not on the suggestion.
+            if (name == null) name = Files.isRegularFile(serverToml) ? DEFAULT : suggested;
+            return all.getOrDefault(name, LOCKED);
         }
 
         /** Whether nobody has chosen or suggested a profile yet, for the server or this world: setup starts here. */

@@ -168,6 +168,12 @@ class ProfileTest {
             assertEquals(new Setup.World("rp", false, true), loaded.world());
             Files.writeString(world, "profile = \"public\"\n");
             assertEquals("public", loaded.world().profile(), "the world's own choice wins in it");
+            loaded.suggested("public");
+            Files.writeString(server, "# no profile\n");
+            assertEquals(Profiles.DEFAULT, next.world().profile());
+            assertEquals(none, loaded.others().name(), "a server file naming none: the default, as another world gets, not the suggestion");
+            Files.delete(server);
+            assertEquals("public", loaded.others().name(), "nobody chose: the suggestion");
             Files.writeString(server, "profile = 3\n");
             assertEquals("public", loaded.world().profile(), "which needs nothing of the server's file");
             assertEquals("locked", next.world().profile(), "a broken server choice locks the worlds that follow it");

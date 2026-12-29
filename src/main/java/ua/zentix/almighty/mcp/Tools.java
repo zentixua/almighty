@@ -53,6 +53,7 @@ public final class Tools {
                 JsonObject tool = e.getAsJsonObject();
                 if (!readOnlyTool(tool)) withFor(tool);
                 withScope(tool);
+                withResultSize(tool);
                 out.put(tool.get("name").getAsString(), tool);
             }
             return out;
@@ -103,6 +104,24 @@ public final class Tools {
         s.addProperty("type", "string");
         s.addProperty("description", SCOPE);
         props.add("scope", s);
+    }
+
+    /**
+     * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
+     * its first 2 KB (an agent without file tools cannot read that): the longest they may be, in characters of JSON.
+     * {@code view} by its largest budget, {@code file} by a whole file, whose line breaks and quotes JSON doubles.
+     */
+    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.MAX,
+            "file", 2 * ua.zentix.almighty.documents.FileTree.MAX_CHARS + 2_000);
+    /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
+    static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
+
+    private static void withResultSize(JsonObject tool) {
+        Integer chars = LONG_RESULTS.get(tool.get("name").getAsString());
+        if (chars == null) return;
+        JsonObject meta = new JsonObject();
+        meta.addProperty(RESULT_SIZE, chars);
+        tool.add("_meta", meta);
     }
 
     private static void withFor(JsonObject tool) {

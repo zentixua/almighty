@@ -31,3 +31,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   arguments.
 - The GM host hardens minds without a box: what people write reaches the game master exactly as written, and a mind
   is kept apart from your other Claude Code sessions and connectors.
+- A large box of blocks, a pack or a long file reaches a game master as the mod sent it. Claude Code used to save results
+  over 50,000 characters to a file and show only their start, which a game master without file tools could not open.

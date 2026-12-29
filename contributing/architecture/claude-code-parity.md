@@ -49,6 +49,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
+| Declare a tool's long results, which are otherwise saved to a file over 50,000 characters (`anthropic/maxResultSizeChars`) | yes, in the mod, for `view` and `file` (`mcp/Tools.LONG_RESULTS`) |
 | Know what became of each message | by the result's list of messages and their order; planned: `command_lifecycle`, which names each one's end |
 | Know whether a session works or rests | from messages and a 15 s guess after a background task; planned: `session_state_changed` |
 | Show the provider's limits and failures | a refused limit, and a model the account cannot use; planned: retries as they happen (`api_retry`), overload, a lost sign-in |

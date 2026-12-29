@@ -321,4 +321,34 @@ class ToolsTest {
             }
         }
     }
+
+    /**
+     * Claude Code saves a result over 50,000 characters to a file and shows its start, unless the tool declares how long
+     * its results may be: every tool that can answer longer does, for what it can answer, in both profiles.
+     */
+    @Test
+    void toolsWithLongResultsDeclareTheirSize() throws Tools.ToolError {
+        assertEquals("blocks", route("view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1]}").method());
+        assertTrue(ResultBudget.budget("blocks") > 50_000 && ResultBudget.budget("pack") > 50_000);
+        for (Profile profile : Profile.values()) {
+            for (var e : Tools.list(profile)) {
+                JsonObject tool = e.getAsJsonObject();
+                String name = tool.get("name").getAsString();
+                Integer declared = tool.has("_meta") ? tool.getAsJsonObject("_meta").get("anthropic/maxResultSizeChars").getAsInt() : null;
+                assertEquals(Tools.LONG_RESULTS.get(name), declared, name);
+            }
+        }
+        // view answers with blocks, file with packs and whole files: nothing they send is longer than they say.
+        assertTrue(Tools.LONG_RESULTS.get("view") >= ResultBudget.budget("blocks"));
+        assertTrue(Tools.LONG_RESULTS.get("file") >= ResultBudget.budget("pack"));
+        JsonObject file = new JsonObject();
+        file.addProperty("path", "notes/long.md");
+        file.addProperty("version", "v1");
+        file.addProperty("text", "\"\n".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS / 2));
+        assertTrue(ResultBudget.fit("file", file).json().length() <= Tools.LONG_RESULTS.get("file"));
+        // The client's own ceiling.
+        Tools.LONG_RESULTS.values().forEach(chars -> assertTrue(chars > 50_000 && chars <= 500_000));
+        // Every other budget stays under the size nobody has to declare.
+        ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack").contains(method), method));
+    }
 }

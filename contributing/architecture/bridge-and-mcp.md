@@ -95,7 +95,9 @@ add a separate tool only if it really prevents errors. `from`/`to` are `start`/`
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
 default; `blocks` 60,000, `file`, `events` and `rules` 30,000; at most 80,000, under Claude Code's 25,000-token
-cut; a `file` read comes whole, its text bounded where it is written and needed whole to write back). Past it the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
+cut; a `file` read comes whole, its text bounded where it is written and needed whole to write back). The tools that may answer over 50,000 characters
+(`view`, `file`) declare it in `tools/list` (`_meta`, `anthropic/maxResultSizeChars`): without that Claude Code saves
+the result to a file and shows its first 2 KB. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
 rest; a cut `events` page moves `next` to its last kept event, and the summary line is made from the kept result. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when

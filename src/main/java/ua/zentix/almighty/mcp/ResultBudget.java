@@ -13,7 +13,8 @@ import java.util.Map;
  * Each tool result's size budget, enforced in one place for every tool (06.12 P4: a session's context grew from 31 k
  * to 292 k tokens on tool results). Anthropic's "Writing effective tools for agents" asks for truncation with sensible
  * defaults and a way to the rest, and Claude Code cuts a tool response at 25,000 tokens: a budget here stays well below
- * that, so the model reads a cut it can act on instead of the client's blind one.
+ * that, so the model reads a cut it can act on instead of the client's blind one. A tool that may answer over 50,000
+ * characters also declares it ({@link Tools#LONG_RESULTS}).
  * <p>
  * Results are serialised compactly (no pretty printing: indentation alone was a large share of nested results). A
  * result over its budget keeps its shape: the largest array keeps as many leading items as fit (the largest string

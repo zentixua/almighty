@@ -64,8 +64,9 @@ public final class Holds {
 
         /** Whose work it is, as a refusal names it: the person it is for, and the mind doing it. */
         public String who() {
-            String by = player != null ? player + "'s request" : (mind != null ? "mind " + mind : "agent " + agent) + " (unasked)";
-            return player != null && mind != null ? by + ", mind " + mind : by;
+            String by = mind != null ? "mind " + mind : "agent " + agent;
+            if (requester == null) return by + " (unasked)";
+            return (player != null ? player : "a player") + "'s request" + (mind != null ? ", " + by : "");
         }
 
         /** The holder as a worker reads it in a {@code busy} refusal: no request text (V23), only who, what and where. */

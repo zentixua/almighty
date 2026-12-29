@@ -64,6 +64,8 @@ class HoldsTest {
         assertEquals("Alex's request, mind war", h.who());
         assertEquals("war", h.describe(now.get(), 60_000).get("mind").getAsString());
         holds.ended(4, null, null, "gm", "war", "script", Map.of(OW, new int[][]{p(50, 0, 0), p(53, 3, 3)}));
+        holds.take(5, bob, null, "gm", null, "build", OW, p(70, 0, 0), p(70, 0, 0));
+        assertEquals("a player's request", holds.conflict(a, OW, p(70, 0, 0), p(70, 0, 0)).who(), "a name the server does not know");
         assertEquals("mind war (unasked)", holds.conflict(a, OW, p(50, 0, 0), p(50, 0, 0)).who());
     }
 

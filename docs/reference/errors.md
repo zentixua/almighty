@@ -102,7 +102,7 @@ happens in it.
 
 ### 409 `busy`
 
-**Meaning:** another player's request holds that place (`consistency.hold_seconds`); the message says whose work is
+**Meaning:** another request, or another conversation of the game master, holds that place (`consistency.hold_seconds`); the message says whose work is
 there.
 
 **What to do:** wait, or work elsewhere.

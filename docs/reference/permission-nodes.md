@@ -43,7 +43,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.packs.required` | owner | Put required resource packs on players (declining one disconnects them) |
 | `almighty.packs.write` | owner | Write the game master's datapacks (their functions run on the server at level 2; start-up data such as worldgen acts from the next start) |
 | `almighty.file.policy` | owner | Ask for `policy.toml` changes (one that grants still waits for the owner) |
-| `almighty.file.world` | owner | Choose the world's profile (one that grants still needs the owner's click) |
+| `almighty.file.world` | owner | Choose the profile, the server's or one world's (one that grants still needs the owner's click) |
 | `almighty.file.norms` | owner | Write the house norms |
 | `almighty.file.roles` | owner | Write a game master's role (`roles/<agent>.md`) |
 | `almighty.file.settings` | owner | Change the mod's settings (`config/almighty-common.toml`, except the machine's own keys) through the game master |

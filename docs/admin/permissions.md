@@ -145,8 +145,9 @@ your owner rights. To give the app your rights for everything, add `floor = "own
 
 ## Rights by effect (world profiles)
 
-A world that runs on a profile (`profile = "survival-friends"` and the others in `<world>/almighty/world.toml`: a new
-world gets one from its facts, and the owner can pick another) decides commands by what they do, not by their names. The
+A world runs on a profile (`profile = "survival-friends"` and the others in `config/almighty/world.toml`, or in
+`<world>/almighty/world.toml` for that world alone). Until the owner picks one, a world gets one from its facts. It
+decides commands by what they do, not by their names. The
 server reads each command with the game's own parser, names its effect (`self.move`, `others.give`, `spawn`,
 `world.rules`, `others.harm` …) and checks it against the kinds the player's role holds in the profile:
 
@@ -186,9 +187,10 @@ hold the right are asked too. The player hears who was asked. The line offers:
 `config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
 Public servers and single-player worlds never ask this way.
 
-A world gets its profile when Almighty first starts on it (the template setup picks, `<world>/almighty/world.toml`).
-Another template is chosen by asking the game master (Rights by effect, above), or by writing `profile = "<name>"` in
-that file; the world reads it within a few seconds.
+A world uses the profile you chose for the server. Without a choice it gets one when Almighty first starts on it (the
+template setup picks, `<world>/almighty/world.toml`). Another template is chosen by asking the game master (Rights by
+effect, above), or by writing `profile = "<name>"` in `config/almighty/world.toml` (in the world's own file for that
+world alone, which wins there); it is read within a few seconds.
 
 ## Confirmations
 

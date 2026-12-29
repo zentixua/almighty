@@ -43,7 +43,7 @@ Which files agents may change, friction by origin, the document store with histo
   replaced them, older entries without one stay readable and undoable); undo restores the newest entry, keeps the
   replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
   last text, `last.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
-  first owner, the owner app), `norms.md`, `world.toml` (`Setup.write`; its reload rereads the profile), world notes
+  first owner, the owner app), `norms.md` and `world.toml` of either root (`Setup.write`; its reload rereads the profile), world notes
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
   `roles.json` and `kind-grants.json` (their reloads swap the live grants in). `file {action: "undo", path}` walks
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
@@ -75,7 +75,7 @@ Which files agents may change, friction by origin, the document store with histo
   server (E4.4, `documents/Portable`): `/almighty export` (console or a true owner) writes `almighty-export-<time>.zip`
   in the server folder: a manifest (format, the agents' names, the server's UUID kind `online|offline`, each file's
   hash) and the documents of `config/almighty` (policy, roles, grants, owner notes, scripts (never their approvals: imported scripts wait for this owner), profiles,
-  effect tables, roles) and `<world>/almighty` (world.toml, norms, rules, world notes, memory, mutes, the GM's datapack documents, which arrive disabled, and
+  effect tables, roles, norms, world.toml) and `<world>/almighty` (the world's own world.toml and norms, rules, world notes, memory, mutes, the GM's datapack documents, which arrive disabled, and
   `packs.json` with its `packs/<sha1>.zip` files, copied as bytes and refused unless the SHA-1 matches the name, G6), `config/almighty-common.toml` without the
   machine's own keys and the target owner's switches (bridge address, port, TLS files, origins, public URLs, restart
   supervision, bridge, scripts and pack hosting on or off; NightConfig strips them, an import keeps the target's, G16, `PortableTest.theSettingsFileTravelsWithoutTheMachinesKeys`), never a token,
@@ -103,7 +103,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `effects/`, `profiles/`, `scripts/`, `roles/`, `datapacks/` (`FileTree.table`) go to `ConfigFiles` (the
   `FileTree.Tables` seam, routed by `FileTables`), with their own rights rows, validation and friction; `read` adds the version, `write` takes
   `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
-  none for `world.toml` and `datapacks/`). `readers`/`writers`/`subject` and `purge` are 400 on a table.
+  none for `world.toml` and `datapacks/`). `world/norms.md` and `world/world.toml` are this world's own of the two
+  ([knowledge](knowledge.md)). `readers`/`writers`/`subject` and `purge` are 400 on a table.
 - **Grants are world files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
   person's consent ([policy-gate](policy-gate.md#consent-grants)) is a world file
   `rights/grants/<person>/<name>.json`. A person's write of `rights/grants/<name>.json` is filed under their own

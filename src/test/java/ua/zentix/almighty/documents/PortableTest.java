@@ -50,6 +50,8 @@ class PortableTest {
         put(config, "scripts/hello.groovy", "return 1");
         put(config, "scripts/approved.json", "{\"hello\": \"abc\"}");
         put(world, "norms.md", "Be kind.\n");
+        put(config, "norms.md", "Be kind everywhere.\n");
+        put(config, "world.toml", "profile = \"rp\"\n");
         put(world, "rules.json", RULES);
         put(world, "files/memory/ann/likes.md", "Ann likes boats.");
         put(world, "files/memory/ann/likes.history/000000000000001.md", "old");
@@ -67,7 +69,7 @@ class PortableTest {
         for (String n : names) {
             assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
         }
-        assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "world/norms.md",
+        assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/norms.md", "config/world.toml", "world/norms.md",
                 "world/rules.json", "world/files/memory/ann/likes.md", "world/files.meta/memory/ann/likes.md.json", "manifest.json")), names.toString());
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         var out = Portable.importFrom(zip, config, world, "online", Set.of("gm"));

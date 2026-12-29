@@ -28,9 +28,10 @@ import java.util.stream.Collectors;
  * Profiles (feedback F11, design 9.2): the rights frame per kind of server, as templates a datapack or modpack may
  * override ({@code data/<namespace>/almighty/profiles/<name>.toml}, the top pack wins, like notes) and the owner may
  * copy and edit ({@code config/almighty/profiles/<name>.toml}, which wins over data). A profile holds no people: no
- * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. A world picks its profile in
- * {@code <world>/almighty/world.toml} ({@code profile = "<name>"}); a world without one is {@link #DEFAULT} (the server
- * writes setup's suggestion at start, {@code GmServer.setupFresh}).
+ * UUIDs, names, tokens or coordinates; people live in {@code policy.toml}. The owner picks one for the server in
+ * {@code config/almighty/world.toml} ({@code profile = "<name>"}), or for one world in
+ * {@code <world>/almighty/world.toml}, which wins there ({@link Setup.World#over}); without either it is
+ * {@link #DEFAULT} (the server writes setup's suggestion at start, {@code GmServer.setupFresh}).
  * <p>
  * What a profile decides today: where replies belong ({@code [style]}, told to the agent in {@code status}: {@code say}
  * names every audience itself) and what {@code status} names.
@@ -275,11 +276,6 @@ public final class Profiles {
         return out;
     }
 
-    /** The profile a world chose ({@code <world>/almighty/world.toml}, key {@code profile}); {@link #DEFAULT} without one. */
-    public static String chosen(Path worldToml) throws Invalid {
-        return Setup.world(worldToml).profile();
-    }
-
     /**
      * A world's built-in fallback when its profile cannot be read (a datapack removed or broke it): nobody but the owner
      * may do anything until the owner fixes it, never more than a template would give.
@@ -295,6 +291,7 @@ public final class Profiles {
     public static final class Loaded {
         static final long REREAD_MS = 5_000;
         private final Path ownerDir;
+        private final Path serverToml;
         private final Path worldToml;
         private Object seen;
         private Map<String, Profile> data = Map.of();
@@ -302,22 +299,59 @@ public final class Profiles {
         private volatile Map<String, Profile> all = Map.of();
         private volatile Profile active = LOCKED;
         private volatile List<String> errors = List.of();
+        private volatile String suggested = DEFAULT;
 
-        public Loaded(Path ownerDir, Path worldToml) {
+        /** {@code serverToml}: the owner's choice for the server; {@code worldToml}: this world's own, which wins here. */
+        public Loaded(Path ownerDir, Path serverToml, Path worldToml) {
             this.ownerDir = ownerDir;
+            this.serverToml = serverToml;
             this.worldToml = worldToml;
             // A write or an undo of world.toml through the store is read at the next refresh (E4.2).
-            if (worldToml != null) {
-                ua.zentix.almighty.documents.DocumentStore.at(worldToml.toAbsolutePath().getParent())
-                        .register(worldToml.getFileName().toString(), Setup::invalid, () -> {
+            for (Path toml : List.of(serverToml, worldToml)) {
+                ua.zentix.almighty.documents.DocumentStore.at(toml.toAbsolutePath().getParent())
+                        .register(toml.getFileName().toString(), Setup::invalid, () -> {
                             reread();
                             return null;
-                        }, false);
+                        }, true);
             }
+        }
+
+        public Path serverToml() {
+            return serverToml;
         }
 
         public Path worldToml() {
             return worldToml;
+        }
+
+        /** The template this server's facts suggest ({@link Setup#suggest}): what a world gets while nobody chose for the server. */
+        public void suggested(String profile) {
+            suggested = profile;
+        }
+
+        /** What a world without a choice of its own gets: the server's choice, else the suggestion; a broken choice locks. */
+        Profile others() {
+            String name;
+            try {
+                name = Setup.world(serverToml).profile();
+            } catch (Invalid e) {
+                return LOCKED;
+            }
+            // A server file naming none still ends setup (fresh): its worlds are on the default, not on the suggestion.
+            if (name == null) name = Files.isRegularFile(serverToml) ? DEFAULT : suggested;
+            return all.getOrDefault(name, LOCKED);
+        }
+
+        /** Whether nobody has chosen or suggested a profile yet, for the server or this world: setup starts here. */
+        public boolean fresh() {
+            return !Files.isRegularFile(worldToml) && !Files.isRegularFile(serverToml);
+        }
+
+        /** What the files say now; a broken one that would decide is {@link Invalid}. */
+        private Setup.World read() throws Invalid {
+            Setup.World own = Setup.world(worldToml);
+            // The world's own choice needs nothing of the server's file.
+            return own.profile() != null && !own.setupPending() ? own : own.over(Setup.world(serverToml));
         }
 
         /** The owner's own profiles ({@code config/almighty/profiles/}), which win over data. */
@@ -338,7 +372,7 @@ public final class Profiles {
             Map<String, Profile> merged = withOwnerCopies(data, ownerDir, errs);
             String name;
             try {
-                name = chosen(worldToml);
+                name = read().profile();
             } catch (Invalid e) {
                 // A broken file never falls back to a template's rights (review): only the owner acts until it is fixed.
                 errs.add(e.getMessage() + ": only the owner acts until world.toml reads");
@@ -363,10 +397,10 @@ public final class Profiles {
             readAt = Long.MIN_VALUE;
         }
 
-        /** The world's own settings now (setup state, LAN question); a broken file reads as locked, done. */
+        /** What holds in this world now (profile, setup state, LAN question); a broken file reads as locked, done. */
         public Setup.World world() {
             try {
-                return Setup.world(worldToml);
+                return read();
             } catch (Invalid e) {
                 return new Setup.World(LOCKED.name(), false, false);
             }

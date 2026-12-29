@@ -14,6 +14,7 @@ import { Host, type Boxes } from '../src/host.js';
 import { timing } from '../src/mind.js';
 import type { BoxStart, Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
+import { Relay } from '../src/relay.js';
 import { Store } from '../src/state.js';
 import { FakeBridge, FakeClaude, lostSessions, waitFor } from './fakes.js';
 
@@ -503,16 +504,67 @@ test('an empty result with no turn (Claude Code after a resume) acks nothing; th
   await stopAll();
 });
 
-test('a Claude Code that does not say what becomes of messages: the host works on, acks nothing and says why in its log', async () => {
+test('a Claude Code that does not say what becomes of messages: the list in each result says it, and the host\'s log why', async () => {
   const { bridge, claude, dir, stopAll } = await setup();
   claude.frames = false;
+  claude.manual = true;
   bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => claude.last('alex')?.turnsEnded === 1, 'the first turn');
-  bridge.push(line('alex', 'd2', 'still there?'));
-  await waitFor(() => claude.last('alex').turnsEnded === 2, 'the next line is read all the same');
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'the line');
+  const q = claude.last('alex');
+  q.apiError();
+  await waitFor(() => q.seen.length === 2, 'the retry note', 4000);
+  assert.deepEqual(bridge.of('host.ack'), [], 'a refused turn answered nobody');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').some(a => a.delivery === 'd1'), 'the retried line');
+  bridge.push(line('alex', 'd2', 'raid'));
+  await waitFor(() => q.seen.length === 3, 'the next line');
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.seen.length === 4, 'the stop line');
+  bridge.push({ kind: 'set', mind: 'alex', brief: 'You are a bard.' });
+  q.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'the stop is confirmed');
+  await waitFor(() => q.closed, 'the new brief applies');
   await stopAll();
-  assert.deepEqual(bridge.of('host.ack'), []);
   assert.match(fs.readFileSync(path.join(dir, 'host.jsonl'), 'utf8'), /"kind":"no_message_frames","mind":"alex"/);
+});
+
+test('a mind parked by the end of its turn rests, for the mod too', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'at work');
+  bridge.push({ kind: 'set', mind: 'alex', brief: 'You are a bard.' });
+  await waitFor(() => host.minds.get('alex')!.needsRestart, 'the new brief');
+  claude.last('alex').finish();
+  await waitFor(() => claude.last('alex').closed, 'parked');
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'the mod hears of the rest');
+  await stopAll();
+});
+
+test('between turns a background subagent is not a turn: nothing is moved for a line nobody blocks, and no later cut passes for a stop', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'start a worker'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.setTasks([{ task_id: 't1', description: 'worker' }]);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the first turn');
+  assert.equal(host.minds.get('alex')!.busy, true, 'the worker works');
+  bridge.push(line('alex', 'd2', 'look something up'));
+  await waitFor(() => q.seen.length === 2, 'the next line');
+  q.announce(q.tool('Agent'));
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(q.moved, []);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the second turn');
+  await host.minds.get('alex')!.interrupt();
+  bridge.push(line('alex', 'd3', 'and now?'));
+  await waitFor(() => q.seen.length === 3, 'the third line');
+  q.finish('success', false, 'aborted_tools');
+  await waitFor(() => q.seen.length === 4, 'the note that sends it back');
+  assert.equal(bridge.of('host.ack').length, 2, 'a cut turn answered nobody');
+  await stopAll();
 });
 
 test('what Claude Code says about a refused call or a failed hook goes to the host\'s log', async () => {
@@ -521,10 +573,15 @@ test('what Claude Code says about a refused call or a failed hook goes to the ho
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
   claude.last('alex').says({ type: 'system', subtype: 'permission_denied', tool_name: 'Read', message: 'denied here' });
   claude.last('alex').says({ type: 'system', subtype: 'hook_response', hook_name: 'h', outcome: 'success', output: 'fine', stderr: '' });
+  // Of a newer Claude Code, which may shape them otherwise: a log line never ends the mind.
+  for (const m of [{ subtype: 'notification' }, { subtype: 'informational' }, { subtype: 'hook_response', outcome: 'error' }]) claude.last('alex').says({ type: 'system', ...m });
+  bridge.push(line('alex', 'd2', 'still there?'));
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the mind lives');
+  assert.equal(claude.of('alex').length, 1);
   await new Promise(res => setTimeout(res, 30));
   await stopAll();
   const said = fs.readFileSync(path.join(dir, 'host.jsonl'), 'utf8').split('\n').filter(l => l.includes('"kind":"claude_code"')).map(l => JSON.parse(l));
-  assert.deepEqual(said.map(({ t: _, kind: _k, ...x }) => x), [{ mind: 'alex', what: 'permission_denied', tool: 'Read', text: 'denied here' }]);
+  assert.deepEqual(said.slice(0, 1).map(({ t: _, kind: _k, ...x }) => x), [{ mind: 'alex', what: 'permission_denied', tool: 'Read', text: 'denied here' }]);
 });
 
 test('after a restart the host says of every mind whether it works, also of one that lost nothing', async () => {
@@ -674,6 +731,56 @@ test('a new model, effort or token reaches the running session, also while a tas
   await stopAll();
 });
 
+test('a failed connection to the bridge with a new token is not taken for a good one', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.mcpErrors = { almighty: '401' };
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  bridge.push({ kind: 'set', mind: 'alex', token: 'tok-2' });
+  await waitFor(() => claude.last('alex').closed, 'a new process connects');
+  await stopAll();
+});
+
+test('another base instruction reaches a mind that was started with the old one, also when a newer mind read it first', async () => {
+  const { bridge, claude, stopAll } = await setup({ minds: [info('alex'), info('sam')] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  bridge.base = 'ANOTHER BASE';
+  bridge.push(line('sam', 'd2', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the other mind');
+  await gap(bridge);
+  await waitFor(() => claude.last('alex').closed, 'restarted');
+  assert.ok(!claude.last('sam').closed, 'it has the new one');
+  await stopAll();
+});
+
+test('a new mind under a closed one\'s name is told of its missing model too', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  const refused = () => bridge.of('host.limit').filter(l => l.reason === 'failed').length;
+  claude.manual = true;
+  for (const n of [1, 2]) {
+    bridge.push(line('alex', `d${n}`, 'hi'));
+    await waitFor(() => claude.of('alex').length === n && claude.last('alex').seen.length, 'line');
+    claude.last('alex').modelNotFound();
+    await waitFor(() => refused() === n, `told ${n}`);
+    if (n === 1) bridge.push({ kind: 'close', mind: 'alex' } as never, { kind: 'open', ...info('alex') } as never);
+  }
+  await stopAll();
+});
+
+test('a stopped turn is no answer of the provider: the pause goes on', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 60 }, minds: [info('alex'), info('sam')] });
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  claude.last('alex').says({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded' });
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'told');
+  bridge.push(line('sam', 'd2', 'two'), stop('alex', 's1'));
+  await waitFor(() => claude.last('alex').interrupts === 1, 'interrupted');
+  await new Promise(r => setTimeout(r, 100));
+  assert.equal(claude.of('sam').length, 0, 'held');
+  await stopAll();
+});
 
 test('a mind past compact_at_tokens is compacted once after that turn; a subagent\'s context does not count (B6)', async () => {
   const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
@@ -964,11 +1071,28 @@ function fakeBoxes() {
   const starts: BoxStart[] = [];
   const boxes: Boxes = {
     ok: true,
-    auth: { upstream: 'http://127.0.0.1:9', headers: { 'x-api-key': 'k' }, mode: 'ANTHROPIC_API_KEY' },
+    auth: { upstream: 'http://127.0.0.1:9', own: {}, headers: { 'x-api-key': 'k' }, mode: 'ANTHROPIC_API_KEY' },
     spawner: b => { starts.push(b); return () => { throw new Error('not started in tests'); }; },
   };
   return { boxes, starts };
 }
+
+test('powers taken away while the relay starts are taken away', async () => {
+  const { boxes } = fakeBoxes();
+  const start = Relay.prototype.start;
+  Relay.prototype.start = async function () { await new Promise(r => setTimeout(r, 200)); return start.call(this); };
+  try {
+    const { bridge, claude, host, stopAll } = await setup({ boxes, minds: [info('alex', { powers: ['workspace', 'web'] })] });
+    bridge.push(line('alex', 'd1', 'hi'));
+    await waitFor(() => host.minds.get('alex')?.state === 'starting', 'the start');
+    bridge.push({ kind: 'set', mind: 'alex', powers: [] });
+    await waitFor(() => claude.last('alex'), 'started');
+    assert.deepEqual(claude.last('alex').options.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill']);
+    await stopAll();
+  } finally {
+    Relay.prototype.start = start;
+  }
+});
 
 test('with a box: workspace gives the full toolset inside it, the relay as its door; web adds the web tools', async () => {
   const { boxes, starts } = fakeBoxes();

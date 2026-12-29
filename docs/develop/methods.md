@@ -30,7 +30,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `marks?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
-| `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
+| `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; `incomplete` while that mod is still writing many rows; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
 | `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting
@@ -40,7 +40,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
 | `function` | `lines`, `args?` (macro values), `pos?`, `override?` | As `command`, per line | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
-| `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
+| `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded; it waits until that mod has written its rows, 409 after 30 s), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
 | `script` | `code` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
 | `pack` | `action`: `add` (`name`, `files`: path to text or `{base64}` \| `zip_base64`, `keep?`: add to the pack of that name, a null file taken out, `players?`, `required?`, `prompt?`), `remove` (`name`), `read` (`name`), `list` | The packs; `add` with `problems` when clients could not show something; `read` with the text files, others by size | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |

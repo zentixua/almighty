@@ -16,7 +16,7 @@ about what is where.
 | Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
 | Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. |
 | Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |
-| History | Who placed, broke, took or put what in a box, and when, from the log of a [logging mod](compatibility.md#world-history) the server has: players, explosions, commands. |
+| History | Who placed, broke, took or put what in a box, and when, from the log of a [logging mod](compatibility.md#world-history) the server has: players, explosions, commands. The answer says when that mod is still writing and the newest may be missing. |
 
 ![A top-down map of the same airfield with a chunk grid](../images/views-map.png)
 

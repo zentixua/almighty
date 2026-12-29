@@ -361,9 +361,11 @@ GM_FOLDERS = ("notes/", "skills/", "memory/", "games/", "world/")
 
 
 def gm_files(rpc):
-    """The world files a GM may have written (conventional folders; the jar's manual and the owner's tables aside)."""
+    """The world files a GM may have written (conventional folders; the jar's manual and the owner's tables aside: the
+    list names a table as one, and this world's own `world/norms.md` and `world/world.toml` lie among the GM's files)."""
     files = rpc.call("file", {"action": "list", "path": ""}).get("files", [])
-    return [f["path"] for f in files if not f.get("read_only") and f["path"].startswith(GM_FOLDERS)]
+    return [f["path"] for f in files if not f.get("read_only") and f.get("first") != "the owner's table"
+            and f["path"].startswith(GM_FOLDERS)]
 
 
 def clear_world_files(rpc):

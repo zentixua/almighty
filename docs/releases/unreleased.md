@@ -10,3 +10,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   such an object or on one a mixin extended is now said as "No such property" instead of a class loading error.
 - Scripts may read region files, and do anything with a copy of a world in another folder. Only writing the running
   world's own region files is refused, by the place of the file and not by its name.
+- A bot stays in the scoreboard team it was put in, so team games work with bots: death messages, friendly fire, colours
+  and `@a[team=...]`. It keeps its `[bot]` in chat and the tab list; over its head it has it while it is in no other team.

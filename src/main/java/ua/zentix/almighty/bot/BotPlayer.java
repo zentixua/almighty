@@ -6,6 +6,8 @@ import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.List;
+
 /**
  * A bot player. The game moves player-controlled vehicles (boat, horse) where the driver is "local"
  * ({@code Entity.isControlledByLocalInstance} to {@code Player.isLocalPlayer}): a real player's client,
@@ -18,6 +20,11 @@ import net.minecraft.server.level.ServerPlayer;
 public final class BotPlayer extends ServerPlayer {
     public BotPlayer(MinecraftServer server, ServerLevel level, GameProfile profile, ClientInformation info) {
         super(server, level, profile, info);
+    }
+
+    /** Those of {@code players} who are people: whom the player slots, the whitelist and the server list are about. */
+    public static List<ServerPlayer> people(List<ServerPlayer> players) {
+        return players.stream().filter(player -> !(player instanceof BotPlayer)).toList();
     }
 
     @Override

@@ -310,6 +310,42 @@ final class Gt {
         //?}
     }
 
+    /** The whitelist enforced (as {@code enforce-whitelist}) or off. */
+    static void enforceWhitelist(MinecraftServer server, boolean on) {
+        server.setEnforceWhitelist(on);
+        //? if >=26.1 {
+        /*server.setUsingWhitelist(on);
+        *///?} else {
+        server.getPlayerList().setUsingWhiteList(on);
+        //?}
+    }
+
+    /** What {@code /whitelist reload} does once the list is read. */
+    static void kickUnlisted(MinecraftServer server) {
+        //? if >=26.1 {
+        /*server.kickUnlistedPlayers();
+        *///?} else {
+        server.kickUnlistedPlayers(server.createCommandSourceStack());
+        //?}
+    }
+
+    /** Vanilla's answer to a newcomer's login: null when they may join, else the refusal. */
+    static net.minecraft.network.chat.Component loginRefusal(MinecraftServer server, GameProfile profile) {
+        java.net.SocketAddress address = new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 1);
+        //? if >=26.1 {
+        /*return server.getPlayerList().canPlayerLogin(address, new net.minecraft.server.players.NameAndId(profile));
+        *///?} else {
+        return server.getPlayerList().canPlayerLogin(address, profile);
+        //?}
+    }
+
+    /** What the server list shows now (vanilla builds it every 5 s). */
+    static net.minecraft.network.protocol.status.ServerStatus.Players listed(MinecraftServer server) throws ReflectiveOperationException {
+        java.lang.reflect.Method build = MinecraftServer.class.getDeclaredMethod("buildPlayerStatus");
+        build.setAccessible(true);
+        return (net.minecraft.network.protocol.status.ServerStatus.Players) build.invoke(server);
+    }
+
     /** Fire ticking (GameTest turns it off): 1.21.1 {@code doFireTick}; 26.x the spread radius, -1 meaning everywhere. */
     static void fireTick(ServerLevel level, boolean on) {
         //? if >=26.1 {

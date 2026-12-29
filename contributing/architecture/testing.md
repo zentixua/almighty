@@ -60,7 +60,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   dismount with an IA key; airborne dismount twice and again in another aircraft; IA airship 500 blocks outside
   the platform, pilot boards remotely like `ride`, bot stays seated each tick, its chunks follow the airship,
   the world ticks it), bot mod packets (IA dismount bytes, unknown packet, trailing byte), distant login (no
-  immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, "dead man's
+  immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, player slots, whitelist and server list, "dead man's
   switch" (timed key; a rule controlling the bot disables itself → bot stops). Tests load the distant login
   location and airship path themselves (`level.getChunk`): background loading cannot keep up with GameTest ticks;
   loaded is not kept, so during the flight the test loads again any chunk within 2 of the airship that unloaded (a

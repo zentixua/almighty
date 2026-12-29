@@ -38,7 +38,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). These are the only two common mixins; the journal has no hook on the game.
+  there, Fabric has no such event). The journal has no other hook on the game.
 
 - Recorded at the operation (undo reverts exactly what the GM's own operations recorded, conflict-aware; nothing
   follows what the game does on its own): a build, undo or revert records each position it writes itself

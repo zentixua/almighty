@@ -146,6 +146,7 @@ public final class GmServer {
     private final Ticks ticks;
     /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
     private final ua.zentix.almighty.act.Reloads reloads;
+    private final ua.zentix.almighty.act.Searches searches = new ua.zentix.almighty.act.Searches();
     /** E6.3: the GM's datapacks, documents of the world's store written out to {@code <world>/datapacks}. */
     private final ua.zentix.almighty.packs.DataPacks dataPacks;
     private volatile boolean stopped;
@@ -852,6 +853,10 @@ public final class GmServer {
         return cached != null ? cached : id.toString();
     }
 
+    public ua.zentix.almighty.act.Searches searches() {
+        return searches;
+    }
+
     public ua.zentix.almighty.act.Reloads reloads() {
         return reloads;
     }
@@ -1015,6 +1020,7 @@ public final class GmServer {
      */
     void stop() {
         reloads.stop();
+        searches.stop();
         stopped = true;
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);

@@ -6,10 +6,12 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockMixin",
+    "ChunkGeneratorMixin",
     "EntitySelectorAccess",
     "PlayerListMixin",
     "PlayerMixin",
-    "StoredUserEntryAccess"
+    "StoredUserEntryAccess",
+    "StructureCheckMixin"
   ],
   "injectors": {
     "defaultRequire": 1

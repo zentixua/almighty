@@ -85,7 +85,9 @@ the model's provider and is not); nothing outside the game is undone.
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack
   enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off the
-  tick, `forceload add` after loading its chunks in the background), `gamerule randomTickSpeed` above 4096 (about one
+  tick, `forceload add` after loading its chunks in the background), `locate biome` and `locate structure` inside a
+  function, a rule or behind `execute store` (in a `command` call, `execute in|at|positioned` included, the server
+  searches off the tick and the answer waits for it), `gamerule randomTickSpeed` above 4096 (about one
   random tick per block per tick: saved in the world, a higher value could stop the server at every start), command
   chain length or forks above 1 048 576, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
   and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, touch

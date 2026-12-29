@@ -43,14 +43,18 @@ public final class DenyList {
     /** Vanilla's forceload add loads each newly forced chunk on the server thread; as its own command line it does not. */
     private static final String FORCELOAD_WHY = "forceload add here would load each newly forced chunk on the server thread: send it as its own"
             + " line of a command call (commands, gm.command, a rule's command); the server loads the chunks in the background, then forces them";
+    /** Vanilla searches for seconds inside one tick; as a line of a command call the search runs off it ({@code act/Searches}). */
+    private static final String SEARCH_WHY = "this search could hold the server for seconds here: send it as a line of a command call (execute"
+            + " in|at|positioned|as|if ... run works, store does not; in a script gm.command outside gm.sync); the server searches off the tick"
+            + " and the reply has the place, to use from there";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**
      * Commands refused by the literals they start with (the command that finally runs, aliases resolved). Java, not
      * data: the deny list holds for every caller, the owner included, so nothing a datapack or the owner's effect tables
-     * load may lift it, and each reason names the mod's own way around (the restart wrapper, the forceload safe path, Reloads).
+     * load may lift it, and each reason names the mod's own way around (the restart wrapper, the forceload safe path, Reloads, Searches).
      */
-    private static final Map<List<String>, String> DENIED = Map.of(
+    private static final Map<List<String>, String> DENIED = new java.util.HashMap<>(Map.of(
             // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code) as a line of its own: a command
             // call of its own, a script's gm.command('stop'), a rule's command; in a function, under execute or from a bot
             // vanilla would halt at once, without the countdown.
@@ -61,7 +65,11 @@ public final class DenyList {
             List.of("almighty"), "agents, tokens and the policy are the owner's: the owner runs /almighty in the console or in game",
             List.of("reload"), RELOAD_WHY,
             List.of("datapack", "enable"), RELOAD_WHY,
-            List.of("datapack", "disable"), RELOAD_WHY);
+            List.of("datapack", "disable"), RELOAD_WHY));
+
+    static {
+        for (List<String> search : ua.zentix.almighty.act.Searches.COMMANDS) DENIED.put(search, SEARCH_WHY);
+    }
 
     /**
      * Game rules saved in the world whose value past a point would make a tick never end at every start (G98; hard-limits
@@ -168,6 +176,8 @@ public final class DenyList {
                     if (ua.zentix.almighty.act.Reloads.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
                     // A forceload add line loads its box in the background first (world/ForcedChunks).
                     if (ua.zentix.almighty.world.ForcedChunks.asked(dispatcher, CommandWalk.full(source), c) != null) continue;
+                    // A search line leaves the tick (act/Searches).
+                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, CommandWalk.full(source), c)) continue;
                     String why = command(dispatcher, source, c, false);
                     if (why != null) return why;
                 }

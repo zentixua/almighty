@@ -11,6 +11,19 @@ The levers that act on the server as a whole.
   `DenyList` refuses them there; kinds stay `server.admin` (vanilla table). Rules survive (the bus is untouched)
   (`GmRuleGameTests.reloadRunsOffTheTickAndRulesSurvive`, `GmSafetyGameTests.deniedAndAllowedCommands`).
 
+- Searches (`act/Searches`): `locate biome` and `locate structure` search inside one tick (an absent biome looks through
+  6400 blocks: 9 s measured on a modpack). A `command` call's line that ends in one is run by vanilla on the server
+  thread, `execute` included, but its last command is replaced in the parse (`CommandTree.run`'s `last`), so vanilla
+  hands over the search with the source of each fork; the search itself, vanilla's own code, runs on one thread of its
+  own as a job of kind `search`, one per call, and the call answers when it is done (past 30 s with the job). Safe off
+  the thread: the biome source is what world generation samples on its workers; the structure search reads
+  `StructureCheck`'s hash maps, which the server thread writes as chunks load, so a mixin takes them one thread at a
+  time, and it asks for the chunk that confirms a find through vanilla's chunk future (`ChunkGeneratorMixin`) instead of
+  making the server thread wait for it. Refused by `DenyList` where the caller cannot wait: a function, a rule,
+  `gm.sync`, a bot, `execute store`. Not covered: `locate poi` (server thread only, saved chunks within 256 blocks), a
+  loot table's exploration map and a pack's or player's own `locate`, which vanilla runs. A cancel stops the searches
+  not yet begun; vanilla's own loop has no way out (`GmSearchGameTests`).
+
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

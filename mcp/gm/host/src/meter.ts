@@ -4,13 +4,13 @@
 //
 // Prices are not kept here: each model's rate is learned from Claude Code's own result (`modelUsage[model].costUSD`
 // over that model's token counts), so the host never carries a price table that goes stale. Tokens are weighted by
-// the ratios every current Claude model shares (output 5x input, cache writes 1.25x, cache reads 0.1x); a model no
+// the ratios every current Claude model shares (output 5x input, cache writes 1.25x, for an hour 2x, cache reads 0.1x); a model no
 // result has priced yet is charged at the highest rate seen, and with no rate at all the count waits for the first.
 import type { ModelUsage } from '@anthropic-ai/claude-agent-sdk';
 import type { Usage } from './relay.js';
 
 export function weight(u: Usage): number {
-  return u.input + 5 * u.output + 1.25 * u.cacheWrite + 0.1 * u.cacheRead;
+  return u.input + 5 * u.output + 1.25 * u.cacheWrite + 0.75 * (u.cacheWrite1h ?? 0) + 0.1 * u.cacheRead;
 }
 
 export class Meter {
@@ -21,7 +21,8 @@ export class Meter {
   /** Learns each model's USD per weighted token from a result's `modelUsage`. */
   learn(usage: Record<string, ModelUsage> | undefined) {
     for (const [model, m] of Object.entries(usage ?? {})) {
-      const w = weight({ input: m.inputTokens, output: m.outputTokens, cacheWrite: m.cacheCreationInputTokens, cacheRead: m.cacheReadInputTokens });
+      const w = weight({ input: m.inputTokens, output: m.outputTokens, cacheWrite: m.cacheCreationInputTokens,
+        cacheWrite1h: m.cacheCreationEphemeral1hInputTokens, cacheRead: m.cacheReadInputTokens });
       if (w > 0 && m.costUSD > 0) this.rates.set(model, m.costUSD / w);
     }
   }

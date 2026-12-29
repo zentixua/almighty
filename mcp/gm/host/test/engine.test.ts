@@ -2,14 +2,17 @@
 // only the engine itself can show about a mind's options and messages. An SDK that changes any of it fails here.
 import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
 import { defaults, type Config } from '../src/config.js';
-import { Host } from '../src/host.js';
+import { boxEnv, prepareDirs } from '../src/box.js';
+import { Host, type Boxes } from '../src/host.js';
 import type { Delivery } from '../src/protocol.js';
+import { modelAuth } from '../src/relay.js';
 import { Store } from '../src/state.js';
 import { FakeModel, results, said, type Answer, type ModelRequest } from './fake-model.js';
 import { FakeBridge, waitFor } from './fakes.js';
@@ -30,7 +33,7 @@ beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CL
 
 /** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
 async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
-  cfg: Partial<Config> = {}, powers: string[] = []) {
+  cfg: Partial<Config> = {}, powers: string[] = [], boxes?: (model: FakeModel) => Boxes) {
   const model = await new FakeModel(answer).start();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const home = path.join(dir, 'home');
@@ -40,7 +43,8 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   const bridge = await new FakeBridge().start();
   bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low', powers }];
   const store = new Store(path.join(dir, 'state'));
-  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store);
+  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store,
+    Date.now, boxes?.(model));
   const loop = host.run();
   cleanup.push(async () => {
     await host.shutdown();
@@ -145,6 +149,76 @@ test('a person\'s line cancels the host\'s /compact and is answered; nothing is 
   const mind = host.minds.get('alex')!;
   await waitFor(() => mind.idle, 'nothing left over', SLOW);
   assert.ok(!log(dir).some(e => e.kind === 'turn_cut'));
+});
+
+test('an overloaded model: people hear at once, and Sonnet answers', async () => {
+  const { model, bridge, dir, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 529 }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.ok(bridge.of('host.limit').some(l => l.reason === 'model_limit'));
+  assert.match(model.requests.at(-1)!.model, /sonnet/);
+  assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to) && e.why === 'overloaded'));
+});
+
+test('a model the provider has not: Sonnet answers and the mod hears once', async () => {
+  const { bridge, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 404 }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.push(line('d2', 'and again'));
+  await acked('d2');
+  const told = bridge.of('host.limit').filter(l => l.reason === 'failed');
+  assert.equal(told.length, 1);
+  assert.match(told[0].detail, /refused the model "opus".*until then .*sonnet.* answers/);
+});
+
+test('a new model, effort and token reach the running session', async () => {
+  const { model, bridge, dir, acked } = await setup(r => (said(r).includes('delivery d2') && !results(r).length ? { tools: [{ name: 'mcp__almighty__say', input: {} }] } : undefined));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.minds[0].token = 'tok-2';
+  bridge.push({ kind: 'set', mind: 'alex', model: 'haiku', effort: 'high', token: 'tok-2' }, line('d2', 'use it'));
+  await acked('d2');
+  const r = model.requests.at(-1)!;
+  assert.match(r.model, /haiku/);
+  assert.equal(r.output_config?.effort, 'high');
+  assert.equal(bridge.calls.find(c => c.method === 'tools/call')?.token, 'tok-2');
+  assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1, 'one process all along');
+});
+
+/** Boxes without walls (box.test.ts covers those): the box's environment and its relay, with this credential. */
+const unwalled = (env: NodeJS.ProcessEnv) => (model: FakeModel): Boxes => ({
+  ok: true, auth: modelAuth({ ...env, ANTHROPIC_BASE_URL: model.url }),
+  spawner: b => o => spawn(o.command, o.args, { cwd: o.cwd, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'],
+    env: boxEnv(prepareDirs(b.cfg.state_dir, b.mind), b.relayPort, b.relayKey, b.credential, o.env) }) as unknown as SpawnedProcess,
+});
+
+test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {
+  let reached = false;
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const { model, bridge, acked } = await setup(() => (reached ? { status: 429, headers: { 'anthropic-ratelimit-unified-status': 'rejected',
+    'anthropic-ratelimit-unified-reset': String(reset), 'anthropic-ratelimit-unified-representative-claim': 'five_hour' } } : undefined), {}, {}, [],
+  unwalled({ CLAUDE_CODE_OAUTH_TOKEN: 'owner-secret' }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.equal(model.requests.at(-1)!.system!.at(-1)!.cache_control?.ttl, '1h');
+  assert.equal(model.headers.at(-1)!.authorization, 'Bearer owner-secret', 'the relay adds the owner\'s credential');
+  assert.match(String(model.headers.at(-1)!['anthropic-beta']), /oauth-/, 'Claude Code sends the subscription\'s beta itself');
+  reached = true;
+  const before = model.requests.length;
+  bridge.push(line('d2', 'still there?'));
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'model_limit'), 'the limit', SLOW);
+  assert.equal(bridge.of('host.limit').find(l => l.reason === 'model_limit')!.until, reset * 1000);
+  assert.equal(model.requests.length, before + 1, 'no retries against a limit');
+});
+
+test('a boxed mind on an API key or a gateway token: the relay adds it, under the kind it is', async () => {
+  for (const [env, header, value] of [[{ ANTHROPIC_API_KEY: 'k-1' }, 'x-api-key', 'k-1'], [{ ANTHROPIC_AUTH_TOKEN: 't-1' }, 'authorization', 'Bearer t-1']] as const) {
+    const { model, bridge, acked } = await setup(undefined, {}, {}, [], unwalled(env));
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.equal(model.headers.at(-1)![header], value);
+    assert.equal(model.requests.at(-1)!.system!.at(-1)!.cache_control?.ttl, undefined, 'five minutes, the default for a paid key');
+  }
 });
 
 test('no timer of its own: a mind with the full toolset has no cron tool and no /loop', async t => {

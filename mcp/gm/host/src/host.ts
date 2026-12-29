@@ -75,6 +75,8 @@ export class Host implements MindEvents {
   /** The provider named when its limit lifts (else modelLimitUntil is only the host's own pause). */
   private modelLimitKnown = false;
   private told = new Set<string>();
+  /** Minds whose model the provider has not, until they get another: told once, though each turn meets it again. */
+  private refusedModels = new Set<string>();
   /** Minds whose box was stopped over the disk cap: the bytes their folder held then, until it is back under the cap. */
   private diskHeld = new Map<string, number>();
   /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
@@ -210,8 +212,6 @@ export class Host implements MindEvents {
     this.store.save();
   }
 
-  /** The bridge was unreachable (often a server restart): read the minds again and give every live process a fresh
-   * start once it is idle, so its MCP connection is new. */
   /** "No boxes" stays on the mod's side only while the mod is up: told at start and again after every gap (the
    * server may have restarted). */
   private tellNoBoxes() {
@@ -220,13 +220,17 @@ export class Host implements MindEvents {
     this.tell('workspace', undefined, this.boxes.reason);
   }
 
+  /** The bridge was unreachable (often a server restart): read the minds again and give every live session a new
+   * connection to it; a server with another base instruction gets new sessions, each once it is idle. */
   private async afterGap() {
     this.reconcile(await this.api.minds());
     this.tellNoBoxes();
+    const base = this.baseText;
+    if (base !== undefined) this.baseText = await this.api.base();
     for (const m of this.minds.values()) {
       if (m.state === 'down') continue;
-      m.needsRestart = true;
-      this.afterIdle(m);
+      if (this.baseText !== base) this.restartOnceIdle(m);
+      else void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
     }
   }
 
@@ -276,26 +280,31 @@ export class Host implements MindEvents {
   }
 
   private update(m: Mind, fields: Partial<MindInfo>) {
-    let restart = false;
+    const changed = new Set<keyof MindInfo>();
     for (const k of ['brief', 'model', 'effort', 'token'] as const) {
       if (fields[k] !== undefined && fields[k] !== m.info[k]) {
         (m.info as unknown as Record<string, unknown>)[k] = fields[k];
-        restart = true;
+        changed.add(k);
       }
     }
-    // New powers change the process's shape (box, toolset, web): it restarts once idle.
+    // New powers change the process's shape (box, toolset, web).
     if (fields.powers !== undefined && JSON.stringify([...fields.powers].sort()) !== JSON.stringify([...(m.info.powers ?? [])].sort())) {
       m.info.powers = [...fields.powers];
-      restart = true;
+      changed.add('powers');
     }
     if (fields.allow !== undefined) m.info.allow = { ...fields.allow };
     for (const k of ['drop', 'delivery', 'batch_s', 'scope'] as const)
       if (fields[k] !== undefined) (m.info as unknown as Record<string, unknown>)[k] = fields[k];
     if (fields.session_id && !m.info.session_id) m.info.session_id = fields.session_id;
-    if (restart && m.state !== 'down') {
-      m.needsRestart = true;
-      this.afterIdle(m);
-    }
+    if (changed.has('model')) this.refusedModels.delete(m.name);
+    if (changed.size && m.state !== 'down') void m.apply(changed).then(ok => ok || this.restartOnceIdle(m));
+  }
+
+  /** What only a new process takes on waits until the mind has no turn and no task. */
+  private restartOnceIdle(m: Mind) {
+    if (m.closed || m.state === 'down') return;
+    m.needsRestart = true;
+    this.afterIdle(m);
   }
 
   private closeMind(name: string, reason?: string) {
@@ -506,7 +515,6 @@ export class Host implements MindEvents {
           bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
           meter: (model, u) => this.metered(m, model, u),
           allowModel: () => !this.budget.exceeded(this.now()),
-          limited: until => this.modelLimit(m, until),
         }).start();
       } catch (e) {
         m.abort(`the relay did not start: ${String(e).slice(0, 200)}`);
@@ -521,7 +529,7 @@ export class Host implements MindEvents {
       relayPort: relay.port,
       relayKey: relay.key,
       spawn: spawner({
-        cfg: this.cfg, mind: m.name, relayPort: relay.port, relayKey: relay.key, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
+        cfg: this.cfg, mind: m.name, relayPort: relay.port, relayKey: relay.key, credential: this.boxes.auth!.mode, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
         web: { open: shape.web, domains: this.cfg.workspace.domains },
         onEgress: e => this.countEgress(m.name, e),
       }),
@@ -740,11 +748,16 @@ export class Host implements MindEvents {
       const hold = this.hold();
       if (hold) return this.release(hold === 'budget' ? this.budget.freeAt(this.now()) : this.modelLimitUntil);
       this.modelLimitKnown = false;
-      for (const k of [...this.told]) if (!k.startsWith('limit:')) this.told.delete(k);
-      for (const m of this.minds.values()) this.pump(m);
-      this.drain();
+      this.resume();
     }, Math.max(0, at - this.now()) + 50);
     this.timers.add(t);
+  }
+
+  /** No hold is left: what waited goes in. */
+  private resume() {
+    for (const k of [...this.told]) if (!k.startsWith('limit:')) this.told.delete(k);
+    for (const m of this.minds.values()) this.pump(m);
+    this.drain();
   }
 
   private overBudget() {
@@ -775,6 +788,7 @@ export class Host implements MindEvents {
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
+    this.providerAnswers();
     // The turn's last text goes with the ack of a person's line when that line was all the turn read: the mod says it
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
@@ -881,9 +895,16 @@ export class Host implements MindEvents {
     }
   }
 
-  /** The provider refused: every mind waits until `until` (its own word, from the relay or Claude Code), else for
-   * `model_limit_pause_s`. A later end than the one told is told again, so the people waiting read the real one. */
+  /** An answered turn ends a pause whose end the provider did not name. */
+  private providerAnswers() {
+    if (this.modelLimitKnown || this.modelLimitUntil <= this.now()) return;
+    this.modelLimitUntil = 0;
+    this.resume();
+  }
+
+  /** The provider refused: every mind waits until `until` (its own word), else for `model_limit_pause_s`. A later end than the one told is told again, so the people waiting read the real one. */
   modelLimit(m: Mind, until: number | undefined) {
+    if (this.budget.exceeded(this.now())) return;   // the relay's own refusal: the budget holds the minds, and is told
     const known = !!until && until > this.now();
     const t = known ? until! : this.now() + this.cfg.model_limit_pause_s * 1000;
     if (t > this.modelLimitUntil) {
@@ -900,16 +921,25 @@ export class Host implements MindEvents {
     for (const o of this.minds.values()) if (o !== m && o.backlog.length) this.pump(o);
   }
 
-  /** Claude Code refused the mind's model. Its turns keep failing the same way (and retry as any failed turn), so the
-   * mod hears at once, with what to change, rather than at the third failure; the next answered turn clears it. */
-  modelRefused(m: Mind, model: string | undefined) {
-    this.store.ev('model_refused', { mind: m.name, model: model ?? null });
-    this.tell('failed', m, model
+  /** The owner's account is refused: the mod hears at the first refusal, not after Claude Code's minutes of retries. */
+  accountRefused(m: Mind, error: string, said?: string) {
+    this.store.ev('account_refused', { mind: m.name, error, said: said ?? null });
+    this.tell('failed', m, `the model provider refused the account the host pays with (${error})${said ? `: ${said}` : ''}. `
+      + 'The owner checks its sign-in or key and its billing');
+  }
+
+  /** The provider has not the mind's model. Its turns fail the same way, or another model answers them (`instead`), so
+   * the mod hears at once, with what to change, rather than at the third failure. */
+  modelRefused(m: Mind, model: string | undefined, instead?: string) {
+    if (this.refusedModels.has(m.name)) return;
+    this.refusedModels.add(m.name);
+    this.store.ev('model_refused', { mind: m.name, model: model ?? null, instead: instead ?? null });
+    this.tell('failed', m, (model
       ? `Claude Code refused the model "${model}" (unknown, or not available to this account): set the mind's model `
         + 'to one Claude Code knows (an alias such as opus, sonnet or haiku, or a full model id), or open it without one '
         + 'for Claude Code\'s default'
       : 'Claude Code refused its default model: the host\'s ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL names a model '
-        + 'this account cannot use');
+        + 'this account cannot use') + (instead ? `; until then ${instead} answers` : ''));
   }
 
   ended(m: Mind, error: string | undefined) {

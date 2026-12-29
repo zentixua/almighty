@@ -3,7 +3,7 @@
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
 import fs from 'node:fs';
 import type {
-  Options, Query, SDKMessage, SDKResultMessage, SDKUserMessage,
+  McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { mindDirs } from './box-spec.js';
 import { modelOption, type Config } from './config.js';
@@ -63,6 +63,17 @@ function told(m: SDKMessage): Record<string, unknown> | undefined {
   }
 }
 
+/** The owner's account cannot be used: every retry fails the same way. */
+const ACCOUNT_ERRORS = new Set<string>(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required',
+  'billing_error', 'cloud_credential_error'] satisfies SDKAssistantMessageError[]);
+/** The model that answers when the mind's own is overloaded or gone: never a much weaker one, which would act with the
+ * mind's rights. */
+const FALLBACK_MODEL = 'sonnet';
+/** A retry this far off is a limit with a known end, not a moment's crowding. */
+const LONG_RETRY_MS = 30_000;
+/** A bridge call may take this long; the bridge's own waits end within 50 s, Claude Code's default within 60 s. */
+const BRIDGE_CALL_MS = 120_000;
+
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
     const t = setTimeout(() => res({ ok: false }), ms);
@@ -79,9 +90,11 @@ export interface MindEvents {
   failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
-  /** Claude Code refused the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
-   * Claude Code's own default. */
-  modelRefused(mind: Mind, model: string | undefined): void;
+  /** The provider has not the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
+   * Claude Code's own default; `instead`: the model that answers in its place. */
+  modelRefused(mind: Mind, model: string | undefined, instead?: string): void;
+  /** The provider refused the owner's account (`ACCOUNT_ERRORS`): no turn is answered until the owner acts. */
+  accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
   /** A person's line cut the running turn off, unfinished: the host's note that sends the mind back to it. */
@@ -213,6 +226,8 @@ export class Mind {
   compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
+  /** The session's model, as Claude Code resolved it. */
+  private modelId?: string;
   /** What this session was last told of each person's envelope tail (`envelope.onlyChanges`); cleared by a new
    * process or a compaction, when the session may no longer hold it. */
   readonly said = new Map<string, string>();
@@ -286,6 +301,44 @@ export class Mind {
     this.wake?.();
   }
 
+  private get effort() { return (this.info.effort || this.cfg.effort) as NonNullable<Options['effort']>; }
+
+  /** The bridge as the mind's MCP server. alwaysLoad: a mind uses these tools on every line; deferred, it looked them up
+   * again after each compaction. */
+  private bridgeServer(url: string, token: string): { almighty: McpHttpServerConfig } {
+    return { almighty: { type: 'http', url: `${url}/mcp`, headers: { authorization: `Bearer ${token}` }, alwaysLoad: true, timeout: BRIDGE_CALL_MS } };
+  }
+
+  /** Brings the running session to `info`, where `changed` says it differs, without ending it or its background work.
+   * False when only a new process can. A box needs nothing for a new token: its relay adds it. */
+  async apply(changed: ReadonlySet<keyof MindInfo>): Promise<boolean> {
+    const q = this.query;
+    if (!q) return true;   // the next start reads `info`
+    if (changed.has('brief') || changed.has('powers') || (changed.has('model') && !this.info.model)) return false;
+    // Asked for together, so that all are on their way before the next message.
+    return this.live('apply', () => Promise.all([
+      changed.has('model') && q.setModel(this.info.model),
+      changed.has('effort') && q.applyFlagSettings({ effortLevel: this.effort }),
+      changed.has('token') && !this.shape?.boxed && q.setMcpServers(this.bridgeServer(this.cfg.url, this.info.token)),
+    ]));
+  }
+
+  /** A new connection to the bridge, for the running session. */
+  async reconnect(): Promise<boolean> {
+    const q = this.query;
+    return !q || this.live('reconnect', () => q.reconnectMcpServer('almighty'));
+  }
+
+  private async live(what: string, change: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await change();
+      return true;
+    } catch (e) {
+      this.store.ev(`${what}_error`, { mind: this.name, err: String(e).slice(0, 300) });
+      return false;
+    }
+  }
+
   /** Starts Claude Code: in `box` when given (the host built it for this start), else on the host itself. */
   start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
@@ -315,7 +368,8 @@ export class Mind {
       }
     }
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
-      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' };
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
+      CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
     let env: Record<string, string | undefined>;
     if (box) env = sdkEnv;
     else {
@@ -325,7 +379,8 @@ export class Mind {
     const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),
-      effort: (this.info.effort || this.cfg.effort) as Options['effort'],
+      ...(/sonnet/i.test(this.info.model ?? '') ? {} : { fallbackModel: FALLBACK_MODEL }),
+      effort: this.effort,
       cwd: d.work,
       title: this.name,
       resume,
@@ -338,12 +393,7 @@ export class Mind {
       ...toolOptions(shape),
       permissionPrompts: 'none',
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
-      // alwaysLoad: a mind uses these tools on every line; deferred, it looked them up again after each compaction.
-      mcpServers: {
-        almighty: box
-          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` }, alwaysLoad: true }
-          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` }, alwaysLoad: true },
-      },
+      mcpServers: box ? this.bridgeServer(`http://127.0.0.1:${box.relayPort}`, box.relayKey) : this.bridgeServer(this.cfg.url, this.info.token),
       env,
       hooks: this.subscopes.hooks(),
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
@@ -460,12 +510,19 @@ export class Mind {
       this.store.save();
       this.events.session(this, sid);
     }
-    // Sent, and announced in the SDK's changelog, but not in its types yet.
-    const frame = m as { type: string; command_uuid?: string; state?: string };
+    // These two are sent, and announced in the SDK's changelog, but not in its types yet.
+    const frame = m as { type: string; subtype?: string; command_uuid?: string; state?: string; trigger?: string; original_model?: string; fallback_model?: string };
     if (frame.type === 'command_lifecycle') return this.became(frame.command_uuid, frame.state);
+    if (frame.subtype === 'model_fallback') {
+      this.store.ev('model_fallback', { mind: this.name, from: frame.original_model, to: frame.fallback_model, why: frame.trigger });
+      if (frame.original_model === this.modelId && (frame.trigger === 'model_not_found' || frame.trigger === 'permission_denied'))
+        this.events.modelRefused(this, this.info.model, frame.fallback_model);
+      return;
+    }
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
+          this.modelId = m.model;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
@@ -481,6 +538,11 @@ export class Mind {
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
+        } else if (m.subtype === 'api_retry') {
+          // Claude Code tries again by itself, for minutes: people hear why at once.
+          const until = m.usage_limit ? m.usage_limit.resets_at * 1000 : m.retry_delay_ms >= LONG_RETRY_MS ? Date.now() + m.retry_delay_ms : undefined;
+          if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, until);
+          else if (ACCOUNT_ERRORS.has(m.error)) this.events.accountRefused(this, m.error);
         } else if (m.subtype === 'task_started') {
           const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
           if (t) { t.movable = true; this.stepAside(); }
@@ -514,7 +576,11 @@ export class Mind {
         if (m.parent_tool_use_id == null)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-        if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
+        if (m.error === 'rate_limit') this.events.modelLimit(this, undefined);
+        if (m.error && ACCOUNT_ERRORS.has(m.error)) {
+          const c = m.message.content[0];
+          this.events.accountRefused(this, m.error, c?.type === 'text' ? c.text.slice(0, 300) : undefined);
+        }
         // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
         // the same way, so the mod hears it at once; it clears when the mind's model is set again (a restart).
         if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
@@ -548,7 +614,8 @@ export class Mind {
     const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
     if (failure) {
       // Nothing was read: what was handed over stays outstanding, and goes first when the process is back.
-      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure });
+      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure,
+        why: 'errors' in r ? r.errors.join('; ').slice(0, 500) : null });
       return;
     }
     // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits

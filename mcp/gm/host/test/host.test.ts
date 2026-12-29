@@ -137,7 +137,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   const append = (o.systemPrompt as { append: string }).append;
   assert.ok(append.startsWith('BASE INSTRUCTION\n\nYou are judge.\n\nYour tools: Almighty\'s bridge'), append);
   assert.match(append, /No shell, files or page fetching here: boxes are off/, 'a mind is told why it has no box');
-  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' }, alwaysLoad: true } },
+  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' }, alwaysLoad: true, timeout: 120_000 } },
     'its tools are never looked up again after a compaction');
   assert.deepEqual(o.plugins, [{ type: 'local', path: '/opt/plugin', skipMcpDiscovery: true }]);
   // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
@@ -154,6 +154,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
+  assert.equal(o.fallbackModel, undefined, 'sonnet has no stand-in');
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -165,6 +166,7 @@ test('a mind with no model gets no model option: Claude Code\'s default applies'
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
   assert.ok(!('model' in claude.last('alex').options), 'no model key at all');
+  assert.equal(claude.last('alex').options.fallbackModel, 'sonnet');
   await stopAll();
 });
 
@@ -328,6 +330,37 @@ test('the provider\'s rate limit holds new turns for a while and tells the mod',
   await new Promise(r => setTimeout(r, 100));
   assert.equal(claude.last('alex').seen.length, 1, 'held');
   await waitFor(() => bridge.of('host.ack').length === 2, 'released after the pause', 2000);
+  await stopAll();
+});
+
+test('an overload is told at Claude Code\'s first retry; the answer it brings ends the pause', async () => {
+  const { bridge, claude, stopAll } = await setup({ cfg: { model_limit_pause_s: 60 } });
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  for (let attempt = 1; attempt <= 3; attempt++)
+    q.says({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 500, error_status: 529, error: 'overloaded' });
+  const told = () => bridge.of('host.limit').filter(l => l.reason !== 'workspace');
+  await waitFor(() => told().length, 'told');
+  bridge.push(line('alex', 'd2', 'two'));
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(told().map(l => [l.reason, l.mind, l.until]), [['model_limit', 'alex', undefined]], 'once');
+  assert.equal(q.seen.length, 1, 'the next line waits');
+  q.finish();
+  await waitFor(() => q.seen.length === 2, 'it goes in with the answer, not after the minute');
+  await stopAll();
+});
+
+test('a refused account is told at the first refusal, in words the owner can act on', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'one'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  claude.last('alex').says({ type: 'system', subtype: 'api_retry', attempt: 1, max_retries: 10, retry_delay_ms: 500, error_status: 401, error: 'authentication_failed' });
+  const told = () => bridge.of('host.limit').find(l => l.reason === 'failed');
+  await waitFor(told, 'told');
+  assert.match(told().detail, /refused the account.*sign-in or key/);
   await stopAll();
 });
 
@@ -595,20 +628,52 @@ test('a stop Claude Code does not answer ends the process; the resumed session r
   await stopAll();
 });
 
-test('after the bridge was unreachable the host reads the minds again and restarts idle processes', async () => {
-  const { bridge, claude, stopAll } = await setup();
-  bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  const q1 = claude.last('alex');
+/** The bridge goes away under the host's poll and comes back. */
+async function gap(bridge: FakeBridge) {
   const before = bridge.of('host.minds').length;
   bridge.down = true;
   bridge.push(note('alex', 'd0', 'wake')); bridge.log.pop();   // release the waiting poll so the next one fails
   await new Promise(r => setTimeout(r, 300));
   bridge.down = false;
   await waitFor(() => bridge.of('host.minds').length > before, 'minds read again', 5000);
-  await waitFor(() => q1.closed, 'idle process restarted');
+}
+
+test('after the bridge was unreachable a session gets a new connection and goes on; another base instruction restarts it', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  const q = claude.last('alex');
+  await gap(bridge);
+  await waitFor(() => q.live.length === 1, 'reconnected');
+  assert.deepEqual(q.live, [['reconnect', 'almighty']]);
+  assert.ok(!q.closed);
+  bridge.base = 'ANOTHER BASE';
+  await gap(bridge);
+  await waitFor(() => q.closed, 'restarted');
+  assert.equal(q.live.length, 1);
   await stopAll();
 });
+
+test('a new model, effort or token reaches the running session, also while a task runs; what it refuses, a restart does', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  const q = claude.last('alex');
+  q.setTasks([{ task_id: 't1', description: 'tower' }]);
+  bridge.push({ kind: 'set', mind: 'alex', model: 'sonnet', effort: 'high', token: 'tok-2' });
+  await waitFor(() => q.live.length === 3, 'applied');
+  assert.deepEqual(q.live.slice(0, 2), [['model', 'sonnet'], ['settings', { effortLevel: 'high' }]]);
+  assert.equal((q.live[2][1] as any).almighty.headers.authorization, 'Bearer tok-2');
+  assert.ok(!q.closed, 'the task goes on');
+  claude.refuseLive = true;
+  bridge.push({ kind: 'set', mind: 'alex', model: 'haiku' });
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(!q.closed, 'a restart waits for the task');
+  q.setTasks([]);
+  await waitFor(() => q.closed, 'restarted once idle');
+  await stopAll();
+});
+
 
 test('a mind past compact_at_tokens is compacted once after that turn; a subagent\'s context does not count (B6)', async () => {
   const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
@@ -921,7 +986,7 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
   const s = starts.find(b => b.mind === 'full')!;
   assert.deepEqual(s.web, { open: true, domains: [] });
-  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` }, alwaysLoad: true } },
+  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` }, alwaysLoad: true, timeout: 120_000 } },
     'the box holds only its relay\'s key, never the mind\'s token');
   assert.notEqual(s.relayKey, 'tok-full');
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);

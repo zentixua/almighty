@@ -265,6 +265,16 @@ export class StubQuery {
     this.stopped.push(id);
     this.setTasks(this.tasks.filter(t => t.task_id !== id), 'stopped');
   }
+  /** What the host changed in the running session (`setModel`, `applyFlagSettings`, `setMcpServers`, `reconnectMcpServer`). */
+  readonly live: [string, unknown][] = [];
+  private async change(what: string, value: unknown) {
+    if (this.ctl.refuseLive) throw new Error('refused');
+    this.live.push([what, value]);
+  }
+  setModel(model?: string) { return this.change('model', model); }
+  applyFlagSettings(settings: unknown) { return this.change('settings', settings); }
+  setMcpServers(servers: unknown) { return this.change('servers', servers); }
+  reconnectMcpServer(name: string) { return this.change('reconnect', name); }
   close() { this.closed = true; this.out.end(); }
 
   async *[Symbol.asyncIterator]() {
@@ -287,6 +297,8 @@ export class StubClaude {
   hangControl = false;
   /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */
   lateInterrupt = false;
+  /** Claude Code refuses every change to a running session. */
+  refuseLive = false;
   costPerTurn = 0.01;
   /** What a turn does before it ends (none: it ends after 5 ms, having done nothing). */
   turn?: TurnFn;

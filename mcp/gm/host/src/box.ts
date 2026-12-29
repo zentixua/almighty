@@ -405,7 +405,7 @@ export function overMemory(procs: Proc[], capMb: number): Proc | undefined {
 /**
  * Bytes a box holds in memory outside its processes: what lies in its own tmpfs mounts (`/tmp`, `/dev/shm`, every closed
  * folder), seen through `pid`, a process inside. A mount the box shares with the machine (the same device at the same
- * path: a `[workspace] read_only` folder, a state_dir on a tmpfs) is not the box's memory.
+ * path, as with a `[workspace] read_only` folder on a tmpfs) is not the box's memory.
  */
 export function boxMemoryFiles(pid: number): number {
   let mounts: string[] = [];

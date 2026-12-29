@@ -463,6 +463,16 @@ test('files in a box\'s own memory folders count as its memory; the machine\'s /
   }
 });
 
+test('a memory folder shared with the machine is not a box\'s memory', LINUX, () => {
+  const dir = fs.mkdtempSync('/dev/shm/gm-');
+  try {
+    fs.writeFileSync(path.join(dir, 'f'), Buffer.alloc(1024 * 1024, 1));
+    assert.equal(boxMemoryFiles(process.pid), 0, 'a process outside every box: all it sees is the machine\'s');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the probe needs no more than the host\'s own temp folder, and says so when it has none', LINUX, async t => {
   const tmp = fs.mkdtempSync(path.join(os.homedir(), '.gm-tmp-'));
   const make = fs.mkdtempSync;

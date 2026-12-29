@@ -146,11 +146,12 @@ export class Host implements MindEvents {
       const st = this.store.mind(m.name);
       if (!m.info.session_id && st.session_id) this.call('session', () => this.api.session(m.name, st.session_id!));
       const lost = [...st.lost, ...st.tasks.filter(t => !st.lost.some(l => l.id === t.id))];
-      if (!lost.length) continue;
       st.lost = lost;
       st.tasks = [];
       this.store.save();
+      // For every mind, so the mod does not wait for the end of work the old host carried.
       this.report(m);
+      if (!lost.length) continue;
       this.notice(m, 'restart', 'The host restarted and resumed this session.');
     }
     // Stops not yet confirmed before the restart: confirm those already read, hand the others over again.
@@ -822,24 +823,19 @@ export class Host implements MindEvents {
     return p;
   }
 
-  failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
+  failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {
     // Nothing is acked or confirmed. Claude Code keeps a refused turn's messages in its session, so handing them over
-    // again added a copy at every retry (game 08.12: two lines were in the session 16 times after eight minutes).
-    // What the turn read stays outstanding, held by the session, and the next turn that runs takes it by position;
-    // that turn is started by one short host note, the bare retry, never by the lines again. An earlier retry note
-    // is done: the new one replaces it.
-    for (const p of consumed) {
-      if (p.kind === 'notice' && p.id === RETRY) continue;
-      p.sent = true;
-      p.echoed = true;
-      m.outstanding.set(p.msg.uuid, p);
+    // again added a copy at every retry (game 08.12: two lines were in the session 16 times after eight minutes). One
+    // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
+    let retry: Pending | undefined;
+    if (read.some(p => p.kind !== 'control')) {
+      retry = { kind: 'notice', id: RETRY, msg: noteMessage(hostText('Your last turn failed at the model provider, '
+        + 'so nobody was answered. Answer what above is still unanswered now.', this.now(), this.at), RETRY) };
+      m.backlog.unshift(retry);
     }
-    if ([...m.outstanding.values()].some(p => p.kind !== 'control') && !m.backlog.some(p => p.kind === 'notice' && p.id === RETRY)) {
-      m.backlog.unshift({ kind: 'notice', id: RETRY, msg: noteMessage(hostText('Your last turn failed at the model provider, '
-        + 'so nobody was answered. Answer what above is still unanswered now.', this.now(), this.at), RETRY) });
-    }
-    this.spent(m, spendUsd, consumed, r);
+    this.spent(m, spendUsd, read, r);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
+    return retry;
   }
 
   private spent(m: Mind, spendUsd: number, consumed: Pending[], r: SDKResultMessage) {

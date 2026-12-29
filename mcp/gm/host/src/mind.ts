@@ -26,12 +26,8 @@ export interface Pending {
   msg: Msg;
   /** Handed to Claude Code (yielded on the input stream). */
   sent?: boolean;
-  /** Order in which it was yielded to this process. */
-  yieldIdx?: number;
-  /** Echoed by a result that answered nobody (an empty one, a cut or refused turn): the session holds it, no later
-   * result names it again, and the next turn that ends takes it by position. */
-  echoed?: boolean;
-  /** Read by a turn that was cut off: the uuid of the host's note that sends the mind back to it, whose turn takes it. */
+  /** Read by a turn that answered nobody (cut off, or failed at the provider): the uuid of the host's note that sends
+   * the mind back to it, whose turn takes it. */
   resumedBy?: string;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
@@ -41,14 +37,31 @@ export interface Pending {
 export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
-/** After a background task ends, how long the mind stays busy for the turn Claude Code may start on its result
- * (`settleMs`; tests shorten it). */
-export const timing = { settleMs: 15_000 };
+/** A mind's rest is told only once it has lasted this long: Claude Code wakes a turn on a finished background task a few
+ * milliseconds after saying that the task ended (tests shorten it). */
+export const timing = { restMs: 500 };
+/** Claude Code says what becomes of each message (`command_lifecycle`) when its `init` lists this capability. */
+const MESSAGE_FRAMES = 'msg_lifecycle_v1';
 
 /** A bridge call this young is left to end by itself: most do, and a person's line is read right after it. */
 const SHORT_CALL_MS = 1000;
-/** `user_message_uuids` names at most this many messages (sdk.d.ts). */
-const NAMED_MAX = 64;
+
+/** What Claude Code says that explains a complaint later, for the host's log: a refused call, a notice, a model or hook
+ * that failed. */
+function told(m: SDKMessage): Record<string, unknown> | undefined {
+  if (m.type === 'auth_status') return m.error ? { what: m.type, text: m.error.slice(0, 500) } : undefined;
+  if (m.type !== 'system') return undefined;
+  switch (m.subtype) {
+    case 'permission_denied': return { what: m.subtype, tool: m.tool_name, text: m.message?.slice(0, 500) };
+    case 'informational': return { what: m.subtype, level: m.level, text: m.content.slice(0, 500) };
+    case 'notification': return { what: m.subtype, key: m.key, text: m.text.slice(0, 500) };
+    case 'model_refusal_fallback': return { what: m.subtype, from: m.original_model, to: m.fallback_model };
+    case 'model_refusal_no_fallback': return { what: m.subtype, from: m.original_model };
+    case 'hook_response': return m.outcome === 'error' ? { what: m.subtype, hook: m.hook_name, text: (m.stderr || m.output).slice(0, 500) } : undefined;
+    case 'session_writes_lost': return { what: m.subtype, error: m.error_code, lost: m.lost };
+    default: return undefined;
+  }
+}
 
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
@@ -61,8 +74,9 @@ export interface MindEvents {
   session(mind: Mind, sessionId: string): void;
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
-  /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. */
-  failedTurn(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
+  /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
+   * host's note that starts the turn again, when it read anything but a control command. */
+  failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
   /** Claude Code refused the mind's model (`model_not_found`): `model` is the mod's name for it, undefined for
@@ -72,18 +86,17 @@ export interface MindEvents {
   ended(mind: Mind, error: string | undefined): void;
   /** A person's line cut the running turn off, unfinished: the host's note that sends the mind back to it. */
   cut(mind: Mind): Pending;
-  /** `busy` changed (a turn runs, a background task lives, or one just ended): the mod keeps whom the work acts for. */
+  /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
 
-/** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
- * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
- * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
- * reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and undo apply
- * (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents). */
+/** Denied in every shape, each for its reason: a wakeup dies with the process, durable timers belong to the world (mod
+ * rules; ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a claude.ai account or a desktop the
+ * server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this
+ * way, people are reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and
+ * undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents). */
 export const ALWAYS_DENIED = [
-  'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
-  'SendUserFile', 'AskUserQuestion', 'ListAgents',
+  'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents',
 ];
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */
@@ -208,22 +221,23 @@ export class Mind {
   private input: Pending[] = [];
   private wake?: () => void;
   private gen = 0;
-  /** Messages yielded to the current process, and how many had been yielded when the running turn began. */
-  private yielded = 0;
+  /** Claude Code says the session works (`session_state_changed`). */
   private inTurn = false;
-  private turnMark = 0;
+  /** What the running turn took from its queue: still being read, and done with (`command_lifecycle`). */
+  private reading = new Set<Pending>();
+  private done: Pending[] = [];
+  /** The running turn's result, until everything it read is done with. */
+  private turnResult?: SDKResultMessage;
   private interrupted = false;
   /** The main thread's tool calls without a result yet, by id. `movable`: Claude Code announced it as a task the turn
    * waits on (a shell command after about 3 s, a subagent at once), which `backgroundTasks` moves. */
   private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
   /** A person's line went into the running turn and no tool boundary has passed since. */
   private lineWaits = false;
-  /** How many messages had been yielded at the running turn's last tool boundary. */
-  private boundary = 0;
   /** Claude Code is compacting the conversation. */
   private compacting = false;
-  /** A background task ended and no turn has run since (Claude Code may wake one on its result), for `timing.settleMs`. */
-  private settling?: ReturnType<typeof setTimeout>;
+  /** The mind rests; told once that has lasted `timing.restMs`. */
+  private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
@@ -240,23 +254,23 @@ export class Mind {
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
-  /**
-   * Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
-   * a turn runs, a background task lives, or one just ended and its result may still wake a turn (`timing.settleMs`).
-   */
-  get busy() { return this.inTurn || this.tasks.length > 0 || this.settling !== undefined; }
+  /** Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
+   * a turn runs or a background task lives, or the rest after them has not lasted yet. */
+  get busy() { return this.working || this.resting !== undefined; }
+  private get working() { return this.inTurn || this.tasks.length > 0; }
 
   private busyChanged() {
-    const b = this.busy;
-    if (b === this.wasBusy) return;
-    this.wasBusy = b;
-    this.events.busy(this, b);
-  }
-
-  private settle(on: boolean) {
-    if (this.settling) clearTimeout(this.settling);
-    this.settling = on ? setTimeout(() => { this.settling = undefined; this.busyChanged(); }, timing.settleMs) : undefined;
-    this.settling?.unref?.();
+    clearTimeout(this.resting);
+    this.resting = undefined;
+    if (this.working === this.wasBusy) return;
+    const tell = () => {
+      this.resting = undefined;
+      this.wasBusy = this.working;
+      this.events.busy(this, this.wasBusy);
+    };
+    if (this.working) return tell();
+    this.resting = setTimeout(tell, timing.restMs);
+    this.resting.unref();
   }
 
   /** No message waits for a result and none is held. */
@@ -276,9 +290,7 @@ export class Mind {
   start(base: string, shape: Shape, box?: BoxRun) {
     const gen = ++this.gen;
     this.said.clear();
-    this.yielded = 0;
-    this.inTurn = false;
-    this.interrupted = false;
+    this.forgetTurn();
     this.running.clear();
     this.lineWaits = false;
     this.compacting = false;
@@ -296,7 +308,6 @@ export class Mind {
           while (!isNote(p) && self.gen === gen && self.shortCall()) await new Promise(r => setTimeout(r, 50));
           if (self.gen !== gen || self.closed) return;   // it is outstanding: the next process gets it
           p.sent = true;
-          p.yieldIdx = self.yielded++;
           yield self.handOver(p);
           continue;
         }
@@ -304,7 +315,7 @@ export class Mind {
       }
     }
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
-      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+      CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' };
     let env: Record<string, string | undefined>;
     if (box) env = sdkEnv;
     else {
@@ -316,6 +327,7 @@ export class Mind {
       ...modelOption(this.info.model),
       effort: (this.info.effort || this.cfg.effort) as Options['effort'],
       cwd: d.work,
+      title: this.name,
       resume,
       settingSources: [],
       // A mind's messages come from the mod, and its only MCP server is the bridge.
@@ -373,10 +385,14 @@ export class Mind {
   private handOver(p: Pending): Msg {
     if (isNote(p)) return p.msg;
     if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
-    // A turn shows only with the model's first output: what went in before and has no result yet runs, or is about to.
-    this.lineWaits = this.inTurn || [...this.outstanding.values()].some(o => o !== p && o.sent && !o.echoed);
+    this.lineWaits = this.inTurn || this.handed(p);
     queueMicrotask(() => this.stepAside());
     return p.msg;
+  }
+
+  /** A message other than `but` was handed over and no turn has ended with it: its turn runs, or is about to. */
+  private handed(but?: Pending) {
+    return [...this.outstanding.values()].some(o => o !== but && o.sent && !o.resumedBy);
   }
 
   /** Moves the tasks the turn waits on to the background while a person's line waits for them. */
@@ -428,12 +444,12 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
+    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
-    this.inTurn = false;
+    this.forgetTurn();
     if (!this.closed) this.events.ended(this, error);
     // Its tasks ended with it (the host moved them to the lost list).
-    this.turnEnded();
+    this.busyChanged();
   }
 
   private handle(m: SDKMessage) {
@@ -444,6 +460,9 @@ export class Mind {
       this.store.save();
       this.events.session(this, sid);
     }
+    // Sent, and announced in the SDK's changelog, but not in its types yet.
+    const frame = m as { type: string; command_uuid?: string; state?: string };
+    if (frame.type === 'command_lifecycle') return this.became(frame.command_uuid, frame.state);
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
@@ -451,6 +470,15 @@ export class Mind {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
+          if (!m.capabilities?.includes(MESSAGE_FRAMES))
+            this.store.ev('no_message_frames', { mind: this.name, claude_code: m.claude_code_version,
+              why: 'this Claude Code does not say what becomes of a message: no delivery can be acked; update the host' });
+        } else if (m.subtype === 'session_state_changed') {
+          this.inTurn = m.state !== 'idle';
+          this.busyChanged();
+        } else if (m.subtype === 'task_notification') {
+          // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
+          if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
         } else if (m.subtype === 'task_started') {
@@ -465,10 +493,8 @@ export class Mind {
           this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
-          const ended = this.tasks.some(t => !tasks.some(n => n.id === t.id));
           this.store.mind(this.name).tasks = tasks;
           this.store.save();
-          if (ended) this.settle(true);
           this.events.tasks(this, tasks);
           this.busyChanged();
         }
@@ -482,11 +508,7 @@ export class Mind {
           this.events.modelLimit(this, r ? (r < 1e12 ? r * 1000 : r) : undefined);
         }
         break;
-      case 'stream_event':
-        this.turnBegins();
-        break;
       case 'assistant': {
-        this.turnBegins();
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (m.parent_tool_use_id == null)
@@ -500,99 +522,71 @@ export class Mind {
       }
       case 'user':
         if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
-          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size) {
-            this.boundary = this.yielded;
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
             this.lineWaits = false;
-          }
         break;
       default:
         break;
     }
+    const said = told(m);
+    if (said) this.store.ev('claude_code', { mind: this.name, ...said });
   }
 
-  private turnBegins() {
-    if (this.inTurn) return;
-    this.inTurn = true;
-    this.turnMark = this.boundary = this.yielded;
-    this.busyChanged();
+  /** What became of a message: `started` (a turn took it, at its start or at a tool boundary), then `completed`, or
+   * `cancelled` with the turn. */
+  private became(uuid: string | undefined, state: string | undefined) {
+    const p = uuid ? this.outstanding.get(uuid) : undefined;
+    if (!p) return;
+    if (state === 'started') { this.reading.add(p); return; }
+    if (state === 'queued' || !this.reading.delete(p)) return;
+    this.done.push(p);
+    this.endTurn();
   }
 
   private onResult(r: SDKResultMessage) {
     this.compacting = false;
-    const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
-    // A success with no model turn (Claude Code's empty result right after a resume, live check 5) answered nobody and
-    // is not the end of the running turn: the turn state, a pending interrupt and the lines stay. What it echoes is
-    // marked as read by Claude Code, so the next real turn takes it by position (it need not echo the uuid again);
-    // only a control command (`/compact`, which runs no turn) is done by it.
-    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0) {
-      const done: Pending[] = [];
-      for (const u of uuids ?? []) {
-        const p = this.outstanding.get(u);
-        if (!p) continue;
-        if (p.kind === 'control') { done.push(p); this.outstanding.delete(u); } else p.echoed = true;
-      }
-      // `/compact` need not echo its uuid: outside a turn, with nothing else handed over still outstanding (it would
-      // be held behind it), a control command handed over is done by position.
-      if (!this.inTurn && ![...this.outstanding.values()].some(p => p.sent && p.kind !== 'control'))
-        for (const p of [...this.outstanding.values()])
-          if (p.kind === 'control' && p.sent && (p.yieldIdx ?? Infinity) < this.yielded) { done.push(p); this.outstanding.delete(p.msg.uuid); }
-      this.store.ev('result_empty', { mind: this.name, echoed: uuids?.length ?? 0 });
-      if (done.length) {
-        this.interrupted = false;   // an interrupt that reached a `/compact` is spent
-        this.events.result(this, done, 0, r);
-      }
+    const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
+    if (failure) {
+      // Nothing was read: what was handed over stays outstanding, and goes first when the process is back.
+      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure });
+      return;
+    }
+    // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
+    // for the turn that follows. Only a control command (`/compact`, which runs no turn) is done by it.
+    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control')) {
+      this.store.ev('result_empty', { mind: this.name });
       return;
     }
     this.running.clear();
     this.lineWaits = false;
-    // A person's `now` line cut the turn off (`handOver`). Claude Code says success, with half an answer: nobody was
-    // answered. The line has its own turn at once (the mind stays in one, and that result carries the cost); then the
-    // host's note sends the mind back to what the cut turn had read, and the note's turn takes it.
-    if (!this.interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
-      const read = (uuids ?? []).map(u => this.outstanding.get(u)).filter(p => p !== undefined);
-      // A second cut before that note was read leaves its messages with it.
-      const left = [...read, ...[...this.outstanding.values()].filter(p => p.resumedBy && read.some(n => n.msg.uuid === p.resumedBy))];
-      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
-      // More than the list can name: what went in before the turn's last tool boundary was read too.
-      if ((uuids?.length ?? 0) >= NAMED_MAX)
-        left.push(...[...this.outstanding.values()].filter(p => p.sent && !p.resumedBy && !left.includes(p) && (p.yieldIdx ?? Infinity) < this.boundary));
-      this.turnMark = this.boundary = this.yielded;
-      // Also when it had read nothing by name: a finished background task woke it, and that work is cut short too.
-      const by = this.events.cut(this).msg.uuid;
-      for (const p of left) { p.echoed = true; p.resumedBy = by; }
-      return;
-    }
-    const mark = this.inTurn ? this.turnMark : this.yielded;
-    const boundary = this.boundary;
-    this.inTurn = false;
-    const interrupted = this.interrupted && r.subtype === 'error_during_execution';
+    this.turnResult = r;
+    this.endTurn();
+  }
+
+  /** The turn is over once its result is here and everything it read is done with. */
+  private endTurn() {
+    const r = this.turnResult;
+    if (!r || this.reading.size) return;
+    this.turnResult = undefined;
+    const read = this.done.splice(0);
+    const interrupted = this.interrupted;
     this.interrupted = false;
-    // A zeroed result (a failed start, a crashed worker) read nothing: what was handed over stays outstanding, and
-    // comes back first when the process does.
-    const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
-    const zeroed = !!failure || (r.is_error && r.num_turns === 0 && !interrupted)
-      || (!uuids && r.queued_turn_count === undefined);
-    if (zeroed) {
-      this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure ?? null });
-      this.busyChanged();
+    // A note that sent the mind back to unanswered messages brings those messages, and has done its part.
+    for (const p of [...read]) {
+      const back = [...this.outstanding.values()].filter(o => o.resumedBy === p.msg.uuid);
+      if (!back.length) continue;
+      read.splice(read.indexOf(p), 1, ...back);
+      this.outstanding.delete(p.msg.uuid);
+    }
+    // A person's `now` line cut the turn off (`handOver`): nobody was answered. The line has its own turn at once (that
+    // result carries the cost); then the host's note sends the mind back to what the cut turn had read. Also when it had
+    // read nothing: a finished background task woke it, and that work is cut short too.
+    if (!interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
+      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
+      const by = this.events.cut(this).msg.uuid;
+      for (const p of read) p.resumedBy = by;
       return;
     }
-    const consumed: Pending[] = [];
-    const take = (p: Pending) => { consumed.push(p); this.outstanding.delete(p.msg.uuid); };
-    for (const u of uuids ?? []) {
-      const p = this.outstanding.get(u);
-      if (p) take(p);
-    }
-    // A message belongs to the turn whose result names it, notes too: one still queued behind this turn is not read.
-    // By position only what an earlier result already named, or without uuids (handed over before the turn began), and
-    // what did not fit into the list (handed over before the turn's last tool boundary).
-    const full = (uuids?.length ?? 0) >= NAMED_MAX;
-    for (const p of [...this.outstanding.values()]) {
-      const at = p.sent && !p.resumedBy ? p.yieldIdx ?? Infinity : Infinity;
-      if (((!uuids || p.echoed) && at < mark) || (full && at < boundary)) take(p);
-    }
-    const ids = new Set<string>(consumed.map(p => p.msg.uuid));
-    for (const p of [...this.outstanding.values()]) if (p.resumedBy && ids.has(p.resumedBy)) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).
@@ -600,21 +594,25 @@ export class Mind {
     st.cost_total = total;
     this.store.save();
     if (r.subtype === 'success' && r.is_error) {
-      // The provider refused or failed (rate limit, overload, server error): nobody was answered.
+      // The provider refused or failed (rate limit, overload, server error): nobody was answered. The session holds what
+      // the turn read; a control command is not tried again.
       this.failures++;
-      this.events.failedTurn(this, consumed, spend, r);
-      this.turnEnded();
+      const by = this.events.failedTurn(this, read, spend, r)?.msg.uuid;
+      for (const p of read) if (by && p.kind !== 'control') p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
       return;
     }
     this.failures = 0;
-    this.events.result(this, consumed, spend, r);
-    this.turnEnded();
+    for (const p of read) this.outstanding.delete(p.msg.uuid);
+    this.events.result(this, read, spend, r);
   }
 
-  /** A turn ended: whatever a finished task woke has run. */
-  private turnEnded() {
-    this.settle(false);
-    this.busyChanged();
+  /** The process is gone, and the turn it ran with it. */
+  private forgetTurn() {
+    this.inTurn = false;
+    this.interrupted = false;
+    this.reading.clear();
+    this.done = [];
+    this.turnResult = undefined;
   }
 
   /** Interrupt the running turn. False when Claude Code did not answer within CONTROL_TIMEOUT_MS. The receipt's
@@ -622,7 +620,7 @@ export class Mind {
   async interrupt(): Promise<boolean> {
     if (this.state !== 'live' || !this.query) return true;
     // With nothing handed over there is no result to come: the flag would make a later cut turn pass for this one.
-    this.interrupted = this.inTurn || [...this.outstanding.values()].some(p => p.sent && !p.echoed);
+    this.interrupted = this.inTurn || this.handed();
     const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;
@@ -650,13 +648,13 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
+    for (const p of unanswered) { p.sent = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();
-    this.inTurn = false;
-    this.turnEnded();
+    this.forgetTurn();
+    this.busyChanged();
   }
 
   /** End the process; the next message resumes the same session. Only for a mind with no turn and no task. */

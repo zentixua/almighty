@@ -84,13 +84,17 @@ export class FakeBridge {
     }
   }
 
-  /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): one tool, `say`. */
-  private mcp(req: http.IncomingMessage, res: http.ServerResponse, body: string) {
+  /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): one tool, `say`, which takes `callMs`. */
+  callMs = 0;
+  private async mcp(req: http.IncomingMessage, res: http.ServerResponse, body: string) {
     if (req.method !== 'POST') return this.reply(res, 405, {});
     const { id, method, params } = JSON.parse(body);
     if (id === undefined) { res.writeHead(202).end(); return; }
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '');
-    if (method === 'tools/call') this.calls.push({ method: `mcp:${params.name}`, params: params.arguments, token });
+    if (method === 'tools/call') {
+      this.calls.push({ method: `mcp:${params.name}`, params: params.arguments, token });
+      if (this.callMs) await new Promise(r => setTimeout(r, this.callMs));
+    }
     const result = method === 'initialize'
       ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' } }
       : method === 'tools/list' ? { tools: [{ name: 'say', description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } }] }

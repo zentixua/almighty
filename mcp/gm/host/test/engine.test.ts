@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
-import { defaults } from '../src/config.js';
+import { defaults, type Config } from '../src/config.js';
 import { Host } from '../src/host.js';
 import type { Delivery } from '../src/protocol.js';
 import { Store } from '../src/state.js';
@@ -29,7 +29,8 @@ after(async () => { for (const f of cleanup.reverse()) await f(); });
 beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CLAUDE|AWS)/.test(k)) delete process.env[k]; });
 
 /** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
-async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {}) {
+async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
+  cfg: Partial<Config> = {}, powers: string[] = []) {
   const model = await new FakeModel(answer).start();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const home = path.join(dir, 'home');
@@ -37,9 +38,9 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'fake', CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...env });
   const bridge = await new FakeBridge().start();
-  bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low' }];
+  bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low', powers }];
   const store = new Store(path.join(dir, 'state'));
-  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN }, new Bridge(bridge.url, 'host-token'), query, store);
+  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store);
   const loop = host.run();
   cleanup.push(async () => {
     await host.shutdown();
@@ -82,6 +83,66 @@ test('what a person writes reaches the model as they wrote it, and nothing else 
   }
 });
 
+const log = (dir: string) => fs.readFileSync(path.join(dir, 'state', 'host.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+
+// The host acks by what Claude Code says of each message (`command_lifecycle`, not in the SDK's types yet) and knows a
+// mind at rest by `session_state_changed`. An SDK that no longer sends them fails the next three tests.
+test('every message of a turn is acked with it, those read at a tool boundary too, however many', async () => {
+  const { bridge, host, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));
+  bridge.callMs = 1500;
+  bridge.push(line('d1', 'work'));
+  await waitFor(() => bridge.of('mcp:say').length === 1, 'the call', SLOW);
+  bridge.push(...Array.from({ length: 70 }, (_, i) => note(`n${i}`, `note ${i}`)));
+  await acked('d1');
+  const mind = host.minds.get('alex')!;
+  await waitFor(() => mind.idle && !mind.busy, 'rest', SLOW);
+  assert.deepEqual(new Set(bridge.of('host.ack').map(a => a.delivery)), new Set(['d1', ...Array.from({ length: 70 }, (_, i) => `n${i}`)]));
+  assert.equal(bridge.of('host.ack').length, 71, 'each once');
+  assert.equal(bridge.of('host.report').at(-1)!.busy, false);
+});
+
+test('a turn the provider refused acks nothing; the retry\'s turn acks what it had read', async () => {
+  let refuse = true;
+  const { model, bridge, acked } = await setup(() => (refuse ? { status: 400 } : { text: 'here I am' }));
+  bridge.push(line('d1', 'hello'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'the turn', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'its end', SLOW);
+  assert.deepEqual(bridge.of('host.ack'), []);
+  refuse = false;
+  await acked('d1');
+  assert.equal(bridge.of('host.ack')[0].reply, 'here I am');
+  assert.equal(said(model.requests.at(-1)!).split('delivery d1').length, 2, 'the line is in the session once');
+});
+
+test('a turn a person\'s line cut off acks nothing; the line is answered, then the rest', async () => {
+  let writes = true;
+  const { bridge, host, dir, acked } = await setup(r => {
+    if (!said(r).includes('delivery d2') && writes) { writes = false; return { text: 'half', delay: 4000 }; }
+    return { text: said(r).includes('cut your work short') ? 'the rest' : 'at once' };
+  });
+  bridge.push(line('d1', 'write a long story'));
+  await waitFor(() => !writes, 'the model writes', SLOW);
+  const mind = host.minds.get('alex')!;
+  // Nothing to move: as `Mind.handOver` does it for a step of bridge calls.
+  const push = mind.push.bind(mind);
+  mind.push = items => push(items.map(p => ({ ...p, msg: { ...p.msg, priority: p.id === 'd2' ? 'now' as const : p.msg.priority } })));
+  bridge.push(line('d2', 'stop, are you there?'));
+  await acked('d1');
+  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'at once'], ['d1', 'the rest']]);
+  assert.ok(log(dir).some(e => e.kind === 'turn_cut'));
+});
+
+test('no timer of its own: a mind with the full toolset has no cron tool and no /loop', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  const { model, bridge, acked } = await setup(undefined, {}, { isolation: 'none' }, ['engine', 'web']);
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  const r = model.requests.at(-1)!;
+  const tools = [...r.tools!.map(x => x.name), said(r)].join(' ');
+  assert.match(tools, /\bBash\b/);
+  assert.doesNotMatch(tools, /CronCreate|ScheduleWakeup|ListAgents|- loop:/);
+});
+
 test('a note is read as a scheduled run, also when the host was started from a Claude Code shell', async () => {
   const { model, bridge, acked } = await setup(undefined, { CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' });
   bridge.push(note('d1', 'Dusk fell.'));
@@ -104,7 +165,7 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
   const owner = await new FakeModel(r => {
     const done = results(r);
     peers = done[0] ?? '';
-    const mind = /\bwork-\w+/.exec(peers)?.[0];
+    const mind = /\balex\b/.exec(peers)?.[0];
     if (!said(r).includes('go on')) return undefined;
     if (!done.length) return { tools: [{ name: 'ListAgents', input: {} }] };
     return done.length === 1 && mind ? { tools: [{ name: 'SendMessage', input: { to: mind, summary: 's', message: 'TO-MIND' } }] } : undefined;
@@ -139,7 +200,7 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
 
   next();
   await waitFor(() => turns >= 2, 'the other session\'s turn', SLOW);
-  assert.match(peers, /\bwork-\w+/, 'the mind\'s session is there to be written to');
+  assert.match(peers, /\balex\b/, 'the mind\'s session is there to be written to');
   await new Promise(r => setTimeout(r, 1000));
   assert.deepEqual(owner.holding('TO-OWNER'), []);
   assert.deepEqual(model.holding('TO-MIND'), []);

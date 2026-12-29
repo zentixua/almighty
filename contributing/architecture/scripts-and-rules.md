@@ -49,10 +49,16 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   on the server thread only (a rule's script, a `gm.sync` block) and allowed on a script call's own thread (only in a
   script call with no `gm.sync` anywhere: a helper closure, an alias or a pointer to `sync` would carry the work into
   the block where the parse cannot follow it, review of #728); what
-  outlives the call or breaks the world on any thread (threads, timers, executors, listeners, tickets, region files by
-  class or by a path naming one, JVM exit) is
+  outlives the call or breaks the world on any thread (threads, timers, executors, listeners, tickets, JVM exit) is
   refused everywhere, and each refusal names the way (`gm.command('forceload add ...')`, `gm.command('stop')`). A sync block past its cap by
   50 ms (a Java call the deadline cannot stop) says `script_overrun` on `server` with `ms`, `cap_ms`, `job`, `by`.
+  Writing the running world's region files is judged where the file is written, by its place (`LiveRegions`, the
+  metaclass of the ways to write a file): `RegionFile` keeps the sector table in memory, so an outside write corrupts
+  the save. Reading them, and a copy of a world elsewhere, is free; code without Groovy's dispatch (`@CompileStatic`) passes.
+- What a script reads of a Java class comes through one `MetaClassCreationHandle` (`ScriptMetaClasses`). A class Groovy reads is
+  left to it. One it cannot read (a signature names a client-only class: Java's `getDeclaredMethods` fails whole; or
+  Mixin refuses the lookup of `<Interface>BeanInfo`) gets `Partial`: the methods of every superclass and interface Java
+  lists, their properties, public fields; a missing member names the class, the cause and the call by exact types.
 - A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
   (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile

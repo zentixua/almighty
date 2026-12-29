@@ -154,6 +154,7 @@ public final class GmServer {
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
+        ua.zentix.almighty.script.LiveRegions.world(server.getWorldPath(LevelResource.ROOT));
         this.history = ua.zentix.almighty.compat.Compat.history(server);
         this.streams = server instanceof net.minecraft.gametest.framework.GameTestServer ? new ua.zentix.almighty.stream.Streams()
                 : new ua.zentix.almighty.stream.Streams(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("streams"),

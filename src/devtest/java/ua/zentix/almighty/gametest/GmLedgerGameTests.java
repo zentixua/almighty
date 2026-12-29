@@ -2,6 +2,7 @@ package ua.zentix.almighty.gametest;
 
 import com.github.quiltservertools.ledger.Ledger;
 import com.github.quiltservertools.ledger.actions.BlockChangeActionType;
+import com.github.quiltservertools.ledger.database.ActionQueueService;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
@@ -59,6 +60,7 @@ public final class GmLedgerGameTests {
         private final String params;
         private CompletableFuture<JsonElement> asked;
         private String last = "nothing yet";
+        private long askedAt;
 
         Asking(GmServer gm, String agent, BlockPos a, BlockPos b, String extra) {
             this.gm = gm;
@@ -78,7 +80,9 @@ public final class GmLedgerGameTests {
                 for (String part : parts) all &= last.contains(part);
                 if (all) return o;
             }
-            if (asked == null) {
+            // An agent has 1200 calls a minute, and ticks here do not wait.
+            if (asked == null && System.nanoTime() - askedAt > 50_000_000L) {
+                askedAt = System.nanoTime();
                 try {
                     asked = gm.dispatch().invoke(caller, "history", params(params));
                 } catch (RpcException e) {
@@ -176,7 +180,7 @@ public final class GmLedgerGameTests {
         BlockPos lo = h.absolutePos(new BlockPos(1, 2, 1)), hi = h.absolutePos(new BlockPos(5, 5, 5));
         List<BlockPos> places = new ArrayList<>();
         for (BlockPos p : BlockPos.betweenClosed(lo, hi)) places.add(p.immutable());
-        // Rubble falls on each place and is broken again, over and over: 187,500 rows in one tick.
+        // Rubble falls on each place and is broken again, over and over: 150,000 rows in one tick.
         var stood = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.OAK_PLANKS);
         var air = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.AIR);
         var rubble = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.COBBLESTONE);
@@ -193,6 +197,7 @@ public final class GmLedgerGameTests {
             }
         }
         for (BlockPos p : places) level.setBlock(p, Blocks.COBBLESTONE.defaultBlockState(), 2);
+        check(ActionQueueService.INSTANCE.getSize() > 100_000, "still to be written: " + ActionQueueService.INSTANCE.getSize());
         CompletableFuture<JsonElement> f = undo(gm, String.format(Locale.ROOT, "{\"history\":{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":600},\"wait\":50}",
                 lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ()));
         h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(f.isDone(), "rolling back")).thenExecute(() -> {

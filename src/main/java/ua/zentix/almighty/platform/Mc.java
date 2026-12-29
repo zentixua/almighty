@@ -503,7 +503,7 @@ public final class Mc {
 
     /** Vanilla's structure templates: the world's saved ones, datapacks' and mods'. */
     public static net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates(MinecraftServer server) {
-        //? if >=26.1 {
+        //? if >=26.3 {
         /*return server.getStructureTemplateManager();
         *///?} else {
         return server.getStructureManager();

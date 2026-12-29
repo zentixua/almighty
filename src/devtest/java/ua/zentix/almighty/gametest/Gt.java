@@ -401,9 +401,15 @@ final class Gt {
         //?}
     }
 
+    /** The dimension searches look in: with biomes and structures as in any world, unlike the flat ones. */
+    //? if >=26.3 {
+    /*static final String SEARCHED = "almighty_test:searches";
+    *///?} else
+    static final String SEARCHED = "minecraft:the_nether";
+
     /**
      * From 26.3 vanilla looks for no structure in a world made without them, as the test world is: from here on it counts as
-     * one with them. Its overworld and End still have none (the test data's {@code flat_all_dimensions} preset).
+     * one with them. Only {@link #SEARCHED} gets any (the test data's {@code flat_all_dimensions} preset).
      */
     static void structures(net.minecraft.server.MinecraftServer server) {
         //? if >=26.3 {

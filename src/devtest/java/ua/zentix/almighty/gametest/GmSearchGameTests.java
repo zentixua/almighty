@@ -13,7 +13,6 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -36,9 +35,9 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * Searches off the tick ({@code act/Searches}). The test world's overworld is flat (one biome), so they look in the
- * Nether, whose biomes and structures generate as in any world (from 26.3 vanilla's test world is flat in every dimension;
- * the test data's {@code flat_all_dimensions} preset gives its Nether back). It generates no structures, so a test plants the
- * one it looks for ({@link #plant}).
+ * Nether, whose biomes generate as in any world; from 26.3 vanilla's test world is flat in every dimension, and the test
+ * data's {@code flat_all_dimensions} preset adds one like it ({@link Gt#SEARCHED}). A test plants the structure it looks for
+ * ({@link #plant}).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -47,7 +46,7 @@ public final class GmSearchGameTests {
 
     /** At least that many milliseconds (a GameTest tick waits one: {@code inRealTime}). */
     private static final int LONG = 100_000;
-    private static final String ABSENT = "execute in minecraft:the_nether run locate biome minecraft:plains";
+    private static final String ABSENT = "execute in " + Gt.SEARCHED + " run locate biome minecraft:plains";
 
     private static JsonObject line(JsonElement out, int i) {
         return out.getAsJsonArray().get(i).getAsJsonObject();
@@ -69,11 +68,11 @@ public final class GmSearchGameTests {
     @GameTest(template = "floor", batch = "gm_search", timeoutTicks = LONG)
     public static void aCallsSearchesLeaveTheTick(GameTestHelper h) {
         var server = h.getLevel().getServer();
-        plant(server.getLevel(Level.NETHER), new BlockPos(3000, 64, 3000));
+        plant(searched(server), new BlockPos(3000, 64, 3000));
         CompletableFuture<JsonElement> answer = commands(h, ABSENT,
-                "execute in minecraft:the_nether positioned 3000 64 3000 run locate structure minecraft:fortress",
-                "execute in minecraft:the_nether positioned 3000 64 3000 if entity @e[tag=gm_search_nobody] run locate biome minecraft:warped_forest",
-                "execute in minecraft:the_nether positioned 3000 64 3000 run locate biome minecraft:warped_forest",
+                "execute in " + Gt.SEARCHED + " positioned 3000 64 3000 run locate structure minecraft:fortress",
+                "execute in " + Gt.SEARCHED + " positioned 3000 64 3000 if entity @e[tag=gm_search_nobody] run locate biome minecraft:warped_forest",
+                "execute in " + Gt.SEARCHED + " positioned 3000 64 3000 run locate biome minecraft:warped_forest",
                 "time query gametime");
         check(!answer.isDone(), "the searches did not run inside the call's tick");
         int asked = server.getTickCount();
@@ -85,7 +84,7 @@ public final class GmSearchGameTests {
             JsonObject absent = line(out, 0), fortress = line(out, 1), nobody = line(out, 2), biome = line(out, 3);
             check(absent.get("command").getAsString().equals(ABSENT) && !absent.get("ok").getAsBoolean() && absent.has("errors"),
                     "nothing found is vanilla's own error: " + absent);
-            ServerLevel nether = server.getLevel(Level.NETHER);
+            ServerLevel nether = searched(server);
             BlockPos from = new BlockPos(3000, 64, 3000);
             found(fortress, fortress(nether, from));
             check(nobody.get("ran") != null && !nobody.has("output"), "execute's condition still decides: " + nobody);
@@ -106,9 +105,9 @@ public final class GmSearchGameTests {
     public static void aSearchIsAJob(GameTestHelper h) {
         GmServer gm = gm(h);
         BlockPos far = new BlockPos(60_000, 64, 60_000);
-        plant(h.getLevel().getServer().getLevel(Level.NETHER), far);
+        plant(searched(h.getLevel().getServer()), far);
         // The first needs the planted chunk, so the server thread, which is here; the second waits behind it.
-        CompletableFuture<JsonElement> first = commands(h, "execute in minecraft:the_nether positioned 60000 64 60000 run locate structure minecraft:fortress"),
+        CompletableFuture<JsonElement> first = commands(h, "execute in " + Gt.SEARCHED + " positioned 60000 64 60000 run locate structure minecraft:fortress"),
                 second = commands(h, ABSENT);
         var job = searching(gm);
         check(job.describe().getAsJsonArray("results").get(0).getAsJsonObject().get("job").getAsLong() == job.id(), "an open search names its job: " + job.describe());
@@ -128,10 +127,10 @@ public final class GmSearchGameTests {
     @GameTest(template = "floor", batch = "gm_search_endless", timeoutTicks = LONG)
     public static void aCancelEndsAStructureSearch(GameTestHelper h) {
         GmServer gm = gm(h);
-        CompletableFuture<JsonElement> endless = commands(h, "execute in minecraft:the_nether positioned 90000 64 90000 run locate structure minecraft:fortress");
+        CompletableFuture<JsonElement> endless = commands(h, "execute in " + Gt.SEARCHED + " positioned 90000 64 90000 run locate structure minecraft:fortress");
         var job = searching(gm);
         int asked = gm.server().getTickCount();
-        var chunks = h.getLevel().getServer().getLevel(Level.NETHER).getChunkSource();
+        var chunks = searched(h.getLevel().getServer()).getChunkSource();
         int[] before = {-1};
         List<CompletableFuture<JsonElement>> after = new ArrayList<>();
         h.succeedWhen(() -> {
@@ -149,6 +148,10 @@ public final class GmSearchGameTests {
         });
     }
     //?}
+
+    private static ServerLevel searched(net.minecraft.server.MinecraftServer server) {
+        return server.getLevel(ResourceKey.create(Registries.DIMENSION, net.minecraft.resources.ResourceLocation.parse(Gt.SEARCHED)));
+    }
 
     /** The search asked for last. */
     private static ua.zentix.almighty.work.Job searching(GmServer gm) {
@@ -186,7 +189,7 @@ public final class GmSearchGameTests {
      */
     @GameTest(template = "floor", batch = "gm_search_threads", timeoutTicks = LONG)
     public static void offTheServerThreadTheySeeTheSameWorld(GameTestHelper h) {
-        ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
+        ServerLevel nether = searched(h.getLevel().getServer());
         List<BlockPos> origins = new ArrayList<>();
         List<String> lines = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
@@ -194,7 +197,7 @@ public final class GmSearchGameTests {
             origins.add(o);
             plant(nether, o);
             for (String what : List.of("biome minecraft:warped_forest", "biome minecraft:basalt_deltas", "structure minecraft:fortress")) {
-                lines.add("execute in minecraft:the_nether positioned " + o.getX() + " 64 " + o.getZ() + " run locate " + what);
+                lines.add("execute in " + Gt.SEARCHED + " positioned " + o.getX() + " 64 " + o.getZ() + " run locate " + what);
             }
         }
         CompletableFuture<JsonElement> answer = commands(h, lines.toArray(String[]::new));

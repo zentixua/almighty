@@ -16,8 +16,9 @@ minutes fails and says how many were ready. The game master can also prepare a d
 build begins at once.
 
 Another request's block work holds its place while it runs and `consistency.hold_seconds` (60) after it ends. A build
-there from another player's request is refused as busy and writes nothing; the game master tells that player whose work
-is there, and picks another place or waits. One player's own requests never block each other.
+there for another request is refused as busy and writes nothing; the game master tells its player whose work is there,
+and picks another place or waits. A conversation of the game master never blocks itself, whomever it works for; two
+conversations do hold each other off, also when both work for one player.
 
 ### Undo
 

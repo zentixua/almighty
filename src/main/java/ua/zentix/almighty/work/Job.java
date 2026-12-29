@@ -41,7 +41,7 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
-    /** The id of that change, kept after the job ends: {@code undo {job}} reverts it (the one undo, E3.1); 0: none. */
+    /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo, E3.1); 0: none. */
     long changeId;
 
     public long changeId() {
@@ -259,7 +259,7 @@ public abstract class Job {
         if (scope != null) out.addProperty("scope", scope);
         if (change != null) out.addProperty("change", change.id);
         String why = change != null ? change.partial() : partial;
-        // Not "undo": a build's description uses that key for its own job undo.
+        // Not "undo": a build's description uses that key for how it is undone.
         if (why != null) out.addProperty("undo_partial", ua.zentix.almighty.audit.Journal.partialWords(why));
         out.addProperty("state", heldFor != null && !state.finished() ? "held" : state.id());
         if (heldFor != null && !state.finished()) out.addProperty("held", heldFor);

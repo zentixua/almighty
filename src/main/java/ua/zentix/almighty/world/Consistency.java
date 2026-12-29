@@ -100,8 +100,7 @@ public final class Consistency {
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
         Holds.Hold h = holds.conflict(owner, dim, at, at);
         if (h == null) return null;
-        String who = h.player != null ? h.player + "'s request" : "agent " + h.agent + " (unasked)";
-        return String.format(Locale.ROOT, "Busy: %s (%s) holds %s %d %d %d .. %d %d %d; nothing was written there", who, h.what, h.dim,
+        return String.format(Locale.ROOT, "Busy: %s (%s) holds %s %d %d %d .. %d %d %d; nothing was written there", h.who(), h.what, h.dim,
                 h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2]);
     }
 
@@ -121,8 +120,7 @@ public final class Consistency {
         if (s == null || !s.boxKnown()) return null;
         Holds.Hold h = holds.conflict(owner, s.dim(), s.holdLo(), s.holdHi());
         if (h == null) return null;
-        String who = h.player != null ? h.player + "'s request" : "agent " + h.agent + " (unasked)";
-        return String.format(Locale.ROOT, "Busy: %s (%s) holds %s %d %d %d .. %d %d %d; /%s did not run", who, h.what, h.dim,
+        return String.format(Locale.ROOT, "Busy: %s (%s) holds %s %d %d %d .. %d %d %d; /%s did not run", h.who(), h.what, h.dim,
                 h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], command);
     }
 
@@ -153,11 +151,22 @@ public final class Consistency {
         return lane;
     }
 
-    /** The requester's name from the call's ticket, or null (bridge or server thread). */
-    public String player(Caller caller, JsonObject params) {
-        if (caller.requester() == null) return null;
-        var t = params.get("for") instanceof com.google.gson.JsonPrimitive p ? gm.tickets().peek(p.getAsString()) : null;
-        return t == null ? null : t.name();
+    /**
+     * The name of the person work is for, or null: from their id, not from a ticket ({@code for} is a mind's to leave out or
+     * give as a name). Any thread.
+     */
+    private String player(java.util.UUID requester) {
+        return requester == null ? null : gm.nameOf(requester);
+    }
+
+    /** Whose work a call's box is ({@link Holds#owner}). */
+    private static String owner(Caller c) {
+        return Holds.owner(c.mind(), c.requester(), c.name());
+    }
+
+    /** Whose work a change's writes are: the mind whose scope tree it acts in, as {@link #owner(Caller)} of its calls. */
+    public static String owner(Journal.Change c) {
+        return Holds.owner(ua.zentix.almighty.scope.ScopePaths.mind(c.scope), c.requester, c.agent);
     }
 
     /** A box block work is about to write in. */
@@ -175,7 +184,7 @@ public final class Consistency {
         if (override && !owner) {
             throw new RpcException(403, "policy", "override: only the owner's work may write over a box another request holds");
         }
-        String key = Holds.owner(caller.requester(), caller.name());
+        String key = owner(caller);
         if (!holding(key)) return null;
         if (!override) {
             for (Box b : boxes) {
@@ -184,10 +193,10 @@ public final class Consistency {
             }
         }
         Journal.Change change = Journal.current();
-        String player = player(caller, params);
+        String player = player(caller.requester());
         Holds.Hold last = null;
         for (Box b : boxes) {
-            last = holds.take(change == null ? 0 : change.id, key, caller.requester(), player, caller.name(), b.what(), b.dim(), b.lo(), b.hi());
+            last = holds.take(change == null ? 0 : change.id, caller.requester(), player, caller.name(), caller.mind(), b.what(), b.dim(), b.lo(), b.hi());
         }
         if (change == null) holds.endNow(last);
         return last;
@@ -195,13 +204,12 @@ public final class Consistency {
 
     private RpcException busy(Holds.Hold h, Box b) {
         long now = System.currentTimeMillis();
-        String who = h.player != null ? h.player + "'s request" : "agent " + h.agent + " (unasked)";
         String when = h.ended == 0 ? "it is still running" : "it ended " + (now - h.ended) / 1000 + " s ago and the place is held "
                 + Math.max(1, (h.ended + holds.holdMs() - now + 999) / 1000) + " s more";
         RpcException e = new RpcException(409, "busy", String.format(Locale.ROOT,
                 "Busy: %s (%s) holds %s %d %d %d .. %d %d %d, which this %s meets; %s. Nothing was written. Tell your player whose"
                         + " work is there and choose: another place, or ask again after it is free.",
-                who, h.what, h.dim, h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], b.what(), when));
+                h.who(), h.what, h.dim, h.lo[0], h.lo[1], h.lo[2], h.hi[0], h.hi[1], h.hi[2], b.what(), when));
         return e.detail("holder", h.describe(now, holds.holdMs()));
     }
 
@@ -373,9 +381,10 @@ public final class Consistency {
         if (s == null || s.global() == null) return;
         if (!(r.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) return;
         if (r.get("ran") instanceof com.google.gson.JsonPrimitive ran && !ran.getAsBoolean()) return;
-        String key = Holds.owner(caller.requester(), caller.name());
+        // The lane is between people: each is told when another's request changed what theirs set, whichever mind did it.
+        String key = Holds.owner(null, caller.requester(), caller.name());
         if (testQuiet != null && testQuiet.contains(key)) return;
-        String player = player(caller, params);
+        String player = player(caller.requester());
         String command = line.strip();
         command = ua.zentix.almighty.policy.CommandWalk.unslash(command);
         List<GlobalLane.Entry> tell = new ArrayList<>();
@@ -550,13 +559,10 @@ public final class Consistency {
      */
     private void ended(Journal.Change c, Map<String, int[][]> bounds) {
         Runnable r = () -> {
-            if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ") || !holding(Holds.owner(c.requester, c.agent))) {
+            if (c.agent.equals(Caller.INTERNAL.name()) || c.method.startsWith("rule ") || !holding(owner(c))) {
                 return;
             }
-            // The requester's name while they are online (a busy refusal names them); else the change's agent stands alone.
-            ServerPlayer online = c.requester == null ? null : gm.server().getPlayerList().getPlayer(c.requester);
-            String player = online == null ? null : ua.zentix.almighty.platform.Mc.name(online.getGameProfile());
-            holds.ended(c.id, Holds.owner(c.requester, c.agent), c.requester, player, c.agent, c.method, bounds);
+            holds.ended(c.id, c.requester, player(c.requester), c.agent, ua.zentix.almighty.scope.ScopePaths.mind(c.scope), c.method, bounds);
         };
         if (gm.server().isSameThread()) r.run();
         else gm.server().execute(r);

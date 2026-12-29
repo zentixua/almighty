@@ -221,7 +221,7 @@ public final class ScriptJob extends Job {
     protected void details(JsonObject out) {
         Scripts.Result r = result;
         out.addProperty("calls", count.get());
-        // The change its calls joined, also once it ended: undo {change} (or undo {job}) reverts what the script did.
+        // The change its calls joined, also once it ended: undo {change} reverts what the script did.
         if (!out.has("change") && changeId() > 0) out.addProperty("change", changeId());
         if (r != null) {
             out.addProperty("ok", r.ok() && !timedOut);

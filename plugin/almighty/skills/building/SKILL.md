@@ -15,7 +15,7 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
     layers bottom to top, rows north to south, characters west to east; a symbol not in the palette leaves the
     block as it is.
 - Blocks are written as in `/setblock` (`minecraft:` optional, states in brackets).
-- The answer holds the job id. `build {undo: id}` restores blocks and block entity contents of that job where
+- The answer holds the job id and its `change`. `build {undo_change: change}` restores its blocks and block entity contents where
   nobody changed them since. Writes drop almost no items (a torch on a removed wall just goes; rails and redstone may
   still pop off); undo does not bring back entities.
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
@@ -30,4 +30,4 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
 - Several players' requests run at once: another request's block work holds its box while it runs and a minute
   after. A build or fill there answers `busy` (409) with `holder` (whose request, what, where, `free_in_seconds`)
   and writes nothing: tell your player whose work is there, then pick another place or ask again when it is free.
-  Your own player's requests never block each other. Only the owner's own request may pass `override: true`.
+  Your own work never blocks you; another mind's does, also when it works for the same player. Only the owner's own request may pass `override: true`.

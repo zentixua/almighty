@@ -79,7 +79,7 @@ Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `Comp
 
 ### Undo
 
-Everything a script's calls did is one journal change: `undo {job}` or `undo {change}` reverts it. What a `gm.sync`
+Everything a script's calls did is one journal change: `undo {change}` reverts it. What a `gm.sync`
 block changes directly is not recorded, so the change says its undo is partial.
 
 ### Approved scripts

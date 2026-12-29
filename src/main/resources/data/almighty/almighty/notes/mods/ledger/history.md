@@ -27,7 +27,7 @@ What `who` says:
 What it cannot say:
 
 - Anything from before the logger was installed, or that its owner has purged.
-- What the game master itself built: `own_changes` lists those changes; `build {undo: id}` takes one back.
+- What the game master itself built: `own_changes` lists those changes; `build {undo_change: id}` takes one back.
 - Edits by tools like WorldEdit, and what some mods' machines move.
 
 ## Rolling it back

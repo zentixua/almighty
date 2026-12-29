@@ -311,6 +311,12 @@ public final class Bot {
         return p == null ? controller : p.agent;
     }
 
+    /** The scope the running (or next) program joined, else the bot's own: in whose tree its acts are. */
+    String workScope() {
+        Program p = current != null ? current : programs.peek();
+        return p == null || p.scope == null ? scope : p.scope;
+    }
+
     /** Bot tick at server tick end; false means the bot left (kicked, error, shutdown). */
     boolean tick() {
         if (!channel.isOpen()) return false;

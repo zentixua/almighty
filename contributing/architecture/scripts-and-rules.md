@@ -65,7 +65,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   `*_ms_max` timings unless `detail` (`ApiDetail.jobs`).
 - One change, one undo: the job holds the `script` call's change open while its thread lives (`Change.joinsCalls`), and
   `Dispatch.Around.begin` lets a call made on that thread join it (`Change.tryRetain`; `retain`/`release` are
-  synchronized for this), so `undo {job}` or `undo {change}` reverts everything the script's calls recorded. Only a
+  synchronized for this), so `undo {change}` reverts everything the script's calls recorded. Only a
   `sync` block marks the change partial (`script`).
 - Stop: `cancel`, a scope stop (`/gm stop`, `scope stop`) and `timeout_s` end the job and set its thread's flag, which
   `Scripts.expired` reads at every Groovy loop, method and closure entry, and interrupt the thread (a `gm.sleep` or a

@@ -33,7 +33,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 /**
  * The world stays consistent when several workers act at once (VISION V22, brief X3): two players' builds in one place
  * never silently overwrite each other (the second is refused as busy, naming the first; both undo cleanly), the same
- * player's requests never block each other, and when two requests set the time at once, each learns the true end
+ * mind (an agent's own calls: the same player's requests) never blocks itself, and when two requests set the time at once, each learns the true end
  * state (the earlier one's result and receipt name the later change).
  */
 @GameTestHolder(Almighty.ID)
@@ -144,7 +144,7 @@ public final class GmConsistencyGameTests {
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-alex", UUID.randomUUID()), bob = player(h, "cons-bob", UUID.randomUUID());
         // Holds for this test's owners only: on 26.x other tests run beside it (Consistency.testHolds).
-        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -313,7 +313,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer owner = player(h, "cons-owner", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(owner.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, owner.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, null, "gm")};
         gm.consistency().testHolds(true, held);
         gm.policies().set(owners(owner.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -340,6 +340,54 @@ public final class GmConsistencyGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Whose work a hold is once minds do it: two minds of one player hold each other off (each knows only its own work),
+     * the refusal naming the player and the mind though the call carries no ticket; one mind never waits for itself,
+     * whoever it works for.
+     */
+    @GameTest(template = "floor", batch = "gm_consistency_minds", timeoutTicks = 600, skyAccess = true)
+    public static void holdsAreTheMindsNotThePersons(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cons-minds", UUID.randomUUID());
+        String[] minds = {"cons-mind-a", "cons-mind-b"};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(minds[0], null, "gm"), ua.zentix.almighty.world.Holds.owner(minds[1], null, "gm")};
+        gm.consistency().testHolds(true, held);
+        try {
+            gm.policies().set(owners(alex.getUUID()));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            for (String mind : minds) {
+                gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:gm", alex.getUUID(), "cons-minds", null, java.util.List.of(),
+                        java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            }
+            loadNow(h, 0, 0, 12, 12);
+            Caller a = GM.withMind(minds[0]), b = GM.withMind(minds[1]);
+            JsonObject hill = params("{\"ops\":[%s],\"wait\":0}", fill(h, 1, 2, 1, 4, 2, 4, "minecraft:stone"));
+            check(!gm.dispatch().invoke(a, "build", hill.deepCopy()).isCompletedExceptionally(), "the first mind builds");
+            RpcException busy;
+            try {
+                busy = refusal(gm.dispatch().invoke(b, "build", hill.deepCopy()));
+            } catch (RpcException e) {
+                busy = e;
+            }
+            check(busy != null && busy.code().equals("busy"), "a second mind of the same player meets the first's work: " + busy);
+            JsonObject holder = busy.details().getAsJsonObject("holder");
+            check(holder.get("player").getAsString().equals("cons-minds") && holder.get("mind").getAsString().equals(minds[0])
+                    && busy.getMessage().contains("cons-minds's request, mind " + minds[0]), "whose work it is: " + busy.getMessage());
+            // The same mind, now for somebody else: its own work.
+            BlockPos p = abs(h, 2, 2, 2);
+            int[] at = {p.getX(), p.getY(), p.getZ()};
+            var box = java.util.List.of(new ua.zentix.almighty.world.Consistency.Box("build", ua.zentix.almighty.world.Dims.id(h.getLevel()), at, at));
+            gm.consistency().claim(a.withRequester(UUID.randomUUID()), new JsonObject(), true, box);
+        } finally {
+            for (String mind : minds) gm.minds().close(mind, "test");
+            gm.consistency().testHolds(false, held);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
     private static String xyz(BlockPos p) {
         return p.getX() + " " + p.getY() + " " + p.getZ();
     }
@@ -354,7 +402,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-fx-alex", UUID.randomUUID()), bob = player(h, "cons-fx-bob", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
         try {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", UUID.randomUUID());
@@ -407,7 +455,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-dk-alex", UUID.randomUUID()), bob = player(h, "cons-dk-bob", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(bob.getUUID(), "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
         var server = h.getLevel().getServer();
         Gt.command(server, net.minecraft.commands.Commands.literal("gmtestseason").then(ua.zentix.almighty.platform.CommandTree
@@ -466,7 +514,7 @@ public final class GmConsistencyGameTests {
         Policy before = gm.policies().current();
         UUID ida = UUID.randomUUID(), idb = UUID.randomUUID();
         ServerPlayer alex = player(h, "cons-q-alex", ida), bob = player(h, "cons-q-bob", idb);
-        String[] held = {ua.zentix.almighty.world.Holds.owner(ida, "gm"), ua.zentix.almighty.world.Holds.owner(idb, "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, ida, "gm"), ua.zentix.almighty.world.Holds.owner(null, idb, "gm")};
         gm.consistency().testHolds(true, held);
         try {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[quotas]\nbuild_blocks = 4"));
@@ -554,7 +602,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "g13-alex", UUID.randomUUID());
-        String[] held = {ua.zentix.almighty.world.Holds.owner(alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, "gm")};
+        String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, null, "gm")};
         gm.consistency().testHolds(true, held);
         try {
             // The agent below the owner (the owner's own work passes holds, as a build's override does).

@@ -256,7 +256,7 @@ public final class GmServer {
         held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
         rules.held(held);
         jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED)
-                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), mindOf(j.scope()), j.place())
+                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), ua.zentix.almighty.scope.ScopePaths.mind(j.scope()), j.place())
                 ? null : (j.approvedBy() != null ? "the admin who approved it" : j.requester() == null ? "agent " + j.agent() : "its requester")
                 + " may no longer " + j.needs().description() + " there", held);
         rules.paused(pause::all);
@@ -391,7 +391,7 @@ public final class GmServer {
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
         // G13: a guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
         ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
-                : consistency.heldAgainst(ua.zentix.almighty.world.Holds.owner(c.requester, c.agent), source, command));
+                : consistency.heldAgainst(ua.zentix.almighty.world.Consistency.owner(c), source, command));
         // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
         ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
@@ -1183,13 +1183,6 @@ public final class GmServer {
      * {@code /gm adopt} (06.12 P1): the held work in {@code path} and below acts as {@code person} from now on, each
      * piece only if their own rights cover it; each moved piece's own scope then serves them too. Server thread.
      */
-    /** The mind whose scope tree {@code scope} is in (its drops bound work made there), or null. */
-    private static String mindOf(String scope) {
-        if (scope == null) return null;
-        String root = ua.zentix.almighty.scope.ScopePaths.root(scope);
-        return root.startsWith("mind:") ? root.substring(5) : null;
-    }
-
     public JsonObject adopt(String path, java.util.UUID person, String name) {
         JsonObject r = rules.adopt(path, null, person, name);
         JsonObject j = jobs.adopt(path, person);

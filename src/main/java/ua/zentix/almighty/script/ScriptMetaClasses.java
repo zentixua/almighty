@@ -1,6 +1,7 @@
 package ua.zentix.almighty.script;
 
 import groovy.lang.GroovyObject;
+import groovy.lang.GroovyRuntimeException;
 import groovy.lang.GroovySystem;
 import groovy.lang.MetaClass;
 import groovy.lang.MetaClassImpl;
@@ -11,11 +12,12 @@ import groovy.lang.MissingMethodException;
 import groovy.lang.MissingPropertyException;
 import org.codehaus.groovy.reflection.CachedClass;
 import org.codehaus.groovy.reflection.CachedMethod;
+import org.codehaus.groovy.reflection.ReflectionCache;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 
 /**
  * How scripts read Java classes: Groovy's own extension point ({@link MetaClassRegistry.MetaClassCreationHandle}), global
@@ -51,9 +53,15 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
             MetaClass normal = before.create(type, registry);
             normal.initialize();
             return normal;
-        } catch (LinkageError | RuntimeException e) {
+        } catch (RuntimeException | Error e) {
+            unread(e);
             return Partial.of(type, registry);
         }
+    }
+
+    /** A class loader refuses a class with an error of its own kind (Mixin's is a plain Error); only the JVM's trouble goes on. */
+    private static void unread(Throwable e) {
+        if (e instanceof VirtualMachineError trouble) throw trouble;
     }
 
     /**
@@ -62,55 +70,94 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
      */
     private static final class Partial extends MetaClassImpl {
         private static final Object[] NONE = {};
+        /** The class read; {@link #theClass} is its nearest superclass Groovy can start from, itself as a rule. */
+        private final Class<?> type;
         /** Why members are missing: the class Java cannot list and its error; null when every class was listed. */
         private String unlisted;
 
-        /** With its constructors. */
-        private Partial(MetaClassRegistry registry, Class<?> type) {
+        /** With the constructors. */
+        private Partial(Class<?> type, MetaClassRegistry registry) {
             super(registry, type);
+            this.type = type;
         }
 
-        /** Without: a constructor names a missing class. */
-        private Partial(Class<?> type) {
-            super(type);
+        /** Without: a constructor names a missing class, or {@code base} is not the class itself. */
+        private Partial(Class<?> type, Class<?> base) {
+            super(base);
+            this.type = type;
         }
 
         static Partial of(Class<?> type, MetaClassRegistry registry) {
             try {
-                return new Partial(registry, type);
-            } catch (LinkageError | RuntimeException e) {
-                return new Partial(type);
+                return new Partial(type, registry);
+            } catch (RuntimeException | Error e) {
+                unread(e);
             }
+            // Groovy lists an abstract class or interface already to know the class: one it cannot list leaves the classes above.
+            for (Class<?> base = type; base != null; base = base.getSuperclass()) {
+                try {
+                    return new Partial(type, base);
+                } catch (RuntimeException | Error e) {
+                    unread(e);
+                }
+            }
+            return new Partial(type, Object.class);
         }
 
         @Override
         protected synchronized void reinitialize() {
+            boolean whole = theClass == type;
             try {
                 super.reinitialize();
-            } catch (LinkageError | RuntimeException e) {
-                // It stopped at the first class it could not read: index the others.
-                List<CachedClass> classes = new ArrayList<>(theCachedClass.getInterfaces());
-                classes.addAll(getSuperClasses());
-                for (CachedClass c : classes) index(c);
-                setInitialized(true);
+            } catch (RuntimeException | Error e) {
+                unread(e);
+                whole = false;
             }
+            if (whole) return;
+            // It stopped at the first class it could not read: index the others, a class after what it inherits.
+            Set<Class<?>> classes = new LinkedHashSet<>();
+            above(type, classes);
+            for (Class<?> c : classes) index(c);
+            setInitialized(true);
         }
 
-        private void index(CachedClass c) {
+        private static void above(Class<?> c, Set<Class<?>> out) {
+            if (c.getSuperclass() != null) above(c.getSuperclass(), out);
+            for (Class<?> i : c.getInterfaces()) above(i, out);
+            out.add(c);
+        }
+
+        private void index(Class<?> c) {
             try {
                 // Asked of Java itself: Groovy's own list is silently empty after a LinkageError.
-                c.getTheClass().getDeclaredMethods();
-                boolean contract = c.isInterface() && c != theCachedClass;
-                for (CachedMethod m : c.getMethods()) {
-                    if (contract ? m.isPublic() && !m.isStatic() : !m.isPrivate()) addMetaMethodToIndex(m, metaMethodIndex.getHeader(theClass));
-                }
-            } catch (LinkageError | RuntimeException e) {
+                c.getDeclaredMethods();
+            } catch (RuntimeException | Error e) {
+                unread(e);
                 unlisted = "Java cannot list the methods of " + c.getName() + " on this server: one names a class missing here (" + e
                         + "). Inherited and interface methods and public fields work; call one of its own by its exact types:"
                         + " java.lang.invoke.MethodHandles.publicLookup().findVirtual(<class>, '<name>',"
                         + " java.lang.invoke.MethodType.methodType(<return class>, <argument classes>)).invokeWithArguments(object, <arguments>)";
+                return;
             }
-            for (MetaMethod m : c.getNewMetaMethods()) addMetaMethodToIndex(m, metaMethodIndex.getHeader(theClass));
+            try {
+                CachedClass read = ReflectionCache.getCachedClass(c);
+                for (CachedMethod m : read.getMethods()) {
+                    if (c.isInterface() ? m.isPublic() && !m.isStatic() : !m.isPrivate()) addMetaMethodToIndex(m, metaMethodIndex.getHeader(theClass));
+                }
+                for (MetaMethod m : read.getNewMetaMethods()) addMetaMethodToIndex(m, metaMethodIndex.getHeader(theClass));
+            } catch (RuntimeException | Error e) {
+                // Below a class Java cannot list, which says so.
+                unread(e);
+            }
+        }
+
+        /** Whether the class itself is asked while Groovy could only start above it: then only what every class has is known. */
+        private boolean bare(Object object) {
+            return theClass != type && object instanceof Class;
+        }
+
+        private MetaClass ofClasses() {
+            return registry.getMetaClass(Class.class);
         }
 
         private String missing(String text) {
@@ -121,21 +168,23 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
         @SuppressWarnings("rawtypes")
         public Object invokeMethod(Class sender, Object object, String name, Object[] arguments, boolean toSuper, boolean inside) {
             try {
-                return super.invokeMethod(sender, object, name, arguments, toSuper, inside);
-            } catch (LinkageError | RuntimeException e) {
+                return bare(object) ? ofClasses().invokeMethod(object, name, arguments)
+                        : super.invokeMethod(sender, object, name, arguments, toSuper, inside);
+            } catch (RuntimeException | Error e) {
+                unread(e);
                 // A method that was found threw it; for one that was not, Groovy's last search lists the class again and fails.
                 if (getMetaMethod(name, arguments) != null) throw e;
-                throw new Missing(name, theClass, arguments, object instanceof Class);
+                throw new Missing(name, type, arguments, object instanceof Class);
             }
         }
 
         @Override
         public Object invokeStaticMethod(Object object, String name, Object[] arguments) {
             try {
-                return super.invokeStaticMethod(object, name, arguments);
+                return bare(object) ? ofClasses().invokeMethod(object, name, arguments) : super.invokeStaticMethod(object, name, arguments);
             } catch (MissingMethodException e) {
-                if (e.getType() != theClass || !name.equals(e.getMethod())) throw e;
-                throw new Missing(name, theClass, arguments, true);
+                if (!name.equals(e.getMethod())) throw e;
+                throw new Missing(name, type, arguments, true);
             }
         }
 
@@ -150,7 +199,8 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
             }
             Field field = field(object, name);
             try {
-                return field != null ? field.get(object) : super.getProperty(sender, object, name, useSuper, inside);
+                if (field != null) return field.get(object);
+                return bare(object) ? ofClasses().getProperty(object, name) : super.getProperty(sender, object, name, useSuper, inside);
             } catch (IllegalAccessException | MissingPropertyException e) {
                 throw noProperty(name);
             }
@@ -165,6 +215,7 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
             try {
                 if (setter != null) setter.doMethodInvoke(object, arguments);
                 else if (field != null) field.set(object, org.codehaus.groovy.runtime.typehandling.DefaultTypeTransformation.castToType(value, field.getType()));
+                else if (bare(object)) throw noProperty(name);
                 else super.setProperty(sender, object, name, value, useSuper, inside);
             } catch (IllegalAccessException | MissingPropertyException e) {
                 throw noProperty(name);
@@ -172,16 +223,25 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
         }
 
         private MissingPropertyException noProperty(String name) {
-            return new MissingPropertyException(missing("No such property: " + name + " for class: " + theClass.getName()), name, theClass);
+            return new MissingPropertyException(missing("No such property: " + name + " for class: " + type.getName()), name, type);
+        }
+
+        @Override
+        public Object invokeConstructor(Object[] arguments) {
+            if (theClass == type) return super.invokeConstructor(arguments);
+            throw new GroovyRuntimeException(missing("Could not find matching constructor for: " + type.getName()));
         }
 
         /** A public field (a static one on the class itself), or null. */
         private Field field(Object object, String name) {
             if (isMap) return null;
             try {
-                Field f = theClass.getField(name);
+                Field f = type.getField(name);
                 return Modifier.isStatic(f.getModifiers()) || !(object instanceof Class) ? f : null;
-            } catch (NoSuchFieldException | LinkageError | RuntimeException e) {
+            } catch (NoSuchFieldException e) {
+                return null;
+            } catch (RuntimeException | Error e) {
+                unread(e);
                 return null;
             }
         }

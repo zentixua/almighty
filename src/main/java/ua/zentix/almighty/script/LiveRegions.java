@@ -32,7 +32,7 @@ public final class LiveRegions extends DelegatingMetaClass {
     private static final Set<Class<?>> OPENERS = Set.of(FileOutputStream.class, FileWriter.class, PrintWriter.class, RandomAccessFile.class,
             RegionFile.class, RegionFileStorage.class);
     private static final Set<Class<?>> TOOLS = Set.of(File.class, Files.class, FileChannel.class, NbtIo.class);
-    /** The methods of {@link #TOOLS} and Groovy's on a File or Path that change a file. */
+    /** The methods of {@link #TOOLS} and Groovy's on a File that change a file. */
     private static final Pattern WRITE = Pattern.compile(
             "(write|append|leftShift|set|create|delete|move|rename|copy)\\w*|(new|with)\\w*(Writer|OutputStream)\\w*");
     /** In the world's folder: a region folder of any dimension, and what is in it. */
@@ -51,7 +51,7 @@ public final class LiveRegions extends DelegatingMetaClass {
     }
 
     static boolean writes(Class<?> type) {
-        return OPENERS.contains(type) || TOOLS.contains(type) || Path.class.isAssignableFrom(type);
+        return OPENERS.contains(type) || TOOLS.contains(type);
     }
 
     @Override
@@ -80,7 +80,7 @@ public final class LiveRegions extends DelegatingMetaClass {
         return super.invokeStaticMethod(object, name, arguments);
     }
 
-    /** {@code file.bytes = ...}, {@code path.text = ...}. */
+    /** {@code file.bytes = ...}, {@code file.text = ...}. */
     @Override
     public void setProperty(Object object, String name, Object value) {
         check(object);

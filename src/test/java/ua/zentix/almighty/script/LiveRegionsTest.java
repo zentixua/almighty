@@ -41,9 +41,9 @@ class LiveRegionsTest {
         for (String code : new String[] {
                 "new File(w.toFile(), 'region/r.0.0.mca').bytes = [9] as byte[]",
                 "new File(w.toFile(), 'region/r.0.0.mca') << 'x'",
-                "w.resolve('DIM-1/region/r.0.0.mca').text = 'x'",
-                "w.resolve('region/r.0.0.mca').withOutputStream { it.write(9) }",
-                "w.resolve('region/../region/r.0.0.mca').write('x')",
+                "w.resolve('DIM-1/region/r.0.0.mca').toFile().text = 'x'",
+                "w.resolve('region/r.0.0.mca').toFile().withOutputStream { it.write(9) }",
+                "w.resolve('region/../region/r.0.0.mca').toFile().write('x')",
                 "Files.write(w.resolve('dimensions/a/b/entities/r.0.0.mca'), [9] as byte[])",
                 "Files.writeString(w.resolve('region/r.7.7.mca'), 'x')",
                 "Files.copy(dir.toPath().resolve('copy/DIM-1/region/r.0.0.mca'), w.resolve('region/r.0.0.mca'), StandardCopyOption.REPLACE_EXISTING)",
@@ -66,12 +66,12 @@ class LiveRegionsTest {
     @Test
     void theRestIsFree() throws Exception {
         for (String code : new String[] {
-                "w.resolve('region/r.0.0.mca').bytes.length == 3", "new File(w.toFile(), 'region/r.0.0.mca').length() == 3",
+                "w.resolve('region/r.0.0.mca').toFile().bytes.length == 3", "new File(w.toFile(), 'region/r.0.0.mca').length() == 3",
                 "Files.list(w.resolve('region')).withCloseable { it.count() } == 1", "Files.size(w.resolve('region/r.0.0.mca')) == 3",
                 "new RandomAccessFile(w.resolve('region/r.0.0.mca').toFile(), 'r').withCloseable { it.length() } == 3",
                 "FileChannel.open(w.resolve('region/r.0.0.mca'), StandardOpenOption.READ).withCloseable { it.size() } == 3",
                 "Files.copy(w.resolve('region/r.0.0.mca'), dir.toPath().resolve('out.mca')); Files.delete(dir.toPath().resolve('out.mca')); true",
-                "w.resolve('notes.txt').text = 'region/r.0.0.mca'; w.resolve('notes.txt').text.size() == 16"}) {
+                "w.resolve('notes.txt').toFile().text = 'region/r.0.0.mca'; w.resolve('notes.txt').toFile().text.size() == 16"}) {
             for (String world : new String[] {"live", "copy"}) {
                 Scripts.Result r = run(world, code);
                 assertTrue(r.ok() && Boolean.TRUE.equals(r.value()), world + ": " + code + " → " + r.message());
@@ -83,9 +83,9 @@ class LiveRegionsTest {
     @Test
     void aLinkIsFollowed() throws Exception {
         Files.createSymbolicLink(dir.resolve("link"), dir.resolve("live"));
-        assertFalse(run("link", "w.resolve('region/r.0.0.mca').text = 'x'").ok());
-        assertFalse(run("link", "w.resolve('region/r.9.9.mca').text = 'x'").ok());
+        assertFalse(run("link", "w.resolve('region/r.0.0.mca').toFile().text = 'x'").ok());
+        assertFalse(run("link", "w.resolve('region/r.9.9.mca').toFile().text = 'x'").ok());
         LiveRegions.world(dir.resolve("link"));
-        assertFalse(run("live", "w.resolve('region/r.0.0.mca').text = 'x'").ok());
+        assertFalse(run("live", "w.resolve('region/r.0.0.mca').toFile().text = 'x'").ok());
     }
 }

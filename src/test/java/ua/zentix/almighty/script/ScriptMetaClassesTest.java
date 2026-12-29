@@ -6,6 +6,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -13,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Scripts read what can be read of a class that names one missing on a server, and hear their own mistake. */
-class ScriptMetaClassesTest {
+public class ScriptMetaClassesTest {
     public interface ClientOnly {}
 
     public interface Named {
@@ -96,6 +98,23 @@ class ScriptMetaClassesTest {
         }
     }
 
+    /** An abstract class, which Groovy lists already to know it. */
+    public abstract static class Connection extends Base implements Named {
+        public static int open = 2;
+
+        @Override
+        public String label() {
+            return "connection";
+        }
+
+        public abstract void show(ClientOnly screen);
+    }
+
+    public static class PlayerConnection extends Connection {
+        @Override
+        public void show(ClientOnly screen) {}
+    }
+
     public static class ClientMade extends Base {
         public ClientMade() {}
 
@@ -113,9 +132,8 @@ class ScriptMetaClassesTest {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            String own = ScriptMetaClassesTest.class.getName() + "$";
-            if (!name.startsWith(own)) return super.loadClass(name, resolve);
-            if (name.endsWith("MixedBeanInfo")) throw new NoClassDefFoundError(name + " is in a defined mixin package");
+            if (!name.startsWith(ScriptMetaClassesTest.class.getName())) return super.loadClass(name, resolve);
+            if (name.endsWith("MixedBeanInfo")) throw new Error(name + " is in a defined mixin package");
             if (name.endsWith("ClientOnly")) {
                 if (way.equals("refused")) throw new RuntimeException("Attempted to load class " + name + " for invalid dist");
                 throw new ClassNotFoundException(name);
@@ -136,9 +154,18 @@ class ScriptMetaClassesTest {
         }
     }
 
+    /** Reflection would list the constructors, one of which may name a missing class. */
+    private static Object made(Class<?> type) throws Exception {
+        try {
+            return MethodHandles.publicLookup().findConstructor(type, MethodType.methodType(void.class)).invoke();
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     private static Scripts.Result run(Class<?> type, String code) throws Exception {
         try (Scripts.Compiled script = Scripts.compile("test", code, 10_000)) {
-            return Scripts.run(script, Map.of("e", type.getDeclaredConstructor().newInstance(), "T", type));
+            return Scripts.run(script, Map.of("e", made(type), "T", type));
         }
     }
 
@@ -161,7 +188,7 @@ class ScriptMetaClassesTest {
     @ValueSource(strings = {"missing", "refused"})
     void whatCanBeReadWorks(String way) throws Exception {
         Server server = new Server(way);
-        for (String name : new String[] {"Gun", "Rifle", "Panel", "ClientMade"}) {
+        for (String name : new String[] {"Gun", "Rifle", "Panel", "PlayerConnection", "ClientMade"}) {
             Class<?> type = server.type(name);
             value("sent x", type, "e.send('x')");
             value("sent x", type, "e.with { send('x') }");
@@ -184,18 +211,24 @@ class ScriptMetaClassesTest {
         }
         value("x4", server.type("Rifle"), "e.scope()");
         value("panel", server.type("Panel"), "e.label()");
+        value("connection", server.type("PlayerConnection"), "e.label()");
+        value(2, server.type("PlayerConnection"), "T.open");
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"missing", "refused"})
     void whatCannotSaysWhyAndTheWay(String way) throws Exception {
-        Class<?> gun = new Server(way).type("Gun");
-        for (String code : new String[] {"e.own('x')", "e.nope", "e.nope = 1", "T.own('x')"}) {
-            Scripts.Result r = run(gun, code);
-            assertFalse(r.ok(), code);
-            assertTrue(r.message().contains("No s") && r.message().contains("Java cannot list the methods of " + gun.getName())
-                    && r.message().contains("ClientOnly") && r.message().contains("findVirtual"), code + " → " + r.message());
+        Server server = new Server(way);
+        for (String name : new String[] {"Gun", "PlayerConnection"}) {
+            for (String code : new String[] {"e.own('x', 1)", "e.nope", "e.nope = 1", "T.own('x')", "T.nope"}) {
+                Scripts.Result r = run(server.type(name), code);
+                assertFalse(r.ok(), code);
+                assertTrue(r.message().contains("No s") && r.message().contains(server.type(name).getName())
+                        && r.message().contains("Java cannot list the methods of")
+                        && r.message().contains("ClientOnly") && r.message().contains("findVirtual"), name + ": " + code + " → " + r.message());
+            }
         }
+        Class<?> gun = server.type("Gun");
         value("own x", gun, "java.lang.invoke.MethodHandles.publicLookup().findVirtual(T, 'own',"
                 + " java.lang.invoke.MethodType.methodType(String, String)).invokeWithArguments(e, 'x')");
     }

@@ -141,6 +141,50 @@ public final class GmStreamsGameTests {
     }
 
     /**
+     * A line with a string past what a packet holds (65,535 bytes of UTF-8) is the sender's 400 and reaches nobody; the longest
+     * allowed one encodes with the game's own codec, and so does a longer one already kept for the player's next join.
+     */
+    @GameTest(template = "floor", batch = "gm_streams_long")
+    public static void aLineTooLongToSendIsRefused(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<Component> heard = new ArrayList<>();
+        UUID id = UUID.randomUUID();
+        ServerPlayer p = player(h, "wp1-long", id, heard::add);
+        try {
+            heard.clear();
+            String most = "я".repeat(32_767);
+            for (String content : List.of("\"text\": \"" + most + "я\"", "\"component\": {\"text\": \"" + most + "я\"}",
+                    "\"style\": \"title\", \"text\": \"" + most + "я\"")) {
+                try {
+                    gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-long\", \"text\": \"first\"}, {\"to\": \"to/wp1-long\", "
+                            + content + "}]}")).join();
+                    check(false, "too long, yet sent: " + content.substring(0, 30));
+                } catch (java.util.concurrent.CompletionException e) {
+                    check(e.getCause() instanceof ua.zentix.almighty.bridge.RpcException x && x.status() == 400 && x.getMessage().contains("65535"),
+                            "400 with the limit: " + e.getCause());
+                }
+            }
+            check(heard.isEmpty(), "a refused say sends none of its lines: " + heard.size());
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-long\", \"text\": \"" + most + "\"}]}")).join();
+            // The limit is each string's, not the component's: a picture of many short parts is far longer in all.
+            String parts = "{\"text\": \"█\", \"color\": \"#a1b2c3\"},".repeat(2500);
+            gm.dispatch().invoke(GM, "say", params("{\"deliveries\": [{\"to\": \"to/wp1-long\", \"component\": {\"text\": \"\", \"extra\": ["
+                    + parts + "\"end\"]}}]}")).join();
+            check(heard.size() == 2, "the longest line and a long component are said: " + heard.size());
+            JsonObject notice = params("{\"key\": \"almighty.receipt.done\", \"args\": [\"" + most + most + "\"]}");
+            gm.keep(id, notice);
+            gm.streams().append("to/wp1-long", ua.zentix.almighty.stream.Streams.Source.SERVER,
+                    params("{\"type\": \"line\", \"kept\": true, \"text\": \"" + most + most + "\"}"));
+            gm.showKept(p);
+            check(heard.size() == 4, "both kept lines are shown: " + heard.size());
+            for (Component line : heard) GmGameTests.encode(h, line);
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
      * G69: a player the server knows only by the name resolver (no kept {@code game/join}) counts as known once this
      * world holds their player data, never before: the resolver invents a profile for any name (26.x GameTest's mock
      * resolver, offline mode, a name Mojang knows). 1.21.1's GameTest server has no resolver: the name stays unknown.

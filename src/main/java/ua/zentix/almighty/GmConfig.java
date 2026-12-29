@@ -121,8 +121,8 @@ public final class GmConfig {
         MINDS_OPEN_BUILDER = b.integer("open_builder", 3, 0, 1000, "Live minds a builder may have open.");
         b.section("consistency");
         HOLD_SECONDS = b.integer("hold_seconds", 60, 0, 3600, "Block work for one request (a build, or a command's fill, setblock or clone) holds its box while it runs and",
-                        "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two players'",
-                        "requests never silently overwrite each other. The same player's requests never block each other. 0: off.");
+                        "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two requests",
+                        "never silently overwrite each other. One mind never blocks itself; two do, also for one player. 0: off.");
         GLOBAL_WINDOW_SECONDS = b.integer("global_window_seconds", 60, 0, 3600, "When another request changes the same global setting (time, weather, a game rule, difficulty, the world",
                         "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
         GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",

@@ -6,10 +6,15 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockMixin",
+    "ChunkGeneratorMixin",
     "EntitySelectorAccess",
+    "MinecraftServerMixin",
     "PlayerListMixin",
     "PlayerMixin",
-    "StoredUserEntryAccess"
+    "StoredUserEntryAccess",
+    "StructureCheckMixin",
+    "StructureManagerMixin",
+    "StructureTemplateAccess"
   ],
   "injectors": {
     "defaultRequire": 1

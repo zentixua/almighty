@@ -33,10 +33,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   a reader's view, retention by count and age, restart keeps seq and events, old segments deleted, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
   GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
-  game event on `game/<type>`, the events ACL), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
+  game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
   failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
-  requester alone that goes with the job, one receipt only after the jobs, `/gm undo` reverting both builds of the request, the echo before the paused notice).
+  requester alone that goes with the job, one receipt only after the jobs, a thousand calls' receipt written by the packet codec (its text: `ReceiptSenderTest`), `/gm undo` reverting both builds of the request, the echo before the paused notice).
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
@@ -45,6 +45,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
+- Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
+  and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,
@@ -61,7 +63,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   dismount with an IA key; airborne dismount twice and again in another aircraft; IA airship 500 blocks outside
   the platform, pilot boards remotely like `ride`, bot stays seated each tick, its chunks follow the airship,
   the world ticks it), bot mod packets (IA dismount bytes, unknown packet, trailing byte), distant login (no
-  immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, "dead man's
+  immediate chunk load, bot waits), vision (wall, mob in front and behind, image), name/skin protection, player slots, whitelist and server list, "dead man's
   switch" (timed key; a rule controlling the bot disables itself → bot stops). Tests load the distant login
   location and airship path themselves (`level.getChunk`): background loading cannot keep up with GameTest ticks;
   loaded is not kept, so during the flight the test loads again any chunk within 2 of the airship that unloaded (a

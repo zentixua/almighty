@@ -13,8 +13,8 @@ import java.util.function.LongSupplier;
 /**
  * Box holds (VISION V22, brief X3): block work made for one request holds the box it writes while it runs and
  * {@code hold} ms after it ends, so another request's block work there is refused as {@code busy} (409) naming the
- * holder, instead of silently overwriting a build its player was just told is done. Work for the same owner (the same
- * requester, or the same agent unasked) never blocks itself.
+ * holder, instead of silently overwriting a build its player was just told is done. Work of the same owner (the same
+ * mind; for an agent's own calls, the same requester or the agent unasked) never blocks itself.
  *
  * <p>A hold is keyed by the journal change of the call that made it: a build, or a command whose kind holds in the
  * effect tables (E8.6, ADR-12: fill, setblock, clone, a mod's block command by its table), declares its box before it
@@ -34,18 +34,21 @@ public final class Holds {
         public final UUID requester;
         public final String player;
         public final String agent;
+        /** The mind whose work it is; null: an agent's own call. */
+        public final String mind;
         public final String what;
         public final String dim;
         public int[] lo, hi;
         public final long since;
         public long ended;
 
-        Hold(long change, String owner, UUID requester, String player, String agent, String what, String dim, int[] lo, int[] hi, long since) {
+        Hold(long change, String owner, UUID requester, String player, String agent, String mind, String what, String dim, int[] lo, int[] hi, long since) {
             this.change = change;
             this.owner = owner;
             this.requester = requester;
             this.player = player;
             this.agent = agent;
+            this.mind = mind;
             this.what = what;
             this.dim = dim;
             this.lo = lo;
@@ -59,11 +62,19 @@ public final class Holds {
             return true;
         }
 
+        /** Whose work it is, as a refusal names it: the person it is for, and the mind doing it. */
+        public String who() {
+            String by = mind != null ? "mind " + mind : "agent " + agent;
+            if (requester == null) return by + " (unasked)";
+            return (player != null ? player : "a player") + "'s request" + (mind != null ? ", " + by : "");
+        }
+
         /** The holder as a worker reads it in a {@code busy} refusal: no request text (V23), only who, what and where. */
         public JsonObject describe(long now, long holdMs) {
             JsonObject o = new JsonObject();
             if (player != null) o.addProperty("player", player);
             o.addProperty("agent", agent);
+            if (mind != null) o.addProperty("mind", mind);
             o.addProperty("what", what);
             o.addProperty("dimension", dim);
             o.add("from", box(lo));
@@ -78,9 +89,12 @@ public final class Holds {
         }
     }
 
-    /** The owner of work: its requester, else the agent acting unasked. */
-    public static String owner(UUID requester, String agent) {
-        return requester != null ? "player:" + requester : "agent:" + agent;
+    /**
+     * The owner of work: the mind doing it ({@code Caller.principal}), whomever it serves: it knows its own work, and two
+     * minds of one person do not know each other's. An agent's own calls: their requester, else the agent acting unasked.
+     */
+    public static String owner(String mind, UUID requester, String agent) {
+        return mind != null ? "mind:" + mind : requester != null ? "player:" + requester : "agent:" + agent;
     }
 
     /** An undeclared change wider than this (x or z) is not held: see {@link #ended}. */
@@ -120,7 +134,7 @@ public final class Holds {
      * is the same hold), at most {@value #MAX_BOXES_PER_CHANGE} per change. Null when holds are off or the change
      * holds as many boxes as it may.
      */
-    public Hold take(long change, String owner, UUID requester, String player, String agent, String what, String dim, int[] lo, int[] hi) {
+    public Hold take(long change, UUID requester, String player, String agent, String mind, String what, String dim, int[] lo, int[] hi) {
         if (holdMs.getAsLong() <= 0) return null;
         int mine = 0;
         if (change > 0) {
@@ -131,7 +145,7 @@ public final class Holds {
             }
         }
         if (mine >= MAX_BOXES_PER_CHANGE) return null;
-        Hold h = new Hold(change, owner, requester, player, agent, what, dim, lo.clone(), hi.clone(), clock.getAsLong());
+        Hold h = new Hold(change, owner(mind, requester, agent), requester, player, agent, mind, what, dim, lo.clone(), hi.clone(), clock.getAsLong());
         holds.add(h);
         return h;
     }
@@ -145,7 +159,7 @@ public final class Holds {
      * Change {@code change} has ended (its call and every job). Its declared hold starts to run out; a change that
      * declared none but wrote blocks is held from {@code bounds} (dimension → [lo, hi]) for the same time.
      */
-    public void ended(long change, String owner, UUID requester, String player, String agent, String what, Map<String, int[][]> bounds) {
+    public void ended(long change, UUID requester, String player, String agent, String mind, String what, Map<String, int[][]> bounds) {
         long now = clock.getAsLong();
         boolean declared = false;
         boolean wrote = bounds != null && !bounds.isEmpty();
@@ -162,7 +176,7 @@ public final class Holds {
             int[] lo = e.getValue()[0], hi = e.getValue()[1];
             // Scattered writes (one call writing far apart): their box would lock all the land between; not held.
             if (hi[0] - lo[0] >= MAX_UNDECLARED_SIDE || hi[2] - lo[2] >= MAX_UNDECLARED_SIDE) continue;
-            Hold h = new Hold(change, owner, requester, player, agent, what, e.getKey(), e.getValue()[0], e.getValue()[1], now);
+            Hold h = new Hold(change, owner(mind, requester, agent), requester, player, agent, mind, what, e.getKey(), e.getValue()[0], e.getValue()[1], now);
             h.ended = now;
             holds.add(h);
         }

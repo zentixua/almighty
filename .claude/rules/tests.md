@@ -26,7 +26,7 @@ report and adding a test class: the `gametest` skill.
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that
   thread); `join` on a future waiting for a tick deadlocks the server thread.
 - Tests load build chunks themselves (`level.getChunk`); background loading cannot keep up with GameTest ticks.
-- Remove rules in `finally` (the server shares the bus) and bots at test end; in a sequence, also when a step's
+- Remove rules in `finally` (the server shares the bus), bots and mock players at test end; in a sequence, also when a step's
   check fails, or the rule fires into later tests.
 - A call's own change is not always the newest: rule fires during it open rule changes, and on 26.x tests running
   beside it open changes too; find it by method and agent after a mark (`GmUndoGameTests.commandChange`).

@@ -38,7 +38,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). These are the only two common mixins; the journal has no hook on the game.
+  there, Fabric has no such event). The journal has no other hook on the game.
 
 - Recorded at the operation (undo reverts exactly what the GM's own operations recorded, conflict-aware; nothing
   follows what the game does on its own): a build, undo or revert records each position it writes itself
@@ -92,7 +92,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   holds what the change's build write left in it (journal record type 8, a contents hash of ids and
   saved components, the same after a restart); the rest are `conflicts` in the job (`BuildJob.revert`). Every revert result carries `report` (`audit/RevertReport`, E3.8): `restored`,
   `kept` (changed since, left), `missed` (unloaded, offline, a gone mod's blocks, what the journal did not record) by
-  part, blocks `pending` until the pieces finish (a wait waits for the last piece). `undo {job}` is the same revert of the job's change (one undo, E3.1). Another agent's or
+  part, blocks `pending` until the pieces finish (a wait waits for the last piece). Another agent's or
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's records, every fire of it (its commands, each at the command;
   a script rule's own Java edits are not recorded and mark the change partial), go to one change per rule (`Guard.recorded`) (method `rule <name>`,
@@ -246,8 +246,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   another owner's hold (G13: below the owner, a script's or rule's command whose parsed box meets one does not run,
   `CommandRunner.HoldCheck`, decided before it writes; a script call's result says `busy` with its change; a GM bot's
   break or placement there is refused at the world event, `Consistency.heldAgainst`; a script's own Java writes are
-  neither recorded nor held; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, what, where, change, `running`/`free_in_seconds`; never the agent's
-  summary, V23) and write nothing. Owner = the requester, else the agent unasked: the same owner never blocks itself;
+  neither recorded nor held; `GmConsistencyGameTests.scriptsAndBotsMeetHoldsToo`) are refused 409 `busy` with `holder` (player, agent, mind, what, where, change, `running`/`free_in_seconds`; never the agent's
+  summary, V23) and write nothing. Owner (`Holds.owner`) = the mind (`Caller.principal`; a change's or a bot
+  program's from its scope's root) whomever it serves, so one mind never waits for itself and two minds of one person
+  do not overwrite each other (`GmConsistencyGameTests.holdsAreTheMindsNotThePersons`); an agent's own call: the
+  requester, else the agent unasked. The same owner never blocks itself. The global lane below stays between people;
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
   (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the

@@ -93,6 +93,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 ## Limits
 
 - `bots.max` bots at once (8). A bot costs the server as much as a player.
+- A bot takes no player slot: `max-players` counts people only, and so do the number and the names in the server list.
+  `/list` and the tab list show bots too. The whitelist is for people as well: enforcing or reloading it kicks no bot.
 - All bots together take at most `bots.ms_per_tick` (10 ms) of each server tick.
   Past that they take turns: some skip a tick, as a player on a slow connection does, and move more slowly. However
   many bots the game master runs, they hold a tick for at most that time plus one bot's own tick.

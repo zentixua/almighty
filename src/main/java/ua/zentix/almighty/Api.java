@@ -67,7 +67,7 @@ public final class Api {
      * apart from ordinary calls.
      */
     public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
+            java.util.Set.of("command", "job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
@@ -189,7 +189,7 @@ public final class Api {
         m.put("undo", a -> {
             // What others did, from the server's logging mod (#744): its own change, which this method undoes too.
             if (a.has("history")) {
-                if (a.has("change") || a.has("job")) throw RpcException.badRequest("undo: one of change, job and history");
+                if (a.has("change")) throw RpcException.badRequest("undo: change or history, not both");
                 Args rows = new Args(a.object("history"), a.caller());
                 if (rows.has("page")) throw RpcException.badRequest("history: since and until, not a page");
                 return gm.historyUndo().rollback(a.caller(), a.raw(), history.query(rows), waitSeconds(a));
@@ -204,55 +204,7 @@ public final class Api {
                 if (c == null) throw RpcException.notFound("No change made for this player to undo");
                 return gm.undo().revert(c.get("id").getAsLong(), a.caller(), a.raw(), waitSeconds(a));
             }
-            if (a.has("change")) return gm.undo().revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
-            long id = a.integer("job", 1, Integer.MAX_VALUE);
-            // One undo (E3.1): a job's undo is the revert of the journal change it wrote into, with the same rules and
-            // rights (another's needs undo.any, a redo the owner: Undo.revert). The answer keeps the job undo's
-            // shape: the first revert piece's job description, with undo_of and the reverted change.
-            long change;
-            try {
-                change = gm.<Long>onMain(() -> {
-                    Job of = gm.jobs().get(id);
-                    if (of != null && !(of instanceof BuildJob || of instanceof ua.zentix.almighty.script.ScriptJob || of.kind().equals("history"))) {
-                        throw RpcException.notFound("Job #" + id + " is not a build, revert or script: it changed nothing to undo");
-                    }
-                    long c = of != null ? of.changeId() : gm.jobs().changeOf(id);
-                    if (c == 0) throw of == null ? RpcException.notFound("No job #" + id + " is known; undo {change} with the change id from changes")
-                            : RpcException.conflict("Job #" + id + " has no journal change (it wrote nothing)");
-                    return c;
-                }).get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.ExecutionException e) {
-                return CompletableFuture.failedFuture(e.getCause());
-            } catch (java.util.concurrent.TimeoutException e) {
-                return CompletableFuture.failedFuture(RpcException.unavailable("The server thread did not answer: try again"));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return CompletableFuture.failedFuture(RpcException.unavailable("Interrupted"));
-            }
-            final long reverting = change;
-            CompletableFuture<JsonElement> reverted;
-            try {
-                reverted = gm.undo().revert(change, a.caller(), a.raw(), waitSeconds(a));
-            } catch (RpcException e) {
-                // As the job undo answered: a refusal is a failed future, never a throw from the call.
-                return CompletableFuture.failedFuture(e);
-            }
-            return reverted.thenCompose(el -> {
-                JsonObject o = el.getAsJsonObject();
-                CompletableFuture<JsonObject> base = o.has("job") ? CompletableFuture.completedFuture(o.getAsJsonObject("job"))
-                        : o.getAsJsonArray("jobs").isEmpty() ? CompletableFuture.completedFuture(new JsonObject())
-                        : gm.onMain(() -> gm.jobs().get(o.getAsJsonArray("jobs").get(0).getAsLong()).describe());
-                return base.thenApply(b -> {
-                    JsonObject out = b.deepCopy();
-                    out.addProperty("undo_of", id);
-                    out.addProperty("reverted_change", reverting);
-                    // A wide change reverts in pieces, one after another: every piece's job, so the agent can follow the rest.
-                    out.add("jobs", o.getAsJsonArray("jobs"));
-                    out.addProperty("positions", o.get("positions").getAsLong());
-                    for (String k : new String[] {"entities_undone", "restored", "incomplete", "missing_mod"}) if (o.has(k)) out.add(k, o.get(k));
-                    return (JsonElement) out;
-                });
-            });
+            return gm.undo().revert(a.longValue("change", 0, 1, Long.MAX_VALUE), a.caller(), a.raw(), waitSeconds(a));
         });
         m.put("jobs", a -> {
             boolean detail = ApiDetail.job(a);
@@ -264,7 +216,7 @@ public final class Api {
             boolean detail = ApiDetail.job(a);
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
-                if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs)");
+                if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs): what it changed is undone by its change id, not by the job");
                 return job;
             }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
                     ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));

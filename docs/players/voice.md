@@ -21,6 +21,9 @@ and you keep playing. Esc cancels. The text goes to the game master exactly as `
 Settings (`config/almighty-client.toml`, or the mod list on NeoForge): microphone, language (auto). On macOS the
 launcher needs microphone access (System Settings, Privacy and Security, Microphone).
 
+If your words come back in a language you do not speak, write the ones you do in `language`, the main one first:
+`ru`, or `ru, en, uk`. Only those are recognised then; with `auto` the language is detected each time.
+
 ## Where your voice goes
 
 While you talk, your client streams the speech to ElevenLabs with a single-use token from the server, on the

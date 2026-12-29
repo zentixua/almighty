@@ -152,6 +152,8 @@ class ElevenLabsTest {
         assertTrue(q.contains("language_code=ru"));
         assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "auto").getRawQuery().contains("language_code"));
         assertFalse(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "ru&x=1").getRawQuery().contains("language_code"), "no injected parameters");
+        assertTrue(ElevenLabs.realtime(ElevenLabs.API, "t", null, 48000, "ru&x=1,, EN,uk").getRawQuery().endsWith("&language_code=en&secondary_languages=uk"),
+                "a malformed code is left out, the first good one is the main language");
         assertEquals("ws", ElevenLabs.realtime(URI.create("http://127.0.0.1:9"), "t", null, 16000, null).getScheme());
     }
 }

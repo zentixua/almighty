@@ -12,7 +12,7 @@ public final class MixinPlugin implements IMixinConfigPlugin {
     @Override
     public List<String> getMixins() {
         //? if >=26.4 {
-        /*return List.of("CommandBoxAccess");
+        /*return List.of("CommandBoxAccess", "ParseResultAccess");
         *///?} else {
         return List.of();
         //?}

@@ -13,6 +13,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -135,5 +136,53 @@ class BuildPlanTest {
         org.junit.jupiter.api.Assertions.assertEquals("wood", p.finalAt(20, 0, 0).block);
         org.junit.jupiter.api.Assertions.assertNull(p.finalAt(21, 0, 0), "a palette gap leaves it");
         org.junit.jupiter.api.Assertions.assertNull(p.finalAt(50, 0, 0));
+    }
+
+    /** A template of a 2×2×1 box with one position left out; a save's box. */
+    private static BuildPlan<String> templates(String json) throws RpcException {
+        return BuildPlan.parse(JsonParser.parseString(json).getAsJsonArray(), new BuildPlan.Resolver<>() {
+            @Override
+            public String resolve(String block) {
+                return block;
+            }
+
+            @Override
+            public BuildPlan.Cells<String> template(String name) {
+                return new BuildPlan.Cells<>(new int[] {2, 2, 1}, new long[] {BuildPlan.Cells.at(0, 0, 0), BuildPlan.Cells.at(1, 0, 0),
+                        BuildPlan.Cells.at(1, 1, 0)}, List.of("a", "b", "c"));
+            }
+
+            @Override
+            public String save(String name, int[] lo, int[] hi) {
+                return "save " + name;
+            }
+        }, -64, 319, 100);
+    }
+
+    @Test
+    void templateLaysDownWhatItHoldsAndLeavesTheRest() throws Exception {
+        BuildPlan<String> plan = templates("[{\"op\":\"template\",\"origin\":[-10,-60,-5],\"template\":\"t\"}]");
+        assertEquals(3, plan.size());
+        assertArrayEquals(new int[] {-10, -60, -5, -9, -59, -5}, plan.bounds());
+        List<String> order = new ArrayList<>();
+        assertEquals(Map.of("-10,-60,-5", "a", "-9,-60,-5", "b", "-9,-59,-5", "c"), drain(plan, order));
+        assertEquals(List.of("-10,-60,-5", "-9,-60,-5", "-9,-59,-5"), order);
+        plan.rewind();
+        assertEquals(3, drain(plan, new ArrayList<>()).size(), "walked again from the start");
+        assertEquals("c", plan.finalAt(-9, -59, -5).block);
+        assertNull(plan.finalAt(-10, -59, -5), "left out: stays as it is");
+        assertNull(plan.finalAt(-8, -60, -5), "outside");
+    }
+
+    @Test
+    void saveReadsItsBoxAndPlacesNothing() throws Exception {
+        BuildPlan<String> plan = templates("[{\"op\":\"set\",\"pos\":[1,1,1],\"block\":\"stone\"},"
+                + "{\"op\":\"save\",\"from\":[1,1,1],\"to\":[0,0,0],\"template\":\"t\"}]");
+        assertArrayEquals(new int[] {0, 0, 0, 1, 1, 1}, plan.bounds());
+        assertEquals("stone", plan.finalAt(1, 1, 1).block, "a save hides nothing placed before it");
+        assertNull(plan.finalAt(0, 0, 0));
+        Map<String, String> read = drain(plan, new ArrayList<>());
+        assertEquals(8, read.size());
+        assertTrue(read.values().stream().allMatch("save t"::equals), "read after the block was placed: " + read);
     }
 }

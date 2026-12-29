@@ -577,7 +577,7 @@ public final class Bots {
             return true;
         });
         if (byName.isEmpty()) return;
-        // G90: once a second the marked bots' label is put back if a command took it off.
+        // G90: once a second the marked bots' label is put back if a command took it off, or their own team is gone.
         if (tickNow() % 20 == 0) for (Bot bot : all()) if (bot.online()) labelOverHead(bot, bot.name());
         List<Bot> online = new ArrayList<>();
         for (Bot bot : all()) {
@@ -874,7 +874,8 @@ public final class Bots {
     }
 
     private static Component marked(Component name) {
-        return Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY).append(name.copy().withStyle(ChatFormatting.WHITE));
+        // Beside the name, not around it: the name keeps its own colour (its team's) and takes nothing from the marker.
+        return Component.empty().append(Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY)).append(name);
     }
 
     /**
@@ -910,9 +911,9 @@ public final class Bots {
     static final String TEAM = "almighty_bots";
 
     /**
-     * The marker over a marked bot's head (G76, G90): the bot is in {@link #TEAM} and the team's prefix is the marker,
-     * put back whenever a command changed either (a prefix emptied, the bot moved to another team): the label is a
-     * default only the {@code bots.disguise} row lifts, per bot, by spawning it unmarked. Server thread.
+     * The marker over a marked bot's head (G76, G90): a bot in no team joins {@link #TEAM}, whose prefix is the marker,
+     * put back if a command emptied it: the label is a default only the {@code bots.disguise} row lifts, per bot, by
+     * spawning it unmarked. In another team its tab line and chat name still carry the marker. Server thread.
      */
     private void labelOverHead(Bot bot, String name) {
         if (!bot.marked) return;
@@ -922,7 +923,7 @@ public final class Bots {
         Component prefix = Component.literal(marker() + " ").withStyle(ChatFormatting.GRAY);
         if (!team.getPlayerPrefix().equals(prefix)) team.setPlayerPrefix(prefix);
         if (team.getNameTagVisibility() != net.minecraft.world.scores.Team.Visibility.ALWAYS) team.setNameTagVisibility(net.minecraft.world.scores.Team.Visibility.ALWAYS);
-        if (board.getPlayersTeam(name) != team) board.addPlayerToTeam(name, team);
+        if (board.getPlayersTeam(name) == null) board.addPlayerToTeam(name, team);
     }
 
     void unlabel(String name) {
@@ -944,12 +945,11 @@ public final class Bots {
         return marked(current != null ? current : player.getName());
     }
 
-    /** Name in chat and server messages (join, death), with a marker; null leaves it as it is. */
-    public static Component displayName(net.minecraft.world.entity.player.Player player, Component current) {
+    /** Name in chat and server messages (join, death), with a marker, as the bot's team is now. */
+    static Component displayName(BotPlayer player, Component current) {
         Bot bot = botOf(player);
         // The marker team's prefix already marks the name in chat (G76): never twice.
-        if (bot == null || !bot.marked || labelled(player)) return null;
-        return marked(current);
+        return bot == null || !bot.marked || labelled(player) ? current : marked(current);
     }
 
     /** A real player logged in with a bot's name: the bot leaves; no two players on the server share a name. */

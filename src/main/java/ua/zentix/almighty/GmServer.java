@@ -116,7 +116,7 @@ public final class GmServer {
     private ua.zentix.almighty.policy.ConfigFiles files;
     /** Resource packs on players (E6.6): {@code <world>/almighty/packs.json}, pushed on change and on join. */
     private ua.zentix.almighty.packs.Packs packs;
-    /** The house norms of this world (feedback F11). */
+    /** The house norms, the server's or this world's own (feedback F11). */
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice (feedback F11). */
     private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
@@ -154,6 +154,7 @@ public final class GmServer {
         this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
                 : GmServer.configDir.resolve("pause.json"));
         this.server = server;
+        ua.zentix.almighty.script.LiveRegions.world(server.getWorldPath(LevelResource.ROOT));
         this.history = ua.zentix.almighty.compat.Compat.history(server);
         this.streams = server instanceof net.minecraft.gametest.framework.GameTestServer ? new ua.zentix.almighty.stream.Streams()
                 : new ua.zentix.almighty.stream.Streams(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("streams"),
@@ -344,9 +345,10 @@ public final class GmServer {
         rules.guard(ruleActions, System::currentTimeMillis);
         Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
         Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
-        this.norms = new ua.zentix.almighty.knowledge.Norms(worldAlmighty);
+        this.norms = new ua.zentix.almighty.knowledge.Norms(almightyConfig, worldAlmighty);
         this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
-        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), worldAlmighty.resolve("world.toml"));
+        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), almightyConfig.resolve("world.toml"),
+                worldAlmighty.resolve("world.toml"));
         this.rightsDir = almightyConfig.resolve("rights");
         this.rulesDir = almightyConfig.resolve("rules");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
@@ -370,20 +372,7 @@ public final class GmServer {
         gate.table(rights);
         // E2.9: the places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
-        dispatch.requester((caller, params) -> {
-            try {
-                if (caller.mind() != null) {
-                    // P1: the person the mind's turn acts as (the gate works it out from the registry, never from words).
-                    Gate.Rights r = gate.rights(caller, params);
-                    return r.ticket() == null ? null : r.ticket().player();
-                }
-                if (caller.asked() != null) return caller.asked().player();
-                String ticket = ua.zentix.almighty.platform.JsonFields.string(params, "for");
-                return ticket != null ? tickets.check(ticket, caller.name()).player() : null;
-            } catch (RpcException e) {
-                return null;
-            }
-        });
+        dispatch.requester((caller, params) -> gate.designate(caller, params));
         // C4: a call made for a delivered line carries its delivery id (the hook WP3's for resolution fills: Dispatch.delivery).
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change,
@@ -576,7 +565,7 @@ public final class GmServer {
             var c = minds.caps(name);
             return c == null ? null : new Gate.MindCap(c.capAgent(), c.owner(), c.drop(), name);
         });
-        gate.acting(minds::acting);
+        gate.work(minds::work);
         // #618: the powers the host enforces (box, web, unboxed engine), computed by the gate like every right of the mind.
         minds.powers(new ua.zentix.almighty.mind.Minds.Powers() {
             @Override
@@ -815,7 +804,7 @@ public final class GmServer {
     }
 
     /**
-     * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, everyone its work acts for; an
+     * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, whose request it serves and the mind's owner; an
      * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
      * owner).
      */
@@ -824,7 +813,9 @@ public final class GmServer {
         if (c.mind() != null) {
             ua.zentix.almighty.mind.Minds.Caps caps = minds.caps(c.mind());
             java.util.List<Gate.Actor> out = new java.util.ArrayList<>();
-            for (Gate.Actor a : minds.acting(c.mind())) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            java.util.List<Gate.Actor> by = new java.util.ArrayList<>(c.acts() != null ? c.acts() : minds.acting(c.mind()));
+            if (caps != null && (by.isEmpty() || caps.owner().person() != null && !by.contains(caps.owner()))) by.addFirst(caps.owner());
+            for (Gate.Actor a : by) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
             return out;
         }
         if (c.agent() == null) return java.util.List.of();
@@ -1369,17 +1360,20 @@ public final class GmServer {
     }
 
     /**
-     * A world that chose no profile ({@code world.toml} missing) starts on the template its facts suggest with setup
+     * A new world starts with the server's choice; on a server without one it starts on the template its facts suggest with setup
      * open (F16): the agent asks the owner for two sentences, and without an answer the template stays. A single-player
      * world gets the singleplayer profile, setup done, and its host is the owner. GameTest writes its own profile.
      */
     void setupFresh() {
         boolean integrated = !server.isDedicatedServer();
-        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer) && !java.nio.file.Files.isRegularFile(profiles.worldToml())) {
+        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer)) {
             String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
                     server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
+            profiles.suggested(profile);
             try {
-                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+                if (profiles.fresh()) {
+                    ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+                }
             } catch (java.io.IOException e) {
                 LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
             }
@@ -1417,11 +1411,12 @@ public final class GmServer {
     public void lanGuest(net.minecraft.server.level.ServerPlayer guest, java.util.UUID host, boolean published) {
         if (!published || host == null || host.equals(guest.getUUID()) || bots.of(guest) != null) return;
         synchronized (profiles) {
-            ua.zentix.almighty.policy.Setup.World w = profiles.world();
-            if (w.lanAsked()) return;
+            if (profiles.world().lanAsked()) return;
             try {
-                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(w.profile(), w.setupPending(), true));
-            } catch (java.io.IOException e) {
+                // Into this world's own file as it is: marking the question chooses no profile for it.
+                ua.zentix.almighty.policy.Setup.World own = ua.zentix.almighty.policy.Setup.world(profiles.worldToml());
+                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(own.profile(), own.setupPending(), true));
+            } catch (java.io.IOException | ua.zentix.almighty.policy.Profiles.Invalid e) {
                 LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
                 return;
             }
@@ -1433,7 +1428,7 @@ public final class GmServer {
         e.addProperty("guest", ua.zentix.almighty.platform.Mc.name(guest.getGameProfile()));
         e.addProperty("ask", "Ask the host once, in one short line, whether friends may do everything here; on yes, propose the "
                 + (server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE ? "creative-friends" : "survival-friends")
-                + " profile with their ticket (they apply it with a click); on no, survival-friends.");
+                + " profile for this world (file write world/world.toml) with their ticket (they apply it with a click); on no, survival-friends.");
         streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("setup", e));
     }
 

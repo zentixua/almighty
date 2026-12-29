@@ -7,6 +7,9 @@ paths:
 # GM host and live measurement
 
 Read the folder's README first; the overview is [harness.md](../../contributing/architecture/harness.md).
+What of Claude Code is switched off and why, and the weekly look at the Agent SDK:
+[claude-code-parity.md](../../contributing/architecture/claude-code-parity.md); a change to a mind's options, tools or
+environment updates its row.
 
 - GM host tests (no model, no server): `npm ci && npm test` in `mcp/gm/host/` (TypeScript; `npm run build` to `dist/`).
 - Live measurement scores and the load gate's verdict: `python3 -m unittest discover -s tools/live/tests` (no server,

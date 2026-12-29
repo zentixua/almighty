@@ -31,19 +31,21 @@ public final class BotPlayer extends ServerPlayer {
         return !Vehicles.local(this);
     }
     *///?}
+
+    /**
+     * Marked at each call, on every loader: whether the marker is already there depends on the bot's team, which changes,
+     * while NeoForge asks its {@code NameFormat} event once and keeps the answer.
+     */
+    @Override
+    public net.minecraft.network.chat.Component getDisplayName() {
+        return Bots.displayName(this, super.getDisplayName());
+    }
     //? if fabric {
-    /*// Fabric has no name-format events: the bot marks its own tab line and chat name (NeoForge: AlmightyNeoForge).
+    /*// Fabric has no event for the tab line: the bot marks its own (NeoForge: AlmightyNeoForge).
     @Override
     public net.minecraft.network.chat.Component getTabListDisplayName() {
         net.minecraft.network.chat.Component current = super.getTabListDisplayName();
         net.minecraft.network.chat.Component marked = Bots.tabName(this, current);
-        return marked != null ? marked : current;
-    }
-
-    @Override
-    public net.minecraft.network.chat.Component getDisplayName() {
-        net.minecraft.network.chat.Component current = super.getDisplayName();
-        net.minecraft.network.chat.Component marked = Bots.displayName(this, current);
         return marked != null ? marked : current;
     }
     *///?}

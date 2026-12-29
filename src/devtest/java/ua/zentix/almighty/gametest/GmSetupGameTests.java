@@ -71,8 +71,9 @@ public final class GmSetupGameTests {
         throw new GameTestAssertException(method + " ran at once: " + p);
     }
 
-    private static String profileOnDisk(GmServer gm) throws Exception {
-        return Setup.world(gm.profiles().worldToml()).profile();
+    /** The profile that holds now, as the files say (not the last one read). */
+    private static String profileOnDisk(GmServer gm) {
+        return gm.profiles().world().profile();
     }
 
     /** A clean world.toml and policy around each test (the GameTest world is shared). */
@@ -87,14 +88,17 @@ public final class GmSetupGameTests {
         ServerPlayer owner = player(h, "setup-owner", ownerId);
         try {
             gm.policies().set(Policy.parse(policy.replace("OWNER", ownerId.toString())));
+            Files.deleteIfExists(gm.profiles().serverToml());
             Files.deleteIfExists(gm.profiles().worldToml());
-            Files.deleteIfExists(gm.norms().file());
+            Files.deleteIfExists(gm.norms().file(false));
+            Files.deleteIfExists(gm.norms().file(true));
             gm.profiles().reread();
             // Read now: the gate uses the last profile read (the tests' default until here).
             gm.profile();
             body.run(gm, owner, ticket(h, gm, owner, "let's set up the server"));
         } finally {
-            Files.deleteIfExists(gm.norms().file());
+            Files.deleteIfExists(gm.norms().file(false));
+            Files.deleteIfExists(gm.norms().file(true));
             // Back on the tests' default, read now: the gate uses the last profile read.
             GmGameTests.restoreProfile(h, gm);
             Nodes.host(null);
@@ -152,6 +156,51 @@ public final class GmSetupGameTests {
                     .join().getAsJsonObject();
             check(r.get("how").getAsString().contains("only restricts") && profileOnDisk(gm).equals("survival-friends"), "narrowing at once: " + r);
             check(gm.setup() == null, "the owner chose: setup done");
+        });
+        h.succeed();
+    }
+
+    /**
+     * What the owner decides holds for the server: the choice lands in the config folder, the world's own one goes, and
+     * a new world's empty folder reads the same profile with setup done. {@code world/world.toml} is this world's alone.
+     */
+    @GameTest(template = "floor", batch = "gm_setup_server")
+    public static void theOwnersChoiceOutlivesTheWorld(GameTestHelper h) throws Exception {
+        withOwner(h, FRIENDS, (gm, owner, t) -> {
+            Setup.write(gm.profiles().worldToml(), new Setup.World("creative-friends", false, false));
+            gm.profiles().reread();
+            gm.profile();
+            String write = "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"%s\",\"for\":\"" + t + "\"}";
+            JsonObject r = gm.dispatch().invoke(GM, "file", params(write, "world.toml", "profile = \\\"survival-friends\\\"")).join().getAsJsonObject();
+            check(r.get("kept").getAsString().startsWith("with the server"), "the answer says how long it lasts: " + r);
+            check(!Files.exists(gm.profiles().worldToml()) && profileOnDisk(gm).equals("survival-friends"), "the last word holds here: " + profileOnDisk(gm));
+            var next = new ua.zentix.almighty.policy.Profiles.Loaded(gm.profiles().ownerDir(), gm.profiles().serverToml(),
+                    gm.profiles().worldToml().resolveSibling("another-world").resolve("world.toml"));
+            check(!next.fresh() && next.world().equals(new Setup.World("survival-friends", false, false)), "a new world is set up: " + next.world());
+            r = gm.dispatch().invoke(GM, "file", params(write, "world/world.toml", "profile = \\\"public\\\"")).join().getAsJsonObject();
+            check(r.get("kept").getAsString().startsWith("with this world only") && profileOnDisk(gm).equals("public"), "this world's own: " + r);
+            check(next.world().profile().equals("survival-friends"), "no other world's");
+            RpcException e = waits(gm, "file", params(write, "world/world.toml", ""));
+            check(e.status() == 202, "back to a server's profile that grants more: the owner's click, " + e.getMessage());
+            // Nothing new for this world, but more than the server's choice gives the others: the click too.
+            Setup.write(gm.profiles().serverToml(), new Setup.World("public", false, false));
+            Setup.write(gm.profiles().worldToml(), new Setup.World("survival-friends", false, false));
+            gm.profiles().reread();
+            gm.profile();
+            e = waits(gm, "file", params(write, "world.toml", "profile = \\\"survival-friends\\\""));
+            check(e.status() == 202, "widening every other world: the owner's click, " + e.getMessage());
+            // The same while nobody chose for the server: the others have the suggestion, less than this world's own.
+            Files.delete(gm.profiles().serverToml());
+            GmGameTests.useProfile(h, gm, "creative-friends");
+            e = waits(gm, "file", params(write, "world.toml", "profile = \\\"creative-friends\\\""));
+            check(e.status() == 202 && !Files.exists(gm.profiles().serverToml()), "this world's wide profile made everyone's: " + e.getMessage());
+            // Undoing a server write brings this world's own choice back with it.
+            JsonObject before = gm.dispatch().invoke(GM, "file", params(write, "world.toml", "profile = \\\"public\\\"")).join().getAsJsonObject();
+            check(before.has("replaced") && profileOnDisk(gm).equals("public"), "replaced, and said so: " + before);
+            var id = java.util.regex.Pattern.compile("undo \\{change: (\\d+)}").matcher(before.get("undo").getAsString());
+            check(id.find(), "the answer names its change: " + before);
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":%s,\"for\":\"%s\"}", id.group(1), t)).join();
+            check(!Files.exists(gm.profiles().serverToml()) && profileOnDisk(gm).equals("creative-friends"), "both levels back: " + profileOnDisk(gm));
         });
         h.succeed();
     }

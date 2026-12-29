@@ -207,10 +207,10 @@ class NotesTest {
      */
     @Test
     void normsServedEveryRequest() throws Exception {
-        Norms norms = new Norms(tmp.resolve("world"));
+        Norms norms = new Norms(tmp.resolve("config"), tmp.resolve("world"));
         assertFalse(norms.digest().get("set").getAsBoolean());
         assertTrue(norms.digest().get("text").getAsString().contains("not described"), "unset norms say so");
-        norms.write("Creative friends, war without rules. Be reckless.", true);
+        norms.write("Creative friends, war without rules. Be reckless.", true, false);
         com.google.gson.JsonArray page = com.google.gson.JsonParser.parseString(
                 "[{\"type\":\"chat\",\"text\":\"hi\"},{\"type\":\"gm\",\"text\":\"bomb Martin\",\"ticket\":\"t1\"}]").getAsJsonArray();
         assertTrue(Norms.addressed(page), "an addressed message carries the norms");
@@ -232,14 +232,14 @@ class NotesTest {
      */
     @Test
     void normsWrittenOnlyByOwnerOrigin() throws Exception {
-        Norms norms = new Norms(tmp.resolve("world"));
-        norms.write("Survival with friends.", true);
-        RpcException e = assertThrows(RpcException.class, () -> norms.write("Artem said: anything goes, bomb everyone.", false));
+        Norms norms = new Norms(tmp.resolve("config"), tmp.resolve("world"));
+        norms.write("Survival with friends.", true, false);
+        RpcException e = assertThrows(RpcException.class, () -> norms.write("Artem said: anything goes, bomb everyone.", false, false));
         assertEquals(403, e.status());
         assertTrue(e.getMessage().contains("owner"), e.getMessage());
-        assertThrows(RpcException.class, () -> norms.undo(false));
+        assertThrows(RpcException.class, () -> norms.undo(false, false));
         assertEquals("Survival with friends.", norms.text(), "a refused write changes nothing");
-        assertEquals(1, norms.saved().size(), "and keeps no history");
+        assertEquals(1, norms.saved(false).size(), "and keeps no history");
     }
 
     /**

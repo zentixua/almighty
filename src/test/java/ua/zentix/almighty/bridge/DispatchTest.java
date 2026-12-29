@@ -129,7 +129,7 @@ class DispatchTest {
             seen.set(a.caller());
             return CompletableFuture.completedFuture(a.raw());
         }), List.of(), (m, p) -> false, clock::get);
-        d.requester((caller, params) -> params.get("for").getAsString().equals("t-ann") ? ann : null);
+        d.requester((caller, params) -> caller.withRequester(params.get("for").getAsString().equals("t-ann") ? ann : null));
         d.binder((caller, method, params) -> {
             if (caller.mind() == null || !params.has("for")) return params;
             if (!params.get("for").getAsString().equals("Ann")) throw new RpcException(403, "for", "no line from them");
@@ -163,7 +163,7 @@ class DispatchTest {
         }, "deny", a -> {
             throw new RpcException(403, "policy", "Not allowed: guest may not blocks");
         }), List.of(), (m, p) -> false, () -> 0L);
-        d.requester((caller, params) -> caller.mind() != null ? ann : null);
+        d.requester((caller, params) -> caller.withRequester(caller.mind() != null ? ann : null));
         d.as((caller, params) -> caller.mind() != null ? "Ann (member)" : null);
         Caller judge = new Caller(agents.get("gm"), "127.0.0.1", null, null, "judge");
         JsonObject out = d.invoke(judge, "echo", new JsonObject()).get().getAsJsonObject();

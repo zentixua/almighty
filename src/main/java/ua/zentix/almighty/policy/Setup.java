@@ -20,7 +20,9 @@ import static ua.zentix.almighty.policy.Profiles.ROLES;
 import static ua.zentix.almighty.policy.Profiles.keys;
 
 /**
- * Setup by conversation (feedback F16, design 9.1): a world's own file ({@code <world>/almighty/world.toml}), the
+ * Setup by conversation (feedback F16, design 9.1): the profile the owner chose, for the server
+ * ({@code config/almighty/world.toml}, which every world starts with) or for one world ({@code <world>/almighty/world.toml},
+ * which wins there), the
  * template a fresh world's facts suggest, and the server-rendered summary of what a profile change grants, which
  * the owner applies with a click (restrictions and norms apply at once). The summary is built from the parsed
  * profiles only: nothing the agent writes reaches it.
@@ -29,17 +31,49 @@ public final class Setup {
     private Setup() {}
 
     /**
-     * A world's own settings ({@code <world>/almighty/world.toml}, feedback F16): its profile; whether setup by
-     * conversation is still open (a fresh world starts with the template its facts suggest and {@code setup =
-     * "pending"} until the owner has answered or applied one); whether the LAN host was asked about guests.
+     * One {@code world.toml} (feedback F16): the profile it names (null: none, the other level decides); whether
+     * setup by conversation is still open (a fresh world of a server without a choice starts with the template its
+     * facts suggest and {@code setup = "pending"} until the owner has answered or applied one); whether the LAN host
+     * was asked about guests.
      */
     public record World(String profile, boolean setupPending, boolean lanAsked) {
+        /** The file's text; empty (no file) when it says nothing. */
         public String render() {
-            return "# This world's Almighty settings (feedback F16): its profile and setup state.\n"
-                    + "profile = \"" + profile + "\"\n"
-                    + "setup = \"" + (setupPending ? "pending" : "done") + "\"\n"
+            if (profile == null && !lanAsked) return "";
+            return "# Almighty's setup: the profile chosen, and whether the owner still has to choose.\n"
+                    + (profile == null ? "" : "profile = \"" + profile + "\"\n"
+                    + "setup = \"" + (setupPending ? "pending" : "done") + "\"\n")
                     + (lanAsked ? "lan = \"asked\"\n" : "");
         }
+
+        /**
+         * What holds in a world with this file on a server with {@code server}'s: the world's own choice, else the
+         * server's, else {@link Profiles#DEFAULT}. A suggestion the owner never answered is no choice.
+         */
+        World over(World server) {
+            if (server.profile != null && (profile == null || setupPending)) return new World(server.profile, false, lanAsked);
+            return profile == null ? new World(DEFAULT, false, lanAsked) : this;
+        }
+    }
+
+    /** The prefix of {@code file}'s paths for this world's own copy of a server document ({@code world/norms.md}). */
+    static final String OWN = "world/";
+
+    /** The path {@code file} knows a document by: the server's plain name, or this world's own under {@code world/}. */
+    public static String path(String name, boolean world) {
+        return world ? OWN + name : name;
+    }
+
+    /** How a write that may have changed both levels goes back whole: by the call's journal change, which holds both. */
+    public static String undo() {
+        var change = ua.zentix.almighty.audit.Journal.current();
+        return "undo {change: " + (change == null ? "<this change>" : change.id) + "} with the owner's ticket: what it replaced comes back too";
+    }
+
+    /** How long a write lasts, in the answer to it: the server's outlives a world, a world's own ends with it. */
+    public static String kept(String name, boolean world) {
+        return world ? "with this world only, instead of the server's " + name + ": a new world starts with the server's"
+                : "with the server: this world, and every new one (for this world alone: " + path(name, true) + ")";
     }
 
     /** A world file as the agent proposes it: unknown keys are mistakes, named. */
@@ -59,7 +93,7 @@ public final class Setup {
             if (strict && !Set.of("profile", "setup", "lan").contains(key)) throw new Profiles.Invalid("world.toml: unknown key " + key + " (profile, setup, lan)");
         }
         Object p = c.get("profile");
-        String profile = DEFAULT;
+        String profile = null;
         if (p != null) {
             if (!(p instanceof String s) || !NAME.matcher(s).matches()) throw new Profiles.Invalid("world.toml: profile = \"<name>\"");
             profile = s;
@@ -72,7 +106,7 @@ public final class Setup {
     }
 
     public static World world(Path worldToml) throws Profiles.Invalid {
-        if (worldToml == null || !Files.isRegularFile(worldToml)) return new World(DEFAULT, false, false);
+        if (worldToml == null || !Files.isRegularFile(worldToml)) return new World(null, false, false);
         try {
             return world(Files.readString(worldToml, StandardCharsets.UTF_8), false);
         } catch (IOException e) {
@@ -80,7 +114,7 @@ public final class Setup {
         }
     }
 
-    /** Writes world.toml through the world's document store (E4.2): validated, atomic, the old text kept in history. */
+    /** Writes world.toml through its level's document store (E4.2): validated, atomic, the old text kept in history. */
     public static void write(Path worldToml, World w) throws IOException {
         try {
             store(worldToml).write(worldToml.getFileName().toString(), w.render());
@@ -93,7 +127,7 @@ public final class Setup {
     public static ua.zentix.almighty.documents.DocumentStore store(Path worldToml) {
         var st = ua.zentix.almighty.documents.DocumentStore.at(worldToml.toAbsolutePath().getParent());
         String name = worldToml.getFileName().toString();
-        if (!st.has(name)) st.register(name, Setup::invalid, null, false);
+        if (!st.has(name)) st.register(name, Setup::invalid, null, true);
         return st;
     }
 

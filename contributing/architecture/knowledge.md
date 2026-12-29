@@ -24,25 +24,32 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   the owner's copy for one agent `config/almighty/roles/<agent>.md` (`file` path `roles/<agent>.md`, owner origin,
   history and undo through the store, empty text: back to the Companion), none: the Companion. The templates are
   served as one note `almighty:roles`. A mind's role is its brief (`mind open {brief}`; a companion's is
-  `Minds.companionBrief`), never these files. House norms (`knowledge/Norms`): `<world>/almighty/norms.md`, at most `[defaults] norms_max_chars` (1,000) characters, served as
-  note `server:norms`, in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
+  `Minds.companionBrief`), never these files. House norms (`knowledge/Norms`): the server's in
+  `config/almighty/norms.md` (`file` path `norms.md`), so they outlive a world; a world's own in `<world>/almighty/norms.md`
+  (path `world/norms.md`) hold there instead. A write of the server's removes this world's own, so the owner's last word is
+  what holds, and answers `kept` (how long it lasts), `replaced` and how to undo both; `status.norms.path` names the file in
+  force (`PolicyEditsTest.normsOutliveAWorldUnlessWrittenForItAlone`). At most `[defaults] norms_max_chars` (1,000) characters, served
+  in `status.norms` and as `norms` beside every `events` page holding an addressed message (the
   per-request digest, plan M4); written only by an owner origin (`file {action: "write", path: "norms.md", text}` with the owner's
   ticket, `file` path `norms.md`, the console), with history in `norms.history/` and `file {action: "undo", path:
   "norms.md"}`; a norms write changes no right. Profiles (`policy/Profiles`): templates
   `data/<ns>/almighty/profiles/<name>.toml` (creative-friends, survival-friends, rp, minigames, public, skyblock,
   singleplayer; a datapack overrides, the owner's copy in `config/almighty/profiles/` wins; no UUIDs), each
   with roles' effect kinds (cumulative up the ladder; commands are decided by them since F5), limits, `[style] replies`
-  and a norms example. A world picks one in `<world>/almighty/world.toml` (`profile = "<name>"`, owner origin, `file`
-  path `world.toml`); none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
+  and a norms example. The owner picks one for the server in `config/almighty/world.toml` (`profile = "<name>"`,
+  `file` path `world.toml`) or for one world in `<world>/almighty/world.toml` (path `world/world.toml`), resolved by
+  `Setup.World.over` with the same rules as the norms; none is `survival-friends` (`Profiles.DEFAULT`), an unreadable one `locked`. `status` gives `profile` and
   `style`; `style.reply_privately` tells the agent whether a reply belongs to the requester alone now (`private`, or
   `auto` above `public_fallback_at` online): `say` names every audience itself, so the style is a hint, not a
   default address.
 
-- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a world without `world.toml` gets the
-  template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
+- Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a new world of a server with a choice starts with it, setup done
+  (`Profiles.Loaded.fresh`). On a server without one it gets the template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
   `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
   (ask the owner once for two sentences; without an answer the template stays). Only a profile choice (`world.toml`, the
-  same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A profile choice that only narrows applies at once; one that grants (`Setup.grants`: kinds per role, reach,
+  same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A suggestion left `pending` in a world's file is no
+  choice: the server's, made later, wins over it. A profile choice that only narrows (here, and against the server's choice every
+  other world follows) applies at once; one that grants (`Setup.grants`: kinds per role, reach,
   limits, lifting `owner_decides_unrestorable`, `above_rights` opened to `ask_owner_now`; G32) waits for the owner's own click on a requester confirmation, with the server's own rendered summary sent
   to them as a line (no agent summary in it); with identity offline a second click. Single-player worlds get
   `singleplayer`, setup done, and the host is the owner (`Nodes.host`). LAN: the first guest emits one `setup` event

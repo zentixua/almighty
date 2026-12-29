@@ -249,7 +249,7 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false);
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.actors(caller));
     }
 
     /**
@@ -257,18 +257,18 @@ public final class Deliveries {
      * the owner (below the owner: the forgery check, no clicks that act as the clicker, no buttons, no speaking as a
      * player's name), whatever the in-process caller would get.
      */
-    public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner)
-            throws RpcException {
+    public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner,
+                                           List<ua.zentix.almighty.policy.Gate.Actor> by) throws RpcException {
         if (!owner) {
             for (Delivery d : deliveries) {
                 if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
             }
         }
-        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true);
+        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true, by);
     }
 
     private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                      boolean owner, boolean clicks, boolean rule) throws RpcException {
+                                      boolean owner, boolean clicks, boolean rule, List<ua.zentix.almighty.policy.Gate.Actor> by) throws RpcException {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
@@ -319,7 +319,7 @@ public final class Deliveries {
                 result.addProperty("seq", seq);
                 if (d.audience() instanceof ToMind m) {
                     // The note carries its writer's authority (P1): the turn it wakes acts as no more than the call that wrote it.
-                    gm.minds().noted(m.name(), seq, gm.actors(caller));
+                    gm.minds().noted(m.name(), seq, by, rule);
                     result.addProperty("delivery", "d" + seq);
                 }
                 results.add(result);

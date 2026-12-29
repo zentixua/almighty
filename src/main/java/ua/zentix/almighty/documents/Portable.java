@@ -49,6 +49,8 @@ public final class Portable {
                     // Scripts travel, their approvals never: the owner of the new server approves the code they run there.
                     Pattern.compile("scripts/[^/]+\\.groovy"),
                     Pattern.compile("profiles/[^/]+\\.toml"), Pattern.compile("effects/[^/]+\\.json"), Pattern.compile("roles/[^/]+\\.md"),
+                    // The server's own norms and profile choice; a world's own travel with the world.
+                    Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"),
                     // G15: the owner's method defaults travel with the rest of the rights.
                     Pattern.compile("rights/[^/]+\\.json")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),

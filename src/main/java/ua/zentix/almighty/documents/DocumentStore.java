@@ -85,6 +85,8 @@ public final class DocumentStore {
 
     private final Path root;
     private final Object lock = new Object();
+    /** The newest history entry's time (under the lock). */
+    private long stamp;
     private final Map<String, Kind> kinds = new ConcurrentHashMap<>();
 
     private DocumentStore(Path root) {
@@ -340,7 +342,8 @@ public final class DocumentStore {
         Path h = historyDir(path);
         Files.createDirectories(h);
         String ext = ext(path);
-        long t = System.currentTimeMillis();
+        // One order for every entry of the store, also within a millisecond: FileTree matches a file's texts with its metadata.
+        long t = Math.max(System.currentTimeMillis(), stamp + 1);
         // Never before the newest entry (a clock that went back would misorder the walk), never two in one name.
         for (Path q : history(path)) {
             String n = q.getFileName().toString();
@@ -348,6 +351,7 @@ public final class DocumentStore {
             if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
         }
         while (Files.exists(h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext)))) t++;
+        stamp = t;
         Path entry = h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext));
         Files.writeString(entry, old, StandardCharsets.UTF_8);
         Files.writeString(sidecar(entry), afterSha + "\n", StandardCharsets.UTF_8);

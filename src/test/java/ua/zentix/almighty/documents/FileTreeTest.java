@@ -95,6 +95,22 @@ class FileTreeTest {
         assertFalse(act(next, HOST, "read", "plans/big.md").has("world"), "the same words written again here hold here");
     }
 
+    /** The world of a text put back is that text's, however fast the writes came (entries within one millisecond). */
+    @Test
+    void anUndoNamesTheRightWorldAfterFastWrites() throws Exception {
+        FileTree old = on("old"), next = on("next");
+        for (int i = 0; i < 40; i++) {
+            String p = "notes/fast" + i + ".md";
+            write(old, HOST, p, "one");
+            write(next, HOST, p, "two");
+            write(next, HOST, p, "three");
+            act(next, HOST, "undo", p);
+            assertFalse(act(next, HOST, "read", p).has("world"), "two was written here");
+            act(next, HOST, "undo", p);
+            assertTrue(act(next, HOST, "read", p).has("world"), "one was written on the old map");
+        }
+    }
+
     /** An undo takes back a text, never who may read it: only the text's world comes back with it. */
     @Test
     void anUndoAcrossWorldsKeepsTheReadersOfNow() throws Exception {

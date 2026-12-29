@@ -69,8 +69,8 @@ records who asked; what those people may do is read live at each check, from the
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
   several did; when nobody spoke, for whoever's note started the work (`Gate.asking`). A note that arrives meanwhile
   informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
-- `for: "<name>"` picks one person whose own request is in the work (`Gate.request`, by UUID; one they alone bound before
-  a mixed note); their own line first); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
+- `for: "<name>"` picks one person whose own request is in the work (`Gate.request`, by UUID; their own line first, then a
+  note they alone bound, then a mixed one); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
   is its maker's standing order: work it starts acts for them, but it is not their asking, so `for` cannot name them by it.
 - Every one of a request's actors bounds the call, and so does the mind's owner when a person: it never acts above whoever
   opened it or whom it serves (`Gate.bounded`, `Gate.Rights.with`, `RightsTable.Subject.also`): a kind passes only when

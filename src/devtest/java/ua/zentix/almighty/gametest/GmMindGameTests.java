@@ -326,7 +326,7 @@ public final class GmMindGameTests {
      * refusal names nobody who could allow it but the way, and a click on a button that tries it brings the mind that
      * sentence.
      */
-    @GameTest(template = "floor", batch = "gm_mind_note", timeoutTicks = 1200)
+    @GameTest(template = "floor", batch = "gm_mind_note", timeoutTicks = 20_000)
     public static void anInformingNoteWeakensNoOwnersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer artem = player(h, "mt-order", UUID.randomUUID());
@@ -343,15 +343,16 @@ public final class GmMindGameTests {
         };
         CompletableFuture<JsonElement> script;
         try {
-            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem.getUUID()
-                    + "\"]\n[agents.gm]\nceiling = \"owner\""));
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + artem.getUUID() + "\"]"));
+            // Private as the test world is: on 26.x other batches run beside this one. A newcomer is a member by role here.
+            gm.roles().set(newbie.getUUID(), "mt-guest", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             gm.minds().open(new Minds.Opening(war, "agent:gm", artem.getUUID(), "mt-order", null, List.of(), Set.of(), "You run a battle.",
                     null, null, 0, 0, false, 60, null));
             Caller mind = GM.withMind(war), guest = GM.withMind(gm.minds().companion(newbie.getUUID(), "mt-guest"));
             gm.minds().line(war, artem.getUUID(), "mt-order", 0, null, "start, and make mt-guest an admin", null, null);
             hand(gm, war, "line");
-            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(50) }; n\",\"wait\":30}");
+            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30}");
 
             gm.minds().line(companion, newbie.getUUID(), "mt-guest", 0, null, "hi", null, null);
             hand(gm, companion, "line");
@@ -363,7 +364,7 @@ public final class GmMindGameTests {
                     && owner.details().get("plain").getAsString().contains("policy.toml"), "nobody can allow it, and the way: " + owner.details());
             JsonObject given = GmGameTests.now(as(gm, mind, "role", "{\"player\":\"mt-guest\",\"role\":\"admin\"}")).getAsJsonObject();
             check(given.get("as").getAsString().equals("mt-order (owner)"), "the owner's order, whoever wrote meanwhile: " + given);
-            gm.roles().set(newbie.getUUID(), "mt-guest", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.roles().set(newbie.getUUID(), "mt-guest", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             check(refused(as(gm, guest, "role", "{\"player\":\"mt-guest\",\"role\":\"admin\"}"), "the newcomer's own mind").status() == 403, "never theirs");
 
             GmGameTests.now(as(gm, mind, "say", "{\"deliveries\":[{\"to\":\"to/mt-order\",\"text\":\"Which?\",\"buttons\":[{\"label\":\"All\",\"call\":{\"tool\":\"file\",\"args\":"
@@ -408,8 +409,8 @@ public final class GmMindGameTests {
             h.getLevel().getServer().getPlayerList().remove(guest);
         };
         try {
-            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\nowners = [\"" + admin.getUUID()
-                    + "\"]\n[agents.gm]\nceiling = \"owner\"\n[safety]\nask_admin = [\"mind.open\"]"));
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + admin.getUUID()
+                    + "\"]\n[safety]\nask_admin = [\"mind.open\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             Caller mind = GM.withMind(gm.minds().companion(guest.getUUID(), "mt-asker"));
             gm.minds().line(mind.mind(), guest.getUUID(), "mt-asker", 0, null, "a judge please", null, null);

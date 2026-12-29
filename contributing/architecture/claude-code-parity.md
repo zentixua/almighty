@@ -1,0 +1,86 @@
+# The GM host against full Claude Code
+
+A mind is a stock Claude Code session, and the rule for it is: **everything is on; each thing switched off is written
+here with its reason; what is new in the Agent SDK is looked at every week.** This page is that list. How the host
+works: [harness](harness.md).
+
+Compared: Agent SDK **0.3.358**, Claude Code **2.1.358** (24.12.2026), with the host of PR #781. "Seen" means read from a
+run of that Claude Code against a fake model endpoint, with the host's own options. **Planned** marks what the host
+should do and does not do yet; the row is rewritten when the change lands.
+
+## What is off, and why
+
+| Off | Where | Why | Evidence |
+|---|---|---|---|
+| `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. Planned: `CLAUDE_CODE_DISABLE_CRON=1`, which also removes the `/loop` skill a mind is still offered without its tools (`ScheduleWakeup` stays denied: the variable leaves it) | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
+| `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification` | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
+| `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
+| Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one | `toolOptions`; seen |
+| `WebFetch`, `WebSearch` | a mind without `web` | The right is not given; `WebSearch` runs at the provider, so only the tool list can stop it | [Tools reference](https://code.claude.com/docs/en/tools-reference#websearch-tool-behavior) |
+| Settings files, `CLAUDE.md`, user skills, hooks and MCP servers (`settingSources: []`) | every mind | Unboxed they are the owner's own, written for their coding; in a box the only ones would be the mind's, and what must last belongs in the world. Managed settings still apply | [What `settingSources` controls](https://code.claude.com/docs/en/agent-sdk/claude-code-features#control-filesystem-settings-with-settingsources) |
+| Auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`) | every mind | It would keep, beside the mod's notes, a second memory that the owner does not see, that no undo reaches and that goes with the mind's folder. It also needs `Write`, and adds about 2 KB to the system prompt | [Claude Code features](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control); seen |
+| Telemetry, error reports, update checks, session naming **and feature flags** (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) | a box | A box talks to the model, the bridge and what `web` allows. Feature flags go with it, so a box also lacks what they switch on: MCP tasks, skills and events from MCP servers, channels, the (deprecated) advisor, and three request betas. No tool is lost | [Features that need feature-flag fetching](https://code.claude.com/docs/en/env-vars#features-that-need-feature-flag-fetching); seen |
+| The owner's `CLAUDE_CODE_EFFORT_LEVEL` | unboxed | It would override the effort of every mind and subagent; a box never gets it | [Environment variables](https://code.claude.com/docs/en/env-vars) |
+| Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
+| Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
+| The plugin's own MCP server (`skipMcpDiscovery`) | every mind | The host connects the bridge itself, with the mind's token | `sdk.d.ts`, `SdkPluginConfig` |
+| Automatic compaction as the first to run (it stays as the last resort) | every mind | It runs inside a turn, and a person's line waits for all of it, `priority: now` included; the host's `/compact` runs between turns and gives way | seen: a line sent 1 s into a 5 s compaction was read when it ended |
+| Permission checks (`bypassPermissions`), Claude Code's command sandbox (`sandbox`) | a mind with the full toolset | The box holds the whole process, not only its shell commands. Unboxed, `isolation = "none"` is the owner's choice for minds with `engine` | [Secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment) |
+| File checkpoints (`enableFileCheckpointing`) | every mind | They cover files in a scratch folder; the world has the mod's undo | `sdk.d.ts` |
+| `maxBudgetUsd`, `taskBudget`, `maxTurns` | every mind | They cap one session; the owner's cap is per hour over all minds, and a mind's own is the mod's | `sdk.d.ts` |
+| `CLAUDE_CODE_RETRY_WATCHDOG` | every mind | It would wait out a limit silently inside a turn; the host stops new turns of all minds and tells people when the limit lifts | [Retry behavior](https://code.claude.com/docs/en/errors#tune-retry-behavior) |
+| `perTaskStopAffordance` | every mind | With it an interrupt spares subagents; `/gm stop` must end them | seen |
+| Agent teams, Code Mode, MCP events, advisor | every mind | Experimental or deprecated, and off in Claude Code too | [Environment variables](https://code.claude.com/docs/en/env-vars) |
+| `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
+| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
+| Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
+
+`CLAUDE_CODE_HOST_SCHEDULED_RUN=1` switches nothing off. It lets the host declare a note as a scheduled run, which
+Claude Code then frames as "not typed live by the user". It needs a session of its own: the host drops `CLAUDECODE` and
+`CLAUDE_CODE_CHILD_SESSION`, which a Claude Code shell sets (`engine.test.ts`).
+
+## What a host application has to do itself
+
+Claude Code's engine offers these; an application (the terminal, Claude Desktop, this host) has to use them.
+
+| Part of the application | Here |
+|---|---|
+| Hand over a message while a turn runs (`priority`), move work aside for it (`backgroundTasks`) | yes |
+| Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
+| Mark text the person did not type into Claude Code (`client_composed`) | yes |
+| Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
+| Know what became of each message | by the result's list of messages and their order; planned: `command_lifecycle`, which names each one's end |
+| Know whether a session works or rests | from messages and a 15 s guess after a background task; planned: `session_state_changed` |
+| Show the provider's limits and failures | a refused limit, and a model the account cannot use; planned: retries as they happen (`api_retry`), overload, a lost sign-in |
+| Name a backup model for an overloaded one (`fallbackModel`) | planned |
+| Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | the process is restarted once idle; planned |
+| Keep, resume and name sessions | yes; the name is planned |
+| Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
+| Compact at a chosen size, between turns | yes for minds; planned for the `worker` subagent (`autoCompactWindow`) |
+| Pass the owner's model settings on | unboxed all of them; into a box only the model names; planned: the rest, and the credential as the kind it is (a subscription token given as an API key loses the one-hour prompt cache and the limit's reset time) |
+| Show running subagents' progress | their descriptions only |
+| Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
+
+## The weekly look
+
+1. See what is new since the version above:
+
+   ```sh
+   old=0.3.358; new=$(npm view @anthropic-ai/claude-agent-sdk version); cd "$(mktemp -d)"
+   for v in $old $new; do
+     npm pack --silent @anthropic-ai/claude-agent-sdk@$v; mkdir $v; tar xzf anthropic-ai-claude-agent-sdk-$v.tgz -C $v
+   done
+   diff -U3 $old/package/sdk.d.ts $new/package/sdk.d.ts; diff -U3 $old/package/sdk-tools.d.ts $new/package/sdk-tools.d.ts
+   raw=https://raw.githubusercontent.com/anthropics
+   curl -sS $raw/claude-agent-sdk-typescript/main/CHANGELOG.md | sed "/^## $old\$/,\$d"
+   curl -sS $raw/claude-code/main/CHANGELOG.md | sed "/^## 2.1.${old##*.}\$/,\$d"
+   ```
+
+2. Give each new option, method, message, field, tool, variable and default one verdict: **on**, **off** (a row above,
+   with its reason and evidence), **not relevant**, or **ours goes** (the host has code for it: delete that code).
+   Ask of each: does the host have to use it itself? Can a player gain a right through it?
+3. A new default tool reaches minds with the full toolset by itself. Decide whether the others get it (`BRIDGE_TOOLS`).
+4. When a text is unclear, run it: `ANTHROPIC_BASE_URL` pointed at a local fake endpoint shows the real tools
+   (`system/init`), the prompt and the messages, and costs nothing.
+5. Do what is **on** or **ours goes** by an ordinary PR; ask Artem first when it changes how the game master behaves in
+   a large way. Update the version and the rows here in the same PR.

@@ -48,24 +48,30 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mind stops it (`TaskStop`) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
   `curl` to `/rpc` is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
   appended (`systemPrompt` preset, not recorded, so a new base or brief applies to the next start).
-- **Deliveries.** A person's line goes in as human input read at the next tool boundary (`priority: "next"`,
-  `origin: {kind: "human"}`); a note from a rule, another mind, a timer or the server goes in as a declared scheduled
-  run (`origin: task-notification / scheduled-trigger`, `priority: "later"`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`),
-  never as a person's words. Each carries the envelope the base instruction describes:
-  `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind judge · …]`, `[event server
-  restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when anything does (the mod's
-  `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope mind:raid-host/raid (paused), claim
-  raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the result of the turn that read
-  it arrives (a person's line by the uuid the result echoes; a note, whose uuid Claude Code need not echo, by the
-  turn that began after it was handed over). A turn that read one person's line alone sends its last text with the
-  ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so an answer written as
-  text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
-  person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
-  it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
-  acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again and the
-  next turn that runs takes the delivery by position (handing it over again added a copy per retry, game 08.12). A
-  zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back, or comes
-  back from the mod after a restart.
+- **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
+  mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
+  `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
+  boundary (`priority: "next"`). A person's line does not wait for work that can step aside: a shell command or
+  subagent the mind waits on moves to the background (`backgroundTasks`) as soon as Claude Code can move it (a command
+  about 3 s after it started). A bridge call that has run for a second moves, and the host's own `/compact` is
+  cancelled, by handing the line over as `priority: "now"`. A line still waits for the step the model is writing, for
+  a bridge call that starts after it, and for Claude Code's own automatic compaction. Each carries the envelope the
+  base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
+  judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
+  anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
+  mind:raid-host/raid (paused), claim raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the
+  result of the turn that read it arrives: the result names the uuid of every message its turn read, notes too. When
+  `now` cannot move the call cleanly (a note was queued first, the call had just ended), Claude Code cuts the turn
+  off: that turn acks nothing, the line gets a turn of its own, and a short host note then sends the mind back to the
+  unfinished request, which is acked by the turn that read that note. A turn that read one person's line alone sends
+  its last text with the ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so
+  an answer written as text still reaches them (a turn that read several lines names no addressee and sends none; the
+  mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
+  holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
+  overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
+  and the next turn that runs takes the delivery by position (handing it over again added a copy per retry, game
+  08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
   resume), hands over the stop line after everything delivered before it
@@ -115,9 +121,12 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   Always denied, each for its reason: `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup` (a durable timer is a
   mod rule; these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
   a claude.ai account or a desktop the server does not own), `AskUserQuestion` (nobody answers it; people are reached
-  with `say`). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
+  with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
+  and messages from the user's other Claude Code sessions are refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user
-  setting is read (`settingSources: []`), auto memory is off, and the skills are the plugin's and Claude Code's own.
+  setting is read (`settingSources: []`), auto memory is off, no MCP server but
+  the bridge is connected (`strictMcpConfig`), and the skills are the plugin's and Claude Code's own. What people and
+  notes say reaches the model as written (`client_composed`): Claude Code reads no syntax of its own in it.
 - **Speakers' powers.** A shared mind lends its box and web to everyone it serves (it cannot raise world rights: the
   bridge uses the mind's capped rights and the speaker's `for`). A person's line whose speaker lacks one of them says
   so (the mod's `lacks`), with who can allow them (the mod's `allow`): `[player Alex · via chat · 10:02:15 · delivery
@@ -159,7 +168,8 @@ unattended runs.
   go there with the host's credential added; anything else, an absolute target or a call without the box's key is
   refused. The box holds neither secret: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are the relay's random key,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
-  a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" -d '{"method":"status","params":{}}'`, so a 5 MB build
+  a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
+  takes the bridge's raw methods, which are named differently), so a 5 MB build
   plan never passes through the model, and every call goes through the gate, the journal and undo as any other.
 - **Network:** the box has no network of its own; everything leaves through the runtime's proxy. The relay is the
   only listed destination, and Claude Code's own telemetry, error reports and update checks are off
@@ -185,6 +195,8 @@ unattended runs.
   denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
+  Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
+  30 days after the mind closed.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
   state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its
@@ -248,13 +260,14 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 
 ## Tests
 
-`npm test` (no model, no server): a fake bridge speaks the host protocol over HTTP and a fake Claude Code answers
+`npm test` (no paid model, no server): a fake bridge speaks the host protocol over HTTP and a fake Claude Code answers
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
 resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
 options each mind is started with (each shape: box, bridge only, `isolation = "none"`), egress reports, workspace
 removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
-runner ends every process in it. CI runs them on every pull request.
+runner ends every process in it. `engine.test.ts` runs the real Claude Code of the Agent SDK against a stand-in for the
+model on a local port (nothing is paid): what a mind is offered and what its messages become. CI runs them on every pull request.
 
 CI also runs them on Windows and macOS, where the tests of what does not exist there are skipped (each says why): real boxes, the
 box's POSIX paths, Unix sockets, `/proc`. `npm run pack && npm run test:packed` installs the packed file into an empty

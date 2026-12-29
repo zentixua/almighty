@@ -7,6 +7,9 @@ paths:
 # GM host and live measurement
 
 Read the folder's README first; the overview is [harness.md](../../contributing/architecture/harness.md).
+What of Claude Code is switched off and why, and the weekly look at the Agent SDK:
+[claude-code-parity.md](../../contributing/architecture/claude-code-parity.md); a change to a mind's options, tools or
+environment updates its row.
 
 - GM host tests (no model, no server): `npm ci && npm test` in `mcp/gm/host/` (TypeScript; `npm run build` to `dist/`).
 - Live measurement scores and the load gate's verdict: `python3 -m unittest discover -s tools/live/tests` (no server,
@@ -15,7 +18,8 @@ Read the folder's README first; the overview is [harness.md](../../contributing/
 - The host speaks only the host protocol (`host.*` on `/rpc`) and reads no words: routing, scopes, files, the fence
   and the inbox are the mod's. A new host behaviour that needs a field changes the protocol on both sides; the fake
   bridge in `mcp/gm/host/test/fakes.ts` must speak what the mod speaks.
-- Never run a real model from tests: `npm test` uses the fake Claude Code (the host's stub, `src/stub.ts`). The load
+- Never run a real model from tests: `npm test` uses the fake Claude Code (the host's stub, `src/stub.ts`), and
+  `engine.test.ts` the real one against a fake model on a local port. The load
   gate runs the real host with `stub_claude` set (stub minds, no model); never make the stub a default or an
   environment switch an owner could leave on. A live check points the minds at a real
   server and costs money (below).

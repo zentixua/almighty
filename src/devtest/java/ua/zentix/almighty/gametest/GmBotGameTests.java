@@ -653,29 +653,62 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
-    /**
-     * G90: the bot label is a default only the disguise row lifts: a command emptying the marker team's prefix or moving
-     * the bot to another team is undone within a second.
-     */
+    /** G90: the bot label is a default only the disguise row lifts: an emptied prefix of the marker team is back within a second. */
     @GameTest(template = "floor", batch = "gm_bot_label_kept", timeoutTicks = 200)
     public static void aBotsLabelComesBackAfterACommandStripsIt(GameTestHelper h) {
         Bot bot = spawn(h, "GmTestLabel", 10.5, 10.5, "");
         var server = h.getLevel().getServer();
-        var src = server.createCommandSourceStack().withSuppressedOutput();
-        server.getCommands().performPrefixedCommand(src, "team modify almighty_bots prefix \"\"");
-        server.getCommands().performPrefixedCommand(src, "team add g90red");
-        server.getCommands().performPrefixedCommand(src, "team join g90red GmTestLabel");
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "team modify almighty_bots prefix \"\"");
         h.startSequence()
                 .thenExecuteAfter(25, () -> {
-                    var team = bot.player().getTeam();
-                    check(team != null && team.getName().equals("almighty_bots"), "back in the marker team: " + team);
-                    check(team instanceof net.minecraft.world.scores.PlayerTeam marker && marker.getPlayerPrefix().getString().equals("[bot] "), "the marker is back");
+                    check(bot.player().getTeam() instanceof net.minecraft.world.scores.PlayerTeam marker && marker.getName().equals("almighty_bots")
+                            && marker.getPlayerPrefix().getString().equals("[bot] "), "the marker is back: " + bot.player().getTeam());
                     check(bot.player().getDisplayName().getString().contains("[bot]"), "chat marks it again: " + bot.player().getDisplayName().getString());
                 })
+                .thenExecute(() -> leave(h, "GmTestLabel"))
+                .thenSucceed();
+    }
+
+    /**
+     * A marked bot keeps the team it was put in, also when it leaves and comes back; chat still marks it, once, and shows
+     * the team's colour, and so does the tab list mark it. Out of that team it is back in the marker team within a second.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_team_kept", timeoutTicks = 300)
+    public static void aBotKeepsTheTeamItWasPutIn(GameTestHelper h) {
+        Bot first = spawn(h, "GmTestTeam", 10.5, 10.5, "");
+        var server = h.getLevel().getServer();
+        var src = server.createCommandSourceStack().withSuppressedOutput();
+        // Read before the change: a name cached at login must not lose the marker with the marker team.
+        check(first.player().getDisplayName().getString().equals("[bot] GmTestTeam"), "marked at login: " + first.player().getDisplayName().getString());
+        for (String c : new String[]{"team add gmbotred", "team modify gmbotred color red", "team join gmbotred GmTestTeam"}) {
+            server.getCommands().performPrefixedCommand(src, c);
+        }
+        Runnable kept = () -> {
+            ServerPlayer p = gm(h).bots().find("GmTestTeam").player();
+            check(p.getTeam() != null && p.getTeam().getName().equals("gmbotred"), "still in the owner's team: " + p.getTeam());
+            check(p.getDisplayName().getString().equals("[bot] GmTestTeam"), "chat marks it once: " + p.getDisplayName().getString());
+            StringBuilder red = new StringBuilder();
+            p.getDisplayName().getVisualOrderText().accept((i, style, c) -> {
+                if (style.getColor() != null && style.getColor().serialize().equals("red")) red.appendCodePoint(c);
+                return true;
+            });
+            check(red.toString().equals("GmTestTeam"), "the name, and only it, in the team's colour: " + red + " in " + p.getDisplayName());
+            check(p.getTabListDisplayName() != null && p.getTabListDisplayName().getString().equals("[bot] GmTestTeam"), "tab: " + p.getTabListDisplayName());
+        };
+        h.startSequence()
+                .thenExecuteAfter(25, kept)
                 .thenExecute(() -> {
-                    server.getCommands().performPrefixedCommand(src, "team remove g90red");
-                    leave(h, "GmTestLabel");
+                    leave(h, "GmTestTeam");
+                    spawn(h, "GmTestTeam", 10.5, 10.5, "");
                 })
+                .thenExecuteAfter(25, kept)
+                .thenExecute(() -> server.getCommands().performPrefixedCommand(src, "team remove gmbotred"))
+                .thenExecuteAfter(25, () -> {
+                    ServerPlayer p = gm(h).bots().find("GmTestTeam").player();
+                    check(p.getTeam() != null && p.getTeam().getName().equals("almighty_bots"), "no other team, so the marker's: " + p.getTeam());
+                    check(p.getDisplayName().getString().equals("[bot] GmTestTeam"), "marked once again: " + p.getDisplayName().getString());
+                })
+                .thenExecute(() -> leave(h, "GmTestTeam"))
                 .thenSucceed();
     }
 

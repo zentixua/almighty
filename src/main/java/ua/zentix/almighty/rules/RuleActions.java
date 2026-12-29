@@ -112,7 +112,7 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, noteActors(c, fields));
+        gm.minds().noted(mind, seq, noteActors(c, fields), true);
         return "d" + seq;
     }
 
@@ -120,7 +120,7 @@ public final class RuleActions implements Guard {
      * Whose authority a rule's note carries (P1): its creator's (the rule is their code), and, when the event that
      * fired it carries words someone else wrote (a field its {@code untrusted} marker lists: a line, a typed command, a
      * death message's names), their author's too: the event's player ({@code uuid}), else nobody (the agent at its
-     * floor) when the author is unknown (a named mob). Words carry their speaker; the turn it wakes acts as all of them.
+     * floor) when the author is unknown (a named mob). Words carry their speaker; a call that serves the note is bound by all of them.
      */
     static java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteActors(Declarative.Creator c, JsonObject fields) {
         java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = new java.util.ArrayList<>();
@@ -270,7 +270,7 @@ public final class RuleActions implements Guard {
      * mind) or {@code speak.all}, and the text the GM's own say check.
      */
     @Override
-    public void say(Declarative.Creator c, String rule, JsonArray deliveries) throws RpcException {
+    public void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) throws RpcException {
         boolean owner = owner(c);
         JsonObject p = new JsonObject();
         p.add("deliveries", deliveries);
@@ -286,7 +286,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner);
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteActors(c, fields));
     }
 
     @Override

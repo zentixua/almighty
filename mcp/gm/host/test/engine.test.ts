@@ -1,0 +1,146 @@
+// The host with the real Claude Code bundled in the Agent SDK, and a local stand-in for the model (fake-model.ts): what
+// only the engine itself can show about a mind's options and messages. An SDK that changes any of it fails here.
+import { after, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { query } from '@anthropic-ai/claude-agent-sdk';
+import { Bridge } from '../src/bridge.js';
+import { defaults } from '../src/config.js';
+import { Host } from '../src/host.js';
+import type { Delivery } from '../src/protocol.js';
+import { Store } from '../src/state.js';
+import { FakeModel, results, said, type Answer, type ModelRequest } from './fake-model.js';
+import { FakeBridge, waitFor } from './fakes.js';
+
+/** Claude Code starts in well under a second; a loaded CI machine gets much longer. */
+const SLOW = 30_000;
+const PLUGIN = path.resolve(import.meta.dirname, '..', '..', '..', '..', '..', 'plugin', 'almighty');
+const line = (delivery: string, text: string): Delivery =>
+  ({ kind: 'line', mind: 'alex', delivery, source: { kind: 'player', name: 'Alex' }, via: 'chat', time: 0, text });
+const note = (delivery: string, text: string): Delivery =>
+  ({ kind: 'note', mind: 'alex', delivery, source: { kind: 'rule', name: 'dusk' }, time: 0, text });
+
+const cleanup: (() => Promise<unknown> | void)[] = [];
+after(async () => { for (const f of cleanup.reverse()) await f(); });
+
+// Nothing of this machine's Claude Code: no credential, provider, setting or session of the person running the tests.
+beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CLAUDE|AWS)/.test(k)) delete process.env[k]; });
+
+/** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
+async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {}) {
+  const model = await new FakeModel(answer).start();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'fake', CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...env });
+  const bridge = await new FakeBridge().start();
+  bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low' }];
+  const store = new Store(path.join(dir, 'state'));
+  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN }, new Bridge(bridge.url, 'host-token'), query, store);
+  const loop = host.run();
+  cleanup.push(async () => {
+    await host.shutdown();
+    await loop.catch(() => {});
+    await store.close();
+    await bridge.close();
+    await model.close();
+  });
+  const acked = (d: string) => waitFor(() => bridge.of('host.ack').some(a => a.delivery === d), `ack of ${d}`, SLOW);
+  return { model, bridge, host, dir, acked };
+}
+
+test('a mind is offered the plugin\'s skills and its subagents, on the first line and after a compaction', async () => {
+  const { model, bridge, host, acked } = await setup();
+  const offered = (r: ModelRequest) => ['available for use with the Skill tool', 'almighty:building', 'almighty:worker'].filter(t => !said(r).includes(t));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  assert.deepEqual(offered(model.requests.at(-1)!), []);
+  assert.ok(host.compact('alex'));
+  await waitFor(() => host.minds.get('alex')!.compactFloor > 0, 'Claude Code\'s /compact', SLOW);
+  bridge.push(line('d2', 'and now?'));
+  await acked('d2');
+  const last = model.requests.at(-1)!;
+  assert.deepEqual(offered(last), []);
+  assert.ok(!said(last).includes('delivery d1'), 'the conversation was compacted');
+});
+
+test('what a person writes reaches the model as they wrote it, and nothing else with it', async () => {
+  const { model, bridge, dir, acked } = await setup();
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x\n');
+  bridge.push(line('d0', 'hello'));
+  await acked('d0');
+  for (const [i, text] of [`@${path.join(dir, 'notes.txt')}`, 'ultracode a castle', '/compact'].entries()) {
+    const before = model.requests.at(-1)!.messages.length;
+    bridge.push(line(`d${i + 1}`, text));
+    await acked(`d${i + 1}`);
+    const r = model.requests.at(-1)!;
+    assert.ok(said(r).includes(JSON.stringify(text).slice(1, -1)), `${text}: word for word`);
+    assert.equal(r.messages.length, before + 2, `${text}: the answer before it and the line, no more`);
+  }
+});
+
+test('a note is read as a scheduled run, also when the host was started from a Claude Code shell', async () => {
+  const { model, bridge, acked } = await setup(undefined, { CLAUDECODE: '1', CLAUDE_CODE_CHILD_SESSION: '1' });
+  bridge.push(note('d1', 'Dusk fell.'));
+  await acked('d1');
+  assert.match(said(model.requests.at(-1)!), /not typed live by the user.*Dusk fell\./s);
+});
+
+test('SendMessage reaches a mind\'s own subagents, by name or id, and no other Claude Code session; none reaches the mind', async () => {
+  let id = '';
+  const { model, bridge, dir, host, acked } = await setup(r => {
+    if (!said(r).includes('delivery d1')) return { text: 'helped' };   // the subagent
+    const done = results(r);
+    id ||= /agentId: (\w+)/.exec(done[0] ?? '')?.[1] ?? '';
+    const send = (to: string, message: string) => ({ tools: [{ name: 'SendMessage', input: { to, summary: 's', message } }] });
+    const step = said(r).includes('delivery d2') ? [send('helper', 'BY-NAME'), send(id, 'BY-ID'), send('owner-session', 'TO-OWNER')][done.length - 1] : undefined;
+    return done.length ? step : { tools: [{ name: 'Agent', input: { name: 'helper', description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] };
+  });
+  // A second session on the same machine.
+  let peers = '';
+  const owner = await new FakeModel(r => {
+    const done = results(r);
+    peers = done[0] ?? '';
+    const mind = /\bwork-\w+/.exec(peers)?.[0];
+    if (!said(r).includes('go on')) return undefined;
+    if (!done.length) return { tools: [{ name: 'ListAgents', input: {} }] };
+    return done.length === 1 && mind ? { tools: [{ name: 'SendMessage', input: { to: mind, summary: 's', message: 'TO-MIND' } }] } : undefined;
+  }).start();
+  let next = () => {};
+  let turns = 0;
+  const q = query({
+    prompt: (async function* () {
+      for (const text of ['hi', 'go on']) {
+        yield { type: 'user' as const, message: { role: 'user' as const, content: text }, parent_tool_use_id: null };
+        await new Promise<void>(r => (next = r));
+      }
+    })(),
+    options: { cwd: dir, title: 'owner-session', settingSources: [], permissionMode: 'dontAsk', allowedTools: ['ListAgents', 'SendMessage'],
+      env: { ...process.env, ANTHROPIC_BASE_URL: owner.url } },
+  });
+  cleanup.push(async () => { q.close(); await owner.close(); });
+  void (async () => { for await (const m of q) if (m.type === 'result') turns++; })().catch(() => {});
+  await waitFor(() => turns === 1, 'the other session', SLOW);
+
+  bridge.push(line('d1', 'start a helper'));
+  await acked('d1');
+  await waitFor(() => host.minds.get('alex')!.idle && !host.minds.get('alex')!.busy, 'the helper\'s end', SLOW);
+  bridge.push(line('d2', 'write to all'));
+  await acked('d2');
+  await waitFor(() => model.requests.some(r => results(r).length === 4), 'three messages sent', SLOW);
+  const sent = results(model.requests.find(r => results(r).length === 4)!);
+  assert.match(sent[3], /only your own subagents/);
+  const helper = (text: string) => () => model.requests.some(r => !said(r).includes('delivery d1') && said(r).includes(text));
+  await waitFor(helper('BY-NAME'), 'the helper by name', SLOW);
+  await waitFor(helper('BY-ID'), 'the helper by id', SLOW);
+
+  next();
+  await waitFor(() => turns >= 2, 'the other session\'s turn', SLOW);
+  assert.match(peers, /\bwork-\w+/, 'the mind\'s session is there to be written to');
+  await new Promise(r => setTimeout(r, 1000));
+  assert.deepEqual(owner.holding('TO-OWNER'), []);
+  assert.deepEqual(model.holding('TO-MIND'), []);
+});

@@ -43,7 +43,8 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
 denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
-`AskUserQuestion`; without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
+`AskUserQuestion`, `ListAgents`; `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
+messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
@@ -51,18 +52,31 @@ process tree; machinery told by `/proc/<pid>/exe`): the largest work process end
 its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`,
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is
-removed once the box's last process has ended after the mind closes. A line's `lacks`
+removed once the box's last process has ended after the mind closes; Claude Code's transcripts move to
+`transcripts/<mind>-<closed at>` in `state_dir` first and go after 30 days. A line's `lacks`
 shows as `speaker lacks: …` in the envelope, with the mod's `allow` (who can give them) after it; a mind's own `allow`
 goes into its instruction where it lacks a power. The plugin is loaded by path without its own MCP server
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
-`worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task). A person's line is human input (`priority: next`, `origin: human`); a note
+`worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
+looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
-`priority: later`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`); both in the base's envelope (`[player Alex · via chat ·
+`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being
+that syntax). Both go in with `priority: next`: Claude Code hands them to the model at the next
+tool boundary of the running turn. A person's line does not wait for work that can step aside (`Mind.handOver`,
+`stepAside`): a main-thread call Claude Code announced as a task (`task_started` with its `tool_use_id`: a shell command
+after about 3 s, a subagent at once) goes to the background by `backgroundTasks`, which never cuts a turn; for a step
+of bridge calls alone that has run for a second, and while the session is compacting, the line goes in with `now`
+(it moves MCP calls and cancels a `/compact`; Claude Code's own automatic compaction it does not cancel). `now` cuts the
+turn off when anything else is queued, when the call has just ended, and on a shell command not announced yet
+(`terminal_reason` `aborted_streaming` or `aborted_tools`, still a `success` that names the messages it read): such a
+result acks nothing, and a host `cut` note after the line sends the mind back to them (`Pending.resumedBy`: they are
+acked with that note's turn). Checked live on Claude Code 2.1.352, the main cases on 2.1.358 too (PR #781). Both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
 new process or a compaction, and on a redelivery). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
-read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`;
-a note, not echoed as a scheduled run, belongs to the turn that began after it was yielded; a zeroed result acks
+read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`,
+which names notes too, at most 64 messages: the rest
+of a longer turn go by its last tool boundary; a zeroed result acks
 nothing and the delivery goes in again; a turn that failed at the provider acks nothing, keeps what it read
 outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn);
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and
@@ -84,13 +98,16 @@ that session Claude Code's `/compact` (a channel message, never a person's words
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
 records `compact_request` and each `compact_boundary`. The same `/compact` goes by itself after a turn whose last
 main-thread model request read more than `compact_at_tokens` (120 000; `compact_auto`; subagents' requests do not count),
-once until a compaction, again only after another quarter of growth: each request re-reads the whole context, so an
+once until a compaction, again only after another quarter of growth. It is the host's own, not Claude Code's smaller
+`autoCompactWindow`, because that one runs inside a turn, where a person's line waits for all of it, while this one runs
+between turns and a line cancels it. Each request re-reads the whole context, so an
 evening-long companion grew slower and dearer per line (06.12 B6; host test "a mind past compact_at_tokens…"). Stub minds (`stub_claude` > 0, test runs only): every mind
 is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
 `stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick
 as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
-`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; no model, no server; `npm run pack && npm run
+`mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; `engine.test.ts` runs the real one against a local
+stand-in for the model; no paid model, no server; `npm run pack && npm run
 test:packed` runs the npm package an owner gets, installed into an empty folder).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,

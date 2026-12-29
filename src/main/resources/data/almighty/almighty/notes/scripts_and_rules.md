@@ -43,7 +43,11 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
   waits for them. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
-  block. Read the world with `view` or `blocks`, never through region files.
+  block. Read the world with `view` or `blocks`. A copy of a world elsewhere is plain files: read it in a script call
+  and put its blocks back with `build`; never write the running world's region files, by a process either (it corrupts
+  the save; what the server sees of it is refused).
+- "Java cannot list the methods of X": X names a client-only class. What it inherits, its interfaces' methods and its
+  public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
@@ -78,7 +82,7 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   only where its creator may build and expires after `ttl_hours` (at most 7 days). Every rule joins your current
   scope: `scope stop` removes it.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
-  (survives restarts; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
+  (survives restarts, stays with this world; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
   `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
   200 events in a second, or its event fires off the server thread. Bots it drove stop. A turned-off rule keeps its

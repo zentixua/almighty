@@ -23,13 +23,15 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `config/almighty/scripts/` | Scripts you approve to run by name; `approved.json` holds their hashes | No | Yes |
 | `config/almighty/rights/`, `effects/`, `profiles/` | Your own default roles, effect tables and world profiles | No | Yes |
 | `config/almighty/roles/<agent>.md` | Your copy of one game master's role | No | Yes |
+| `config/almighty/world.toml` | The profile you chose for the server; every world without its own uses it | No | Yes |
+| `config/almighty/norms.md` | The house norms; every world without its own uses them | No | Yes |
 
 ## The world's `almighty/`
 
 | Path | What | Secret | Back up |
 |---|---|---|---|
-| `<world>/almighty/world.toml` | The world's profile | No | With the world |
-| `<world>/almighty/norms.md` | The house norms | No | With the world |
+| `<world>/almighty/world.toml` | This world's own profile, instead of the server's | No | With the world |
+| `<world>/almighty/norms.md` | This world's own house norms, instead of the server's | No | With the world |
 | `<world>/almighty/rules.json` | Rules saved with the world | No | With the world |
 | `<world>/almighty/files/` | The game masters' files (the `file` tool): memory about players, games, skills, notes, facts about places; every version kept | No | With the world |
 | `<world>/almighty/minds.json`, `scopes.json` | The live minds and the scope tree (what each mind and agent runs) | No | With the world |
@@ -56,6 +58,7 @@ In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the syst
 | `host-state.json` | The last cursor, each mind's session id and live tasks, cost totals, the hour's spend | No | Optional |
 | `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
 | `minds/<name>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
+| `transcripts/<name>-<closed at>/` | A closed mind's Claude Code transcripts, for looking into a complaint; deleted after 30 days. Not counted toward `disk_mb` | No | No |
 | `~/.almighty-gm-host/`: `host.toml`, `host.env`, `token` | What the first run saved, for this user only: the settings, the API key, a server token you typed in | `host.env`, `token`: yes | Yes |
 | `/etc/almighty/`: `host.toml`, `host.env` | The same for the systemd unit | `host.env`: yes | Yes |
 

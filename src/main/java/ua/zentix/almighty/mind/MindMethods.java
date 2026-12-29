@@ -358,6 +358,12 @@ public final class MindMethods {
                 person = r.ticket().player();
                 personName = r.ticket().name();
             }
+            // An admin's yes lends their rights to this one call; the mind is still whoever's who asked for it.
+            var approved = ua.zentix.almighty.policy.Confirmations.running();
+            if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) {
+                person = approved.requester;
+                personName = approved.requesterName;
+            }
             long may = gm.gate().mindsOpen(r);
             int open = minds.openedBy(c.principal(), person);
             if (open >= may) {

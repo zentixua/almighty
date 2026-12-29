@@ -93,6 +93,10 @@ class FileTreeTest {
         // WP3's drop (file:<path>) hides a path beyond its readers.
         t.hide((who, path) -> "raid-host".equals(who.mind()) && path.startsWith("games/raid/roles/"));
         assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "dropped: hidden from its own reader");
+        // A drop of an owner's table hides this world's own copy of it, before its writer is asked.
+        t.hide((who, path) -> path.equals("norms.md"));
+        assertTrue(refused(t, HOST, "{\"action\":\"read\",\"path\":\"world/norms.md\"}").getMessage().contains("No file"));
+        assertFalse(refused(t, HOST, "{\"action\":\"read\",\"path\":\"world/world.toml\"}").getMessage().contains("No file"), "another table is not hidden");
     }
 
     @Test
@@ -202,7 +206,7 @@ class FileTreeTest {
     void pathsAreLowercaseAndTablesGoToTheirOwnWriter() throws RpcException {
         assertEquals("memory/steve/likes.md", FileTree.clean("/Memory/Steve/likes.md", false));
         assertEquals("games/", FileTree.clean("games/", true));
-        for (String table : List.of("policy.toml", "settings.toml", "norms.md", "world.toml", "rights/x.json",
+        for (String table : List.of("policy.toml", "settings.toml", "norms.md", "world.toml", "world/norms.md", "world/world.toml", "rights/x.json",
                 "effects/x.json", "profiles/x.toml", "scripts/x.groovy", "roles/gm.md", "datapacks/arena")) {
             assertTrue(FileTree.table(table), table);
         }

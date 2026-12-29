@@ -433,7 +433,7 @@ public final class GmGateGameTests {
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"norms.md\",\"for\":\"%s\"}", ownerTicket)).join();
             check(gm.norms().text().isEmpty(), "undo put the earlier (unset) norms back: " + gm.norms().text());
         } finally {
-            java.nio.file.Files.deleteIfExists(gm.norms().file());
+            java.nio.file.Files.deleteIfExists(gm.norms().file(false));
             GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(owner);

@@ -1,8 +1,9 @@
 // How a delivery enters a mind's conversation: the envelope the base instruction describes
 // (`[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule …]`, `[mind …]`, `[host …]`, `[event …]`) and the
-// SDK message around it. A person's own line is human input read at the next tool boundary (`priority: "next"`,
-// `origin: {kind: "human"}`); everything else is a declared scheduled run (`origin: task-notification /
-// scheduled-trigger`, `priority: "later"`), which Claude Code frames as a task, never as the user's words.
+// SDK message around it. A person's own line is human input (`origin: {kind: "human"}`); everything else is a declared
+// scheduled run (`origin: task-notification / scheduled-trigger`), which Claude Code frames as a scheduled delivery,
+// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`);
+// a person's line does not wait for work that can step aside (`Mind.handOver`).
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Delivery, Stop, Touch } from './protocol.js';
@@ -95,20 +96,24 @@ function fireReason(kind: string): string {
   return r || 'note';
 }
 
-/** A person's words (their line, their stop): human input, read after the running tool calls. */
+/** What every message the host builds from others' words carries: Claude Code delivers the text as written and reads no
+ * syntax of its own in it. The host's `/compact` is the one message without it: that one is Claude Code's syntax. */
+const AS_WRITTEN = { client_composed: true } as const;
+
+/** A person's words (their line, their stop): human input. */
 export function humanMessage(text: string): Msg {
   return {
     type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
-    priority: 'next', origin: { kind: 'human' }, uuid: randomUUID(), session_id: '',
+    priority: 'next', origin: { kind: 'human' }, ...AS_WRITTEN, uuid: randomUUID(), session_id: '',
   };
 }
 
-/** A note (rules, other minds, timers, the server, the host): a declared scheduled run, held to a new turn. */
+/** A note (rules, other minds, timers, the server, the host): a declared scheduled run, read in the running turn. */
 export function noteMessage(text: string, reason: string): Msg {
   return {
     type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
-    priority: 'later', origin: { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: fireReason(reason) },
-    uuid: randomUUID(), session_id: '',
+    priority: 'next', origin: { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: fireReason(reason) },
+    ...AS_WRITTEN, uuid: randomUUID(), session_id: '',
   };
 }
 

@@ -28,19 +28,27 @@ export interface Pending {
   sent?: boolean;
   /** Order in which it was yielded to this process. */
   yieldIdx?: number;
-  /** Echoed by an empty (no-turn) result: Claude Code has it; the next real turn takes it by position. */
+  /** Echoed by a result that answered nobody (an empty one, a cut or refused turn): the session holds it, no later
+   * result names it again, and the next turn that ends takes it by position. */
   echoed?: boolean;
+  /** Read by a turn that was cut off: the uuid of the host's note that sends the mind back to it, whose turn takes it. */
+  resumedBy?: string;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
 }
 
-/** A note (scheduled run) rather than a person's words: Claude Code may not echo its uuid on the result. */
+/** A note (scheduled run) rather than a person's words. */
 export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 /** After a background task ends, how long the mind stays busy for the turn Claude Code may start on its result
  * (`settleMs`; tests shorten it). */
 export const timing = { settleMs: 15_000 };
+
+/** A bridge call this young is left to end by itself: most do, and a person's line is read right after it. */
+const SHORT_CALL_MS = 1000;
+/** `user_message_uuids` names at most this many messages (sdk.d.ts). */
+const NAMED_MAX = 64;
 
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
@@ -62,6 +70,8 @@ export interface MindEvents {
   modelRefused(mind: Mind, model: string | undefined): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
+  /** A person's line cut the running turn off, unfinished: the host's note that sends the mind back to it. */
+  cut(mind: Mind): Pending;
   /** `busy` changed (a turn runs, a background task lives, or one just ended): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -69,10 +79,11 @@ export interface MindEvents {
 /** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
  * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
  * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
- * reached with `say` (AskUserQuestion). */
+ * reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and undo apply
+ * (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents). */
 export const ALWAYS_DENIED = [
   'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
-  'SendUserFile', 'AskUserQuestion',
+  'SendUserFile', 'AskUserQuestion', 'ListAgents',
 ];
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */
@@ -83,7 +94,10 @@ const WEB_TOOLS = ['WebFetch', 'WebSearch'];
 /** Environment variables an unboxed mind's process never gets (the host's own bridge credential). */
 // CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
 // effort setting included): effort comes from those, not from the operator's shell.
-const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL'];
+// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION mark what a Claude Code shell starts; a mind is a session of its own, whose
+// notes Claude Code frames as scheduled runs only without them.
+const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL',
+  'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION'];
 
 /** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
 export interface Shape {
@@ -118,9 +132,10 @@ export function shapeText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call it as yourself: curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" ' +
-      '-H "content-type: application/json" -d \'{"method":"status","params":{}}\' (the token in your box is a stand-in ' +
-      'that the door swaps for your own). ' + `${web} ${lacks}`;
+      'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
+      '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
+      '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
+      'tool shows you; the token in your box is a stand-in that the door swaps for your own). ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
@@ -198,6 +213,15 @@ export class Mind {
   private inTurn = false;
   private turnMark = 0;
   private interrupted = false;
+  /** The main thread's tool calls without a result yet, by id. `movable`: Claude Code announced it as a task the turn
+   * waits on (a shell command after about 3 s, a subagent at once), which `backgroundTasks` moves. */
+  private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
+  /** A person's line went into the running turn and no tool boundary has passed since. */
+  private lineWaits = false;
+  /** How many messages had been yielded at the running turn's last tool boundary. */
+  private boundary = 0;
+  /** Claude Code is compacting the conversation. */
+  private compacting = false;
   /** A background task ended and no turn has run since (Claude Code may wake one on its result), for `timing.settleMs`. */
   private settling?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
@@ -255,6 +279,9 @@ export class Mind {
     this.yielded = 0;
     this.inTurn = false;
     this.interrupted = false;
+    this.running.clear();
+    this.lineWaits = false;
+    this.compacting = false;
     this.shape = shape;
     const d = mindDirs(this.store.dir, this.name);
     for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
@@ -266,9 +293,11 @@ export class Mind {
       while (self.gen === gen && !self.closed) {
         const p = self.input.shift();
         if (p) {
+          while (!isNote(p) && self.gen === gen && self.shortCall()) await new Promise(r => setTimeout(r, 50));
+          if (self.gen !== gen || self.closed) return;   // it is outstanding: the next process gets it
           p.sent = true;
           p.yieldIdx = self.yielded++;
-          yield p.msg;
+          yield self.handOver(p);
           continue;
         }
         await new Promise<void>(r => (self.wake = r));
@@ -289,14 +318,19 @@ export class Mind {
       cwd: d.work,
       resume,
       settingSources: [],
+      // A mind's messages come from the mod, and its only MCP server is the bridge.
+      settings: { crossSessionInbound: 'refuse' },
+      settingsDelivery: 'initialize',
+      strictMcpConfig: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append },
       ...toolOptions(shape),
       permissionPrompts: 'none',
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
+      // alwaysLoad: a mind uses these tools on every line; deferred, it looked them up again after each compaction.
       mcpServers: {
         almighty: box
-          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` } }
-          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
+          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` }, alwaysLoad: true }
+          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` }, alwaysLoad: true },
       },
       env,
       hooks: this.subscopes.hooks(),
@@ -318,6 +352,42 @@ export class Mind {
     }
     this.query = q;
     void this.read(q, gen, resume);
+  }
+
+  /** The turn waits on bridge calls alone (the one kind of call only a `now` message moves). */
+  private onBridge() {
+    return this.running.size > 0 && [...this.running.values()].every(t => t.name.startsWith('mcp__'));
+  }
+
+  private shortCall() {
+    return this.onBridge() && [...this.running.values()].some(t => Date.now() - t.at < SHORT_CALL_MS);
+  }
+
+  /**
+   * The message as it goes in now. A person's line does not wait for work that can step aside. Shell commands and
+   * subagents move by `backgroundTasks` (`stepAside`), which never cuts a turn. A bridge call moves only for a `now`
+   * message, which also cancels a `/compact` (asked for again after it has grown, `Host.compactIfLarge`). `now` is
+   * kept to these two: with nothing to move, a shell command not announced yet or a note queued before it, it cuts
+   * the turn off (`onResult`).
+   */
+  private handOver(p: Pending): Msg {
+    if (isNote(p)) return p.msg;
+    if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
+    // A turn shows only with the model's first output: what went in before and has no result yet runs, or is about to.
+    this.lineWaits = this.inTurn || [...this.outstanding.values()].some(o => o !== p && o.sent && !o.echoed);
+    queueMicrotask(() => this.stepAside());
+    return p.msg;
+  }
+
+  /** Moves the tasks the turn waits on to the background while a person's line waits for them. */
+  private stepAside() {
+    if (!this.lineWaits || !this.query) return;
+    for (const [id, t] of this.running) {
+      if (!t.movable) continue;
+      t.movable = false;
+      this.query.backgroundTasks(id).catch(e =>
+        this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
+    }
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -358,7 +428,7 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; }
+    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
     this.inTurn = false;
     if (!this.closed) this.events.ended(this, error);
@@ -381,6 +451,11 @@ export class Mind {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
+        } else if (m.subtype === 'status') {
+          this.compacting = m.status === 'compacting';
+        } else if (m.subtype === 'task_started') {
+          const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
+          if (t) { t.movable = true; this.stepAside(); }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -414,6 +489,8 @@ export class Mind {
         this.turnBegins();
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
+        if (m.parent_tool_use_id == null)
+          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
         // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
@@ -421,6 +498,13 @@ export class Mind {
         if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
         break;
       }
+      case 'user':
+        if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size) {
+            this.boundary = this.yielded;
+            this.lineWaits = false;
+          }
+        break;
       default:
         break;
     }
@@ -429,11 +513,12 @@ export class Mind {
   private turnBegins() {
     if (this.inTurn) return;
     this.inTurn = true;
-    this.turnMark = this.yielded;
+    this.turnMark = this.boundary = this.yielded;
     this.busyChanged();
   }
 
   private onResult(r: SDKResultMessage) {
+    this.compacting = false;
     const uuids = r.user_message_uuids ?? (r.user_message_uuid ? [r.user_message_uuid] : undefined);
     // A success with no model turn (Claude Code's empty result right after a resume, live check 5) answered nobody and
     // is not the end of the running turn: the turn state, a pending interrupt and the lines stay. What it echoes is
@@ -452,10 +537,33 @@ export class Mind {
         for (const p of [...this.outstanding.values()])
           if (p.kind === 'control' && p.sent && (p.yieldIdx ?? Infinity) < this.yielded) { done.push(p); this.outstanding.delete(p.msg.uuid); }
       this.store.ev('result_empty', { mind: this.name, echoed: uuids?.length ?? 0 });
-      if (done.length) this.events.result(this, done, 0, r);
+      if (done.length) {
+        this.interrupted = false;   // an interrupt that reached a `/compact` is spent
+        this.events.result(this, done, 0, r);
+      }
+      return;
+    }
+    this.running.clear();
+    this.lineWaits = false;
+    // A person's `now` line cut the turn off (`handOver`). Claude Code says success, with half an answer: nobody was
+    // answered. The line has its own turn at once (the mind stays in one, and that result carries the cost); then the
+    // host's note sends the mind back to what the cut turn had read, and the note's turn takes it.
+    if (!this.interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
+      const read = (uuids ?? []).map(u => this.outstanding.get(u)).filter(p => p !== undefined);
+      // A second cut before that note was read leaves its messages with it.
+      const left = [...read, ...[...this.outstanding.values()].filter(p => p.resumedBy && read.some(n => n.msg.uuid === p.resumedBy))];
+      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
+      // More than the list can name: what went in before the turn's last tool boundary was read too.
+      if ((uuids?.length ?? 0) >= NAMED_MAX)
+        left.push(...[...this.outstanding.values()].filter(p => p.sent && !p.resumedBy && !left.includes(p) && (p.yieldIdx ?? Infinity) < this.boundary));
+      this.turnMark = this.boundary = this.yielded;
+      // Also when it had read nothing by name: a finished background task woke it, and that work is cut short too.
+      const by = this.events.cut(this).msg.uuid;
+      for (const p of left) { p.echoed = true; p.resumedBy = by; }
       return;
     }
     const mark = this.inTurn ? this.turnMark : this.yielded;
+    const boundary = this.boundary;
     this.inTurn = false;
     const interrupted = this.interrupted && r.subtype === 'error_during_execution';
     this.interrupted = false;
@@ -475,10 +583,16 @@ export class Mind {
       const p = this.outstanding.get(u);
       if (p) take(p);
     }
-    // A note is a scheduled run, which Claude Code need not echo: it belongs to the turn that began after it was
-    // handed over. A person's line is matched by its uuid, or by position once an empty result echoed it.
-    for (const p of [...this.outstanding.values()])
-      if (p.sent && (isNote(p) || !uuids || p.echoed) && (p.yieldIdx ?? Infinity) < mark) take(p);
+    // A message belongs to the turn whose result names it, notes too: one still queued behind this turn is not read.
+    // By position only what an earlier result already named, or without uuids (handed over before the turn began), and
+    // what did not fit into the list (handed over before the turn's last tool boundary).
+    const full = (uuids?.length ?? 0) >= NAMED_MAX;
+    for (const p of [...this.outstanding.values()]) {
+      const at = p.sent && !p.resumedBy ? p.yieldIdx ?? Infinity : Infinity;
+      if (((!uuids || p.echoed) && at < mark) || (full && at < boundary)) take(p);
+    }
+    const ids = new Set<string>(consumed.map(p => p.msg.uuid));
+    for (const p of [...this.outstanding.values()]) if (p.resumedBy && ids.has(p.resumedBy)) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).
@@ -507,7 +621,8 @@ export class Mind {
    * `still_queued` messages are still outstanding here and will be read before anything handed over later. */
   async interrupt(): Promise<boolean> {
     if (this.state !== 'live' || !this.query) return true;
-    this.interrupted = true;
+    // With nothing handed over there is no result to come: the flag would make a later cut turn pass for this one.
+    this.interrupted = this.inTurn || [...this.outstanding.values()].some(p => p.sent && !p.echoed);
     const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;
@@ -535,7 +650,7 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) { p.sent = false; p.echoed = false; }
+    for (const p of unanswered) { p.sent = false; p.echoed = false; p.resumedBy = undefined; }
     this.backlog.unshift(...unanswered);
     this.store.mind(this.name).tasks = [];
     this.store.save();

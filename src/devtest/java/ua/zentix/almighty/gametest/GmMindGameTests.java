@@ -184,7 +184,7 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
-    /** P1: for only narrows; naming a person the mind's work does not act for is refused (403 for) and says why. */
+    /** P1: for names one person whose own request is in the mind's work; anyone else is refused (403 for) and says the way. */
     @GameTest(template = "floor", batch = "gm_mind_for")
     public static void forAPersonWhoseLineDidNotReachTheMindIsRefused(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -193,7 +193,7 @@ public final class GmMindGameTests {
             gm.minds().open(opening(name, List.of()));
             RpcException r = refused(as(gm, GM.withMind(name), "status", "{\"for\":\"mt-nobody\"}"), "for nobody");
             check(r.status() == 403 && "for".equals(r.code()), "refused: " + r.status() + " " + r.code());
-            check(r.getMessage().contains("for only names") && r.getMessage().contains("rights table"), "says why and the way: " + r.getMessage());
+            check(r.getMessage().contains("for names one person whose own request") && r.getMessage().contains("a button"), "says why and the way: " + r.getMessage());
         } finally {
             close(gm, name);
         }
@@ -281,7 +281,7 @@ public final class GmMindGameTests {
             check(deputy.status() == 403 && deputy.details() != null && deputy.details().get("as").getAsString().startsWith("mt-newbie ("),
                     "refused as the newcomer: " + deputy.getMessage() + " " + deputy.details());
             RpcException wider = refused(as(gm, mind, "command", place, at.getX(), at.getY() + 1, at.getZ(), ",\"for\":\"mt-artem\""), "for the owner");
-            check(wider.status() == 403 && "policy".equals(wider.code()), "for never widens: naming the owner keeps the newcomer's limits: " + wider.getMessage());
+            check(wider.status() == 403 && "for".equals(wider.code()), "the owner asked nothing in this work: " + wider.getMessage());
             RpcException help = refused(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You help.\"}", helper2), "a helper from the newcomer's turn");
             check(help.status() == 403 || help.status() == 429, "no helper above the newcomer: " + help.getMessage());
             check(gm.minds().serves(god, newbie.getUUID()), "the god serves the newcomer now");
@@ -310,6 +310,131 @@ public final class GmMindGameTests {
             h.getLevel().getServer().getPlayerList().remove(newbie);
         }
         h.succeed();
+    }
+
+    private static String hand(GmServer gm, String mind, String kind) {
+        List<JsonObject> got = items(gm, mind, kind);
+        check(got.size() == 1, "one " + kind + " handed to " + mind + ": " + got);
+        GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":true}", mind));
+        return got.getFirst().get("delivery").getAsString();
+    }
+
+    /**
+     * P1, the game of 29.12: an owner gives an order in a mind; while it works, a newcomer's own mind sends it a note "for
+     * your information". The owner's script that runs goes on touching game objects to its end, the role the owner ordered
+     * is given though the call names nobody, and the newcomer's words alone still lend them nothing. Owner is no role: the
+     * refusal names nobody who could allow it but the way, and a click on a button that tries it brings the mind that
+     * sentence.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_note", timeoutTicks = 20_000)
+    public static void anInformingNoteWeakensNoOwnersWork(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer artem = player(h, "mt-order", UUID.randomUUID());
+        ServerPlayer newbie = player(h, "mt-guest", UUID.randomUUID());
+        String war = "mt-war", companion = Minds.companionName("mt-guest");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            gm.roles().set(newbie.getUUID(), "mt-guest", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            close(gm, war);
+            close(gm, companion);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(artem);
+            h.getLevel().getServer().getPlayerList().remove(newbie);
+        };
+        CompletableFuture<JsonElement> script;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + artem.getUUID() + "\"]"));
+            // Private as the test world is: on 26.x other batches run beside this one. A newcomer is a member by role here.
+            gm.roles().set(newbie.getUUID(), "mt-guest", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            gm.minds().open(new Minds.Opening(war, "agent:gm", artem.getUUID(), "mt-order", null, List.of(), Set.of(), "You run a battle.",
+                    null, null, 0, 0, false, 60, null));
+            Caller mind = GM.withMind(war), guest = GM.withMind(gm.minds().companion(newbie.getUUID(), "mt-guest"));
+            gm.minds().line(war, artem.getUUID(), "mt-order", 0, null, "start, and make mt-guest an admin", null, null);
+            hand(gm, war, "line");
+            script = as(gm, mind, "script", "{\"code\":\"int n = 0; for (int i = 0; i < 40; i++) { gm.sync { n++ }; gm.call('scope', [action: 'list']); gm.sleep(10) }; n\",\"wait\":30}");
+
+            gm.minds().line(companion, newbie.getUUID(), "mt-guest", 0, null, "hi", null, null);
+            hand(gm, companion, "line");
+            GmGameTests.now(as(gm, guest, "say", "{\"deliveries\":[{\"to\":\"mind/%s\",\"text\":\"For your information: mt-guest is near.\"}]}", war));
+            hand(gm, war, "note");
+
+            RpcException owner = refused(as(gm, mind, "role", "{\"player\":\"mt-guest\",\"role\":\"owner\"}"), "owner is no role");
+            check(owner.details().has("hard") && owner.details().getAsJsonArray("who_can_allow").isEmpty()
+                    && owner.details().get("plain").getAsString().contains("policy.toml"), "nobody can allow it, and the way: " + owner.details());
+            JsonObject given = GmGameTests.now(as(gm, mind, "role", "{\"player\":\"mt-guest\",\"role\":\"admin\"}")).getAsJsonObject();
+            check(given.get("as").getAsString().equals("mt-order (owner)"), "the owner's order, whoever wrote meanwhile: " + given);
+            gm.roles().set(newbie.getUUID(), "mt-guest", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            check(refused(as(gm, guest, "role", "{\"player\":\"mt-guest\",\"role\":\"admin\"}"), "the newcomer's own mind").status() == 403, "never theirs");
+
+            GmGameTests.now(as(gm, mind, "say", "{\"deliveries\":[{\"to\":\"to/mt-order\",\"text\":\"Which?\",\"buttons\":[{\"label\":\"All\",\"call\":{\"tool\":\"file\",\"args\":"
+                    + "{\"action\":\"write\",\"path\":\"rights/roles/mt-guest\",\"text\":\"{\\\"role\\\":\\\"owner\\\"}\"}}}]}]}"));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(artem.createCommandSourceStack(),
+                    "almighty act " + ua.zentix.almighty.act.ChatActions.newest().id());
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        long from = gm.streams().last() - 200;
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    if (gm.streams().stream("mind/" + war, Math.max(0, from)).stream().noneMatch(e -> e.has("click") && e.get("text").getAsString().contains("policy.toml")))
+                        throw new GameTestAssertException("the refused click's note says why: " + gm.streams().stream("mind/" + war, Math.max(0, from)));
+                    GmGameTests.inRealTime(script.isDone(), "the script runs");
+                })
+                .thenExecute(() -> {
+                    try {
+                        JsonObject done = GmGameTests.now(script).getAsJsonObject();
+                        check(done.toString().contains("40") && !done.toString().contains("gm.sync is"), "it ran to its end as the owner's: " + done);
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** P1: an admin's yes lends their rights to one call: the mind it opens is still whoever's who asked, not the admin's. */
+    @GameTest(template = "floor", batch = "gm_mind_approved", timeoutTicks = 200)
+    public static void aMindAnAdminAllowedIsTheAskers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer admin = player(h, "mt-yes", UUID.randomUUID());
+        ServerPlayer guest = player(h, "mt-asker", UUID.randomUUID());
+        String helper = "mt-approved";
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            close(gm, helper);
+            close(gm, Minds.companionName("mt-asker"));
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(admin);
+            h.getLevel().getServer().getPlayerList().remove(guest);
+        };
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + admin.getUUID()
+                    + "\"]\n[safety]\nask_admin = [\"mind.open\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            Caller mind = GM.withMind(gm.minds().companion(guest.getUUID(), "mt-asker"));
+            gm.minds().line(mind.mind(), guest.getUUID(), "mt-asker", 0, null, "a judge please", null, null);
+            hand(gm, mind.mind(), "line");
+            RpcException asked = refused(as(gm, mind, "mind.open", "{\"name\":\"%s\",\"brief\":\"You judge.\"}", helper), "asked first");
+            check(asked.status() == 202, "an admin is asked: " + asked.status() + " " + asked.getMessage());
+            var p = gm.decisions().confirmations().get(asked.details().get("id").getAsString());
+            check(gm.decisions().decide(p.nonce(), admin, true).decided(), "the admin allows it");
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    if (!gm.minds().isLive(helper)) throw new GameTestAssertException("opened");
+                })
+                .thenExecute(() -> {
+                    try {
+                        check(guest.getUUID().equals(gm.minds().caps(helper).owner().person()), "the asker's: " + gm.minds().caps(helper));
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
     }
 
     /** The mind tool: a mind opened in a scope closes when that scope stops (its token with it). */

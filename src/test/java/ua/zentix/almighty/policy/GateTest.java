@@ -100,7 +100,7 @@ class GateTest {
         Gate.Holder live = (id, node) -> (id.equals(asker) ? role.get() : id.equals(admin) ? Role.ADMIN : Role.GUEST).atLeast(node.defaultRole());
         Gate g = new Gate(Policies.of(Policy.parse(friends.formatted("owner"))), tickets, live, name -> false);
         Gate low = new Gate(Policies.of(Policy.parse(friends.formatted("member"))), tickets, live, name -> false);
-        Caller script = gm.withAsked(new Caller.Asked(asker, "Olga"));
+        Caller script = gm.withActs(List.of(new Gate.Actor(asker, "Olga")), asker);
         JsonObject pack = json("{\"action\":\"add\"}");
         g.check(script, "pack", pack);
         assertThrows(RpcException.class, () -> low.check(script, "pack", pack), "the agent's ceiling holds in a script");
@@ -112,9 +112,8 @@ class GateTest {
         String other = Tickets.newId();
         tickets.mint(other, admin, "Ada", "gm", 1, true);
         g.check(gm, "pack", json("{\"action\":\"add\",\"for\":\"" + other + "\"}"));
-        assertEquals("for", assertThrows(RpcException.class, () -> g.check(script, "pack",
-                json("{\"action\":\"add\",\"for\":\"" + other + "\"}"))).code());
-        assertEquals(asker, script.withWorker("w").withScope("s").withMind(null).withRequester(null).asked().player(), "kept by every copy");
+        assertEquals("for", assertThrows(RpcException.class, () -> g.designate(script, json("{\"for\":\"" + other + "\"}"))).code());
+        assertEquals(asker, script.withWorker("w").withScope("s").withMind(null).withRequester(null).acts().getFirst().person(), "kept by every copy");
     }
 
     @Test
@@ -176,7 +175,7 @@ class GateTest {
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, as.apply(offline, "Guest"), Node.OBSERVE_PLAYERS), "a taken name");
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, new JsonObject(), Node.OBSERVE_PLAYERS), "nobody asked");
         pub.minds(m -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()));
-        pub.acting(m -> List.of(new Gate.Actor(admin, "Admin"), new Gate.Actor(guest, "Guest")));
+        pub.work(m -> List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(admin, "Admin"))), new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(guest, "Guest")))));
         assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, null, "main", null), new JsonObject(),
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
@@ -382,43 +381,197 @@ class GateTest {
         assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
     }
 
+    /** A friends server with an owner, a second owner, a builder and two members, and one mind {@code god} of the owner's. */
+    private final class Work implements AutoCloseable {
+        final Gate.Actor owner = new Gate.Actor(UUID.randomUUID(), "Artem"), second = new Gate.Actor(UUID.randomUUID(), "Olga"),
+                newcomer = new Gate.Actor(guest, "Newcomer"), ann = new Gate.Actor(UUID.randomUUID(), "Ann");
+        final Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.person() + "\", \"" + second.person() + "\"]");
+        /** Ann alone holds one node above a member's (a permission plugin's). */
+        final Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> id.equals(owner.person()) || id.equals(second.person())
+                || id.equals(ann.person()) && node == Node.AREA || Role.MEMBER.atLeast(node.defaultRole()), name -> false);
+        List<Gate.Request> held = List.of();
+        Gate.Actor worksFor = owner;
+        final Caller god = gm.withMind("god");
+
+        Work() throws Exception {
+            Nodes.start(null, () -> friends);
+            Nodes.snapshot(Map.of(owner.person(), "Artem", second.person(), "Olga", guest, "Newcomer", ann.person(), "Ann"), Map.of(), true);
+            g.minds(m -> m.equals("god") ? new Gate.MindCap(null, worksFor, Set.of(), "god") : null);
+            g.work(m -> held);
+        }
+
+        /** As Dispatch does: whose request is worked out once, then the call is checked. */
+        String as(String params) throws RpcException {
+            JsonObject p = json(params);
+            return g.as(g.designate(god, p), p);
+        }
+
+        RpcException refused(String params) {
+            JsonObject p = json(params);
+            return assertThrows(RpcException.class, () -> g.check(g.designate(god, p), "script", p));
+        }
+
+        void allowed(String params) {
+            JsonObject p = json(params);
+            assertDoesNotThrow(() -> g.check(g.designate(god, p), "script", p));
+        }
+
+        @Override
+        public void close() {
+            Nodes.snapshot(Map.of(), Map.of(), true);
+        }
+    }
+
+    private static Gate.Request line(Gate.Actor who) {
+        return new Gate.Request(Gate.Request.Kind.LINE, List.of(who));
+    }
+
+    private static Gate.Request note(Gate.Actor... by) {
+        return new Gate.Request(Gate.Request.Kind.NOTE, List.of(by));
+    }
+
+    private static final String ENGINE = "{\"code\":\"1\"}", FOR_OWNER = "{\"code\":\"1\",\"for\":\"Artem\"}";
+
+    /** P1: a call serves whoever spoke to the mind; a note that arrives meanwhile, from anyone, changes nothing. */
+    @Test
+    void aNoteDuringAnOwnersWorkChangesNothing() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(line(w.owner), note(w.newcomer));
+            w.allowed(ENGINE);
+            w.allowed(FOR_OWNER);
+            assertEquals("Artem (owner)", w.as("{}"));
+            // A mind nobody speaks to: the note that started the work, whatever comes after it.
+            w.held = List.of(note(w.second), note(w.newcomer), note(w.newcomer, w.owner));
+            w.allowed(ENGINE);
+            assertEquals("Olga (owner) with Artem (owner)", w.as("{}"));
+        }
+    }
+
+    /** P1, the confused deputy: a newcomer's words, spoken or as their mind's note, never lend them the owner's rights. */
+    @Test
+    void aNewcomersWordsNeverLendThemTheOwnersRights() throws Exception {
+        try (Work w = new Work()) {
+            w.allowed(ENGINE);
+            assertEquals("Artem (owner)", w.as("{}"), "the owner's own turn");
+            for (Gate.Request q : List.of(line(w.newcomer), note(w.newcomer))) {
+                w.held = List.of(q);
+                RpcException deputy = w.refused(ENGINE);
+                assertTrue(deputy.getMessage().contains("acts as Newcomer (member)"), deputy.getMessage());
+                RpcException wider = w.refused(FOR_OWNER);
+                assertEquals("for", wider.code(), "the owner asked nothing here: " + wider.getMessage());
+                assertTrue(wider.getMessage().contains("requests of Newcomer") && wider.getMessage().contains("a button"), "and the way: " + wider.getMessage());
+            }
+            assertEquals("for", w.refused("{\"for\":\"Carl\"}").code());
+            assertEquals("Newcomer (member) with Artem (owner)", w.as("{\"for\":\"newcomer\"}"), "in any case");
+            // The owner's rule fired meanwhile (they entered an arena, say): the rule's order, not the owner asking now.
+            w.held = List.of(line(w.newcomer), new Gate.Request(Gate.Request.Kind.RULE, List.of(w.owner)));
+            assertEquals("for", w.refused(FOR_OWNER).code());
+            w.held = List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.owner)));
+            w.allowed(FOR_OWNER);
+            // Words a rule overheard are bound by the rule's maker and their author, for whoever names either.
+            w.held = List.of(note(w.owner, w.newcomer));
+            assertEquals("policy", w.refused(FOR_OWNER).code());
+        }
+    }
+
     /**
-     * P1, the confused deputy: a mind's call acts as the weakest person whose words its turn carries, never as the mind's
-     * owner because the owner opened it. A newcomer's line to the owner's mind cannot make it act above the newcomer;
-     * {@code for} only narrows (naming the stronger owner is refused); the result names whom it acts as.
+     * P1: several people spoke in one work. A call that names none of them holds only what all of them may, one role or
+     * not (nobody borrows a peer's own grant by leaving for out), and its refusal names who may and the way; for picks one.
      */
     @Test
-    void aMindsCallActsAsTheWeakestWhoseWordsItsTurnCarries() throws Exception {
-        UUID artem = UUID.randomUUID();
-        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
-        try {
-            Nodes.start(null, () -> friends);
-            Nodes.snapshot(Map.of(artem, "Artem", guest, "Newcomer"), Map.of(), true);
-            Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> (id.equals(artem) ? Role.OWNER : Role.GUEST).atLeast(node.defaultRole()),
-                    name -> false);
-            Gate.Actor owner = new Gate.Actor(artem, "Artem"), newcomer = new Gate.Actor(guest, "Newcomer");
-            java.util.concurrent.atomic.AtomicReference<List<Gate.Actor>> acting = new java.util.concurrent.atomic.AtomicReference<>(List.of(owner));
-            g.minds(m -> m.equals("god") ? new Gate.MindCap(null, owner, Set.of()) : null);
-            g.acting(m -> acting.get());
-            Caller god = gm.withMind("god");
-            JsonObject engine = json("{\"code\":\"1\"}");
-            assertDoesNotThrow(() -> g.check(god, "script", engine), "the owner's own turn: the owner's rights");
-            assertEquals("Artem (owner)", g.as(god, new JsonObject()));
-            acting.set(List.of(newcomer));
-            RpcException deputy = assertThrows(RpcException.class, () -> g.check(god, "script", engine));
-            assertTrue(deputy.getMessage().contains("acts as Newcomer (member)"), "a friends server's newcomer is a member: " + deputy.getMessage());
-            acting.set(List.of(owner, newcomer));
-            assertThrows(RpcException.class, () -> g.check(god, "script", engine), "the owner's later line in the same work: still the newcomer");
-            RpcException wider = assertThrows(RpcException.class, () -> g.check(god, "script", json("{\"code\":\"1\",\"for\":\"Artem\"}")));
-            assertEquals("policy", wider.code(), "for never widens: naming the owner keeps the newcomer's limits");
-            RpcException stranger = assertThrows(RpcException.class, () -> g.check(god, "status", json("{\"for\":\"Carl\"}")));
-            assertEquals("for", stranger.code(), "for names only someone whose words the turn carries");
-            assertDoesNotThrow(() -> g.check(god, "status", json("{\"for\":\"newcomer\"}")), "for may name the weakest");
-            assertEquals("Newcomer (member) with Artem (owner)", g.as(god, new JsonObject()));
-            acting.set(List.of(Gate.Actor.FLOOR, owner));
-            assertTrue(g.as(god, new JsonObject()).startsWith("nobody (agent gm at its floor: member)"), "the floor is weaker than the owner");
-        } finally {
-            Nodes.snapshot(Map.of(), Map.of(), true);
+    void amongSeveralSpeakersForPicksOne() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(line(w.owner), line(w.newcomer));
+            RpcException all = w.refused(ENGINE);
+            assertEquals("[\"Artem\"]", all.details().get("who_can_allow").toString());
+            assertTrue(all.details().get("plain").getAsString().contains("if this is what Artem asked for, name them in for"), "the way: " + all.details());
+            w.allowed(FOR_OWNER);
+            // Their own line, not a later note of a mind of theirs that may do less.
+            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through("gm", Set.of("engine"))));
+            w.allowed(FOR_OWNER);
+            String area = "{\"x\":0,\"z\":0,\"radius\":1%s}";
+            for (List<Gate.Request> both : List.of(List.of(line(w.ann), line(w.newcomer)), List.of(line(w.newcomer), line(w.ann)))) {
+                w.held = both;
+                JsonObject p = json(area.formatted("")), ann = json(area.formatted(",\"for\":\"Ann\"")), other = json(area.formatted(",\"for\":\"Newcomer\""));
+                assertThrows(RpcException.class, () -> w.g.check(w.g.designate(w.god, p), "area.prepare", p));
+                assertDoesNotThrow(() -> w.g.check(w.g.designate(w.god, ann), "area.prepare", ann), "Ann's own node, her own request");
+                assertThrows(RpcException.class, () -> w.g.check(w.g.designate(w.god, other), "area.prepare", other));
+            }
+        }
+    }
+
+    /** P1: a mind never does more than whoever it works for; an owner who asks in it is told whose it is and where to ask. */
+    @Test
+    void aMindNeverDoesMoreThanWhoeverItWorksFor() throws Exception {
+        try (Work w = new Work()) {
+            w.worksFor = w.newcomer;
+            w.held = List.of(line(w.owner));
+            for (String p : List.of(ENGINE, FOR_OWNER)) {
+                RpcException e = w.refused(p);
+                assertEquals("[\"Artem\"]", e.details().get("who_can_allow").toString(), "never another owner");
+                String plain = e.details().get("plain").getAsString();
+                assertTrue(plain.contains("works for Newcomer") && plain.contains("Artem may, and can ask their own companion"), plain);
+            }
+        }
+    }
+
+    /** P1: whose request a call serves is fixed when it starts; what arrives while it runs changes nothing, a demotion does. */
+    @Test
+    void startedWorkKeepsWhomItServes() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(line(w.owner));
+            Caller script = w.g.designate(w.god, json(ENGINE));
+            assertEquals(w.owner.person(), script.requester());
+            w.held = List.of(line(w.newcomer));
+            assertDoesNotThrow(() -> w.g.check(script, "script", json(ENGINE)));
+            assertEquals(script.acts(), w.g.designate(script.withRequester(null), json(FOR_OWNER)).acts(), "and when a call that waited runs again");
+            assertEquals("for", assertThrows(RpcException.class, () -> w.g.designate(script, json("{\"for\":\"Newcomer\"}"))).code());
+            w.held = List.of();
+            Caller own = w.g.designate(w.god, json(ENGINE));
+            assertDoesNotThrow(() -> w.g.designate(own, json(FOR_OWNER)), "the owner's own turn may name them");
+            w.g.minds(m -> new Gate.MindCap(null, w.owner, Set.of("engine"), "god"));
+            assertThrows(RpcException.class, () -> w.g.check(script, "script", json(ENGINE)), "a drop holds at once");
+            w.g.minds(m -> null);
+            assertEquals("mind", assertThrows(RpcException.class, () -> w.g.check(script, "script", json(ENGINE))).code(), "a closed mind's too");
+        }
+    }
+
+    /** P1: an admin's yes lends their rights to the one call; what it makes is recorded as whoever asked, a mind's and an agent's alike. */
+    @Test
+    void anAdminsYesNeverMakesTheAskersWorkTheirs() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(line(w.newcomer));
+            String t = Tickets.newId();
+            tickets.mint(t, guest, "Newcomer", "gm", 1, true);
+            for (Caller asker : List.of(w.god, gm)) {
+                JsonObject p = asker == gm ? json("{\"for\":\"" + t + "\"}") : new JsonObject();
+                java.util.concurrent.atomic.AtomicReference<Caller> ran = new java.util.concurrent.atomic.AtomicReference<>();
+                ua.zentix.almighty.bridge.Dispatch d = new ua.zentix.almighty.bridge.Dispatch(Map.of("engine", a -> {
+                    assertTrue(w.g.rights(a.caller(), a.raw()).owner(), "the admin's rights for this call");
+                    ran.set(a.caller());
+                    return java.util.concurrent.CompletableFuture.completedFuture(new JsonObject());
+                }));
+                d.requester(w.g::designate);
+                Confirmations.Pending yes = new Confirmations.Pending(Confirmations.Kind.ADMIN, w.g.designate(asker, p), "engine", p, "x", null,
+                        Node.ENGINE, guest, "Newcomer", Long.MAX_VALUE);
+                yes.decider = w.owner.person();
+                yes.deciderName = "Artem";
+                Confirmations.run(yes, d, p, false).join();
+                assertEquals(guest, ran.get().requester(), "recorded as the asker's");
+                assertFalse(w.g.rights(ran.get(), p).owner(), "and their rights again once the call ended");
+            }
+        }
+    }
+
+    /** P1: for takes the name as written first; two people who differ only in case are never guessed between. */
+    @Test
+    void forNeverGuessesBetweenNames() throws Exception {
+        try (Work w = new Work()) {
+            Gate.Actor twin = new Gate.Actor(UUID.randomUUID(), "artem");
+            w.held = List.of(line(w.owner), line(twin));
+            assertEquals("Artem (owner)", w.as("{\"for\":\"Artem\"}"));
+            RpcException e = w.refused("{\"for\":\"ARTEM\"}");
+            assertTrue(e.code().equals("for") && e.getMessage().contains("two people"), e.getMessage());
         }
     }
 
@@ -429,36 +582,5 @@ class GateTest {
         g.minds(m -> m.equals("god") ? new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of(), m) : null);
         assertEquals("god", Gate.subject(g.rights(gm.withMind("god"), new JsonObject())).mind());
         assertNull(Gate.subject(g.rights(gm, new JsonObject())).mind(), "the agent's own call names no mind");
-    }
-
-    /**
-     * P1 (review): two people of one role, one of them holding a right of their own (a permission plugin's node): a
-     * turn carrying both holds only what both may, whoever it is recorded as and whatever for names.
-     */
-    @Test
-    void aTurnCarryingTwoPeopleHoldsOnlyWhatBothMay() throws Exception {
-        UUID artem = UUID.randomUUID(), ann = UUID.randomUUID(), bob = UUID.randomUUID();
-        Policy friends = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + artem + "\"]");
-        try {
-            Nodes.start(null, () -> friends);
-            Nodes.snapshot(Map.of(artem, "Artem", ann, "Ann", bob, "Bob"), Map.of(), true);
-            Gate g = new Gate(Policies.of(friends), tickets, (id, node) -> id.equals(ann) || id.equals(artem) || Role.MEMBER.atLeast(node.defaultRole()),
-                    name -> false);
-            Gate.Actor a = new Gate.Actor(ann, "Ann"), b = new Gate.Actor(bob, "Bob");
-            java.util.concurrent.atomic.AtomicReference<List<Gate.Actor>> acting = new java.util.concurrent.atomic.AtomicReference<>(List.of(a));
-            g.minds(m -> m.equals("god") ? new Gate.MindCap(null, new Gate.Actor(artem, "Artem"), Set.of()) : null);
-            g.acting(m -> acting.get());
-            Caller god = gm.withMind("god");
-            JsonObject area = json("{\"x\":0,\"z\":0,\"radius\":1}");
-            assertDoesNotThrow(() -> g.check(god, "area.prepare", area), "Ann's own node, her turn alone");
-            acting.set(List.of(a, b));
-            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", area), "Bob's words in the same work: only what both may");
-            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", json("{\"x\":0,\"z\":0,\"radius\":1,\"for\":\"Ann\"}")),
-                    "for picks whom the call is recorded as, never the rights");
-            acting.set(List.of(b, a));
-            assertThrows(RpcException.class, () -> g.check(god, "area.prepare", area), "in any order");
-        } finally {
-            Nodes.snapshot(Map.of(), Map.of(), true);
-        }
     }
 }

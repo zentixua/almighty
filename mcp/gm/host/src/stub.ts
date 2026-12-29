@@ -49,10 +49,17 @@ export class StubQuery {
   unechoed = new Set<string>();
   interrupts = 0;
   stopped: string[] = [];
+  /** Calls `backgroundTasks` moved to the background. */
+  moved: string[] = [];
   closed = false;
   sessionId = '';
   total = 0;
   turn = false;
+  /** Tool calls of the running turn without a result yet (`tool`, `toolEnds`). */
+  readonly running = new Map<string, string>();
+  /** The running turn writes its last step: no tool boundary follows, so what comes now waits for the next turn. */
+  lastStep = false;
+  private compacting = false;
   private turnNo = 0;
   private timer?: NodeJS.Timeout;
 
@@ -70,8 +77,19 @@ export class StubQuery {
         if (!this.seen.length) this.emit({ type: 'system', subtype: 'init', session_id: this.sessionId, model: options.model, tools: [], mcp_servers: [], plugins: [] });
         this.seen.push(s);
         if (!this.turn) { this.unread.push(s); this.startTurn(); }
-        else if (s.origin?.kind === 'human') this.turnRead.push(s);   // `next`: folded in at a tool boundary
-        else this.unread.push(s);                                       // `later`: waits for a new turn
+        else if (s.priority === 'now' && this.compacting) {             // the `/compact` is cancelled
+          this.unread.push(s);
+          this.compactingNow(false);
+          this.emptyResume();
+          this.turnRead = [];
+          this.turn = false;
+          this.startTurn();
+        } else if (s.priority === 'now' && !this.movedForNow()) {        // the turn is cut off
+          this.unread.push(s);
+          this.finish('success', false, 'aborted_tools');
+          this.lastStep = true;                                         // the line's own turn: a short answer in text
+        } else if (s.priority === 'later' || this.lastStep) this.unread.push(s);   // waits for a new turn
+        else this.turnRead.push(s);                                      // read at a tool boundary
       }
     })();
   }
@@ -83,8 +101,11 @@ export class StubQuery {
     if (this.turn || !this.unread.length) return;
     this.turn = true;
     const no = ++this.turnNo;
-    this.turnRead = this.unread.splice(0);
-    this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
+    // A `now` message goes before everything that waits.
+    const now = this.unread.filter(s => s.priority === 'now');
+    this.turnRead = now.length ? now : this.unread;
+    this.unread = now.length ? this.unread.filter(s => s.priority !== 'now') : [];
+    if (!this.ctl.silent) this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
     if (this.ctl.manual) return;
     if (this.ctl.turn) { void this.play(no, this.ctl.turn); return; }
     clearTimeout(this.timer);
@@ -109,17 +130,19 @@ export class StubQuery {
     this.finish();
   }
 
-  /** End the running turn. Claude Code echoes the uuids of people's lines; a note (scheduled run) is not echoed. */
-  finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success') {
+  /** End the running turn. Claude Code echoes the uuid of everything the turn read, declared scheduled runs included. */
+  finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success', reason = 'completed') {
     if (!this.turn) return;
     const read = this.turnRead.splice(0);
     this.turn = false;
+    this.lastStep = false;
+    this.running.clear();
     this.total += this.ctl.costPerTurn;
     savedTotals.set(this.sessionId, this.total);
-    const echoed = read.filter(s => s.origin?.kind === 'human' && !this.unechoed.has(s.uuid)).map(s => s.uuid);
+    const echoed = read.filter(s => !this.unechoed.has(s.uuid)).map(s => s.uuid).slice(0, 64);
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
-      is_error: isError, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
+      is_error: isError, terminal_reason: reason, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
       ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}),
     });
     this.startTurn();
@@ -129,6 +152,42 @@ export class StubQuery {
   request(contextTokens: number, parentToolUseId: string | null = null) {
     this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
       message: { role: 'assistant', content: [], usage: { input_tokens: 10, cache_read_input_tokens: contextTokens - 10, output_tokens: 5 } } });
+  }
+
+  /** A `now` line moves running bridge calls to the background and is read in the same turn, but only when nothing is
+   * queued before it; anything else it cuts off (PR #781's live checks). */
+  private movedForNow() {
+    const names = [...this.running.values()];
+    if (!names.length || !names.every(n => n.startsWith('mcp__')) || this.turnRead.length > 1 || this.unread.length) return false;
+    for (const id of [...this.running.keys()]) this.toolEnds(id);
+    return true;
+  }
+
+  /** The running turn calls a tool, which runs until `toolEnds`, `backgroundTasks` or a `now` line moves it. */
+  tool(name: string, parentToolUseId: string | null = null) {
+    const id = randomUUID();
+    if (!parentToolUseId) this.running.set(id, name);
+    this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] } });
+    return id;
+  }
+
+  /** Claude Code announces a call as a task the turn waits on: `backgroundTasks` can move it from now on. */
+  announce(id: string) {
+    this.emit({ type: 'system', subtype: 'task_started', session_id: this.sessionId, uuid: randomUUID(), task_id: id,
+      tool_use_id: id, description: '', is_backgrounded: false });
+  }
+
+  toolEnds(id: string) {
+    this.running.delete(id);
+    this.emit({ type: 'user', session_id: this.sessionId, parent_tool_use_id: null, uuid: randomUUID(),
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+  }
+
+  /** Claude Code says whether it is compacting (its `status` message). */
+  compactingNow(on: boolean) {
+    this.compacting = on;
+    this.emit({ type: 'system', subtype: 'status', session_id: this.sessionId, uuid: randomUUID(), status: on ? 'compacting' : null });
   }
 
   /** Claude Code compacted the conversation (its `compact_boundary`). */
@@ -149,7 +208,7 @@ export class StubQuery {
 
   /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
   emptyResume(opts: { consume?: boolean } = {}) {
-    const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    const echoed = this.turnRead.map(s => s.uuid);
     // consume: Claude Code counts them as delivered and the real turn's result does not echo them again.
     if (opts.consume) this.unechoed = new Set([...this.unechoed, ...echoed]);
     this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,
@@ -184,6 +243,11 @@ export class StubQuery {
     if (this.turn) this.finish('error_during_execution');
     return { still_queued: still };
   }
+  async backgroundTasks(id: string) {
+    const moved = this.running.has(id);
+    if (moved) { this.moved.push(id); this.toolEnds(id); }
+    return moved;
+  }
   async stopTask(id: string) {
     if (this.ctl.hangControl) return new Promise<never>(() => {});
     this.stopped.push(id);
@@ -203,6 +267,8 @@ export class StubClaude {
   queries: StubQuery[] = [];
   /** Turns end only when the test says so (`finish()`). */
   manual = false;
+  /** A turn shows nothing until its first tool call or result: the model thinks first. */
+  silent = false;
   /** interrupt() and stopTask() never answer. */
   hangControl = false;
   /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */

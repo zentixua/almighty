@@ -88,10 +88,10 @@ the model's provider and is not); nothing outside the game is undone.
   tick, `forceload add` after loading its chunks in the background), `gamerule randomTickSpeed` above 4096 (about one
   random tick per block per tick: saved in the world, a higher value could stop the server at every start), command
   chain length or forks above 1 048 576, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
-  and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, touch
-  region files or exit the JVM; rules and `gm.sync` blocks also may not sleep, start processes or read and write files,
-  since the world waits for them (a script call without a `gm.sync` block may). You can still run such commands in the
-  console.
+  and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, write
+  the running world's region files (reading them, and a copy of a world elsewhere, is fine) or exit the JVM; rules
+  and `gm.sync` blocks also may not sleep, start processes or read and write files, since the world waits for them (a
+  script call without a `gm.sync` block may). You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms), whatever
   the server's own tick time: Almighty never switches itself off or slows down on lag, which anyone able to lag the
   server could abuse. A script runs on its own thread, never the server's: it changes the world only through the game

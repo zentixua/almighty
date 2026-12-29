@@ -94,7 +94,7 @@ needs a new approval.
 ## What is refused
 
 Scripts and rule scripts are checked on their parse, before they run. These calls crash or freeze servers and are
-refused wherever they appear (a comment or a string that names them is not):
+refused (a comment or a string that names them is not):
 
 | What | Why | Instead |
 |---|---|---|
@@ -103,8 +103,14 @@ refused wherever they appear (a comment or a string that names them is not):
 | Threads and deferred tasks (`new Thread`, `Timer`, `Executors`, `CompletableFuture`, `execute`, `submit`, `schedule` on a receiver) | The game would call them later with no time limit | A rule |
 | Event bus listeners (`EVENT_BUS`, `addListener`, `register` on a receiver) | As above | A rule |
 | Sleeping on the server thread (`sleep`, `wait()`) | The game freezes | `gm.sleep` in a script, `every` in a rule |
-| File reads and writes (`File`, `Files`, `Paths`, `NbtIo`, region files, streams, readers, `getWorldPath`) | They hold the server thread past any deadline | `view`, `blocks`, the `file` tool |
+| File reads and writes (`File`, `Files`, `Paths`, `NbtIo`, region files, streams, readers, `getWorldPath`) | They hold the server thread past any deadline | A script call without a `gm.sync` block, `view`, `blocks`, the `file` tool |
+| Writing the running world's region files (`region`, `entities`, `poi`), refused when the script gets there | The server writes them by a table it holds in memory: the save is corrupted | `build`, `undo`; reading them, and any use of a copy of a world elsewhere, is allowed. The arguments of a process a script starts are not checked |
 | JVM exit and processes (`System.exit`, `Runtime` `exec`/`exit`/`halt`, `ProcessBuilder`) | They stop or escape the server | None |
+
+A mod's class may name a client-only class in a method, and Java then lists none of that class's own methods on a
+server. Its inherited and interface methods, their properties and its public fields still work in a script; for one of
+its own methods the error names the class and shows the call by exact types (`MethodHandles.findVirtual`). In a string write
+`"${e.toString()}"` for such an object: Groovy's `"$e"` lists its methods and fails.
 
 The check is an accident guard, not a sandbox: Groovy is dynamic, which is why code in the server's Java process is
 the owner's right (`almighty.engine`).

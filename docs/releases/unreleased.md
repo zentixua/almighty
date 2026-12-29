@@ -4,3 +4,9 @@ English · [Русский](../ru/releases/unreleased.md)
 
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
+
+- A game master's call acts for the person who asked: a note from another mind no longer lowers an owner's rights or
+  stops a running script, and `for` names whose request it is when several people spoke
+  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+- A refusal names the person who asked when they can allow it themself, making an owner says how it is done, and a
+  refused button tells the game master why.

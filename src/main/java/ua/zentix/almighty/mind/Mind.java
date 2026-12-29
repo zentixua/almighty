@@ -64,11 +64,8 @@ final class Mind {
     JsonArray tasks = new JsonArray();
     /** Deliveries not acked yet, by id, oldest first. */
     final Map<String, Delivery> inbox = new LinkedHashMap<>();
-    /**
-     * Whom its current work acts for (P1), newest last: the actor of every delivery handed to the host since the mind
-     * was last idle, else its owner. Its calls act as the weakest ({@code Gate}).
-     */
-    final List<Gate.Actor> acting = new ArrayList<>();
+    /** The requests its current work holds (P1), the one that started it first: of the deliveries handed since it was last idle. */
+    final List<Gate.Request> work = new ArrayList<>();
     /** The host said it is idle (no turn running, no background task); the next delivery handed starts new work. */
     boolean idle = true;
     /** Distinct people whose lines it has read since it opened (its listing says when a mind is shared), bounded. */
@@ -103,7 +100,7 @@ final class Mind {
         final UUID person;
         final String personName;
         final long time;
-        /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: the mind's owner. */
+        /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: nobody's words. */
         List<Gate.Actor> by = List.of();
         /** A line's ticket: the key its receipts go by (in memory only; never authority). Not saved: tickets die with the
          * server, so a line redelivered after a restart gets no receipt or "on it" line; its answer still reaches the person. */
@@ -256,7 +253,14 @@ final class Mind {
         JsonArray in = new JsonArray();
         inbox.values().forEach(d -> in.add(d.json()));
         if (!in.isEmpty()) o.add("inbox", in);
-        o.add("acting", actors(acting));
+        JsonArray w = new JsonArray();
+        for (Gate.Request q : work) {
+            JsonObject one = new JsonObject();
+            one.addProperty("spoke", q.spoke());
+            one.add("by", actors(q.by()));
+            w.add(one);
+        }
+        o.add("work", w);
         if (!idle) o.addProperty("busy", true);
         JsonArray rf = new JsonArray();
         readFrom.forEach(p -> rf.add(p.toString()));
@@ -310,7 +314,9 @@ final class Mind {
             Delivery d = Delivery.from(e.getAsJsonObject());
             m.inbox.put(d.id, d);
         });
-        m.acting.addAll(actors(o.get("acting")));
+        if (o.get("work") instanceof JsonArray w) for (var q : w) {
+            m.work.add(new Gate.Request(q.getAsJsonObject().get("spoke").getAsBoolean(), actors(q.getAsJsonObject().get("by"))));
+        }
         m.idle = !o.has("busy");
         list(o, "read_from").forEach(p -> m.readFrom.add(UUID.fromString(p)));
         if (o.get("stops") instanceof JsonArray st) st.forEach(e -> {

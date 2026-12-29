@@ -68,10 +68,10 @@ public final class Tools {
      * (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends them a
      * receipt.
      */
-    public static final String FOR = "A mind need not pass it: the server knows whose words your turn carries and every call acts "
-            + "with that person's rights (when several people's lines are in your work, only what every one of them may), whoever "
-            + "you serve or for however long; the result, or the refusal, says as whom (as). Naming one of them only says whom the "
-            + "call is for; it never widens. An agent that "
+    public static final String FOR = "A mind: the name of the person whose request this call serves, when several people spoke to "
+            + "you in this work; it then acts with that person's rights. Without it a call acts for whoever spoke to you (only what every "
+            + "one of them may), or for whoever wrote the note that woke you; notes that come later change nothing. Only somebody whose own "
+            + "request reached you in this work can be named; the result, or the refusal, says as whom (as). An agent that "
             + "is not a mind passes the ticket of the person's line instead, and without it runs with its own rights (status shows them).";
 
     /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */

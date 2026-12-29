@@ -574,6 +574,14 @@ public final class GmRuleGameTests {
                 if (o.get("kind").getAsString().equals("note") && o.get("mind").getAsString().equals("note-judge")) items++;
             }
             check(items == 3, "the host is handed each note: " + items);
+            // P1: a rule's say to a mind carries who made the rule and whose words it repeats, as its deliver does.
+            UUID maker = UUID.randomUUID(), author = UUID.randomUUID();
+            JsonObject heard = params("{\"type\":\"line\",\"player\":\"nt-author\",\"uuid\":\"" + author + "\",\"text\":\"let me in\",\"untrusted\":[\"text\"]}");
+            gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", maker, "nt-maker"), "note-say",
+                    params("{\"d\":[{\"to\":\"mind/note-judge\",\"text\":\"let me in\"}]}").getAsJsonArray("d"), heard);
+            gm.minds().host().poll(null, 0);
+            check(gm.minds().work("note-judge").getLast().by().stream().map(a -> a.person()).toList().equals(java.util.List.of(maker, author)),
+                    "both bound it: " + gm.minds().work("note-judge"));
             for (JsonElement e : gm.streams().read(before, 4096, 0).getAsJsonArray("events")) {
                 JsonObject o = e.getAsJsonObject();
                 check(!o.has("rule") || !o.get("rule").getAsString().equals("note-mind") || o.get("stream").getAsString().equals("mind/note-judge")
@@ -958,7 +966,7 @@ public final class GmRuleGameTests {
                     one.addProperty("to", "to/say-builder");
                     one.addProperty("text", text);
                     said.add(one);
-                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), "say-forgery", said);
+                    gm.ruleActions().say(new ua.zentix.almighty.rules.Declarative.Creator("gm", id, "say-builder"), "say-forgery", said, null);
                     throw new GameTestAssertException("a fire's say was shown: " + text);
                 } catch (RpcException fired) {
                     check(fired.status() == 403 && fired.getMessage().contains(why), "refused at the fire: " + fired.getMessage());

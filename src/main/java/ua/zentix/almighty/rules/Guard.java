@@ -30,7 +30,7 @@ public interface Guard {
     String cancel(Declarative.Creator c, Object event);
 
     /** Say as rule {@code rule}: {@code deliveries} as in {@code say}, already filled in. */
-    void say(Declarative.Creator c, String rule, JsonArray deliveries) throws RpcException;
+    void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) throws RpcException;
 
     /**
      * Run a command as the creator (deny list, zones, the creator's own permission level), at the event's place
@@ -97,7 +97,7 @@ public interface Guard {
             return null;
         }
 
-        public void say(Declarative.Creator c, String rule, JsonArray deliveries) {}
+        public void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) {}
 
         public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
 

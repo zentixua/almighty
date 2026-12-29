@@ -98,7 +98,7 @@ public final class Gate implements Dispatch.Check {
 
     /** The table's subject for these rights: the requester's role under the ceiling, or the agent unasked at its floor. */
     public static ua.zentix.almighty.policy.rights.RightsTable.Subject subject(Rights r) {
-        // The others whose words the call carries bound it too (P1): every row is read for each of them.
+        // The others who bound the call too (P1): every row is read for each of them.
         java.util.List<ua.zentix.almighty.policy.rights.RightsTable.Subject> also = r.with.isEmpty() ? java.util.List.of()
                 : r.with.stream().map(Gate::subject).toList();
         if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also, r.mind);
@@ -413,16 +413,6 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
-     * The actors a mind's current work carries (P1): everyone whose line or note the host handed it since it was last
-     * idle, and its owner until a delivery replaces it; never empty for a live mind. Its call acts as the weakest.
-     */
-    private volatile java.util.function.Function<String, java.util.List<Actor>> acting = m -> java.util.List.of();
-
-    public void acting(java.util.function.Function<String, java.util.List<Actor>> acting) {
-        this.acting = acting;
-    }
-
-    /**
      * #618: the powers the GM host enforces (not bridge methods), in the order the host protocol lists them. A mind's
      * powers are those it holds on its own turns ({@link #powers}); {@link #LENT} are those a line's speaker is told they lack
      * ({@code lacks}), since a mind's box and web serve everyone it serves.
@@ -539,39 +529,108 @@ public final class Gate implements Dispatch.Check {
         if (params.has("for") && !params.get("for").isJsonNull() && given == null) {
             throw RpcException.badRequest(caller.mind() != null ? "for: a person's name" : "for: the ticket of the player's message");
         }
-        if (caller.asked() != null) {
-            // A script's call: for whom the script was asked, never for another whose ticket it was given.
-            if (given != null) {
-                throw new RpcException(403, "for", "A script's calls are for whoever asked for the script (" + caller.asked().name()
-                        + "): leave for out; what another person asked for is a call of its own, with their ticket");
-            }
-            return capped(agent, new Tickets.Ticket(null, caller.asked().player(), caller.asked().name(), agent, 0, 0,
-                    Identity.verified(caller.asked().player()), true), (String) null);
-        }
-        if (caller.mind() == null) return capped(agent, given == null ? null : tickets.check(given, agent), (String) null);
         // A click on a button this mind sent: the ticket the server minted for that click (ChatActions).
-        if (given != null && tickets.isOwnBy(given, caller.mind())) return capped(agent, tickets.check(given, agent), caller.mind());
-        if (running != null && running.caller.mind() != null) {
-            // A confirmed call runs again recorded as whom it was asked for, still bounded by the mind's work now.
-            Actor asked = running.requester == null ? Actor.FLOOR : new Actor(running.requester, running.requesterName);
-            return acting(agent, caller.mind(), null, asked);
-        }
-        return acting(agent, caller.mind(), given, null);
+        if (given != null && caller.mind() != null && tickets.isOwnBy(given, caller.mind())) return capped(agent, tickets.check(given, agent), caller.mind());
+        if (caller.acts() != null) return bounded(agent, caller.mind(), caller.acts());
+        if (caller.mind() != null) return bounded(agent, caller.mind(), request(caller.mind(), given));
+        return capped(agent, given == null ? null : tickets.check(given, agent), (String) null);
     }
 
     /**
-     * The rights of a mind's call (P1): those of every actor its current work carries at once (a row is read for each
-     * of them, the smallest amount wins), so the model never borrows a stronger person's rights by mixing their words
-     * with a weaker one's. Whom the call is recorded as (its requester: receipts, the journal, quotas) is the weakest
-     * of them by role, a tie going to the newest person; {@code named} ({@code for}) picks another of them instead,
-     * which only narrows: the rights stay all of theirs.
+     * The caller with whose request it serves ({@link Caller#acts}) and whom it is recorded as, worked out here once and
+     * carried from then on (the Dispatch hook). Unchanged when {@code for} is not valid: the gate refuses it then. A call
+     * whose request is already fixed (a script's, one that waited for a yes) names nobody else: 403 {@code for}.
      */
-    private Rights acting(String agent, String mind, String named, Actor asked) throws RpcException {
+    public Caller designate(Caller caller, JsonObject params) throws RpcException {
+        String given = params.get("for") instanceof com.google.gson.JsonPrimitive f && f.isString() ? f.getAsString() : null;
+        boolean click = given != null && caller.mind() != null && tickets.isOwnBy(given, caller.mind());
+        java.util.List<Actor> acts = caller.acts();
+        // None: the mind's own turn, its owner's.
+        MindCap cap = acts != null && acts.isEmpty() && caller.mind() != null ? minds.apply(caller.mind()) : null;
+        java.util.List<Actor> whose = cap != null ? java.util.List.of(cap.owner()) : acts;
+        if (whose != null && given != null && !click && whose.stream().noneMatch(a -> given.equalsIgnoreCase(a.name()))) {
+            throw new RpcException(403, "for", "A script's calls are for whoever asked for the script (" + String.join(", ", whose.stream()
+                    .map(Actor::toString).toList()) + "): leave for out; what another person asked for is a call of its own, for them");
+        }
+        try {
+            if (acts == null && click) {
+                Tickets.Ticket t = tickets.check(given, caller.name());
+                acts = java.util.List.of(new Actor(t.player(), t.name()));
+            } else if (acts == null && caller.mind() != null) acts = request(caller.mind(), given);
+            Caller fixed = caller.withActs(acts, caller.requester());
+            if (caller.requester() != null) return fixed;
+            Tickets.Ticket t = rights(fixed, params).ticket();
+            return fixed.withRequester(t == null ? null : t.player());
+        } catch (RpcException e) {
+            return acts == null ? caller : caller.withActs(acts, caller.requester());
+        }
+    }
+
+    /**
+     * One request a mind's current work holds: whose authority its delivery carries ({@code by}: all of them bound it;
+     * empty: nobody's words, the mind's owner's own turn), and whether a person spoke it to the mind ({@code spoke}: their
+     * line) or it is a note.
+     */
+    public record Request(boolean spoke, java.util.List<Actor> by) {}
+
+    /** The requests a mind's current work holds, the one that started it first. */
+    private volatile java.util.function.Function<String, java.util.List<Request>> work = m -> java.util.List.of();
+
+    public void work(java.util.function.Function<String, java.util.List<Request>> work) {
+        this.work = work;
+    }
+
+    /**
+     * Whom a call that names nobody serves: the people who spoke to the mind in this work, all of them when several did;
+     * when nobody spoke, whoever's note started it. A note that arrives meanwhile informs: it changes nothing. Empty: the
+     * mind's own turn.
+     */
+    public static java.util.List<Actor> asking(java.util.List<Request> work) {
+        java.util.List<Actor> spoke = work.stream().filter(Request::spoke).flatMap(q -> q.by().stream()).distinct().toList();
+        return !spoke.isEmpty() || work.isEmpty() ? spoke : work.getFirst().by();
+    }
+
+    /** The request in {@code work} that {@code person} made: one they alone bound, else the newest that carries them; null: none. */
+    private static java.util.List<Actor> requestOf(java.util.List<Request> work, UUID person) {
+        java.util.List<Actor> out = null;
+        for (Request q : work) {
+            if (q.by().stream().noneMatch(a -> person.equals(a.person()))) continue;
+            if (out == null || out.size() > 1 || q.by().size() == 1) out = q.by();
+        }
+        return out;
+    }
+
+    /**
+     * Whose request a mind's call serves: with {@code for} the named person's, which must be in its current work (the
+     * server's own record of what reached it, never the model's word); else {@link #asking}.
+     */
+    private java.util.List<Actor> request(String mind, String named) throws RpcException {
+        java.util.List<Request> held = work.apply(mind);
+        if (named == null) return asking(held);
+        java.util.List<Actor> people = held.stream().flatMap(q -> q.by().stream()).filter(a -> a.person() != null).distinct().toList();
+        java.util.Set<UUID> hit = new java.util.HashSet<>();
+        for (Actor a : people) if (named.equals(a.name())) hit.add(a.person());
+        if (hit.isEmpty()) for (Actor a : people) if (named.equalsIgnoreCase(a.name())) hit.add(a.person());
+        // The mind's owner on its own turn: naming whom it acts for anyway.
         MindCap cap = minds.apply(mind);
-        if (cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
-        java.util.List<Actor> all = new java.util.ArrayList<>(acting.apply(mind));
-        if (all.isEmpty()) all.add(cap.owner());
-        if (asked != null && !all.contains(asked)) all.add(asked);
+        if (hit.isEmpty() && asking(held).isEmpty() && cap != null && named.equalsIgnoreCase(cap.owner().name())) return java.util.List.of();
+        if (hit.size() == 1) return requestOf(held, hit.iterator().next());
+        throw new RpcException(403, "for", "Not allowed: for " + named + ": " + (hit.isEmpty() ? "nothing they asked is in this work"
+                : "two people here go by that name") + (people.isEmpty() ? "" : " (it holds requests of " + String.join(", ", people.stream()
+                .map(Actor::toString).distinct().toList()) + ")") + ". for names one person whose own request reached you in this work;"
+                + " anyone else asks you themself, or clicks a button you send them").detail("for", named);
+    }
+
+    /**
+     * The rights of a call that serves {@code acts}: those of all of them at once, and of the mind's owner when a person
+     * (a mind never does more than whoever it works for may), under the mind's caps, read now. It is recorded as (its
+     * requester: receipts, the journal, quotas, what it makes) the weakest of them by role, a tie going to the newest.
+     */
+    private Rights bounded(String agent, String mind, java.util.List<Actor> acts) throws RpcException {
+        MindCap cap = mind == null ? null : minds.apply(mind);
+        if (mind != null && cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
+        java.util.List<Actor> all = new java.util.ArrayList<>(acts);
+        if (cap != null && (all.isEmpty() || cap.owner().person() != null && !all.contains(cap.owner()))) all.addFirst(cap.owner());
         Actor first = null;
         Role low = null;
         for (Actor a : all) {
@@ -582,19 +641,6 @@ public final class Gate implements Dispatch.Check {
                 low = r;
             }
         }
-        if (named != null) {
-            Actor pick = null;
-            for (Actor a : all) if (a.person() != null && a.name().equalsIgnoreCase(named)) pick = a;
-            if (pick == null) {
-                java.util.List<String> names = all.stream().map(Actor::toString).toList();
-                throw new RpcException(403, "for", "Not allowed: for " + named + ": this turn acts for " + String.join(", ", names)
-                        + ". for only names one of the people whose words this turn carries, and the call keeps every one of"
-                        + " their limits; whoever else wants it asks you themself, or the owner grants the right through this"
-                        + " mind in the rights table").detail("for", named);
-            }
-            first = pick;
-        }
-        if (asked != null) first = asked;
         Rights main = capped(agent, first, cap);
         java.util.List<Rights> others = new java.util.ArrayList<>();
         for (Actor a : all) if (!a.equals(first)) others.add(capped(agent, a, cap));
@@ -602,9 +648,37 @@ public final class Gate implements Dispatch.Check {
                 : new Rights(main.agent(), main.ceiling(), main.floor(), main.ticket(), main.drop(), others, main.mind());
     }
 
+    /** Somebody in a mind's work who may do what its call was refused, and what to do about it. */
+    record Narrowed(String name, String way) {}
+
+    /**
+     * Why a mind's call lacks a right of role {@code needed} although somebody who asked in this work holds it, and the
+     * way: the mind works for someone weaker (they ask through their own), or several spoke and the call names none of
+     * them. Null: nobody who asked holds it.
+     */
+    Narrowed narrowed(Rights r, Role needed) {
+        MindCap cap = r.mind() == null || r.with().isEmpty() ? null : minds.apply(r.mind());
+        if (cap == null) return null;
+        UUID owner = cap.owner().person();
+        java.util.List<Rights> asked = new java.util.ArrayList<>(r.with());
+        asked.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), java.util.List.of(), r.mind()));
+        boolean own = asked.stream().anyMatch(w -> w.ticket() != null && w.ticket().player().equals(owner) && !w.effective().atLeast(needed));
+        for (Rights w : asked) {
+            if (w.ticket() == null || !w.effective().atLeast(needed)) continue;
+            String name = w.ticket().name();
+            java.util.List<Actor> theirs = requestOf(work.apply(r.mind()), w.ticket().player());
+            if (theirs == null || theirs.size() > 1) continue;
+            return own ? new Narrowed(name, "This mind works for " + cap.owner().name() + " and never does more than they may (%s). " + name
+                    + " may, and can ask their own companion for it.")
+                    : new Narrowed(name, "Several people spoke to you in this work, and a call that names none of them does only what all of them"
+                    + " may (%s). " + name + " may: if this is what " + name + " asked for, say so with for.");
+        }
+        return null;
+    }
+
     /** An actor's rights in a mind: the mind's caps, and the writer's agent and drops it came through. */
-    private Rights capped(String agent, Actor a, MindCap cap) {
-        Rights r = capped(agent, ticket(a, agent), cap);
+    private Rights capped(String agent, Actor a, MindCap cap) throws RpcException {
+        Rights r = cap == null ? capped(agent, ticket(a, agent), (String) null) : capped(agent, ticket(a, agent), cap);
         if (a == null || a.via() == null && a.drop().isEmpty()) return r;
         Policy policy = policies.current();
         Role ceiling = r.ceiling(), floor = r.floor();
@@ -632,7 +706,7 @@ public final class Gate implements Dispatch.Check {
     /** {@code Ann (member)} or {@code nobody (agent gm at its floor: guest)}: whom a call acts as, for results and refusals. */
     public static String as(Rights r) {
         StringBuilder out = new StringBuilder(alone(r));
-        // Several people's words: the call holds only what every one of them may (P1).
+        // Several people bound it: the call holds only what every one of them may (P1).
         for (Rights w : r.with()) out.append(" with ").append(alone(w));
         return out.toString();
     }
@@ -754,7 +828,6 @@ public final class Gate implements Dispatch.Check {
             }
         }
         String as = caller.mind() != null ? "this call acts as " + as(r)
-                + (r.ticket == null ? "" : ", whose words or request this turn carries")
                 : r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
                 : "this request runs with " + r.ticket.name() + "'s rights";
         if (r.ticket != null && !ceilingHolds(r, node)) as = "agent " + r.agent + "'s ceiling is " + r.ceiling.id();

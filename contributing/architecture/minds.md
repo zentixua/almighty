@@ -47,42 +47,47 @@ change only marks its event (game 07.12: a screen rule turned off for its budget
 
 ## Rights
 
-One rule (P1, the 06.12 review): every call of a mind is checked, when it happens, against the live rights of its
-**principal**, the person whose request it carries. The code tracks the principal; the model never picks it.
+One rule (P1): **a mind's call acts for the person who asked for it**, never for everything the mind has read. The server
+records who asked; what those people may do is read live at each check, from their rights now.
 
 - Every delivery records whose authority it carries (`Mind.Delivery.by`, `Gate.Actor`): a line its speaker; a note
-  its writer (a `say` to the mind: the calling mind's actors, or the agent's ticket person, else the agent at its
-  floor, `GmServer.actors`; a rule's `deliver`: its creator, plus the speaker when the firing event carries a person's
+  its writer (a `say` to the mind: whom the call acts for, or the agent's ticket person, else the agent at its
+  floor, `GmServer.actors`; a rule's `deliver` and `say`: its creator, plus the speaker when the firing event carries a person's
   words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
-  else nobody; a refused click: the clicker and the button's minter; a confirmation's outcome: whom the asked call
+  else nobody; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
   acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
-- Its current work acts for `Mind.acting`: a fresh mind for its owner; a delivery handed to the host while the mind
-  is idle starts new work, for that delivery's actors alone; while it is busy (a turn runs, a background task lives,
-  or one just ended: `host.report busy`) each handed delivery's actors join (`Minds.handed`). The host says idle only
-  after its turns and tasks have ended (`Mind.busy` in the host, `timing.settleMs` after a task ends), so a background
-  task keeps the authority of the turn that started it; no clock ends work (the 30-minute `ticket_minutes` is gone).
-- A mind whose owner is a person always counts them among its actors (`Minds.acting`): it never acts above whoever
-  opened it or whom it serves, whoever's note woke it.
-- A call acts as all of those actors at once (`Gate.acting`, `Gate.Rights.with`, `RightsTable.Subject.also`): every
-  row is read for each of them (their roles, per-person rows, plugin nodes and grants), a kind passes only when every
-  one is allowed it, each amount (quotas, the command level) is the smallest of theirs. It is recorded as one of them
-  (the requester: receipts, the journal, quotas): the lowest role, a tie going to a person, then the newest.
-  `for: "<name>"` picks another of them to record it as and never widens; naming anyone else is 403 `for`;
-  `for: null` changes nothing. A call re-run after a confirmation acts as whom it was asked
-  for (`Confirmations.running`). A click on a button the mind sent runs with that click's ticket (`ChatActions`).
-- The result of every mind call names its principal: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
-  several) (`Dispatch.As`, `Gate.as`), and so does
-  every 403 to a mind, whichever layer refused it (the error's `as` detail, `Dispatch.explained`); `status`
-  shows it too. A refusal says `this call acts as Ann (member), whose words or request this turn carries` and who can
-  allow it.
-- Residual risk, not prevented by code: a mind that read several people's lines may be steered by their words on a
-  later turn another person wakes (VISION: no secrets kept from an AI). One companion per person narrows it; a mind's
-  listing says `read_lines_from: N` when more than one person's lines reached it, and `acting_for` lists whom its
-  work acts for now.
+- Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether a person
+  spoke it), never merged. A delivery handed to the host while the mind is idle starts new work; while it is busy (a turn
+  runs, a background task lives, or one just ended: `host.report busy`) each handed delivery's request joins
+  (`Minds.handed`). The host says idle only after its turns and tasks have ended (`Mind.busy` in the host,
+  `timing.settleMs` after a task ends); no clock ends work. A note nobody wrote starts the owner's own turn and adds
+  nobody to work that runs.
+- A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
+  several did; when nobody spoke, for whoever's note started the work (`Gate.asking`). A note that arrives meanwhile
+  informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
+- `for: "<name>"` picks one person whose own request is in the work (`Gate.request`, by UUID; one they alone bound before
+  a mixed note); anyone else is 403 `for`, the mind's owner included when they asked nothing in it.
+- Every one of a request's actors bounds the call, and so does the mind's owner when a person: it never acts above whoever
+  opened it or whom it serves (`Gate.bounded`, `Gate.Rights.with`, `RightsTable.Subject.also`): a kind passes only when
+  each of them is allowed it, each amount is the smallest of theirs. It is recorded as one of them (the requester:
+  receipts, the journal, quotas, what it makes): the lowest role, a tie going to the newest.
+- Whose request a call serves is worked out once, as it starts (`Gate.designate`, the `Dispatch.requester` hook), and
+  carried on `Caller.acts` by a script and its calls, a button, a note and a waiting confirmation, so nothing that arrives
+  later changes it. A rule, a job, a bot and a helper mind keep the person the call was recorded as, the weakest of those
+  who bound it. An admin's yes lends rights to that one call; the mind it opens is the asker's. A click on a button runs
+  with that click's ticket (`ChatActions`), and only what the whole request behind the button may.
+- The result of every mind call names whom it acted as: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
+  several) (`Dispatch.As`, `Gate.as`), and so does every 403 to a mind (the error's `as` detail); `status` shows it too.
+  When somebody who asked holds the right the call lacked, the refusal names them and the way (`Gate.narrowed`): `for`,
+  or their own companion when the mind works for someone weaker.
+- Residual risk, not prevented by code: while a person's own request is in the work, somebody else's words there may
+  persuade the model to act on them as that person. The audit, receipts and Undo show it; an agent's `ceiling` and a
+  mind's `drop` bound it for everyone. A mind's listing says `read_lines_from: N` when more than one person's lines
+  reached it, and `acting_for` lists whom a call that names nobody acts as now.
 
 The mind's ceiling: its opener's (`Gate.capped`): the host agent's, or, for a mind an agent X opened, X's as the
 table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop` (`Gate.MindCap`,

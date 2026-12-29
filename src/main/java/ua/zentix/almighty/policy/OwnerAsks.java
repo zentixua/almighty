@@ -265,6 +265,15 @@ public final class OwnerAsks {
     /** {@code ceiling}: whether the agent's ceiling refuses it, so only an owner can change that. */
     private void notYours(RpcException e, Rights r, String what, Role needed, boolean ceiling) {
         e.detail("missing", what);
+        // Somebody who asked in this work holds it: they are the one who can allow it, and the refusal says how.
+        Gate.Narrowed own = ceiling ? null : gate.narrowed(r, needed);
+        if (own != null) {
+            JsonArray who = new JsonArray();
+            who.add(own.name());
+            e.detail("who_can_allow", who);
+            e.detail("plain", own.way().formatted(what));
+            return;
+        }
         Allowers a = allowers(r, needed, ceiling);
         e.detail("who_can_allow", a.who());
         String beyond = ceiling ? "This is beyond what this game master may ever do on this server"

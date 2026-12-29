@@ -91,8 +91,8 @@ class MindsTest {
     /**
      * P1: a turn acts as whoever's delivery woke it, tracked by the server, never named by the model. A fresh mind acts
      * as its owner; a line handed to the host makes its work the speaker's; while that work runs (a turn, a background
-     * task) every later delivery joins it, and the calls act as the weakest; once the host says the mind is idle, the
-     * next delivery starts new work. No clock ends it (the 30-minute ticket is gone).
+     * task) every later line joins it, and a call that names nobody acts as all who spoke; once the host says the mind is
+     * idle, the next delivery starts new work. No clock ends it (the 30-minute ticket is gone).
      */
     @Test
     void aTurnActsAsWhoseDeliveryWokeIt() throws Exception {
@@ -121,6 +121,7 @@ class MindsTest {
         line(m, "judge", "next");
         poll(m, null);
         assertEquals(List.of("Artem", "Alex"), acting(m, "judge"), "idle, then a line: new work");
+        assertEquals(1, m.work("judge").size(), "of that line alone");
         m.host().report("judge", new JsonArray(), 0, false);
         assertTrue(m.serves("judge", alex));
         assertTrue(m.serves("judge", ARTEM), "its owner");
@@ -145,6 +146,32 @@ class MindsTest {
         m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
         poll(m, null);
         assertEquals(List.of("Artem"), acting(m, "judge"), "a timer's note: its owner");
+    }
+
+    /**
+     * P1: a note handed while the mind works is a request of its own beside the others: it changes whom nobody's call acts
+     * as neither when a person spoke nor when another note started the work, and the server's own note adds nobody (so
+     * making a rule of the mind fail never brings its owner into a newcomer's work). Kept across a server restart.
+     */
+    @Test
+    void aNoteMidWorkChangesNothing(@TempDir Path dir) throws Exception {
+        Minds m = minds(dir.resolve("minds.json"));
+        m.open(opening("judge", List.of(), 0));
+        poll(m, null);
+        UUID q = UUID.randomUUID();
+        List<Gate.Actor> from = List.of(new Gate.Actor(q, "Q"));
+        line(m, "judge", "start");
+        poll(m, null);
+        m.host().report("judge", new JsonArray(), 0, true);
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), from);
+        m.noted("judge", streams.append("mind/judge", Streams.Source.SERVER, note()), List.of());
+        poll(m, null);
+        assertEquals(List.of("Artem", "Alex"), acting(m, "judge"));
+        assertEquals(List.of(new Gate.Request(true, List.of(new Gate.Actor(alex, "Alex"))), new Gate.Request(false, from)), m.work("judge"),
+                "side by side; the server's note is nobody's");
+        assertTrue(m.serves("judge", q));
+        m.close();
+        assertEquals(m.work("judge"), minds(dir.resolve("minds.json")).work("judge"));
     }
 
     /**

@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
  * <p>Inbox (C4): a line to a mind is an event on {@code mind/<m>} with delivery id {@code d<seq>}; until the host acks
  * it the registry keeps it (and redelivers it after a host or server restart, with what calls made for it already did).
  * Every delivery carries whose authority it is (P1, {@link Gate.Actor}): a line its speaker's, a note its writer's;
- * the mind's calls act as all of those its current work carries at once ({@link #acting}), however long the work
+ * a call of the mind serves one of the requests its current work holds ({@link Gate#asking}, {@code for}), however long the work
  * lives. The host protocol is {@link Host}.
  *
  * <p>Thread-safe: the bridge's threads (mind and host methods) and the server thread (lines, stops) share one lock.
@@ -145,7 +145,7 @@ public final class Minds {
      * Game 07.12 (B): the one routing point for changes the server made to work by itself. An event on any stream that
      * carries {@code unasked: true} and a {@code scope} (marked at its source: a rule turned off, work held for a lost
      * right, a rule resumed, a job failed with no call waiting, a bot the server removed) goes to the live mind whose
-     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate.Actor#FLOOR}).
+     * tree holds that scope, as a note on {@code mind/<m>} carrying nobody's authority ({@link Gate#asking}).
      * Replies to calls and planned ends carry no mark, so they make no note. Any thread (the streams' listener).
      */
     private void unasked(JsonObject e) {
@@ -359,46 +359,45 @@ public final class Minds {
         }
     }
 
-    /** Under the lock: whom its work acts for ({@link #acting}). */
+    /** Under the lock: whom a call of its work that names nobody acts as ({@link #acting}). */
     static List<Gate.Actor> actingOf(Mind m) {
-        // Its owner, a person, always bounds it (the mind never acts above whoever's request opened it or whom it
-        // serves, whoever's note woke it); first, so the newest delivery's person is the one a tie records.
+        // Its owner, a person, always bounds it (the mind never acts above whoever's request opened it or whom it serves).
+        List<Gate.Actor> asking = Gate.asking(m.work);
         Gate.Actor owner = m.owner();
-        if (m.acting.isEmpty()) return List.of(owner);
-        if (owner.person() == null || m.acting.contains(owner)) return List.copyOf(m.acting);
-        List<Gate.Actor> out = new ArrayList<>();
-        out.add(owner);
-        out.addAll(m.acting);
+        if (!asking.isEmpty() && (owner.person() == null || asking.contains(owner))) return asking;
+        List<Gate.Actor> out = new ArrayList<>(List.of(owner));
+        out.addAll(asking);
         return out;
     }
 
-    /**
-     * Whom {@code mind}'s current work acts for (P1, the gate's {@code acting}): the actors of the deliveries handed to
-     * its host since it was last idle, and its owner when a person (always: the mind never acts above them). Empty for a mind
-     * not live.
-     */
+    /** Whom a call of {@code mind} that names nobody acts as now ({@link Gate#asking}), its owner included. Empty for a mind not live. */
     public List<Gate.Actor> acting(String mind) {
         synchronized (lock) {
             Mind m = live.get(mind);
-            if (m == null) return List.of();
-            return actingOf(m);
+            return m == null ? List.of() : actingOf(m);
+        }
+    }
+
+    /** The requests {@code mind}'s current work holds (P1, the gate's {@code work}), the one that started it first. */
+    public List<Gate.Request> work(String mind) {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            return m == null ? List.of() : List.copyOf(m.work);
         }
     }
 
     /**
      * Under the lock: a delivery is handed to the host. Work started while the mind was idle (no turn, no background
-     * task, nothing handed unacked) is new: it acts for this delivery's actors alone; otherwise they join the work's.
+     * task, nothing handed unacked) is new; otherwise its request joins the work's, and none is merged into another. A
+     * note nobody wrote (a timer, the server's) starts the owner's own turn, and adds nobody to work that runs.
      */
     void handed(Mind m, Mind.Delivery d) {
         boolean open = m.inbox.values().stream().anyMatch(x -> x != d && x.item > 0);
-        if (m.idle && !open) m.acting.clear();
+        if (m.idle && !open) m.work.clear();
         m.idle = false;
-        List<Gate.Actor> by = d.by.isEmpty() ? List.of(m.owner()) : d.by;
-        for (Gate.Actor a : by) {
-            m.acting.remove(a);
-            m.acting.add(a);
-        }
+        Gate.Request q = new Gate.Request("line".equals(d.kind), d.by);
         // No bound but the people themselves: dropping one could drop a limit while their work still runs.
+        if ((m.work.isEmpty() || !d.by.isEmpty()) && !m.work.contains(q)) m.work.add(q);
         saveSoon();
     }
 
@@ -438,7 +437,7 @@ public final class Minds {
             m.personName = o.personName();
             m.capAgent = o.capAgent();
             // Its opening request's turn is its owner's: the work starts as them.
-            m.acting.add(m.owner());
+            m.work.add(new Gate.Request(false, List.of()));
             m.drop = List.copyOf(o.drop());
             m.dropAll = Set.copyOf(o.dropAll());
             m.brief = o.brief();
@@ -539,7 +538,7 @@ public final class Minds {
             for (Mind.Delivery d : m.inbox.values()) if (d.person != null && "line".equals(d.kind)) unheard.add(d.person);
             m.inbox.clear();
             m.stops.clear();
-            m.acting.clear();
+            m.work.clear();
             closed.put(name, m);
             while (closed.size() > MAX_CLOSED) closed.remove(closed.keySet().iterator().next());
             JsonObject item = new JsonObject();
@@ -587,7 +586,7 @@ public final class Minds {
             Mind m = live.get(mind);
             if (m == null) return false;
             if (person.equals(m.person)) return true;
-            for (Gate.Actor a : m.acting) if (person.equals(a.person())) return true;
+            for (Gate.Request q : m.work) for (Gate.Actor a : q.by()) if (person.equals(a.person())) return true;
             for (Mind.Delivery d : m.inbox.values()) if (person.equals(d.person)) return true;
             return false;
         }
@@ -633,8 +632,8 @@ public final class Minds {
      */
     static String companionBrief(String person, String role) {
         String brief = "You are " + person + "'s companion game master on this server. Their lines to the game master reach you unless"
-                + " a claiming rule takes them; answer with say to/" + person + ". Each of your calls acts with the rights of the person whose"
-                + " words your turn carries (the server tracks it; a call's result says as whom), never more. Other players"
+                + " a claiming rule takes them; answer with say to/" + person + ". Each of your calls acts with the rights of the person who"
+                + " asked for it (the server tracks it; a call's result says as whom), never above theirs. Other players"
                 + " have companions of their own, and a game several people share has one owner mind. Open a mind of its own for a"
                 + " role that must think apart (a judge, a game's host), and close it when the role ends.";
         if (role == null || role.isBlank()) return brief;
@@ -703,7 +702,7 @@ public final class Minds {
     /**
      * A note already on {@code mind/<m>} (a {@code say} to the mind, a rule's deliver, a click, an answer): kept until
      * the host acks it. {@code by}: whose authority it carries (P1: its writer, and a speaker whose words it quotes);
-     * empty: the mind's owner's (a timer, the mind's own rule). False when the mind is not live (the note stays on the
+     * empty: nobody's (a timer, the mind's own rule: its owner's own turn when it starts one). False when the mind is not live (the note stays on the
      * stream; nobody reads it).
      */
     public boolean noted(String mind, long seq, List<Gate.Actor> by) {
@@ -912,7 +911,7 @@ public final class Minds {
         if (m.scope != null) o.addProperty("scope", m.scope);
         if (m.state == Mind.State.LIVE) {
             o.addProperty("inbox", m.inbox.size());
-            // P1: whom its work acts for now (its calls hold only what all of them may), and how many people's lines it has read:
+            // P1: whom a call that names nobody acts as now, and how many people's lines it has read:
             // a mind that read several people's words may be steered by any of them, whoever wakes it.
             JsonArray acting = new JsonArray();
             actingOf(m).forEach(a -> acting.add(a.toString()));

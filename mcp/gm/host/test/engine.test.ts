@@ -132,6 +132,21 @@ test('a turn a person\'s line cut off acks nothing; the line is answered, then t
   assert.ok(log(dir).some(e => e.kind === 'turn_cut'));
 });
 
+test('a person\'s line cancels the host\'s /compact and is answered; nothing is said to be cut short', async () => {
+  const { bridge, host, dir, acked } = await setup(r => (/summary/i.test(JSON.stringify(r.messages.at(-1))) ? { text: 'a summary', delay: 5000 } : { text: 'ok' }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  host.compact('alex');
+  await new Promise(r => setTimeout(r, 1000));
+  bridge.push(line('d2', 'are you there?'));
+  const t0 = Date.now();
+  await acked('d2');
+  assert.ok(Date.now() - t0 < 4000, 'the line did not wait for the summary');
+  const mind = host.minds.get('alex')!;
+  await waitFor(() => mind.idle, 'nothing left over', SLOW);
+  assert.ok(!log(dir).some(e => e.kind === 'turn_cut'));
+});
+
 test('no timer of its own: a mind with the full toolset has no cron tool and no /loop', async t => {
   if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
   const { model, bridge, acked } = await setup(undefined, {}, { isolation: 'none' }, ['engine', 'web']);

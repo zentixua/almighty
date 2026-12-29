@@ -74,13 +74,8 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   await waitFor(() => q.seen.length === 3, 'three messages');
   assert.deepEqual(q.seen.map(s => s.text.match(/delivery (d\d)/)![1]), ['d1', 'd2', 'd3']);
   assert.equal(q.seen[2].text, '[rule dusk · 10:02:15 · delivery d3] Dusk fell.');
-  assert.equal(q.seen[2].priority, 'later');
+  assert.equal(q.seen[2].priority, 'next', 'a note is heard in the running turn too');
   assert.deepEqual(q.seen[2].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'rule' });
-  q.finish();
-  // The people's lines were read by that turn; the note (a scheduled run) waits for a turn of its own.
-  await waitFor(() => bridge.of('host.ack').length === 2, 'acks of the lines');
-  await new Promise(r => setTimeout(r, 50));
-  assert.equal(bridge.of('host.ack').length, 2, 'the note is not acked before its own turn ended');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
   assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2', 'd3']);
@@ -142,7 +137,8 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   const append = (o.systemPrompt as { append: string }).append;
   assert.ok(append.startsWith('BASE INSTRUCTION\n\nYou are judge.\n\nYour tools: Almighty\'s bridge'), append);
   assert.match(append, /No shell, files or page fetching here: boxes are off/, 'a mind is told why it has no box');
-  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' } } });
+  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' }, alwaysLoad: true } },
+    'its tools are never looked up again after a compaction');
   assert.deepEqual(o.plugins, [{ type: 'local', path: '/opt/plugin', skipMcpDiscovery: true }]);
   // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
   assert.equal(o.permissionMode, 'dontAsk');
@@ -515,8 +511,10 @@ test('stop is confirmed only once everything handed over before it was read too'
   bridge.push(line('alex', 'd1', 'raid'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q = claude.last('alex');
+  q.lastStep = true;
   bridge.push(note('alex', 'd2', 'Wave 2 is due.'));
   await waitFor(() => q.seen.length === 2, 'note handed over');
+  q.lastStep = false;
   bridge.push(stop('alex', 's1'));
   await waitFor(() => q.seen.length === 3, 'stop line');
   q.finish();   // reads d1 and the stop line; the note is still queued
@@ -634,6 +632,202 @@ test('a mind past compact_at_tokens is compacted once after that turn; a subagen
   await stopAll();
 });
 
+/** A mind in a turn on its first line, driven by hand. */
+async function working() {
+  const t = await setup();
+  t.claude.manual = true;
+  t.bridge.push(line('alex', 'd1', 'build a tower'));
+  await waitFor(() => t.claude.last('alex')?.seen.length === 1, 'first line');
+  return { ...t, q: t.claude.last('alex') };
+}
+const pause = (ms = 30) => new Promise(r => setTimeout(r, ms));
+
+test('a person\'s line moves the shell command or subagent the mind waits on, as soon as Claude Code can move it', async () => {
+  const { bridge, q, stopAll } = await working();
+  bridge.push(note('alex', 'd2', 'Dusk fell.'));
+  const early = q.tool('Bash');
+  await pause();
+  q.announce(early);
+  await pause();
+  assert.deepEqual(q.moved, [], 'a note moves nothing');
+  bridge.push(line('alex', 'd3', 'stop'));
+  await waitFor(() => q.moved.length === 1, 'moved for the line');
+  assert.equal(q.seen[2].priority, 'next', 'never `now`: it would cut the turn off');
+  const next = q.tool('Agent');
+  q.announce(next);
+  await pause();
+  assert.deepEqual(q.moved, [early], 'the line has been read: later work is left alone');
+  q.toolEnds(next);
+  // The line comes before Claude Code can move the command (or before the command itself): moved when it can be.
+  bridge.push(line('alex', 'd4', 'and now?'));
+  await waitFor(() => q.seen.length === 4, 'line');
+  const late = q.tool('Bash');
+  await pause();
+  assert.equal(q.moved.length, 1);
+  q.announce(late);
+  await waitFor(() => q.moved.length === 2, 'moved once announced');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 4, 'all read by that turn');
+  await stopAll();
+});
+
+test('a line sent before the model\'s first output still moves the command that follows', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  claude.silent = true;
+  bridge.push(line('alex', 'd1', 'build a tower'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  bridge.push(line('alex', 'd2', 'stop, not there'));
+  await waitFor(() => q.seen.length === 2, 'the model has shown nothing yet');
+  const id = q.tool('Bash');
+  q.announce(id);
+  await waitFor(() => q.moved.length === 1, 'moved');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'both read');
+  await stopAll();
+});
+
+test('a cut turn that read more than its result can name leaves nothing behind either', async () => {
+  const { bridge, host, q, stopAll } = await working();
+  const id = q.tool('Bash');
+  bridge.push(...Array.from({ length: 80 }, (_, i) => note('alex', `n${i}`, 'tick')));
+  await waitFor(() => q.seen.length === 81, 'all handed over');
+  q.toolEnds(id);
+  await pause();
+  q.tool('mcp__almighty__job');
+  await pause();
+  bridge.push(line('alex', 'd2', 'stop'));
+  await waitFor(() => q.turnRead.some(s => s.text.includes('delivery d2')), 'the line cut the turn off');
+  await waitFor(() => q.seen.some(s => /cut your work short/.test(s.text)), 'the host\'s note');
+  q.finish();
+  await pause();
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 82, 'all acked');
+  assert.ok(host.minds.get('alex')!.idle);
+  await stopAll();
+});
+
+test('a person\'s line that starts a turn does not move that turn\'s own work', async () => {
+  const { q, stopAll } = await working();
+  const id = q.tool('Bash');
+  q.announce(id);
+  await pause(60);
+  assert.deepEqual(q.moved, []);
+  q.finish();
+  await stopAll();
+});
+
+test('a person\'s line moves a long bridge call with `now`; a short one is left to end', async () => {
+  const { bridge, q, stopAll } = await working();
+  const short = q.tool('mcp__almighty__command');
+  await pause();
+  bridge.push(line('alex', 'd2', 'more'));
+  await pause(200);
+  assert.equal(q.seen.length, 1, 'held while the call may still end');
+  q.toolEnds(short);
+  await waitFor(() => q.seen.length === 2, 'line');
+  assert.equal(q.seen[1].priority, 'next');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'both read');
+  bridge.push(line('alex', 'd3', 'wait for it'));
+  await waitFor(() => q.seen.length === 3, 'a new turn');
+  q.tool('mcp__almighty__job');
+  await pause();
+  bridge.push(line('alex', 'd4', 'stop'), note('alex', 'd5', 'Dusk fell.'));
+  await waitFor(() => q.seen.length === 5, 'both handed over');
+  assert.deepEqual(q.seen.slice(3).map(s => s.priority), ['now', 'next']);
+  assert.equal(q.running.size, 0, 'the call moved');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 5, 'read in the same turn');
+  await stopAll();
+});
+
+test('a person\'s line cancels our /compact and is answered at once', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  host.compact('alex');
+  await waitFor(() => q.seen.length === 2, '/compact handed over');
+  q.compactingNow(true);
+  await new Promise(r => setTimeout(r, 30));
+  bridge.push(line('alex', 'd2', 'make it night'));
+  await waitFor(() => q.seen.length === 3, 'line');
+  assert.equal(q.seen[2].priority, 'now');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the line is answered');
+  assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2']);
+  await stopAll();
+});
+
+test('a turn a line cut off answers nobody: the line gets its own reply, then the mind is sent back to the rest', async () => {
+  const { bridge, q, stopAll } = await working();
+  q.lastStep = true;
+  bridge.push(note('alex', 'd2', 'Dusk fell.'));
+  await waitFor(() => q.seen.length === 2, 'note');
+  q.tool('mcp__almighty__job');
+  await pause();
+  bridge.push(line('alex', 'd3', 'are you there?'));
+  await waitFor(() => q.turnRead.some(s => s.text.includes('delivery d3')), 'the queued note made `now` cut the turn off');
+  await pause(50);
+  assert.deepEqual(bridge.of('host.ack'), [], 'half an answer is no answer, though Claude Code says success and names d1');
+  assert.ok(bridge.of('host.report').every(r => r.busy), 'the mind never went idle in between');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the line');
+  await pause(50);
+  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d3', 'ok']], 'alone, with its own reply; d1 and the queued note are not read by it');
+  assert.ok(q.seen.some(s => /cut your work short/.test(s.text) && s.origin.kind !== 'human'));
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 3, 'the note, and d1 with the turn that went on with it');
+  await waitFor(() => bridge.of('host.report').some(r => !r.busy), 'idle');
+  await stopAll();
+});
+
+test('more messages in one turn than its result can name are all acked, and the mind is idle again', async () => {
+  const { bridge, host, q, stopAll } = await working();
+  const id = q.tool('Bash');
+  bridge.push(...Array.from({ length: 80 }, (_, i) => note('alex', `n${i}`, 'tick')));
+  await waitFor(() => q.seen.length === 81, 'all handed over');
+  q.toolEnds(id);
+  await pause();
+  q.lastStep = true;
+  bridge.push(note('alex', 'late', 'tick'));
+  await waitFor(() => q.seen.length === 82, 'one after the last boundary');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 81, 'all that was read');
+  await pause(50);
+  assert.ok(!acks(bridge).some(a => a.delivery === 'late'), 'not the one still queued');
+  q.finish();
+  await waitFor(() => host.minds.get('alex')!.idle, 'nothing left behind');
+  await stopAll();
+});
+
+test('a stop of an idle mind leaves nothing that would pass a later cut turn for the stopped one', async () => {
+  const { bridge, q, stopAll } = await working();
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'idle');
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.seen.length === 2, 'stop line');
+  q.lastStep = true;
+  bridge.push(note('alex', 'd2', 'Dusk fell.'));
+  await waitFor(() => q.seen.length === 3, 'note');
+  q.tool('mcp__almighty__job');
+  await pause();
+  bridge.push(line('alex', 'd3', 'hello?'));
+  await waitFor(() => q.turnRead.some(s => s.text.includes('delivery d3')), 'the stop line\'s turn is cut off');
+  await pause(80);
+  assert.deepEqual(bridge.of('host.stopped'), [], 'not confirmed by a turn that did not finish');
+  q.finish();
+  await pause();
+  q.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'confirmed once the mind went back to it');
+  await stopAll();
+});
+
 test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', UNIX, async () => {
   const { bridge, claude, host, dir, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
@@ -704,13 +898,14 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
   const s = starts.find(b => b.mind === 'full')!;
   assert.deepEqual(s.web, { open: true, domains: [] });
-  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` } } },
+  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` }, alwaysLoad: true } },
     'the box holds only its relay\'s key, never the mind\'s token');
   assert.notEqual(s.relayKey, 'tok-full');
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
   assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
+  assert.match((full.systemPrompt as { append: string }).append, /\$ALMIGHTY_URL\/mcp".*"method":"tools\/call"/, 'the shell speaks the tools\' own names and arguments, never raw /rpc methods');
   assert.ok(full.cwd!.endsWith(path.join('minds', 'full', 'work')));
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
@@ -794,8 +989,37 @@ test('new powers restart the mind once idle in its new shape; egress is reported
     [{ host: 'pypi.org', allowed: 2, denied: 0 }, { host: '10.0.0.5', allowed: 0, denied: 1 }]);
   const root = path.join(dir, 'minds', 'alex');
   fs.writeFileSync(path.join(root, 'work', 'x.txt'), 'x');
+  fs.mkdirSync(path.join(root, 'claude', 'projects', 'w'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'claude', 'projects', 'w', 's1.jsonl'), 'said');
+  // The box may leave folders nobody can write into: neither the move nor the removal stops at them.
+  fs.mkdirSync(path.join(root, 'work', 'shut', 'in'), { recursive: true });
+  fs.chmodSync(path.join(root, 'work', 'shut'), 0o500);
+  fs.chmodSync(path.join(root, 'claude', 'projects'), 0o500);
   bridge.push({ kind: 'close', mind: 'alex' });
   await waitFor(() => !fs.existsSync(root), 'workspace removed', 6000);
+  // What the mind thought outlives it (game 29.12: the first world's transcripts were gone when they were needed).
+  const kept = fs.readdirSync(path.join(dir, 'transcripts'));
+  assert.equal(kept.length, 1);
+  assert.match(kept[0], /^alex-20/);
+  assert.equal(fs.readFileSync(path.join(dir, 'transcripts', kept[0], 'w', 's1.jsonl'), 'utf8'), 'said');
+  await stopAll();
+});
+
+test('a closed mind\'s transcripts go after 30 days', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmhost-'));
+  const at = (name: string, days: number) => {
+    const d = path.join(dir, 'transcripts', name);
+    fs.mkdirSync(d, { recursive: true });
+    fs.utimesSync(d, new Date(Date.now() - days * 86_400_000), new Date(Date.now() - days * 86_400_000));
+    return d;
+  };
+  const shut = at('a-shut', 31), old = at('old', 31), young = at('young', 29);
+  fs.mkdirSync(path.join(shut, 'x', 'y'), { recursive: true });
+  fs.chmodSync(path.join(shut, 'x'), 0o000);
+  fs.utimesSync(shut, new Date(0), new Date(0));
+  const { stopAll } = await setup({ dir });
+  await waitFor(() => !fs.existsSync(old) && !fs.existsSync(shut), 'the old ones removed, whatever permissions a box left');
+  assert.ok(fs.existsSync(young));
   await stopAll();
 });
 

@@ -7,3 +7,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - A bot stays in the scoreboard team it was put in, so team games work with bots: death messages, friendly fire, colours
   and `@a[team=...]`. It keeps its `[bot]` in chat and the tab list; over its head it has it while it is in no other team.
+- The game master hears you while it works: a long command, job or helper it is waiting on moves to the background
+  within seconds when you write, and the GM host's clean-up of a long conversation gives way to you. Notes between minds
+  are read during a turn, not after it.
+- The GM host keeps a closed mind's transcripts for 30 days in `transcripts/` ([Privacy](../admin/privacy.md)).
+- Minds use the Almighty tools without looking them up first, and call them from their shell by the same names and
+  arguments.

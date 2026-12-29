@@ -612,7 +612,7 @@
       "items": {
        "type": "object"
       },
-      "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], ...]} (a symbol not in the palette leaves the block as it is), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\"} (up to 1,000,000 positions), {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\"} (saved ones, datapacks' and mods')"
+      "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], ...]} (a symbol not in the palette leaves the block as it is), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\"}, {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\"} (saved ones, datapacks' and mods')"
      },
      "undo_change": {
       "type": [

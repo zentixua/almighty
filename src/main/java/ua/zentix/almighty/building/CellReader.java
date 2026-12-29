@@ -70,11 +70,19 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         // Below owner: block states only, never #almighty:never_build (plan 4.3). E2.6: block data or a never-built block a
         // row grants these rights (blocks.data, blocks.never_build) is built; what the data holds is still checked by its
         // own kinds, and what it carries is charged per placed block.
-        ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, nbt) : ContentLimits.Amounts.NONE;
+        ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, contents(nbt)) : ContentLimits.Amounts.NONE;
         Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(EffectReader.EXPLOSIVE_BLOCK),
                 EffectReader.kills(shown, level, BlockPos.ZERO), EffectReader.spreads(shown));
         all.add(c);
         return c;
+    }
+
+    /** A template's block entity data without the entity's own id, which would be read as an item's. */
+    private static CompoundTag contents(CompoundTag nbt) {
+        if (nbt == null || !nbt.contains("id")) return nbt;
+        CompoundTag out = nbt.copy();
+        out.remove("id");
+        return out;
     }
 
     @Override
@@ -101,7 +109,7 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     public BuildPlan.Cells<Cell> template(String name) throws RpcException {
         ResourceLocation id = id(name);
         StructureTemplate t = Mc.templates(level.getServer()).get(id).orElseThrow(() ->
-                RpcException.notFound("No structure template " + id + " in the world, a datapack or a mod (op save makes one)"));
+                RpcException.notFound("No structure template " + id + " in the world, a datapack or a mod (op save makes one, in a call before this)"));
         StructureTemplateAccess in = (StructureTemplateAccess) t;
         entities += in.almighty$entities().size();
         int[] size = {t.getSize().getX(), t.getSize().getY(), t.getSize().getZ()};
@@ -135,6 +143,10 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
     @Override
     public Cell save(String name, int[] lo, int[] hi) throws RpcException {
         ResourceLocation id = id(name);
+        double positions = 1;
+        for (int i = 0; i < 3; i++) positions *= (double) hi[i] - lo[i] + 1;
+        int most = ua.zentix.almighty.GmConfig.BUILD_MAX_BLOCKS.get();
+        if (positions > most) throw RpcException.badRequest("save: larger than " + most + " positions: save the place as several templates");
         // Never over another: nothing would bring that one back, and two names cost nothing.
         if (Mc.templates(level.getServer()).get(id).isPresent() || saves.stream().anyMatch(s -> s.id.equals(id))) {
             throw RpcException.conflict("Structure template " + id + " exists: save under another name");

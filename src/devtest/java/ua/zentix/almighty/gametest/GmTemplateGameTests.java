@@ -128,6 +128,8 @@ public final class GmTemplateGameTests {
                 String.format(p, xyz(h.absolutePos(robbed)), "chest"), String.format(p, xyz(h.absolutePos(kept)), "barrel"),
                 String.format(p, xyz(h.absolutePos(door)), "oak_door[half=lower]"), String.format(p, xyz(h.absolutePos(door.above())), "oak_door[half=upper]")));
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, room));
+        // Beside the saved box: a player's torch, hung since on a block the template takes away.
+        BlockPos since = new BlockPos(2, 4, 3), torch = since.west();
         AtomicReference<List<BlockState>> before = new AtomicReference<>(), wreck = new AtomicReference<>();
         var marker = h.spawn(Gt.MARKER, 5, 3, 3);
         h.startSequence()
@@ -152,6 +154,8 @@ public final class GmTemplateGameTests {
                     Gt.blockEntity(h, robbed, ChestBlockEntity.class).clearContent();
                     for (BlockPos gone : List.of(wall, post, door)) h.setBlock(gone, Blocks.AIR);
                     h.setBlock(gold, Blocks.GOLD_BLOCK);
+                    h.setBlock(since, Blocks.STONE);
+                    h.setBlock(torch, Blocks.WALL_TORCH.defaultBlockState().setValue(net.minecraft.world.level.block.WallTorchBlock.FACING, net.minecraft.core.Direction.WEST));
                     check(h.getBlockState(wall.west()).isAir() && h.getBlockState(post.west()).isAir() && h.getBlockState(door.above()).isAir(), "wrecked");
                     items(h, robbed).forEach(net.minecraft.world.entity.Entity::discard);
                     wreck.set(states(h, lo, hi));
@@ -161,11 +165,13 @@ public final class GmTemplateGameTests {
                 .thenExecute(() -> {
                     JsonObject r = done(f.get());
                     check(states(h, lo, hi).equals(before.get()), "every block is as it was saved: " + states(h, lo, hi));
-                    // Wall, torch, post, vine, chest, gold and both halves of the door; the barrel and the air stay untouched.
-                    check(r.get("changed").getAsInt() == 8 && r.has("unchanged") && r.get("unchanged").getAsInt() == 5 * 3 * 5 - 8, "only what differs: " + r);
+                    // Wall, torch, post, vine, chest, gold, the stone since and both halves of the door; the barrel and the air stay untouched.
+                    check(r.get("changed").getAsInt() == 9 && r.has("unchanged") && r.get("unchanged").getAsInt() == 5 * 3 * 5 - 9, "only what differs: " + r);
                     ItemStack back = Gt.blockEntity(h, robbed, ChestBlockEntity.class).getItem(0);
                     check(back.is(Items.DIAMOND) && back.getCount() == 3, "the chest is full again: " + back);
-                    check(items(h, robbed).isEmpty(), "nothing dropped: " + items(h, robbed));
+                    // Only the torch beside the box, as when its wall is mined: no undo of this build would bring it back.
+                    check(h.getBlockState(torch).isAir() && items(h, robbed).size() == 1 && items(h, robbed).get(0).getItem().is(Items.TORCH),
+                            "what dropped: " + items(h, robbed));
                     f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
                 })
                 .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the undo is still running"))
@@ -192,18 +198,24 @@ public final class GmTemplateGameTests {
         h.setBlock(chest, Blocks.CHEST);
         Gt.blockEntity(h, chest, ChestBlockEntity.class).setItem(0, new ItemStack(Items.DIAMOND, 3));
         h.setBlock(command, Blocks.COMMAND_BLOCK);
+        BlockPos furnace = new BlockPos(5, 2, 3);
+        h.setBlock(furnace, Blocks.FURNACE);
+        String furnaces = name("furnace");
         String chests = name("chest"), commands = name("command");
         check(refusal(build(h, Caller.INTERNAL, template(h, chest, chests))).status() == 404, "nothing saved yet");
         check(refusal(build(h, Caller.INTERNAL, save(h, chest, chest, "No Name"))).status() == 400, "not a name");
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(
-                build(h, Caller.INTERNAL, save(h, chest, chest, chests) + "," + save(h, command, command, commands)));
+                build(h, Caller.INTERNAL, save(h, chest, chest, chests) + "," + save(h, command, command, commands) + "," + save(h, furnace, furnace, furnaces)));
         h.startSequence()
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
+                    // Smelting since: the same block in another state, with something in it.
+                    h.setBlock(furnace, Blocks.FURNACE.defaultBlockState().setValue(net.minecraft.world.level.block.FurnaceBlock.LIT, true));
+                    Gt.blockEntity(h, furnace, net.minecraft.world.level.block.entity.FurnaceBlockEntity.class).setItem(2, new ItemStack(Items.IRON_INGOT, 5));
                     try {
                         gm.policies().set(Policy.parse("preset = \"friends\""));
                         check(refusal(build(h, GM, template(h, command, commands))).code().equals("policy"), "a command block is the owner's to build");
-                        f.set(build(h, GM, template(h, chest, chests) + "," + template(h, chest.above(), chests)));
+                        f.set(build(h, GM, template(h, chest, chests) + "," + template(h, chest.above(), chests) + "," + template(h, furnace, furnaces)));
                     } catch (Policy.Invalid e) {
                         throw new GameTestAssertException(e.getMessage());
                     }
@@ -216,7 +228,36 @@ public final class GmTemplateGameTests {
                     check(Gt.blockEntity(h, chest, ChestBlockEntity.class).getItem(0).getCount() == 3, "the chest that stands keeps its items");
                     check(Gt.blockEntity(h, chest.above(), ChestBlockEntity.class).isEmpty(), "the new one is empty");
                     delete(h, chests);
+                    check(Gt.blockEntity(h, furnace, net.minecraft.world.level.block.entity.FurnaceBlockEntity.class).getItem(2).getCount() == 5, "a furnace lit since is not emptied");
                     delete(h, commands);
+                    delete(h, furnaces);
+                })
+                .thenSucceed();
+    }
+
+    /** A cancelled save leaves no template, and its name is free: the place is saved under it by the next call. */
+    @GameTest(template = "floor", batch = "gm_template_cancel", timeoutTicks = 30_000, skyAccess = true)
+    public static void aCancelledSaveLeavesItsNameFree(GameTestHelper h) {
+        load(h);
+        BlockPos lo = new BlockPos(1, 1, 1), hi = new BlockPos(12, 8, 12);
+        String name = name("cancel");
+        var server = h.getLevel().getServer();
+        JsonObject started = GmGameTests.call(h, "build", params("{\"ops\":[%s],\"wait\":0}", save(h, lo, hi, name))).join().getAsJsonObject();
+        JsonObject cancelled = GmGameTests.call(h, "cancel", params("{\"id\":%d}", started.get("id").getAsLong())).join().getAsJsonObject();
+        check(cancelled.get("state").getAsString().equals("cancelled") && !cancelled.has("saved"), "cancelled: " + cancelled);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>();
+        h.startSequence()
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    check(!java.nio.file.Files.exists(Mc.templateFile(server, ResourceLocation.parse(name))), "no file");
+                    f.set(build(h, Caller.INTERNAL, save(h, lo, hi, name)));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> f.set(build(h, Caller.INTERNAL, template(h, lo, name))))
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(done(f.get()).get("changed").getAsInt() == 0, "found, and nothing differs: " + done(f.get()));
+                    delete(h, name);
                 })
                 .thenSucceed();
     }

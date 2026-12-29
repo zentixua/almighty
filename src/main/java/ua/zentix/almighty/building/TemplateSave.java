@@ -19,7 +19,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
-import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.AtomicFiles;
 
 import java.io.IOException;
@@ -35,34 +34,30 @@ import java.nio.file.Path;
  * file on the server thread in one tick; here {@link BuildJob} reads it in portions ({@link #read}) and the file is made
  * off the thread ({@link #write}), in the same format: positions and block states, block entities as
  * {@code saveWithId}, structure voids left out. Entities are not saved, since a build writes none; they are counted.
+ *
+ * <p>The format is a tree of tags, measured at 318 bytes a position (1.21.1), on the heap while the file is written and
+ * whenever vanilla reads it. How large a box may be is the owner's {@code work.build_max_blocks}, as for any build.
  */
 public final class TemplateSave {
-    /**
-     * Most positions one saved template holds. The format is a tree of tags, measured at 318 bytes a position (1.21.1), while it
-     * is written, and again whenever vanilla reads it: a million positions take some 320 MB of the heap for that moment.
-     */
-    public static final int MAX_POSITIONS = 1_000_000;
-
     final ResourceLocation id;
     private final Path file;
     private final int[] lo, size;
     /** Per position (y, then z, then x): its state's number in {@link #palette} plus one; 0: left out. */
-    private final int[] states;
-    private final Reference2IntLinkedOpenHashMap<BlockState> palette = new Reference2IntLinkedOpenHashMap<>();
-    private final Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
+    private int[] states;
+    private Reference2IntLinkedOpenHashMap<BlockState> palette = new Reference2IntLinkedOpenHashMap<>();
+    private Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
     private int entities;
+    /** Its build ended without it (cancelled, failed): the file is not written any more. */
+    volatile boolean dropped;
+    private volatile boolean written;
 
     /** {@code lo} and {@code hi}: the box's lowest and highest corner. */
-    TemplateSave(ResourceLocation id, Path file, int[] lo, int[] hi) throws RpcException {
+    TemplateSave(ResourceLocation id, Path file, int[] lo, int[] hi) {
         this.id = id;
         this.file = file;
         this.lo = lo.clone();
         this.size = new int[] {hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1};
-        long volume = (long) size[0] * size[1] * size[2];
-        if (volume > MAX_POSITIONS) {
-            throw RpcException.badRequest("save: at most " + MAX_POSITIONS + " positions in one template, not " + volume + ": save the place as several");
-        }
-        this.states = new int[(int) volume];
+        this.states = new int[size[0] * size[1] * size[2]];
     }
 
     /** Read one position of the box. Server thread. */
@@ -82,7 +77,7 @@ public final class TemplateSave {
         return tag;
     }
 
-    /** Every position is read: count what stands in the box and is not saved. Server thread. */
+    /** Every position is read: count the loaded entities in the box, which are not saved. Server thread. */
     void read(ServerLevel level) {
         entities = level.getEntities((Entity) null, new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]),
                 e -> !(e instanceof Player)).size();
@@ -91,9 +86,22 @@ public final class TemplateSave {
     /** Write the file; never over one that is there, since nothing would bring that back. Off the server thread. */
     void write() throws IOException {
         synchronized (TemplateSave.class) {
+            if (dropped) return;
             if (Files.exists(file)) throw new FileAlreadyExistsException("template " + id + " exists by now");
             AtomicFiles.write(file, false, out -> NbtIo.writeCompressed(tag(), out));
+            written = true;
         }
+    }
+
+    boolean written() {
+        return written;
+    }
+
+    /** Let go of what was read: finished jobs stay in the history. */
+    void clear() {
+        states = null;
+        palette = null;
+        data = null;
     }
 
     private CompoundTag tag() {

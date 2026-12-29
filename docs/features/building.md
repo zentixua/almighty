@@ -29,8 +29,8 @@ change, so it can be undone.
 
 - Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
-  still standing keep what they hold.
-- A save never replaces an earlier one: each has its own name, up to 1,000,000 blocks. The files are in the world folder
+  still standing are left as they are.
+- A save never replaces an earlier one: each has its own name. The files are in the world folder
   under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
   name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
 
@@ -142,7 +142,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000). Plan a large structure as several builds, so one
   part can be undone alone.
-- One saved place: at most 1,000,000 positions. A larger one is saved as several.
+- One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
+  the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's
   limit (`commandModificationBlockLimit`, 32,768 by default).
 - Chunks for a build: ready within 2 minutes, or the build fails.

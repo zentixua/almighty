@@ -320,18 +320,24 @@ public final class BuildJob extends Job {
     private void save() {
         for (TemplateSave s : saves) s.read(level);
         java.util.List<TemplateSave> files = saves;
+        var templates = Mc.templates(level.getServer());
         saving = java.util.concurrent.CompletableFuture.runAsync(() -> {
             try {
                 for (TemplateSave s : files) s.write();
             } catch (java.io.IOException e) {
                 throw new java.util.concurrent.CompletionException(e);
+            } finally {
+                // Here, not in the job, which a cancel may have ended: vanilla remembers that a name had no template, and
+                // must look again.
+                for (TemplateSave s : files) {
+                    s.clear();
+                    templates.remove(s.id);
+                }
             }
         }, Mc.ioPool());
     }
 
     private void saved() {
-        // The manager remembers that a name had no template, so it looks again.
-        for (TemplateSave s : saves) Mc.templates(level.getServer()).remove(s.id);
         try {
             saving.join();
             finish();
@@ -459,9 +465,10 @@ public final class BuildJob extends Job {
             cell.save().read(pos, old, be, level.registryAccess());
             return false;
         }
-        // A template writes only what differs.
-        if (cell != null && old == cell.state()
-                && (cell.data() == null || be != null && cell.data().equals(TemplateSave.data(be, level.registryAccess())))) {
+        // A template writes only what differs. Where its data is withheld, a block that still stands is left as it is, in any
+        // state (a lit furnace): writing it would empty it, with nothing to put back.
+        if (cell != null && cell.state() != null && (cell.dataLeft() ? old.is(cell.state().getBlock()) : old == cell.state()
+                && (cell.data() == null || be != null && cell.data().equals(TemplateSave.data(be, level.registryAccess()))))) {
             unchanged++;
             return false;
         }
@@ -512,11 +519,14 @@ public final class BuildJob extends Job {
         return changed;
     }
 
-    /** The blocks beside a template take their shape from the one just written, as beside any placed block. */
+    /**
+     * The blocks beside a template take their shape from the one just written, as beside any placed block; one that breaks
+     * drops its item, since no undo of this build puts it back (vanilla clears the flag the same way for its own updates).
+     */
     private void shapeAround(BlockPos pos, BlockState state) {
         for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
             BlockPos beside = pos.relative(d);
-            if (!plan.covers(beside.getX(), beside.getY(), beside.getZ())) Mc.shapeUpdate(level, d.getOpposite(), beside, state, pos, FLAGS);
+            if (!plan.covers(beside.getX(), beside.getY(), beside.getZ())) Mc.shapeUpdate(level, d.getOpposite(), beside, state, pos, FLAGS & ~Block.UPDATE_SUPPRESS_DROPS);
         }
     }
 
@@ -552,6 +562,11 @@ public final class BuildJob extends Job {
     @Override
     protected void release() {
         if (lease != null) lease.release();
+        for (TemplateSave s : saves) {
+            if (state() != State.DONE) s.dropped = true;
+            // While the files are being written, that work lets go of it.
+            if (saving == null) s.clear();
+        }
         // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
         plan = null;
         restore = null;
@@ -584,11 +599,10 @@ public final class BuildJob extends Job {
         if (conflicts > 0) out.addProperty("conflicts", conflicts);
         if (entitiesLeft > 0) out.addProperty("entities_left_out", entitiesLeft);
         if (dataLeft > 0) out.addProperty("data_left_out", dataLeft);
-        if (state() == State.DONE && !saves.isEmpty()) {
-            JsonArray saved = new JsonArray();
-            for (TemplateSave s : saves) saved.add(s.describe());
-            out.add("saved", saved);
-        }
+        // What is on disk, also when a later one failed: its name is taken.
+        JsonArray saved = new JsonArray();
+        for (TemplateSave s : saves) if (s.written()) saved.add(s.describe());
+        if (!saved.isEmpty()) out.add("saved", saved);
         if (state() == State.WAITING && lease != null && !lease.released()) {
             out.addProperty("chunks_ready", lease.ready());
             out.addProperty("chunks", lease.chunks());

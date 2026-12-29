@@ -25,10 +25,10 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
 - Save a place before it is fought over, blown up or rebuilt; `template` then puts it back in seconds, whatever changed it
   (explosions, players, mods), as one change that undo takes back. The save's answer has the `origin` to use.
   - A template is vanilla's file (`/place template` and structure blocks read it too) and stays until the owner deletes
-    it; a name is used once, so save again under a new one. More than 1,000,000 positions: several templates.
+    it; a name is used once, so save again under a new one. It must be saved in a call before the one that lays it down.
   - Entities are not saved (item frames, armor stands, mobs): `entities_left_out` counts them. Tell your player.
   - Chests, signs and the like come back with their contents. For a player below the owner they come back without
-    (`data_left_out`), or their items would be made twice; those still standing keep what they hold.
+    (`data_left_out`), or their items would be made twice; those still standing are left as they are.
   - `template` lays down datapacks' and mods' structures too, always as they were saved (no rotation).
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
   `area {action: "prepare", start: [x,z], end: [x,z], wait: 30}`; release it when done.

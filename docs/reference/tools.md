@@ -154,7 +154,7 @@ Change blocks in portions between ticks, so the server keeps running, with undo.
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `ops` | array | In order: {"op": "fill", "from", "to", "block", "mode": "replace\|keep\|hollow\|outline"}, {"op": "set", "pos", "block"}, {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone"}, "layers": [["#.#", ...], ...]} (a symbol not in the palette leaves the block as it is), {"op": "save", "from", "to", "template": "a new name"} (up to 1,000,000 positions), {"op": "template", "origin": [x,y,z] (its lowest corner), "template": "its name"} (saved ones, datapacks' and mods') |
+| `ops` | array | In order: {"op": "fill", "from", "to", "block", "mode": "replace\|keep\|hollow\|outline"}, {"op": "set", "pos", "block"}, {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone"}, "layers": [["#.#", ...], ...]} (a symbol not in the palette leaves the block as it is), {"op": "save", "from", "to", "template": "a new name"}, {"op": "template", "origin": [x,y,z] (its lowest corner), "template": "its name"} (saved ones, datapacks' and mods') |
 | `undo_change` | ['integer', 'string'] | A change id to revert, except where something changed the block since (conflicts); "latest" (with for) is the requester's own latest change, the one /gm undo would take |
 | `undo_history` | object | {"start": [x,y,z], "end": [x,y,z], "since": seconds back, "until": seconds back (now by default), "by": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is |
 | `override` | boolean | Only for the owner's own work: write over a box another request holds |

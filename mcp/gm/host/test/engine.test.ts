@@ -9,6 +9,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host } from '../src/host.js';
+import type { QueryFn } from '../src/mind.js';
 import type { Delivery } from '../src/protocol.js';
 import { Store } from '../src/state.js';
 import { FakeModel, results, said, type Answer, type ModelRequest } from './fake-model.js';
@@ -30,7 +31,7 @@ beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CL
 
 /** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
 async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
-  cfg: Partial<Config> = {}, powers: string[] = []) {
+  cfg: Partial<Config> = {}, powers: string[] = [], claude: QueryFn = query) {
   const model = await new FakeModel(answer).start();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const home = path.join(dir, 'home');
@@ -41,7 +42,7 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low', powers }];
   const store = new Store(path.join(dir, 'state'));
   const start = (store: Store) => {
-    const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store);
+    const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), claude, store);
     const loop = host.run();
     return { host, stop: async () => { await host.shutdown(); await loop.catch(() => {}); await store.close(); } };
   };
@@ -269,4 +270,39 @@ test('a mind\'s subagents run here, in a worktree when it asks for one, never in
   const [remote, worktree] = results(model.requests.find(r => results(r).length === 2)!);
   assert.match(remote, /Subagents run here/);
   assert.doesNotMatch(worktree, /Subagents run here/);
+});
+
+/** The same Claude Code without the frames the SDK's types do not promise. */
+const withoutFrames = ((p: Parameters<typeof query>[0]) => {
+  const q = query(p);
+  const read = async function* () {
+    for await (const m of q) {
+      if ((m as { type: string }).type === 'command_lifecycle') continue;
+      yield m.type === 'system' && m.subtype === 'init' ? { ...m, capabilities: [] } : m;
+    }
+  };
+  return new Proxy(q, { get: (t, k) => (k === Symbol.asyncIterator ? read : typeof t[k as keyof typeof t] === 'function' ? (t[k as keyof typeof t] as Function).bind(t) : t[k as keyof typeof t]) });
+}) as QueryFn;
+
+test('without message frames: a refused turn, a stop and a compaction still end, each line acked once', async () => {
+  let refuse = true;
+  let hold = 0;
+  const { bridge, host, acked } = await setup(() => (refuse ? { status: 400 } : { text: 'ok', delay: hold }), {}, {}, [], withoutFrames);
+  bridge.push(line('d1', 'hello'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'the turn', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'its end', SLOW);
+  assert.deepEqual(bridge.of('host.ack'), []);
+  refuse = false;
+  await acked('d1');
+  const mind = host.minds.get('alex')!;
+  assert.ok(host.compact('alex'));
+  await waitFor(() => mind.compactFloor > 0 && mind.idle, 'the compaction', SLOW);
+  hold = 3000;
+  bridge.push(line('d2', 'a long story'));
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy, 'the long turn', SLOW);
+  hold = 0;
+  bridge.push({ kind: 'stop', mind: 'alex', stop: 's1', by: 'Alex', time: 0, text: 'Turned off.' });
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'the stop is confirmed', SLOW);
+  await waitFor(() => mind.idle, 'nothing left over', SLOW);
+  assert.deepEqual(bridge.of('host.ack').map(a => a.delivery), ['d1', 'd2']);
 });

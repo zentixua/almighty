@@ -64,7 +64,8 @@ export class StubQuery {
 
   constructor(public options: Options, prompt: AsyncIterable<SDKUserMessage>, public ctl: StubClaude) {
     if (options.resume && lostSessions.has(options.resume)) {
-      queueMicrotask(() => this.fail('No conversation found with session ID'));
+      this.sessionId = options.resume;
+      queueMicrotask(() => this.zeroed('resume_target_not_found'));
       return;
     }
     this.sessionId = options.resume ?? randomUUID();
@@ -155,10 +156,11 @@ export class StubQuery {
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
       is_error: isError, terminal_reason: reason, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
+      user_message_uuids: read.map(s => s.uuid),
     });
     for (const s of read) this.became(s, isError || reason.startsWith('aborted') ? 'cancelled' : 'completed');
     this.startTurn();
-    if (!this.turn) this.works(false);
+    if (!this.turn && !this.tasks.length) this.works(false);
   }
 
   /** A model request of the running turn with this much context (input, cache reads and writes), as Claude Code reports it. */
@@ -226,9 +228,9 @@ export class StubQuery {
   }
 
   /** A zeroed result (a failed start), then the process exits. */
-  zeroed() {
+  zeroed(reason = 'config_file_invalid') {
     this.emit({ type: 'result', subtype: 'error_during_execution', session_id: this.sessionId, total_cost_usd: 0,
-      num_turns: 0, duration_ms: 0, is_error: true, startup_failure_reason: 'config_file_invalid', errors: ['bad'] });
+      num_turns: 0, duration_ms: 0, is_error: true, startup_failure_reason: reason, errors: ['bad'] });
     this.fail('startup failure');
   }
 
@@ -238,6 +240,7 @@ export class StubQuery {
     for (const t of gone) this.emit({ type: 'system', subtype: 'task_notification', session_id: this.sessionId, uuid: randomUUID(),
       task_id: t.task_id, status: how, summary: t.description, output_file: '' });
     this.emit({ type: 'system', subtype: 'background_tasks_changed', session_id: this.sessionId, tasks });
+    if (gone.length && !tasks.length && !this.turn) this.works(false);
   }
 
   rateLimited(resetsAt?: number) {

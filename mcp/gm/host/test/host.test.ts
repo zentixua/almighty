@@ -470,16 +470,67 @@ test('an empty result with no turn (Claude Code after a resume) acks nothing; th
   await stopAll();
 });
 
-test('a Claude Code that does not say what becomes of messages: the host works on, acks nothing and says why in its log', async () => {
+test('a Claude Code that does not say what becomes of messages: the list in each result says it, and the host\'s log why', async () => {
   const { bridge, claude, dir, stopAll } = await setup();
   claude.frames = false;
+  claude.manual = true;
   bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => claude.last('alex')?.turnsEnded === 1, 'the first turn');
-  bridge.push(line('alex', 'd2', 'still there?'));
-  await waitFor(() => claude.last('alex').turnsEnded === 2, 'the next line is read all the same');
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'the line');
+  const q = claude.last('alex');
+  q.apiError();
+  await waitFor(() => q.seen.length === 2, 'the retry note', 4000);
+  assert.deepEqual(bridge.of('host.ack'), [], 'a refused turn answered nobody');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').some(a => a.delivery === 'd1'), 'the retried line');
+  bridge.push(line('alex', 'd2', 'raid'));
+  await waitFor(() => q.seen.length === 3, 'the next line');
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.seen.length === 4, 'the stop line');
+  bridge.push({ kind: 'set', mind: 'alex', brief: 'You are a bard.' });
+  q.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'the stop is confirmed');
+  await waitFor(() => q.closed, 'the new brief applies');
   await stopAll();
-  assert.deepEqual(bridge.of('host.ack'), []);
   assert.match(fs.readFileSync(path.join(dir, 'host.jsonl'), 'utf8'), /"kind":"no_message_frames","mind":"alex"/);
+});
+
+test('a mind parked by the end of its turn rests, for the mod too', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.report').some(r => r.busy), 'at work');
+  bridge.push({ kind: 'set', mind: 'alex', brief: 'You are a bard.' });
+  await waitFor(() => host.minds.get('alex')!.needsRestart, 'the new brief');
+  claude.last('alex').finish();
+  await waitFor(() => claude.last('alex').closed, 'parked');
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'the mod hears of the rest');
+  await stopAll();
+});
+
+test('between turns a background subagent is not a turn: nothing is moved for a line nobody blocks, and no later cut passes for a stop', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'start a worker'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.setTasks([{ task_id: 't1', description: 'worker' }]);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the first turn');
+  assert.equal(host.minds.get('alex')!.busy, true, 'the worker works');
+  bridge.push(line('alex', 'd2', 'look something up'));
+  await waitFor(() => q.seen.length === 2, 'the next line');
+  q.announce(q.tool('Agent'));
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(q.moved, []);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the second turn');
+  await host.minds.get('alex')!.interrupt();
+  bridge.push(line('alex', 'd3', 'and now?'));
+  await waitFor(() => q.seen.length === 3, 'the third line');
+  q.finish('success', false, 'aborted_tools');
+  await waitFor(() => q.seen.length === 4, 'the note that sends it back');
+  assert.equal(bridge.of('host.ack').length, 2, 'a cut turn answered nobody');
+  await stopAll();
 });
 
 test('what Claude Code says about a refused call or a failed hook goes to the host\'s log', async () => {
@@ -488,10 +539,15 @@ test('what Claude Code says about a refused call or a failed hook goes to the ho
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
   claude.last('alex').says({ type: 'system', subtype: 'permission_denied', tool_name: 'Read', message: 'denied here' });
   claude.last('alex').says({ type: 'system', subtype: 'hook_response', hook_name: 'h', outcome: 'success', output: 'fine', stderr: '' });
+  // Of a newer Claude Code, which may shape them otherwise: a log line never ends the mind.
+  for (const m of [{ subtype: 'notification' }, { subtype: 'informational' }, { subtype: 'hook_response', outcome: 'error' }]) claude.last('alex').says({ type: 'system', ...m });
+  bridge.push(line('alex', 'd2', 'still there?'));
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the mind lives');
+  assert.equal(claude.of('alex').length, 1);
   await new Promise(res => setTimeout(res, 30));
   await stopAll();
   const said = fs.readFileSync(path.join(dir, 'host.jsonl'), 'utf8').split('\n').filter(l => l.includes('"kind":"claude_code"')).map(l => JSON.parse(l));
-  assert.deepEqual(said.map(({ t: _, kind: _k, ...x }) => x), [{ mind: 'alex', what: 'permission_denied', tool: 'Read', text: 'denied here' }]);
+  assert.deepEqual(said.slice(0, 1).map(({ t: _, kind: _k, ...x }) => x), [{ mind: 'alex', what: 'permission_denied', tool: 'Read', text: 'denied here' }]);
 });
 
 test('after a restart the host says of every mind whether it works, also of one that lost nothing', async () => {

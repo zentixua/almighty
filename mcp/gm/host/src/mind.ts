@@ -53,11 +53,11 @@ function told(m: SDKMessage): Record<string, unknown> | undefined {
   if (m.type !== 'system') return undefined;
   switch (m.subtype) {
     case 'permission_denied': return { what: m.subtype, tool: m.tool_name, text: m.message?.slice(0, 500) };
-    case 'informational': return { what: m.subtype, level: m.level, text: m.content.slice(0, 500) };
-    case 'notification': return { what: m.subtype, key: m.key, text: m.text.slice(0, 500) };
+    case 'informational': return { what: m.subtype, level: m.level, text: m.content?.slice(0, 500) };
+    case 'notification': return { what: m.subtype, key: m.key, text: m.text?.slice(0, 500) };
     case 'model_refusal_fallback': return { what: m.subtype, from: m.original_model, to: m.fallback_model };
     case 'model_refusal_no_fallback': return { what: m.subtype, from: m.original_model };
-    case 'hook_response': return m.outcome === 'error' ? { what: m.subtype, hook: m.hook_name, text: (m.stderr || m.output).slice(0, 500) } : undefined;
+    case 'hook_response': return m.outcome === 'error' ? { what: m.subtype, hook: m.hook_name, text: (m.stderr || m.output)?.slice(0, 500) } : undefined;
     case 'session_writes_lost': return { what: m.subtype, error: m.error_code, lost: m.lost };
     default: return undefined;
   }
@@ -223,8 +223,12 @@ export class Mind {
   private input: Pending[] = [];
   private wake?: () => void;
   private gen = 0;
-  /** Claude Code says the session works (`session_state_changed`). */
+  /** Claude Code says the session works (`session_state_changed`): a turn runs or a background subagent lives. */
+  private atWork = false;
+  /** A turn runs: from its first sign (`init`, a message `started`, the main thread's output) to its result. */
   private inTurn = false;
+  /** This Claude Code says what becomes of each message; without it a result's own list says what its turn read. */
+  private frames = true;
   /** What the running turn took from its queue: still being read, and done with (`command_lifecycle`). */
   private reading = new Set<Pending>();
   private done: Pending[] = [];
@@ -260,7 +264,7 @@ export class Mind {
   /** Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
    * a turn runs or a background task lives, or the rest after them has not lasted yet. */
   get busy() { return this.working || this.resting !== undefined; }
-  private get working() { return this.inTurn || this.tasks.length > 0; }
+  private get working() { return this.atWork || this.inTurn || this.tasks.length > 0; }
 
   private busyChanged() {
     clearTimeout(this.resting);
@@ -424,12 +428,16 @@ export class Mind {
     if (gen !== this.gen) return;
     if (!heard && resumed) {
       // A session Claude Code cannot resume (its transcript is gone): the next start is a fresh one.
-      this.store.ev('resume_failed', { mind: this.name, session: resumed, error });
-      this.info.session_id = null;
-      this.store.mind(this.name).session_id = undefined;
-      this.store.save();
+      this.forgetSession(error);
     }
     this.ended(gen, error ?? 'the process ended');
+  }
+
+  private forgetSession(error: string | undefined) {
+    this.store.ev('resume_failed', { mind: this.name, session: this.sessionId ?? null, error });
+    this.info.session_id = null;
+    this.store.mind(this.name).session_id = undefined;
+    this.store.save();
   }
 
   /** A start that could not happen (the host had no base instruction to give it). */
@@ -469,15 +477,17 @@ export class Mind {
     switch (m.type) {
       case 'system':
         if (m.subtype === 'init') {
+          this.inTurn = true;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
-          if (!m.capabilities?.includes(MESSAGE_FRAMES))
-            this.store.ev('no_message_frames', { mind: this.name, claude_code: m.claude_code_version,
-              why: 'this Claude Code does not say what becomes of a message: no delivery can be acked; update the host' });
+          this.frames = m.capabilities?.includes(MESSAGE_FRAMES) ?? false;
+          if (!this.frames) this.store.ev('no_message_frames', { mind: this.name, claude_code: m.claude_code_version,
+            why: 'this Claude Code does not say what becomes of a message: deliveries are acked by the list in each result' });
         } else if (m.subtype === 'session_state_changed') {
-          this.inTurn = m.state !== 'idle';
+          this.atWork = m.state !== 'idle';
+          if (!this.atWork) this.inTurn = false;
           this.busyChanged();
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
@@ -514,6 +524,7 @@ export class Mind {
       case 'assistant': {
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
+        if (m.parent_tool_use_id == null) this.inTurn = true;
         if (m.parent_tool_use_id == null)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
@@ -540,7 +551,7 @@ export class Mind {
   private became(uuid: string | undefined, state: string | undefined) {
     const p = uuid ? this.outstanding.get(uuid) : undefined;
     if (!p) return;
-    if (state === 'started') { this.reading.add(p); return; }
+    if (state === 'started') { this.inTurn = true; this.reading.add(p); return; }
     if (state === 'queued' || !this.reading.delete(p)) return;
     this.done.push(p);
     this.endTurn();
@@ -548,12 +559,16 @@ export class Mind {
 
   private onResult(r: SDKResultMessage) {
     this.compacting = false;
+    this.inTurn = false;
     const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
     if (failure) {
       // Nothing was read: what was handed over stays outstanding, and goes first when the process is back.
       this.store.ev('result_zeroed', { mind: this.name, subtype: r.subtype, reason: failure });
+      if (failure === 'resume_target_not_found') this.forgetSession('the transcript is gone');
       return;
     }
+    // The list holds at most 64; what is past it stays outstanding.
+    if (!this.frames) this.done = (r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? []);
     // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
     // for the turn that follows. Only a control command (`/compact`, which runs no turn) is done by it.
     if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control')) {
@@ -562,6 +577,7 @@ export class Mind {
     }
     this.running.clear();
     this.lineWaits = false;
+    if (this.turnResult) this.store.ev('result_unfinished', { mind: this.name, reading: [...this.reading].map(p => `${p.kind}:${p.id}`) });
     this.turnResult = r;
     this.endTurn();
   }
@@ -611,6 +627,7 @@ export class Mind {
 
   /** The process is gone, and the turn it ran with it. */
   private forgetTurn() {
+    this.atWork = false;
     this.inTurn = false;
     this.interrupted = false;
     this.reading.clear();
@@ -665,6 +682,9 @@ export class Mind {
     if (this.state === 'down') return;
     this.store.ev('mind_park', { mind: this.name, session: this.sessionId ?? null });
     this.stopProcess();
+    // Parked by its last turn's result, before Claude Code says the session is idle.
+    this.forgetTurn();
+    this.busyChanged();
   }
 
   close() {

@@ -9,3 +9,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   tick, and the game master gets the place when it is found. Inside a function, a rule or behind `execute store`, where
   the search would hold the game, it is refused with the way that works
   ([Safety](../admin/safety.md#what-protects-the-server)).
+- A bot stays in the scoreboard team it was put in, so team games work with bots: death messages, friendly fire, colours
+  and `@a[team=...]`. It keeps its `[bot]` in chat and the tab list; over its head it has it while it is in no other team.

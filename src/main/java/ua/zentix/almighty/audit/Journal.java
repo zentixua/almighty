@@ -531,7 +531,7 @@ public final class Journal {
                 UUID at = nearest(entity);
                 int held = Fingerprints.held(entity);
                 JournalFiles.summoned(out, d, entity.getUUID(), held, at);
-                if (requester != null && entity.hasCustomName() && !ownId) named(id, entity.getUUID(), held);
+                if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
                 if (at != null && near.size() < 64) near.add(at);
                 count++;
                 entities++;
@@ -1042,29 +1042,49 @@ public final class Journal {
     }
 
     /**
-     * List an entity change {@code id} summoned with a name, and what it held ({@link #summonedFor}): about 50 bytes each,
-     * counted in the journal's size as the rest of the entry is.
+     * Entities listed changes summoned with a name for a requester, by UUID: the change, whose index entry holds what
+     * each had then ({@code named}). About 50 bytes each, counted in the journal's size as the rest of the entry is.
      */
-    private synchronized void named(long id, UUID entity, int held) {
+    private final Map<UUID, Long> named = new java.util.HashMap<>();
+
+    private synchronized void list(long id, UUID entity, int held) {
         JsonObject e = index.get(id);
         if (e == null) return;
         if (!e.has("named")) e.add("named", new JsonObject());
         e.getAsJsonObject("named").addProperty(entity.toString(), held);
+        named.put(entity, id);
+        touch(id);
+    }
+
+    /** Whether a change lists {@code entity} as summoned with a name ({@link #summonedFor}). */
+    synchronized boolean lists(UUID entity) {
+        return named.containsKey(entity);
+    }
+
+    /** A player changed {@code entity} ({@link Fingerprints#touching}): from now on it is someone's, as any named mob. */
+    synchronized void unlist(UUID entity) {
+        Long id = named.remove(entity);
+        if (id == null) return;
+        index.get(id).getAsJsonObject("named").remove(entity.toString());
+        touch(id);
+    }
+
+    /** A change left the index: what it listed is someone's again. */
+    private void unlistAll(JsonObject change) {
+        if (change != null && change.get("named") instanceof JsonObject n) for (String u : n.keySet()) named.remove(UUID.fromString(u));
     }
 
     /**
-     * Whether a change made for {@code requester} summoned {@code e} with the name it was given there, and nobody changed
-     * it since: what that change's undo would remove ({@link Fingerprints#changed}). The summon tag only says which change to
-     * look at: anyone who may {@code /tag} a wild animal can write it, so the change's own list decides.
+     * Whether a change made for {@code requester} summoned {@code e} with a name, and no player's click and no other items
+     * changed it since. The index alone decides, by UUID, never the entity's tags: anyone who may {@code /tag} a mob can
+     * write or remove those. Costs a map lookup, and one {@link Fingerprints#held} for an entity that is listed.
      */
     public boolean summonedFor(net.minecraft.world.entity.Entity e, UUID requester) {
-        long id = requester == null ? 0 : changeOf(e);
-        if (id == 0) return false;
         int held;
         synchronized (this) {
-            JsonObject c = index.get(id);
-            if (c == null || !madeFor(c, requester) || !(c.get("named") instanceof JsonObject named) || !named.has(e.getUUID().toString())) return false;
-            held = named.get(e.getUUID().toString()).getAsInt();
+            Long id = requester == null ? null : named.get(e.getUUID());
+            if (id == null || !madeFor(index.get(id), requester)) return false;
+            held = index.get(id).getAsJsonObject("named").get(e.getUUID().toString()).getAsInt();
         }
         return !Fingerprints.changed(e, held);
     }
@@ -1164,7 +1184,7 @@ public final class Journal {
 
     /** Take a change off the list, with its file. */
     private void drop(long id) {
-        index.remove(id);
+        unlistAll(index.remove(id));
         lines.remove(id);
         try {
             Files.deleteIfExists(dir.resolve(id + ".bin"));
@@ -1264,6 +1284,7 @@ public final class Journal {
             if (!old && !over && !many) break;
             if (e.has("open") || id == ending || id == newest) continue;
             it.remove();
+            unlistAll(e);
             lines.remove(id);
             bytes -= bytesOf(e);
             if (old) byAge++;
@@ -1318,6 +1339,7 @@ public final class Journal {
                     LOG.warn("Almighty: a rollback of the world's history was cut off when the server stopped, and is half done: {}", HistoryUndo.halfDone(id));
                 }
                 index.put(id, e);
+                if (e.get("named") instanceof JsonObject n) for (String u : n.keySet()) named.put(UUID.fromString(u), id);
                 next = Math.max(next, id + 1);
             }
         } catch (IOException | RuntimeException e) {

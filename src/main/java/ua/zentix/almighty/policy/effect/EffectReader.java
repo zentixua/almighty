@@ -38,8 +38,8 @@ import java.util.function.Predicate;
  * Reads one command's {@link Effect} from vanilla's parse (feedback F4, design 2.3), on the server thread, with the
  * source the command will run with: the literal path of the command that runs (aliases resolved), every entity
  * selector and game-profile argument resolved per {@code execute} fork ({@link CommandWalk}) and sorted into the
- * requester's own (themself, their tamed animals, a vehicle they ride, named mobs summoned for them), other players' (another player, their pets,
- * a named mob: someone's), and other entities (mobs, the GM's bots); the kind from the {@link EffectTable}; two kinds
+ * requester's own (themself, their tamed animals, a vehicle they ride), other players' (another player, their pets,
+ * a named mob: someone's), and other entities (mobs, the GM's bots, a named mob summoned for the requester); the kind from the {@link EffectTable}; two kinds
  * the table cannot know from a path: a harmful effect on another player (a short prank or lasting harm, design 2.2)
  * and a summoned explosive ({@code #almighty:explosive}: TNT, end crystals, fireballs). A mod command's plain or
  * greedy string arguments may name anyone: its targets are unknown.
@@ -809,8 +809,8 @@ public final class EffectReader {
 
     /**
      * Whose one entity is, as {@link #whom} reads a command's targets (G33: a bot's attack or use of an entity is read
-     * the same way): {@code SELF} (the requester, their pet, vehicle or named summon), {@code OTHERS} (another player, their pet or
-     * vehicle, a named mob) or {@code ENTITIES}.
+     * the same way): {@code SELF} (the requester, their pet or vehicle), {@code OTHERS} (another player, their pet or
+     * vehicle, a named mob not summoned for them) or {@code ENTITIES}.
      */
     public static EffectTable.Target whose(Entity e, UUID requester, Predicate<String> isBot) {
         boolean[] seen = new boolean[EffectTable.Target.values().length];
@@ -880,9 +880,9 @@ public final class EffectReader {
             "sourceEntity");
 
     /**
-     * Whose an entity is: the requester's (themself, a pet of theirs, a vehicle they ride, a named mob a change made for
-     * them summoned, {@link ua.zentix.almighty.audit.Journal#summonedFor}), another player's (another
-     * player, their pet or vehicle, or any other named mob: someone cared for it), or nobody's (mobs, items, the GM's bots).
+     * Whose an entity is: the requester's (themself, a pet of theirs, a vehicle they ride), another player's (another
+     * player, their pet or vehicle, or a named mob: someone cared for it), or nobody's (mobs, items, the GM's bots, and a
+     * named mob summoned for the requester, {@link ua.zentix.almighty.audit.Journal#summonedFor}).
      */
     static void whom(Entity e, UUID requester, Predicate<String> isBot, Map<UUID, String> others, boolean[] seen) {
         if (e instanceof ServerPlayer p) {
@@ -903,12 +903,9 @@ public final class EffectReader {
                 return;
             }
         }
-        if (e.hasCustomName()) {
-            GmServer gm = e.level().getServer() == null ? null : GmServer.of(e.level().getServer());
-            if (gm != null && gm.journal().summonedFor(e, requester)) {
-                seen[EffectTable.Target.SELF.ordinal()] = true;
-                return;
-            }
+        GmServer gm = e.hasCustomName() && e.level().getServer() != null ? GmServer.of(e.level().getServer()) : null;
+        // Their own summon is a mob like an unnamed one, not SELF: claims and zones guard where it stands and goes.
+        if (e.hasCustomName() && !(gm != null && gm.journal().summonedFor(e, requester))) {
             // A named mob is someone's (design 2.3): its owner is unknown, so it counts as another player's.
             others.put(e.getUUID(), e.getCustomName().getString());
             seen[EffectTable.Target.OTHERS.ordinal()] = true;

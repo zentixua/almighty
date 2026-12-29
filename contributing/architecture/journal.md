@@ -127,8 +127,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   packet of its own there) without its items changing. A bot's click counts as a
   player's. `GmSummonGameTests` holds both sides. An entity summoned with a name for a requester is also listed in the
   change's index entry (`named`: UUID → `held`), so the effect reader can tell whose it is without
-  reading the change's file (`Journal.summonedFor`). The tag alone proves nothing, since `/tag` can write it on a wild animal
-  somebody names later; nor does a UUID the command's NBT chose, or a passenger's, so those are not listed. Undo
+  reading the change's file (`Journal.summonedFor`); a player's click that changes it takes it off the list. The entity's tags
+  prove nothing there, since a command can write, remove or fill them up; nor does a UUID the command's NBT chose, or a
+  passenger's, so those are not listed. Undo
   (`Undo.revertOthers`; entities once, `entities_undone`; each player once, `restored`) discards loaded tagged
   entities nobody changed (`Fingerprints.changed`, #575; `missing`, `kept` for the rest) and
   restores players as one plan per change (`PlayerSnapshot.restore`): a slot goes back only where it still holds

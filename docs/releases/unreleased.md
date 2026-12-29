@@ -7,6 +7,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Changed
 
-- A player may have the named creatures the game master summoned for them removed or changed without a question to
-  the owner. Everybody else's named creatures stay protected
+- A player may have the named creatures the game master summoned at their request removed or changed as any unnamed
+  mob, without a question to the owner. All other named creatures stay protected
   ([Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles)).

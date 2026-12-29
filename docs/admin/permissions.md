@@ -162,11 +162,11 @@ server reads each command with the game's own parser, names its effect (`self.mo
   at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
   owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
   where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
-- a player's own things are the player, their tamed animals, the vehicle they ride and the named creatures the game
-  master summoned at their request: they may have those removed or changed without a question. Any other named
-  creature counts as somebody else's, also one summoned for another player, one that a player has since renamed, fed
-  or otherwise changed, one that holds or wears other items than at first, and one that got its name only after it was
-  summoned;
+- a creature with a name counts as somebody else's, so removing or changing it asks the owner. The exception is one
+  the game master summoned, with that name, at the player's own request: for that player it is a mob like any unnamed
+  one, and claims and zones hold for it as for those. The exception ends when a player clicks the creature and changes
+  it (a name tag, food, a lead), when it holds or wears other items than at first, and when its change leaves the
+  journal (`journal.max_days`, 30 days by default). A trade, or a command run for another player, does not end it;
 - content limits and quotas hold on every path ([Zones, quotas and limits](limits.md)).
 
 A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.

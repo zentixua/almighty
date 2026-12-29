@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ScribeStreamTest {
     private static final List<Locale> EXPECTED = List.of(Locale.of("en", "us"), Locale.of("ru", "RU"), Locale.of("uk", "UA"));
 
-    /** The request line, and the messages of one utterance: two chunks, then the commit and its marker. */
+    /** The request line, and the messages of one utterance: a chunk, the last one with the commit, the marker. */
     private record Sent(String request, List<JsonObject> messages) {}
 
     @AfterEach
@@ -63,7 +63,7 @@ class ScribeStreamTest {
             stream.rate(16000);
             stream.token("sutkn_test");
             stream.end();
-            Sent result = sent.get(20, TimeUnit.SECONDS);
+            Sent result = sent.get(10, TimeUnit.SECONDS);
             stream.close();
             return result;
         }
@@ -81,7 +81,7 @@ class ScribeStreamTest {
                 + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         List<JsonObject> messages = new ArrayList<>();
         StringBuilder text = new StringBuilder();
-        while (messages.size() < 4) {
+        while (messages.size() < 3) {
             boolean last = (in.readUnsignedByte() & 0x80) != 0;
             int length = in.readUnsignedByte() & 0x7f;
             if (length == 126) length = in.readUnsignedShort();
@@ -108,7 +108,7 @@ class ScribeStreamTest {
         Sent sent = speak("auto");
         assertFalse(sent.request().contains("language"), sent.request());
         assertEquals("Spoken in English or Russian or Ukrainian.", sent.messages().get(0).get("previous_text").getAsString());
-        for (JsonObject later : sent.messages().subList(1, 4)) assertFalse(later.has("previous_text"), "only the first chunk may carry it");
+        for (JsonObject later : sent.messages().subList(1, 3)) assertFalse(later.has("previous_text"), "only the first chunk may carry it");
     }
 
     /** A language the player chose is the only one: nothing the client guesses goes with it. */

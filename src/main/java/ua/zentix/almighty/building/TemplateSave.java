@@ -47,7 +47,7 @@ public final class TemplateSave {
     private Reference2IntLinkedOpenHashMap<BlockState> palette = new Reference2IntLinkedOpenHashMap<>();
     private Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
     private int entities;
-    /** Its build ended without it (cancelled, failed): the file is not written any more. */
+    /** Its build ended without it (cancelled, failed): a file not begun is not written; one being written is finished. */
     volatile boolean dropped;
     private volatile boolean written;
 

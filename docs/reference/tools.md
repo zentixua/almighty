@@ -76,6 +76,7 @@ Run Groovy on its own thread, never the server's: the world keeps ticking howeve
 | Parameter | Type | Notes |
 |---|---|---|
 | `code` | string | Groovy source; the last expression is the result |
+| `path` | string | Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. A script uses another file's code with evaluate(gm.call('file', [action: 'read', path: '...']).text) |
 | `name` | string | Run the owner-approved config/almighty/scripts/\<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester) |
 | `args` | object | Values the script reads as args |
 | `wait` | integer | default `30`; Seconds to wait for the result; past it the running job comes back (it goes on) |

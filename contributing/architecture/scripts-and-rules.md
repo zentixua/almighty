@@ -55,6 +55,15 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   Writing the running world's region files is judged where the file is written, by its place (`LiveRegions`, the
   metaclass of the ways to write a file): `RegionFile` keeps the sector table in memory, so an outside write corrupts
   the save. Reading them, and a copy of a world elsewhere, is free; code without Groovy's dispatch (`@CompileStatic`) passes.
+- One way to compile: `Scripts.parse`, for a script and for the text it evaluates. Every script extends `ScriptBase`,
+  whose `evaluate` compiles through it with the script's own guard, imports and stop checks (Groovy's makes a shell with
+  default settings: the guard refused `System.exit`, `evaluate` ran it) and its classes as the parent. A `gm.sync` in any
+  part holds the whole script to the server thread's rules; text evaluated inside a block gets those of that thread.
+  Groovy's other compilers (`GroovyShell`, `Eval`, class loaders) are refused by name.
+- `script {path}`: `Api.scriptFile` puts the file's text into the call as `code` when the call is bound (`Dispatch.binder`),
+  before the deny list, a question to a person and the run, so all judge one text and a change of the file between a
+  question and its yes does not run. It is read through `Dispatch.invoke` as the caller's own `file` read. Listeners get
+  `path` and `version`, never the text (`Dispatch.heard`: a file may be private, and a purge leaves no copy).
 - What a script reads of a Java class comes through one `MetaClassCreationHandle` (`ScriptMetaClasses`). A class Groovy reads is
   left to it. One it cannot read (a signature names a client-only class: Java's `getDeclaredMethods` fails whole; or
   Mixin refuses the lookup of `<Interface>BeanInfo`) gets `Partial`: the methods of every superclass and interface Java

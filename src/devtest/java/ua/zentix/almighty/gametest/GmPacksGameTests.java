@@ -332,6 +332,38 @@ public final class GmPacksGameTests {
         });
     }
 
+    /** A question about a script in a file is about its text then: a change of the file before the yes does not run. */
+    @GameTest(template = "floor", batch = "gm_packs_path", timeoutTicks = 4000)
+    public static void anAllowedScriptFileIsTheTextAskedAbout(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer member = player(h, "pk-member3", UUID.randomUUID());
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[safety]\nask_admin = [\"script\"]"));
+        String file = "{\"action\":\"write\",\"path\":\"games/gm-test-asked/a.groovy\",\"text\":\"'%s'\"}";
+        gm.dispatch().invoke(Caller.INTERNAL, "file", params(file, "asked about")).join();
+        gm.decisions().confirmations().forgetHourForTests();
+        String id = null;
+        try {
+            gm.dispatch().invoke(GM, "script", params("{\"path\":\"games/gm-test-asked/a.groovy\",\"for\":\"%s\"}", ticket(h, gm, member, "run it")));
+        } catch (RpcException e) {
+            check(e.status() == 202, "a member's script waits for an admin: " + e.status() + " " + e.getMessage());
+            id = e.details().get("id").getAsString();
+        }
+        check(id != null, "a member's script ran unasked");
+        gm.dispatch().invoke(Caller.INTERNAL, "file", params(file, "changed later")).join();
+        var waiting = gm.decisions().confirmations().get(id);
+        check(gm.decisions().decide(waiting.nonce(), null, true).decided(), "the console allows it");
+        gm.policies().set(before);
+        h.succeedWhen(() -> {
+            GmScriptGameTests.pace(5);
+            check(waiting.state() != ua.zentix.almighty.policy.Confirmations.State.ALLOWED, "the script runs");
+            String r = String.valueOf(waiting.describe());
+            check(r.contains("asked about") && !r.contains("changed later"), "what ran: " + r);
+            h.getLevel().getServer().getPlayerList().remove(member);
+            GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"purge\",\"path\":\"games/gm-test-asked/a.groovy\"}")));
+        });
+    }
+
     /**
      * An approved script is the owner's code whoever runs it by name: an admin's run of it writes a required pack (the
      * owner's right), and {@code requester} says who asked. Carrying the asker's ticket would have made it the admin's.

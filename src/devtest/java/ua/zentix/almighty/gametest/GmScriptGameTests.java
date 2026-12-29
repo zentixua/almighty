@@ -334,6 +334,36 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * {@code script {path, args}}: the file's text runs as sent code would, one file uses another's through
+     * {@code evaluate}, a missing file is the file tree's 404, and the audit names the path and version, not the text.
+     */
+    @GameTest(template = "floor", batch = "gm_script_path", timeoutTicks = 4000, skyAccess = true)
+    public static void aScriptRunsFromAFile(GameTestHelper h) throws RpcException {
+        GmServer gm = gm(h);
+        now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/lib.groovy\",\"text\":\"[twice: { it * 2 }]\"}")));
+        String version = now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/run.groovy\",\"text\":"
+                + "\"evaluate(gm.call('file', [action: 'read', path: 'games/gm-test-path/lib.groovy']).text).twice(args.n)\"}")))
+                .getAsJsonObject().get("version").getAsString();
+        try {
+            gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "script", params("{\"path\":\"games/gm-test-path/none.groovy\"}"));
+            throw new GameTestAssertException("a missing file ran");
+        } catch (RpcException e) {
+            check(e.status() == 404, "a missing file: " + e.status() + " " + e.getMessage());
+        }
+        check(rejected(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"code\":\"1\"}")).contains("exactly one"), "one source");
+        var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"args\":{\"n\":21}}"));
+        h.succeedWhen(() -> {
+            pace(5);
+            JsonObject r = answer(f);
+            check(r.get("ok").getAsBoolean() && r.get("value").getAsInt() == 42, "the file ran: " + r);
+            String rows = gm.audit().recent(50, e -> e.get("method").getAsString().equals("script") && e.toString().contains("gm-test-path/run.groovy")
+                    && e.get("outcome").getAsString().equals("ok")).toString();
+            check(rows.contains(version) && !rows.contains("evaluate("), "the audit names the path and version: " + rows);
+            for (String name : List.of("lib", "run")) now(call(h, "file", params("{\"action\":\"purge\",\"path\":\"games/gm-test-path/" + name + ".groovy\"}")));
+        });
+    }
+
+    /**
      * {@code scripts.threads} counts scripts that compute: beside as many sleeping scripts as there are slots and one held
      * by a pause before its next call, another starts and ends at once; and a stop ends the waiting ones.
      */

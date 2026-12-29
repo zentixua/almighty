@@ -17,7 +17,8 @@
               "block": "minecraft:sandstone",
               "height": 67
             }
-          ]
+          ],
+          "structure_overrides": []
         }
       }
     },
@@ -38,7 +39,8 @@
               "block": "minecraft:end_stone",
               "height": 3
             }
-          ]
+          ],
+          "structure_overrides": []
         }
       }
     },

@@ -400,4 +400,19 @@ final class Gt {
         });
         //?}
     }
+
+    /**
+     * From 26.3 vanilla looks for no structure in a world made without them, as the test world is: from here on it counts as
+     * one with them. Its overworld and End still have none (the test data's {@code flat_all_dimensions} preset).
+     */
+    static void structures(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.3 {
+        /*try {
+            ua.zentix.almighty.platform.Reflect.field(net.minecraft.world.level.levelgen.WorldOptions.class, "generateStructures")
+                    .set(server.getWorldGenSettings().options(), true);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        *///?}
+    }
 }

@@ -38,7 +38,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * Searches off the tick ({@code act/Searches}). The test world's overworld is flat (one biome), so they look in the
  * Nether, whose biomes and structures generate as in any world (from 26.3 vanilla's test world is flat in every dimension;
  * the test data's {@code flat_all_dimensions} preset gives its Nether back). It generates no structures, so a test plants the
- * one it looks for ({@link #plant}); without one, a search goes on through every candidate chunk of its radius.
+ * one it looks for ({@link #plant}).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -101,29 +101,52 @@ public final class GmSearchGameTests {
                 "vanilla's own find, " + at + ": " + line);
     }
 
-    /**
-     * A search is a job like any other: an open one names its job, and a cancel ends it, also a structure search under way
-     * that would go on for minutes, so the next search has its turn.
-     */
+    /** A search is a job like any other: an open one names its job, and a cancelled one says so to the call that waits. */
     @GameTest(template = "floor", batch = "gm_search_job", timeoutTicks = LONG)
     public static void aSearchIsAJob(GameTestHelper h) {
         GmServer gm = gm(h);
-        // Nothing is planted here.
+        BlockPos far = new BlockPos(60_000, 64, 60_000);
+        plant(h.getLevel().getServer().getLevel(Level.NETHER), far);
+        // The first needs the planted chunk, so the server thread, which is here; the second waits behind it.
+        CompletableFuture<JsonElement> first = commands(h, "execute in minecraft:the_nether positioned 60000 64 60000 run locate structure minecraft:fortress"),
+                second = commands(h, ABSENT);
+        var job = searching(gm);
+        check(job.describe().getAsJsonArray("results").get(0).getAsJsonObject().get("job").getAsLong() == job.id(), "an open search names its job: " + job.describe());
+        check(gm.jobs().cancel(job.id()), "cancelled");
+        check(second.isDone() && !line(second.join(), 0).get("ok").getAsBoolean() && line(second.join(), 0).has("errors"), "a cancelled search never says found");
+        h.succeedWhen(() -> {
+            inRealTime(first.isDone(), "the first goes on");
+            check(line(first.join(), 0).get("ok").getAsBoolean(), "and finds: " + first.join());
+        });
+    }
+
+    //? if <26.3 {
+    /**
+     * A world without structures: vanilla's search loads every candidate chunk of its radius (from 26.3 it asks the world
+     * first). Off the tick the server goes on meanwhile, and a cancel ends it, so the next search has its turn.
+     */
+    @GameTest(template = "floor", batch = "gm_search_endless", timeoutTicks = LONG)
+    public static void aCancelEndsAStructureSearch(GameTestHelper h) {
+        GmServer gm = gm(h);
         CompletableFuture<JsonElement> endless = commands(h, "execute in minecraft:the_nether positioned 90000 64 90000 run locate structure minecraft:fortress");
-        var job = gm.jobs().active().stream().filter(j -> j.kind().equals("search")).reduce((a, b) -> b).orElseThrow();
+        var job = searching(gm);
         int asked = gm.server().getTickCount();
         List<CompletableFuture<JsonElement>> after = new ArrayList<>();
         h.succeedWhen(() -> {
             if (after.isEmpty()) {
                 inRealTime(gm.server().getTickCount() > asked + 50, "well under way");
-                check(job.describe().getAsJsonArray("results").get(0).getAsJsonObject().get("job").getAsLong() == job.id(), "an open search names its job: " + job.describe());
-                check(gm.jobs().cancel(job.id()), "cancelled");
-                check(endless.isDone() && !line(endless.join(), 0).get("ok").getAsBoolean() && line(endless.join(), 0).has("errors"), "a cancelled search never says found");
+                check(!endless.isDone() && gm.jobs().cancel(job.id()), "it was still searching");
                 after.add(commands(h, ABSENT));
             }
             inRealTime(after.get(0).isDone(), "the next one's turn");
             check(!line(after.get(0).join(), 0).has("job"), "and its answer: " + after.get(0).join());
         });
+    }
+    //?}
+
+    /** The search asked for last. */
+    private static ua.zentix.almighty.work.Job searching(GmServer gm) {
+        return gm.jobs().active().stream().filter(j -> j.kind().equals("search")).reduce((a, b) -> b).orElseThrow();
     }
 
     /** Where the caller cannot wait, the search is refused before anything runs, and the refusal names the way that works. */
@@ -215,6 +238,7 @@ public final class GmSearchGameTests {
 
     /** A fortress start in the first chunk vanilla's search looks at from {@code from}, as world generation leaves one. */
     private static void plant(ServerLevel level, BlockPos from) {
+        Gt.structures(level.getServer());
         Holder<Structure> fortress = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.FORTRESS);
         var state = level.getChunkSource().getGeneratorState();
         var placement = (net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement) state.getPlacementsForStructure(fortress).get(0);

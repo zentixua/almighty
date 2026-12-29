@@ -135,10 +135,7 @@ public final class Searches {
      * {@link #COMMANDS}. Not behind {@code execute store}, which needs the number within the tick.
      */
     public static boolean asked(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        return asked(dispatcher, dispatcher.parse(CommandWalk.unslash(command), source));
-    }
-
-    static boolean asked(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
+        ParseResults<CommandSourceStack> parsed = dispatcher.parse(CommandWalk.unslash(command), source);
         if (!CommandWalk.complete(parsed)) return false;
         List<String> path = CommandWalk.path(dispatcher, parsed);
         return path.size() >= 2 && COMMANDS.contains(path.subList(0, 2)) && !CommandWalk.literals(dispatcher, parsed).contains("store");

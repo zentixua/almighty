@@ -98,11 +98,31 @@ public final class CommandTree {
 
     /** Runs {@code command} (without its slash), whose parse on {@link #of} is {@code parsed}, as {@code source}. */
     public static void run(MinecraftServer server, CommandSourceStack source, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed, String command) {
+        run(server, source, parsed, command, null);
+    }
+
+    /**
+     * As {@link #run(MinecraftServer, CommandSourceStack, com.mojang.brigadier.ParseResults, String)}, with the command the
+     * line ends in replaced by what {@code last} gives for it (null: as parsed): vanilla runs everything before it.
+     */
+    public static void run(MinecraftServer server, CommandSourceStack source, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed, String command,
+                           java.util.function.UnaryOperator<com.mojang.brigadier.Command<CommandSourceStack>> last) {
         //? if >=26.4 {
-        /*Commands.performCommand(source, server.getCommands().parseBox().parse(command, net.minecraft.commands.ParseContext.of(source)), command);
+        /*var box = server.getCommands().parseBox().parse(command, net.minecraft.commands.ParseContext.of(source));
+        if (last != null) replaceLast(((ua.zentix.almighty.mixin.ParseResultAccess) box).almighty$parse(), last);
+        Commands.performCommand(source, box, command);
         *///?} else {
+        if (last != null) replaceLast(parsed, last);
         server.getCommands().performCommand(parsed, command);
         //?}
+    }
+
+    /** On 26.4 the parse is typed by its {@code ParseContext} while its commands are the registered ones (class comment). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void replaceLast(com.mojang.brigadier.ParseResults<?> parsed,
+                                    java.util.function.UnaryOperator<com.mojang.brigadier.Command<CommandSourceStack>> last) {
+        com.mojang.brigadier.context.CommandContextBuilder end = parsed.getContext().getLastChild();
+        end.withCommand(last.apply(end.getCommand()));
     }
 
     /** A function of {@code lines} parsed as {@code source}, its macro lines filled from {@code macro}. */

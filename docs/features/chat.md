@@ -61,8 +61,9 @@ refused click says why, for example "This button has expired." or "This button w
 ### Receipts
 
 When a request's work is done, the player hears once: "Done for you: “\<summary>” [Undo]". The summary is the game
-master's own words; the exact call shows on hover. `[Undo]` reverts the whole request. A request with nothing left to
-show (only replies, reads or files) gives no receipt. A player who left gets theirs at the next join.
+master's own words; the exact call shows on hover (of a long request, the first few and how many more there were; a
+very long call is cut). `[Undo]` reverts the whole request. A request with nothing left to show (only replies, reads
+or files) gives no receipt. A player who left gets theirs at the next join.
 
 ### When nobody answers
 
@@ -132,6 +133,8 @@ Every command: [Commands](../reference/commands.md#gm).
 - The `/gm` box: 2000 characters.
 - One `say` call: at most 32 deliveries; a line at most 8 buttons, each label at most 48 characters. A button works
   for 60 minutes by default (from 6 seconds to 7 days).
+- One string in a line (its text, or any string of a JSON component): at most 65,535 bytes of UTF-8, the most the game
+  can send. A longer one is refused to the game master.
 - Markup over 8192 characters, a tag over 512 characters or more than 32 open tags stays plain text.
 - A display name: 2 to 24 letters, digits, spaces, `_`, `'` or `-`.
 

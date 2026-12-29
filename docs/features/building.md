@@ -16,8 +16,23 @@ minutes fails and says how many were ready. The game master can also prepare a d
 build begins at once.
 
 Another request's block work holds its place while it runs and `consistency.hold_seconds` (60) after it ends. A build
-there from another player's request is refused as busy and writes nothing; the game master tells that player whose work
-is there, and picks another place or waits. One player's own requests never block each other.
+there for another request is refused as busy and writes nothing; the game master tells its player whose work is there,
+and picks another place or waits. A conversation of the game master never blocks itself, whomever it works for; two
+conversations do hold each other off, also when both work for one player.
+
+### Save a place and put it back
+
+"Save the arena", then after the battle "put the arena back": the game master saves a place as a vanilla structure
+template and lays it down again, writing only the blocks that differ, with chests as full as they were. It works
+whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
+change, so it can be undone.
+
+- Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
+- Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
+  still standing are left as they are.
+- A save never replaces an earlier one: each has its own name. The files are in the world folder
+  under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
+  name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
 
 ### Undo
 
@@ -121,12 +136,14 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |
-| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other players' requests (0: off) |
+| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other requests (0: off) |
 
 ## Limits
 
 - One build: at most `work.build_max_blocks` positions (2,000,000). Plan a large structure as several builds, so one
   part can be undone alone.
+- One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
+  the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's
   limit (`commandModificationBlockLimit`, 32,768 by default).
 - Chunks for a build: ready within 2 minutes, or the build fails.

@@ -185,7 +185,8 @@ public final class GmClaimGameTests {
         h.succeed();
     }
 
-    /** {@code /gm who}: a person sees the claims on their lines and takes one back; their next line goes past it. */
+    /** {@code /gm who}: a person sees the claims on their lines and takes one back; their next line goes past it. It also says
+     * what the mind that serves them is doing in the background. */
     @GameTest(template = "floor", batch = "gm_claim_who", timeoutTicks = 100)
     public static void aPersonSeesAndReleasesClaims(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -206,6 +207,11 @@ public final class GmClaimGameTests {
             check(lines(gm, "cl-watch").isEmpty(), "the released claim took nothing");
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the line went on to the companion");
             check(gm.rules().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
+            // What the mind that has their line does in the background, in its words.
+            call(gm, "host.report", "{\"mind\":\"" + companion + "\",\"tasks\":[{\"id\":\"t1\",\"description\":\"Build a tower\"}]}");
+            heard.clear();
+            commands.performPrefixedCommand(alex.createCommandSourceStack(), "gm who");
+            check(heard.stream().anyMatch(c -> c.getString().contains("Build a tower")), "the background work: " + heard);
         } finally {
             remove(gm, "cl-watch");
             for (String m : List.of("cl-watch", companion)) close(gm, m);

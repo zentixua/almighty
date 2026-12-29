@@ -13,7 +13,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | Off | Where | Why | Evidence |
 |---|---|---|---|
 | `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
-| `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification` | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
+| `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification`, the `schedule` skill, `Agent` with `isolation: "remote"` (a worktree is on) | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
 | Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one. `Workflow` stays out: it runs a script inside Claude Code's own process, which is what these minds must not do on the owner's machine, and it can spend a lot at once | `toolOptions`; seen |
 | `WebFetch`, `WebSearch` | a mind without `web` | The right is not given; `WebSearch` runs at the provider, so only the tool list can stop it | [Tools reference](https://code.claude.com/docs/en/tools-reference#websearch-tool-behavior) |
@@ -37,6 +37,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
 | Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
 | Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
+| Progress summaries of subagents (`agentProgressSummaries`) | every mind | Every 30 s of a working subagent they send one more request with its whole context, on its own model: about 11% to 44% more for a `worker` ($0.30 to $0.98 per 10 minutes at 30k to 200k tokens of context). `/gm who` shows what each task was started for, which costs nothing | requests seen; costs calculated at Opus 5.6 prices (12.2026) for a step every 5 to 15 s, 1,200 tokens of tool result and 400 of output a step |
 
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1` switches nothing off. It lets the host declare a note as a scheduled run, which
 Claude Code then frames as "not typed live by the user". It needs a session of its own: the host drops `CLAUDECODE` and
@@ -61,7 +62,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
 | Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
 | Pass the owner's model settings on | yes, into a box too: the settings for models and requests, and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
-| Show running subagents' progress | their descriptions only |
+| Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
 
 ## The weekly look

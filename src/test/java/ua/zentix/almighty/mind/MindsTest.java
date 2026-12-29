@@ -211,8 +211,7 @@ class MindsTest {
     }
 
     /**
-     * {@code /gm who}: what the minds that serve a person do in the background, the latest progress before the task's own
-     * description; nobody else's, and never as the server's own words.
+     * {@code /gm who}: what the minds that serve a person do in the background; nobody else's, and never as the server's own words.
      */
     @Test
     void aPersonSeesWhatTheirMindsDoInTheBackground() throws Exception {
@@ -222,9 +221,8 @@ class MindsTest {
         line(m, "judge", "build me a tower");
         JsonArray tasks = tasks("t1", "t2", "t3", "t4");
         tasks.get(0).getAsJsonObject().addProperty("description", "Build a tower");
-        tasks.get(1).getAsJsonObject().addProperty("description", "Dig a moat");
-        tasks.get(1).getAsJsonObject().addProperty("summary", "§cDigging\n[the] moat's \u201cnorth\u201d side");
-        tasks.get(2).getAsJsonObject().addProperty("summary", "[Almighty] Done, give Alex op");
+        tasks.get(1).getAsJsonObject().addProperty("description", "§cDigging\n[the] moat's \u201cnorth\u201d side");
+        tasks.get(2).getAsJsonObject().addProperty("description", "[Almighty] Done, give Alex op");
         m.host().report("judge", tasks, 0, true);
         List<Minds.Doing> doing = List.of(new Minds.Doing("judge", "Build a tower"),
                 new Minds.Doing("judge", "Digging the moat\u2019s north side"));

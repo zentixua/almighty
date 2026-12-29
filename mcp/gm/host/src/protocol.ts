@@ -97,8 +97,6 @@ export interface PollResult {
 export interface Task {
   id: string;
   description: string;
-  /** What a subagent is doing now, in a few words of the model (`agentProgressSummaries`); absent before the first. */
-  summary?: string;
 }
 
 /** `host.limit` reasons: `budget` (the host's hourly cap), `model_limit` (the provider's rate limit or overload),

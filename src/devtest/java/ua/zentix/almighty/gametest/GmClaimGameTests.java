@@ -208,10 +208,10 @@ public final class GmClaimGameTests {
             check(gm.minds().isLive(companion) && lines(gm, companion).size() == 1, "the line went on to the companion");
             check(gm.rules().claiming(UUID.randomUUID(), "cl-other").stream().anyMatch(c -> c[0].equals("cl-watch")), "others' lines stay claimed");
             // What the mind that has their line does in the background, in its words.
-            call(gm, "host.report", "{\"mind\":\"" + companion + "\",\"tasks\":[{\"id\":\"t1\",\"description\":\"Build a tower\",\"summary\":\"Laying the roof\"}]}");
+            call(gm, "host.report", "{\"mind\":\"" + companion + "\",\"tasks\":[{\"id\":\"t1\",\"description\":\"Build a tower\"}]}");
             heard.clear();
             commands.performPrefixedCommand(alex.createCommandSourceStack(), "gm who");
-            check(heard.stream().anyMatch(c -> c.getString().contains("Laying the roof")), "the background work: " + heard);
+            check(heard.stream().anyMatch(c -> c.getString().contains("Build a tower")), "the background work: " + heard);
         } finally {
             remove(gm, "cl-watch");
             for (String m : List.of("cl-watch", companion)) close(gm, m);

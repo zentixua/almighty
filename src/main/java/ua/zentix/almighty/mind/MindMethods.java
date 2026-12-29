@@ -126,7 +126,6 @@ public final class MindMethods {
                 JsonObject k = new JsonObject();
                 k.addProperty("id", ua.zentix.almighty.platform.PlainText.clip(o.get("id").getAsString(), 200));
                 if (o.has("description")) k.addProperty("description", ua.zentix.almighty.platform.PlainText.clip(o.get("description").getAsString(), 500));
-                if (o.has("summary")) k.addProperty("summary", ua.zentix.almighty.platform.PlainText.clip(o.get("summary").getAsString(), 500));
                 kept.add(k);
             }
             // A difference since the last report the host made (C5), never a total.

@@ -598,12 +598,12 @@ public final class Minds {
         }
     }
 
-    /** One background task of a mind, for a person: the mind's name and, in its own words, what the task is doing. */
+    /** One background task of a mind, for a person: the mind's name and, in its own words, what the task was started for. */
     public record Doing(String mind, String text) {}
 
     /**
-     * What the minds that serve this person now ({@link #serves}) are doing in the background: each task's latest
-     * progress, else what it was started for. The text is a model's and goes to chat, so it is cleaned as a call's
+     * What the minds that serve this person now ({@link #serves}) are doing in the background: what each task
+     * was started for. The text is a model's and goes to chat, so it is cleaned as a call's
      * summary is ({@link ua.zentix.almighty.policy.Summary#clean}); one that spells the server's own text is left out.
      */
     public List<Doing> doing(UUID person) {
@@ -613,7 +613,7 @@ public final class Minds {
                 if (m.tasks.isEmpty() || !serves(m.name, person)) continue;
                 for (com.google.gson.JsonElement e : m.tasks) {
                     JsonObject t = e.getAsJsonObject();
-                    com.google.gson.JsonElement said = t.has("summary") ? t.get("summary") : t.get("description");
+                    com.google.gson.JsonElement said = t.get("description");
                     String text = said == null ? null : ua.zentix.almighty.policy.Summary.clean(said.getAsString());
                     if (text != null) out.add(new Doing(m.name, text));
                 }

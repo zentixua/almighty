@@ -58,7 +58,8 @@ Undo your latest change, made at your request.
 
 Which rules take your lines to the game master (your companion mind by default, a game while you play it), each but
 the owner's with `[Take back]`: your lines go past that rule from then on. It also lists what the owner lets you ask a
-particular mind for beyond your own rights, or refuses you through it, and until when.
+particular mind for beyond your own rights, or refuses you through it, and until when. While a mind works for you in the
+background, it says what each task was started for (the first five, then how many more).
 
 ### /gm leave
 

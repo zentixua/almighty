@@ -62,3 +62,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Bots](../features/bots.md#limits)).
 - The voice setting `language` takes several languages, the main one first (`ru, en, uk`). Set it when your words come
   back in a language you do not speak: only the ones you list are recognised.
+- `/gm who` also shows what the game master is doing for you in the background ([/gm who](../reference/commands.md#gm-who)).

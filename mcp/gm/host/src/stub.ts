@@ -232,13 +232,6 @@ export class StubQuery {
     this.fail('startup failure');
   }
 
-  /** What a subagent is doing, as Claude Code tells it: with a summary, or after a tool call without one. */
-  progress(id: string, summary?: string) {
-    this.emit({ type: 'system', subtype: 'task_progress', session_id: this.sessionId, uuid: randomUUID(), task_id: id,
-      description: summary ?? this.tasks.find(t => t.task_id === id)?.description ?? '', summary,
-      usage: { total_tokens: 0, tool_uses: 1, duration_ms: 1 } });
-  }
-
   setTasks(tasks: { task_id: string; description: string }[], how: 'completed' | 'stopped' = 'completed') {
     const gone = this.tasks.filter(t => !tasks.some(n => n.task_id === t.task_id));
     this.tasks = tasks;

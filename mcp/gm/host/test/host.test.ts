@@ -183,32 +183,6 @@ test('a model Claude Code refuses is told to the mod at once (not at the third f
   await stopAll();
 });
 
-test('what a background subagent is doing goes with its task, once for each change', async () => {
-  const { bridge, claude, stopAll } = await setup();
-  claude.manual = true;
-  bridge.push(line('alex', 'd1', 'build a tower'));
-  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
-  const q = claude.last('alex');
-  const tower = { task_id: 't1', description: 'Build a tower' };
-  const reported = () => bridge.of('host.report').map(r => r.tasks).filter(t => t.length);
-  q.setTasks([tower]);
-  q.progress('t1');
-  await waitFor(() => reported().length === 1, 'the task');
-  q.progress('t1', 'Laying the roof');
-  await waitFor(() => reported().length === 2, 'its progress');
-  q.progress('t1', 'Laying the roof');
-  q.progress('t1');
-  q.progress('foreground', 'Reading notes');
-  q.setTasks([tower, { task_id: 't2', description: 'Dig a moat' }]);
-  await waitFor(() => reported().some(t => t.length === 2), 'the second task');
-  assert.deepEqual(reported(), [
-    [{ id: 't1', description: 'Build a tower' }],
-    [{ id: 't1', description: 'Build a tower', summary: 'Laying the roof' }],
-    [{ id: 't1', description: 'Build a tower', summary: 'Laying the roof' }, { id: 't2', description: 'Dig a moat' }],
-  ]);
-  await stopAll();
-});
-
 test('stop: interrupt, stopTask for every live task, the stop line after earlier lines, stopped after its turn', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

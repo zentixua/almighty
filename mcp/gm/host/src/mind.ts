@@ -365,7 +365,8 @@ export class Mind {
   private handOver(p: Pending): Msg {
     if (isNote(p)) return p.msg;
     if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
-    this.lineWaits = this.inTurn;
+    // A turn shows only with the model's first output: what went in before and has no result yet runs, or is about to.
+    this.lineWaits = this.inTurn || [...this.outstanding.values()].some(o => o !== p && o.sent && !o.echoed);
     queueMicrotask(() => this.stepAside());
     return p.msg;
   }
@@ -544,11 +545,13 @@ export class Mind {
       // A second cut before that note was read leaves its messages with it.
       const left = [...read, ...[...this.outstanding.values()].filter(p => p.resumedBy && read.some(n => n.msg.uuid === p.resumedBy))];
       this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: read.map(p => `${p.kind}:${p.id}`) });
+      // More than the list can name: what went in before the turn's last tool boundary was read too.
+      if ((uuids?.length ?? 0) >= NAMED_MAX)
+        left.push(...[...this.outstanding.values()].filter(p => p.sent && !p.resumedBy && !left.includes(p) && (p.yieldIdx ?? Infinity) < this.boundary));
       this.turnMark = this.boundary = this.yielded;
-      if (left.length) {
-        const by = this.events.cut(this).msg.uuid;
-        for (const p of left) { p.echoed = true; p.resumedBy = by; }
-      }
+      // Also when it had read nothing by name: a finished background task woke it, and that work is cut short too.
+      const by = this.events.cut(this).msg.uuid;
+      for (const p of left) { p.echoed = true; p.resumedBy = by; }
       return;
     }
     const mark = this.inTurn ? this.turnMark : this.yielded;
@@ -611,7 +614,7 @@ export class Mind {
   async interrupt(): Promise<boolean> {
     if (this.state !== 'live' || !this.query) return true;
     // With nothing handed over there is no result to come: the flag would make a later cut turn pass for this one.
-    this.interrupted = this.inTurn || [...this.outstanding.values()].some(p => p.sent);
+    this.interrupted = this.inTurn || [...this.outstanding.values()].some(p => p.sent && !p.echoed);
     const r = await within(this.query.interrupt().catch(e => {
       this.store.ev('interrupt_error', { mind: this.name, err: String(e).slice(0, 300) });
       return undefined;

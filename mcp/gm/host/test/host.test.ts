@@ -671,6 +671,43 @@ test('a person\'s line moves the shell command or subagent the mind waits on, as
   await stopAll();
 });
 
+test('a line sent before the model\'s first output still moves the command that follows', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  claude.silent = true;
+  bridge.push(line('alex', 'd1', 'build a tower'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  bridge.push(line('alex', 'd2', 'stop, not there'));
+  await waitFor(() => q.seen.length === 2, 'the model has shown nothing yet');
+  const id = q.tool('Bash');
+  q.announce(id);
+  await waitFor(() => q.moved.length === 1, 'moved');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'both read');
+  await stopAll();
+});
+
+test('a cut turn that read more than its result can name leaves nothing behind either', async () => {
+  const { bridge, host, q, stopAll } = await working();
+  const id = q.tool('Bash');
+  bridge.push(...Array.from({ length: 80 }, (_, i) => note('alex', `n${i}`, 'tick')));
+  await waitFor(() => q.seen.length === 81, 'all handed over');
+  q.toolEnds(id);
+  await pause();
+  q.tool('mcp__almighty__job');
+  await pause();
+  bridge.push(line('alex', 'd2', 'stop'));
+  await waitFor(() => q.turnRead.some(s => s.text.includes('delivery d2')), 'the line cut the turn off');
+  await waitFor(() => q.seen.some(s => /cut your work short/.test(s.text)), 'the host\'s note');
+  q.finish();
+  await pause();
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 82, 'all acked');
+  assert.ok(host.minds.get('alex')!.idle);
+  await stopAll();
+});
+
 test('a person\'s line that starts a turn does not move that turn\'s own work', async () => {
   const { q, stopAll } = await working();
   const id = q.tool('Bash');

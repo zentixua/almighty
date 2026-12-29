@@ -660,7 +660,9 @@ export class Host implements MindEvents {
 
   private dropOldTranscripts() {
     const kept = path.join(this.store.dir, 'transcripts');
-    for (const f of fs.existsSync(kept) ? fs.readdirSync(kept) : []) {
+    let old: string[] = [];
+    try { old = fs.readdirSync(kept); } catch { /* none kept yet */ }
+    for (const f of old) {
       const dir = path.join(kept, f);
       try {
         if (this.now() - fs.lstatSync(dir).mtimeMs > TRANSCRIPT_DAYS * 86_400_000) removeTree(dir);

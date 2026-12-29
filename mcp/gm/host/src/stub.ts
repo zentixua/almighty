@@ -105,7 +105,7 @@ export class StubQuery {
     const now = this.unread.filter(s => s.priority === 'now');
     this.turnRead = now.length ? now : this.unread;
     this.unread = now.length ? this.unread.filter(s => s.priority !== 'now') : [];
-    this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
+    if (!this.ctl.silent) this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
     if (this.ctl.manual) return;
     if (this.ctl.turn) { void this.play(no, this.ctl.turn); return; }
     clearTimeout(this.timer);
@@ -267,6 +267,8 @@ export class StubClaude {
   queries: StubQuery[] = [];
   /** Turns end only when the test says so (`finish()`). */
   manual = false;
+  /** A turn shows nothing until its first tool call or result: the model thinks first. */
+  silent = false;
   /** interrupt() and stopTask() never answer. */
   hangControl = false;
   /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */

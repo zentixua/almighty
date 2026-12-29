@@ -44,7 +44,8 @@ aircraft with a pilot's controls.
 ### What players see
 
 - A bot is in the player list like anyone, and its name in the tab list and chat starts with a grey `[bot]` (the
-  `bots.marker` setting).
+  `bots.marker` setting). Over its head it is there too, through the scoreboard team `almighty_bots`, unless the bot is
+  in another team: a bot put into a team stays in it, with that team's colour, prefix and rules.
 - A bot that looks like a player (no marker, or the name or skin of a player the server knows) needs the
   `almighty.bots.disguise` right, which only the owner holds by default. While you let anyone below you have it, joining
   players are told.
@@ -104,6 +105,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
   follows from below or from the surface.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
+- Bots leave when the server stops and do not come back by themselves. The game master can bring a bot back under the
+  same name, where it was and with what it carried; ask it to do so after every start if you want them always there.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

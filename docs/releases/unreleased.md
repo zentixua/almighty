@@ -40,3 +40,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master can save a place and put it back: `build` has the operations `save` (a box into a vanilla structure
   template) and `template` (lays one down, writing only the blocks that differ, as one undoable change). What is not
   saved or not written, such as entities, is counted in the answer.
+- Bots take no player's place. A server with bots no longer answers "The server is full!" while people's slots are
+  free, and reloading the whitelist no longer kicks the bots. The server list counts and names people only
+  ([Bots](../features/bots.md#limits)).

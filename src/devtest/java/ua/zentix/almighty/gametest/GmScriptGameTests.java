@@ -642,7 +642,7 @@ public final class GmScriptGameTests {
             var r = ua.zentix.almighty.script.Scripts.run(code, java.util.Map.of("e", new ClientNamed()));
             check(r.ok() && List.of(3, 1, 3).equals(r.value()), "what is inherited works: " + r.message() + " " + r.value());
         }
-        var selector = net.minecraft.commands.arguments.EntityArgument.entity().parse(new com.mojang.brigadier.StringReader("@s"));
+        var selector = new net.minecraft.commands.arguments.selector.EntitySelectorParser(new com.mojang.brigadier.StringReader("@s"), true).parse();
         try (var code = ua.zentix.almighty.script.Scripts.compile("test", "e.yRot", 10_000)) {
             var r = ua.zentix.almighty.script.Scripts.run(code, java.util.Map.of("e", selector));
             check(r.message() != null && r.message().contains("No such property: yRot"), "the script's own mistake: " + r.message());

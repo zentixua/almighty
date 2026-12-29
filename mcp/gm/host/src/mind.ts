@@ -248,7 +248,8 @@ export class Mind {
     // As the mind (its own token, read at each call: a new token takes effect at once), never as the host agent: a
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
-      (ev, data) => this.store.ev(ev, { mind: this.name, ...data }));
+      (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
+      names => { this.store.mind(this.name).names = names; this.store.save(); });
   }
 
   get name() { return this.info.name; }

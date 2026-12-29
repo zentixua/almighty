@@ -40,17 +40,24 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   const bridge = await new FakeBridge().start();
   bridge.minds = [{ name: 'alex', token: 'tok-alex', brief: 'You are alex.', model: 'opus', effort: 'low', powers }];
   const store = new Store(path.join(dir, 'state'));
-  const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store);
-  const loop = host.run();
+  const start = (store: Store) => {
+    const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), query, store);
+    const loop = host.run();
+    return { host, stop: async () => { await host.shutdown(); await loop.catch(() => {}); await store.close(); } };
+  };
+  let running = start(store);
   cleanup.push(async () => {
-    await host.shutdown();
-    await loop.catch(() => {});
-    await store.close();
+    await running.stop();
     await bridge.close();
     await model.close();
   });
   const acked = (d: string) => waitFor(() => bridge.of('host.ack').some(a => a.delivery === d), `ack of ${d}`, SLOW);
-  return { model, bridge, host, dir, acked };
+  /** The host stops and another starts on the same state, as after an update. */
+  const restart = async () => {
+    await running.stop();
+    return (running = start(new Store(store.dir))).host;
+  };
+  return { model, bridge, host: running.host, dir, acked, restart };
 }
 
 test('a mind is offered the plugin\'s skills and its subagents, on the first line and after a compaction', async () => {
@@ -219,4 +226,37 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
   await new Promise(r => setTimeout(r, 1000));
   assert.deepEqual(owner.holding('TO-OWNER'), []);
   assert.deepEqual(model.holding('TO-MIND'), []);
+});
+
+test('a subagent is reached by its name after a restart of the host', async () => {
+  const { model, bridge, host, acked, restart } = await setup(r => {
+    if (!said(r).includes('delivery d1')) return { text: 'helped' };   // the subagent
+    const done = results(r).length;
+    if (!done) return { tools: [{ name: 'Agent', input: { name: 'helper', description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] };
+    return done === 1 && said(r).includes('delivery d2') ? { tools: [{ name: 'SendMessage', input: { to: 'helper', summary: 's', message: 'AFTER-RESTART' } }] } : undefined;
+  });
+  bridge.push(line('d1', 'start a helper'));
+  await acked('d1');
+  await waitFor(() => host.minds.get('alex')!.idle && !host.minds.get('alex')!.busy, 'the helper\'s end', SLOW);
+  await restart();
+  bridge.push(line('d2', 'write to the helper'));
+  await acked('d2');
+  await waitFor(() => model.requests.some(r => !said(r).includes('delivery d1') && said(r).includes('AFTER-RESTART')), 'the helper by name', SLOW);
+});
+
+test('a line and a note read in the middle of a turn say who wrote them, word for word', async () => {
+  const { model, bridge, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));
+  bridge.callMs = 1500;
+  bridge.push(line('d1', 'work'));
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+  bridge.push(note('n1', 'Dusk fell.'), line('d2', '/compact ultracode a castle'));
+  await acked('d1');
+  await acked('d2');
+  await acked('n1');
+  const read = model.requests.find(r => said(r).includes('Dusk fell.'))!;
+  assert.ok(results(read).length, 'inside the turn');
+  assert.match(said(read), /not typed live by the user.*Dusk fell\./s);
+  const last = said(model.requests.at(-1)!);
+  assert.ok(last.includes('/compact ultracode a castle'));
+  assert.ok(last.includes('delivery d1'), 'nothing was compacted');
 });

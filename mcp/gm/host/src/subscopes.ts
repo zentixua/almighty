@@ -42,9 +42,13 @@ export class Subscopes {
   /** Subagent id -> how many times the mind stopped it (started again, it gets a fresh scope). */
   private readonly stops = new Map<string, number>();
   /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
-  private readonly names = new Map<string, string>();
+  private readonly names: Map<string, string>;
 
-  constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void) {}
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
+  constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
+    this.names = new Map(names);
+  }
 
   /** The hooks for `query()`'s options. */
   hooks(): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
@@ -71,7 +75,9 @@ export class Subscopes {
     if (input.hook_event_name !== 'PostToolUse' || input.tool_name !== 'Agent') return;
     const name = (input.tool_input as { name?: unknown } | undefined)?.name;
     const id = (input.tool_response as { agentId?: unknown } | undefined)?.agentId;
-    if (typeof name === 'string' && typeof id === 'string') this.remember(this.names, name, id);
+    if (typeof name !== 'string' || typeof id !== 'string') return;
+    this.remember(this.names, name, id);
+    this.keepNames([...this.names]);
   }
 
   /**

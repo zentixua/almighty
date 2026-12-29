@@ -67,7 +67,7 @@ public final class Api {
      * apart from ordinary calls.
      */
     public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
+            java.util.Set.of("command", "job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending"));
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks

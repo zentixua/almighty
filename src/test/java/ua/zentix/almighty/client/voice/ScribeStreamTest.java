@@ -39,7 +39,7 @@ class ScribeStreamTest {
     }
 
     private static Sent speak(String language) throws Exception {
-        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             ScribeStream.api = URI.create("http://127.0.0.1:" + server.getLocalPort());
             CompletableFuture<Sent> sent = CompletableFuture.supplyAsync(() -> {
                 try (Socket s = server.accept()) {
@@ -56,7 +56,9 @@ class ScribeStreamTest {
                 public void closed() {}
 
                 @Override
-                public void failed(String key) {}
+                public void failed(String key) {
+                    sent.completeExceptionally(new IOException("the stream failed: " + key));
+                }
             });
             stream.audio(new byte[320], 320);
             stream.audio(new byte[320], 320);

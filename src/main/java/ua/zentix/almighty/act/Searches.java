@@ -11,6 +11,11 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.chat.ComponentUtils;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.structure.StructureCheck;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
@@ -23,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -36,8 +42,8 @@ import java.util.concurrent.Executors;
  *
  * <p>Prior art: the Async Locator family of mods runs the same two vanilla searches on its own pool. Why they are safe off the
  * server thread: a biome search samples the biome source, as vanilla's world generation does on its workers, and reads
- * no chunk; a structure search shares one cache with the server thread and may need a chunk, which
- * {@code mixin/StructureCheckMixin} and {@code mixin/ChunkGeneratorMixin} settle. {@code locate poi} is not here: it
+ * no chunk; a structure search asks a cache the server thread writes and may need a chunk, so here it has a cache of its
+ * own ({@code mixin/StructureCheckMixin}) and waits for the chunk itself ({@link #chunk}). {@code locate poi} is not here: it
  * reads the saved points of interest, which only the server thread may, within 256 blocks.
  */
 public final class Searches {
@@ -51,12 +57,78 @@ public final class Searches {
     /** How long a call waits for its searches, as the other tools' default wait; then it answers with the job. */
     private static final int WAIT_SECONDS = 30;
 
-    /** One thread: searches wait for each other, never for cores the world generation needs. */
-    private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "Almighty search");
-        t.setDaemon(true);
-        return t;
-    });
+    /**
+     * One thread, so searches never crowd out world generation. Each job puts its next search at the end of the queue:
+     * jobs take turns, and a long one never keeps the others waiting for all of it.
+     */
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(SearchThread::new);
+
+    private static final class SearchThread extends Thread {
+        /** The job whose search runs now, and when that search began. */
+        SearchJob job;
+        long since;
+
+        SearchThread(Runnable work) {
+            super(work, "Almighty search");
+            setDaemon(true);
+        }
+    }
+
+    /** Whether this is a search's thread. */
+    public static boolean searching() {
+        return Thread.currentThread() instanceof SearchThread;
+    }
+
+    /**
+     * The longest one search may take. A structure search has no end of its own worth waiting for: where a structure cannot
+     * be told absent without its chunk (a world without structures), it loads all 40 401 candidate chunks of its radius.
+     */
+    private static final long SEARCH_NANOS = 60_000_000_000L;
+
+    /** Called at each step of a structure search: ends one that was cancelled or ran out of time. */
+    private static void goOn() {
+        SearchThread t = (SearchThread) Thread.currentThread();
+        if (t.job.over) throw new IllegalStateException("the search was cancelled");
+        if (System.nanoTime() - t.since > SEARCH_NANOS) throw new IllegalStateException("gave up after 60 s: nothing found so far from here");
+    }
+
+    /** The search thread's own record beside the level's. */
+    public static StructureCheck record(StructureCheck level) {
+        goOn();
+        return ((StructureRecord) level).almighty$searching();
+    }
+
+    /** Vanilla's record of structures with a second one for the search thread ({@code mixin/StructureCheckMixin}). */
+    public interface StructureRecord {
+        StructureCheck almighty$searching();
+    }
+
+    /**
+     * A chunk a search needs, waited for on the search thread while the server ticks on. The game master's own tickets
+     * hold it meanwhile: vanilla's for one request lasts a tick, and a chunk slower than that would be given up.
+     */
+    public static ChunkAccess chunk(ServerLevel level, int x, int z, ChunkStatus status) {
+        goOn();
+        if (!(GmServer.of(level.getServer()) instanceof GmServer gm)) throw new IllegalStateException("the server is stopping");
+        try {
+            var lease = gm.onMain(() -> gm.areas().acquire(level, "search", x << 4, z << 4, x << 4, z << 4, 0)).get();
+            try {
+                ChunkAccess chunk = level.getChunkSource().getChunkFuture(x, z, status, true).get().orElse(null);
+                if (chunk == null) throw new IllegalStateException("chunk " + x + " " + z + " did not load");
+                return chunk;
+            } finally {
+                gm.onMain(() -> {
+                    lease.release();
+                    return null;
+                });
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("the server is stopping");
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e.getCause().getMessage(), e.getCause());
+        }
+    }
 
     /**
      * Whether a command line can be searched off the tick: vanilla parses it whole and it ends in one of
@@ -89,6 +161,7 @@ public final class Searches {
         private final List<Run> runs = new ArrayList<>();
         /** The line's result, made on the search thread; read once set. */
         private volatile JsonObject result;
+        private int next;
 
         private record Run(Command<CommandSourceStack> search, CommandContext<CommandSourceStack> context) {}
 
@@ -110,19 +183,23 @@ public final class Searches {
             return !runs.isEmpty();
         }
 
-        private void search() {
-            for (Run r : runs) {
-                try {
-                    capture.callback().onResult(true, r.search().run(r.context()));
-                } catch (CommandSyntaxException e) {
-                    r.context().getSource().sendFailure(ComponentUtils.fromMessage(e.getRawMessage()));
-                    capture.callback().onResult(false, 0);
-                } catch (RuntimeException e) {
-                    LOG.warn("GM: /{} failed", command, e);
-                    capture.errors.add(e.toString());
-                }
+        /** One more of its searches (search thread); true once the line is done. */
+        private boolean search() {
+            Run r = runs.get(next++);
+            try {
+                capture.callback().onResult(true, r.search().run(r.context()));
+            } catch (CommandSyntaxException e) {
+                r.context().getSource().sendFailure(ComponentUtils.fromMessage(e.getRawMessage()));
+                capture.callback().onResult(false, 0);
+            } catch (Throwable e) {
+                // A mod's world generation may fail in any way: the line says so, and the call is still answered.
+                LOG.warn("GM: /{} failed", command, e);
+                capture.errors.add(e instanceof IllegalStateException ? e.getMessage() : e.toString());
+                capture.callback().onResult(false, 0);
             }
+            if (next < runs.size()) return false;
             result = capture.describe("command", command);
+            return true;
         }
     }
 
@@ -160,7 +237,7 @@ public final class Searches {
 
         /** Starts what the call's lines handed over, in the call's scope (server thread, after its last line). */
         public void submit() {
-            if (!lines.isEmpty()) job = gm.jobs().submit(new SearchJob(lines));
+            if (!lines.isEmpty()) job = gm.jobs().submit(new SearchJob(gm.server(), lines));
         }
 
         /** {@code out}, the call's answer, once its searches are done; past the wait each open line names the job. */
@@ -177,31 +254,45 @@ public final class Searches {
         }
     }
 
-    /** The searches of one call as a job: listed, waited for and cancelled as any other. It holds no tick time. */
+    /** The searches of one call as a job: listed, waited for and cancelled as any other. It takes no tick time. */
     private final class SearchJob extends Job {
         private final List<Line> lines;
-        private final CompletableFuture<Void> searched = new CompletableFuture<>();
+        private final MinecraftServer server;
+        /** The line searched now (search thread). */
+        private int at;
         private volatile boolean over;
 
-        SearchJob(List<Line> lines) {
+        SearchJob(MinecraftServer server, List<Line> lines) {
             super("search");
+            this.server = server;
             this.lines = lines;
         }
 
         @Override
         protected void submitted() {
-            worker.execute(() -> {
-                // A cancelled job starts no further search; vanilla's search itself cannot be interrupted.
-                for (Line line : lines) if (!over) line.search();
-                searched.complete(null);
+            running();
+            worker.execute(this::next);
+        }
+
+        /** One search, then the next one's turn after the other jobs'. A cancelled job begins no further one ({@link #goOn}: and ends a structure search). */
+        private void next() {
+            if (over) return;
+            SearchThread t = (SearchThread) Thread.currentThread();
+            t.job = this;
+            t.since = System.nanoTime();
+            if (lines.get(at).search()) at++;
+            if (at < lines.size()) {
+                if (!worker.isShutdown()) worker.execute(this::next);
+                return;
+            }
+            // Not in step(): a build ahead of it in the queue may use every tick's budget, and there is nothing to do but end.
+            server.execute(() -> {
+                if (!state().finished()) finish();
             });
         }
 
         @Override
-        protected void step(Budget budget) {
-            running();
-            if (searched.isDone()) finish();
-        }
+        protected void step(Budget budget) {}
 
         @Override
         protected void release() {

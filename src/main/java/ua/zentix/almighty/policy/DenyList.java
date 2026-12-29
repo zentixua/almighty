@@ -46,7 +46,7 @@ public final class DenyList {
     /** Vanilla searches for seconds inside one tick; as a line of a command call the search runs off it ({@code act/Searches}). */
     private static final String SEARCH_WHY = "this search could hold the server for seconds here: send it as a line of a command call (execute"
             + " in|at|positioned|as|if ... run works, store does not; in a script gm.command outside gm.sync); the server searches off the tick"
-            + " and the reply has the place, to use from there";
+            + " and the reply has the place. A function or a rule cannot wait for it: search first, then write the place into it";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
     /**

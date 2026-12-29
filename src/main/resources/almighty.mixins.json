@@ -11,7 +11,8 @@
     "PlayerListMixin",
     "PlayerMixin",
     "StoredUserEntryAccess",
-    "StructureCheckMixin"
+    "StructureCheckMixin",
+    "StructureManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -1020,7 +1020,6 @@ public final class GmServer {
      */
     void stop() {
         reloads.stop();
-        searches.stop();
         stopped = true;
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
@@ -1030,6 +1029,7 @@ public final class GmServer {
         bots.stop();
         rules.stop();
         jobs.cancelAll();
+        searches.stop();
         scriptWorkers.stopAll();
         status.stop();
         closeRuleChanges(true);

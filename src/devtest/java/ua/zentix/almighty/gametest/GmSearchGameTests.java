@@ -27,8 +27,6 @@ import ua.zentix.almighty.GmServer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
@@ -38,7 +36,9 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * Searches off the tick ({@code act/Searches}). The test world's overworld is flat (one biome), so they look in the
- * Nether and the End, whose biomes and structures generate as in any world.
+ * Nether, whose biomes and structures generate as in any world (from 26.3 vanilla's test world is flat in every dimension;
+ * the test data's {@code flat_all_dimensions} preset gives its Nether back). It generates no structures, so a test plants the
+ * one it looks for ({@link #plant}); without one, a search goes on through every candidate chunk of its radius.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -47,8 +47,7 @@ public final class GmSearchGameTests {
 
     /** At least that many milliseconds (a GameTest tick waits one: {@code inRealTime}). */
     private static final int LONG = 100_000;
-    /** The End's middle biome far from it: vanilla looks through its whole radius and finds nothing. */
-    private static final String ABSENT = "execute in minecraft:the_end positioned 100000 64 100000 run locate biome minecraft:the_end";
+    private static final String ABSENT = "execute in minecraft:the_nether run locate biome minecraft:plains";
 
     private static JsonObject line(JsonElement out, int i) {
         return out.getAsJsonArray().get(i).getAsJsonObject();
@@ -70,6 +69,7 @@ public final class GmSearchGameTests {
     @GameTest(template = "floor", batch = "gm_search", timeoutTicks = LONG)
     public static void aCallsSearchesLeaveTheTick(GameTestHelper h) {
         var server = h.getLevel().getServer();
+        plant(server.getLevel(Level.NETHER), new BlockPos(3000, 64, 3000));
         CompletableFuture<JsonElement> answer = commands(h, ABSENT,
                 "execute in minecraft:the_nether positioned 3000 64 3000 run locate structure minecraft:fortress",
                 "execute in minecraft:the_nether positioned 3000 64 3000 if entity @e[tag=gm_search_nobody] run locate biome minecraft:warped_forest",
@@ -97,21 +97,33 @@ public final class GmSearchGameTests {
     /** The line says the place vanilla's search on the server thread finds. */
     private static void found(JsonObject line, BlockPos at) {
         String said = line.has("output") ? line.get("output").toString() : "";
-        check(line.get("ok").getAsBoolean() && line.get("result").getAsInt() > 0 && said.contains(at.getX() + ", ") && said.contains(", " + at.getZ() + "]"),
+        check(line.get("ok").getAsBoolean() && at != null && said.contains(at.getX() + ", ") && said.contains(", " + at.getZ() + "]"),
                 "vanilla's own find, " + at + ": " + line);
     }
 
-    /** A search the call does not wait for is a job like any other: cancelled, it says so and the call answers. */
+    /**
+     * A search is a job like any other: an open one names its job, and a cancel ends it, also a structure search under way
+     * that would go on for minutes, so the next search has its turn.
+     */
     @GameTest(template = "floor", batch = "gm_search_job", timeoutTicks = LONG)
     public static void aSearchIsAJob(GameTestHelper h) {
         GmServer gm = gm(h);
-        // The second waits behind the first on the one search thread, so it is still open when it is cancelled.
-        CompletableFuture<JsonElement> first = commands(h, ABSENT), second = commands(h, ABSENT);
+        // Nothing is planted here.
+        CompletableFuture<JsonElement> endless = commands(h, "execute in minecraft:the_nether positioned 90000 64 90000 run locate structure minecraft:fortress");
         var job = gm.jobs().active().stream().filter(j -> j.kind().equals("search")).reduce((a, b) -> b).orElseThrow();
-        check(job.describe().getAsJsonArray("results").get(0).getAsJsonObject().get("job").getAsLong() == job.id(), "an open search names its job: " + job.describe());
-        check(gm.jobs().cancel(job.id()), "cancelled");
-        check(second.isDone() && !line(second.join(), 0).get("ok").getAsBoolean() && line(second.join(), 0).has("errors"), "a cancelled search never says found");
-        h.succeedWhen(() -> inRealTime(first.isDone(), "the first goes on"));
+        int asked = gm.server().getTickCount();
+        List<CompletableFuture<JsonElement>> after = new ArrayList<>();
+        h.succeedWhen(() -> {
+            if (after.isEmpty()) {
+                inRealTime(gm.server().getTickCount() > asked + 50, "well under way");
+                check(job.describe().getAsJsonArray("results").get(0).getAsJsonObject().get("job").getAsLong() == job.id(), "an open search names its job: " + job.describe());
+                check(gm.jobs().cancel(job.id()), "cancelled");
+                check(endless.isDone() && !line(endless.join(), 0).get("ok").getAsBoolean() && line(endless.join(), 0).has("errors"), "a cancelled search never says found");
+                after.add(commands(h, ABSENT));
+            }
+            inRealTime(after.get(0).isDone(), "the next one's turn");
+            check(!line(after.get(0).join(), 0).has("job"), "and its answer: " + after.get(0).join());
+        });
     }
 
     /** Where the caller cannot wait, the search is refused before anything runs, and the refusal names the way that works. */
@@ -126,6 +138,7 @@ public final class GmSearchGameTests {
                     gm.server().createCommandSourceStack(), c[0], params(c[1]));
             check(why != null && why.contains("line of a command call"), c[0] + ": " + why);
         }
+        check(ua.zentix.almighty.Api.LANES.of("command") == ua.zentix.almighty.bridge.Lanes.Lane.WAIT, "calls that search wait beside those that answer at once");
         // A rule's and gm.sync's commands run here, on the server thread.
         try {
             ua.zentix.almighty.act.CommandRunner.run(gm.server(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, List.of("locate biome minecraft:plains"), true);
@@ -138,42 +151,79 @@ public final class GmSearchGameTests {
     }
 
     /**
-     * Vanilla's two searches are safe off the server thread: four threads at once, while the server thread generates and
-     * loads chunks of the same dimension, find exactly what the server thread then finds alone.
+     * Vanilla's two searches are safe off the server thread: from ten places, while the server thread generates and loads
+     * chunks of the same dimension (each writes into the level's record of structures), they find exactly what the server
+     * thread then finds itself. The chunks they need take many of the test's short ticks, so they are held, not given up.
      */
     @GameTest(template = "floor", batch = "gm_search_threads", timeoutTicks = LONG)
     public static void offTheServerThreadTheySeeTheSameWorld(GameTestHelper h) {
         ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
         List<BlockPos> origins = new ArrayList<>();
-        for (int i = 0; i < 24; i++) origins.add(new BlockPos(-20_000 + i * 1_700, 64, 9_000 - i * 1_300));
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        List<CompletableFuture<List<BlockPos>>> found = new ArrayList<>();
-        for (BlockPos o : origins) found.add(CompletableFuture.supplyAsync(() -> all(nether, o), pool));
-        int[] step = {0};
-        h.succeedWhen(() -> {
-            try {
-                if (!found.stream().allMatch(CompletableFuture::isDone)) {
-                    // Each chunk that loads writes into the record the structure searches read.
-                    BlockPos o = origins.get(step[0]++ % origins.size());
-                    nether.getChunk((o.getX() >> 4) + step[0], o.getZ() >> 4, ChunkStatus.STRUCTURE_STARTS);
-                    throw new GameTestAssertException("searching");
-                }
-                for (int i = 0; i < origins.size(); i++) {
-                    List<BlockPos> here = all(nether, origins.get(i));
-                    check(here.equals(found.get(i).join()), "from " + origins.get(i) + ": " + found.get(i).join() + ", on the server thread " + here);
-                }
-                check(step[0] > 0, "the server thread loaded chunks meanwhile");
-            } finally {
-                if (found.stream().allMatch(CompletableFuture::isDone)) pool.shutdown();
+        List<String> lines = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            BlockPos o = new BlockPos(-20_000 + i * 4_100, 64, 9_000 - i * 3_100);
+            origins.add(o);
+            plant(nether, o);
+            for (String what : List.of("biome minecraft:warped_forest", "biome minecraft:basalt_deltas", "structure minecraft:fortress")) {
+                lines.add("execute in minecraft:the_nether positioned " + o.getX() + " 64 " + o.getZ() + " run locate " + what);
             }
+        }
+        CompletableFuture<JsonElement> answer = commands(h, lines.toArray(String[]::new));
+        int[] loaded = {0}, checked = {0};
+        h.succeedWhen(() -> {
+            if (!answer.isDone()) {
+                BlockPos o = origins.get(loaded[0]++ % origins.size());
+                nether.getChunk((o.getX() >> 4) + loaded[0], o.getZ() >> 4, ChunkStatus.STRUCTURE_STARTS);
+                throw new GameTestAssertException("searching");
+            }
+            check(loaded[0] > 0, "the server thread loaded chunks meanwhile");
+            // One place a tick: other tests run beside this one on 26.x.
+            int i = checked[0];
+            BlockPos o = origins.get(i);
+            found(line(answer.join(), 3 * i), biome(nether, Biomes.WARPED_FOREST, o));
+            found(line(answer.join(), 3 * i + 1), biome(nether, Biomes.BASALT_DELTAS, o));
+            found(line(answer.join(), 3 * i + 2), fortress(nether, o));
+            if (++checked[0] < origins.size()) throw new GameTestAssertException("comparing");
         });
     }
 
-    private static List<BlockPos> all(ServerLevel level, BlockPos from) {
-        List<BlockPos> out = new ArrayList<>();
-        for (var b : List.of(Biomes.WARPED_FOREST, Biomes.BASALT_DELTAS, Biomes.SOUL_SAND_VALLEY)) out.add(biome(level, b, from));
-        out.add(fortress(level, from));
-        return out;
+    /** A finished search answers its call even while a job before it takes all of every tick's budget. */
+    @GameTest(template = "floor", batch = "gm_search_budget", timeoutTicks = LONG)
+    public static void aBusyBudgetDoesNotHoldTheAnswer(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var busy = gm.jobs().submit(new ua.zentix.almighty.work.Job("test") {
+            @Override
+            protected void step(ua.zentix.almighty.work.Budget budget) {
+                while (budget.left()) Thread.onSpinWait();
+            }
+
+            @Override
+            protected void release() {}
+
+            @Override
+            protected void details(JsonObject out) {}
+        });
+        CompletableFuture<JsonElement> answer = commands(h, ABSENT);
+        int until = gm.server().getTickCount() + LONG - 1_000;
+        h.succeedWhen(() -> {
+            boolean late = gm.server().getTickCount() > until;
+            if (answer.isDone() || late) gm.jobs().cancel(busy.id());
+            inRealTime(answer.isDone(), "searching");
+            check(!line(answer.join(), 0).has("job"), "found, not given up waiting: " + answer.join());
+        });
+    }
+
+    /** A fortress start in the first chunk vanilla's search looks at from {@code from}, as world generation leaves one. */
+    private static void plant(ServerLevel level, BlockPos from) {
+        Holder<Structure> fortress = level.registryAccess().lookupOrThrow(Registries.STRUCTURE).getOrThrow(BuiltinStructures.FORTRESS);
+        var state = level.getChunkSource().getGeneratorState();
+        var placement = (net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement) state.getPlacementsForStructure(fortress).get(0);
+        var at = placement.getPotentialStructureChunk(state.getLevelSeed(), from.getX() >> 4, from.getZ() >> 4);
+        var piece = new net.minecraft.world.level.levelgen.structure.structures.BuriedTreasurePieces.BuriedTreasurePiece(at.getWorldPosition());
+        // At this status, before the server thread notes the new chunk's structures in the level's record: its next task does.
+        BlockPos corner = at.getWorldPosition();
+        level.getChunk(corner.getX() >> 4, corner.getZ() >> 4, ChunkStatus.STRUCTURE_STARTS).setStartForStructure(fortress.value(), new net.minecraft.world.level.levelgen.structure.StructureStart(
+                fortress.value(), at, 0, new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(List.of(piece))));
     }
 
     private static BlockPos biome(ServerLevel level, ResourceKey<Biome> biome, BlockPos from) {

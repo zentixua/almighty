@@ -28,7 +28,7 @@ where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(st
 `sync_ms` (default 50), its value returned as data. A game class named outside it is refused before the script runs.
 Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
 
-Undo: everything a script's calls did is one change (`undo {job}`); what a `gm.sync` block changes directly is not
+Undo: everything a script's calls did is one change (`undo {change}`); what a `gm.sync` block changes directly is not
 recorded, so its undo is partial and says so. Many blocks belong in one `build` call, not a loop of setblocks.
 
 ## A rule's variables

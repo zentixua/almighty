@@ -689,7 +689,11 @@ public final class Bots {
         // G13: a bot's break or placement inside another request's hold, as a build there would be (409 busy).
         if (why == null && (act == Act.BREAK || act == Act.PLACE) && gm.consistency() != null
                 && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
-            why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(requester, agent), dim, pos);
+            // Whose work it is: the mind whose program runs (the first listed), as the requester and agent above are its.
+            java.util.Map<String, String> programs = new java.util.LinkedHashMap<>();
+            bot.programs(programs);
+            String mind = ua.zentix.almighty.scope.ScopePaths.mind(programs.isEmpty() ? bot.scope : programs.values().iterator().next());
+            why = gm.consistency().heldAgainst(ua.zentix.almighty.world.Holds.owner(mind, requester, agent), dim, pos);
         }
         if (why == null) why = gm.claimRefusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         // G124: what the act places or sets off is charged as a command placing it is (the hourly block quota, the

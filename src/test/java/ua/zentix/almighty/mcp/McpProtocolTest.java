@@ -303,7 +303,7 @@ class McpProtocolTest {
         JsonObject state = JsonParser.parseString(pending.getAsJsonArray("content").get(1).getAsJsonObject().get("text").getAsString()).getAsJsonObject();
         assertEquals("pending", state.get("state").getAsString());
         assertEquals("3f9a0c1b2d4e", state.get("id").getAsString());
-        JsonObject refused = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"build\",\"arguments\":{\"undo\":1}}}",
+        JsonObject refused = send(legacy, "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"build\",\"arguments\":{\"undo_change\":1}}}",
                 FULL, b).body().getAsJsonObject("result");
         assertTrue(refused.get("isError").getAsBoolean());
         String text = refused.getAsJsonArray("content").get(0).getAsJsonObject().get("text").getAsString();

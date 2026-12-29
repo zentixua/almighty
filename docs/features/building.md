@@ -16,8 +16,9 @@ minutes fails and says how many were ready. The game master can also prepare a d
 build begins at once.
 
 Another request's block work holds its place while it runs and `consistency.hold_seconds` (60) after it ends. A build
-there from another player's request is refused as busy and writes nothing; the game master tells that player whose work
-is there, and picks another place or waits. One player's own requests never block each other.
+there for another request is refused as busy and writes nothing; the game master tells its player whose work is there,
+and picks another place or waits. A conversation of the game master never blocks itself, whomever it works for; two
+conversations do hold each other off, also when both work for one player.
 
 ### Undo
 
@@ -121,7 +122,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |
-| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other players' requests (0: off) |
+| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other requests (0: off) |
 
 ## Limits
 

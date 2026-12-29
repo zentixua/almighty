@@ -851,7 +851,7 @@ public final class GmJournalGameTests {
         JsonObject result;
         long change;
         // Out of the global lane: lane tests run beside this one on 26.x (the journal records it all the same).
-        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
         gm.consistency().testLaneQuiet(true, owner);
         try {
             GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
@@ -897,7 +897,7 @@ public final class GmJournalGameTests {
     public static void aTeamJoinedSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
-        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
         gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {
@@ -921,7 +921,7 @@ public final class GmJournalGameTests {
         var server = h.getLevel().getServer();
         String before = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty");
         String difficulty = before.equals("hard") ? "easy" : "hard";
-        String owner = ua.zentix.almighty.world.Holds.owner(null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
+        String owner = ua.zentix.almighty.world.Holds.owner(null, null, ua.zentix.almighty.bridge.Caller.INTERNAL.name());
         gm.consistency().testLaneQuiet(true, owner);
         JsonObject result;
         try {

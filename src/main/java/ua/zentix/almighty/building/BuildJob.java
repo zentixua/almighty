@@ -524,7 +524,7 @@ public final class BuildJob extends Job {
             out.addProperty("chunks", lease.chunks());
         }
         if (state().finished()) {
-            if (revertOf == 0) out.addProperty("undo", placed > 0 && changeId() != 0 ? "undo {job: " + id() + "} reverts its change " + changeId() : "nothing to undo");
+            if (revertOf == 0) out.addProperty("undo", placed > 0 && changeId() != 0 ? "undo {change: " + changeId() + "}" : "nothing to undo");
         }
     }
 }

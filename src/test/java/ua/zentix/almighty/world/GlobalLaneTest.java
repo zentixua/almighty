@@ -17,7 +17,7 @@ class GlobalLaneTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     private final GlobalLane lane = new GlobalLane(now::get, () -> 60_000);
     private final UUID alex = UUID.randomUUID(), bob = UUID.randomUUID();
-    private final String a = Holds.owner(alex, "gm"), b = Holds.owner(bob, "gm");
+    private final String a = Holds.owner(null, alex, "gm"), b = Holds.owner(null, bob, "gm");
 
     @Test
     void dayThenNightByAnotherRequestOverridesTheDay() {
@@ -57,7 +57,7 @@ class GlobalLaneTest {
         assertTrue(lane.answered("t-bob").isEmpty(), "the later change holds: nothing to tell its player");
         assertTrue(night.told);
         List<GlobalLane.Entry> tell = new ArrayList<>();
-        lane.changed("time", "time set noon", "time set noon", Holds.owner(UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", tell);
+        lane.changed("time", "time set noon", "time set noon", Holds.owner(null, UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", tell);
         assertEquals(List.of(day, night), tell, "both answered requests hear the later override as it lands");
         assertTrue(lane.answered(null).isEmpty());
     }
@@ -82,7 +82,7 @@ class GlobalLaneTest {
     void settingBackRestoresTheEarlierPlayersWord() {
         GlobalLane.Entry day = lane.changed("time", "time set day", "time set day", a, alex, null, "Alex", "gm", null);
         lane.changed("time", "time set night", "time set night", b, bob, null, "Bob", "gm", null);
-        GlobalLane.Entry again = lane.changed("time", "time set day", "time set day", Holds.owner(UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", null);
+        GlobalLane.Entry again = lane.changed("time", "time set day", "time set day", Holds.owner(null, UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", null);
         assertNull(day.overriddenBy, "day holds again, as Alex was told");
         assertEquals("time", again.kind);
         assertEquals(3, lane.describe(10).size());

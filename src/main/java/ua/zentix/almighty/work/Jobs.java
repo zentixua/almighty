@@ -13,22 +13,13 @@ import java.util.function.LongSupplier;
  * GM job queue: at server tick end, jobs run in submission order while time remains; the first gets at least
  * one work unit, so the queue progresses even in a heavy tick. Jobs awaiting chunks check readiness and yield.
  * Completed jobs enter history (last {@value #HISTORY}); what views retain (images) totals at most {@value #RETAINED}
- * pixels. Undo is the journal's: a job's change id outlives its history entry ({@link #changeOf}). Server thread only.
+ * pixels. Undo is the journal's: by the change a job wrote into, which outlives the job here. Server thread only.
  */
 public final class Jobs {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger("Almighty");
     static final int HISTORY = 50;
     /** Retained payloads after completion (views' images, in pixels) at most this much in all. */
     static final long RETAINED = 4_000_000L;
-    /** Jobs whose change is still known after they leave the history: {@code undo {job}} resolves to it (E3.1). */
-    static final int CHANGES = 10_000;
-    private final java.util.LinkedHashMap<Long, Long> changes = new java.util.LinkedHashMap<>();
-
-    /** The journal change job {@code id} wrote into, also after it left the history; 0: none known. */
-    public long changeOf(long id) {
-        Long c = changes.get(id);
-        return c == null ? 0 : c;
-    }
 
     private final ua.zentix.almighty.stream.Streams streams;
     private final LongSupplier clock;
@@ -197,11 +188,6 @@ public final class Jobs {
         if (c != null && job.effects()) {
             job.change = c.retain();
             job.changeId = c.id;
-            changes.put(job.id(), c.id);
-            for (var it = changes.keySet().iterator(); changes.size() > CHANGES && it.hasNext(); ) {
-                it.next();
-                it.remove();
-            }
         }
         active.add(job);
         return job;

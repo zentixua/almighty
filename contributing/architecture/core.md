@@ -34,8 +34,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
   3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
   the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
-  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): `undo {job}`
-  reverts the journal change it wrote into (`Job.changeId`, still known for 10 000 jobs after they leave the history).
+  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
+  answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
 - `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
 

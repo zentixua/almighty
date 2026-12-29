@@ -154,7 +154,6 @@
   "almighty.fact.role": "дать игроку %s роль %s",
   "almighty.fact.file": "изменить файл %s",
   "almighty.fact.undo_change": "отменить прошлое изменение",
-  "almighty.fact.undo_job": "отменить прошлое изменение",
   "almighty.fact.undo_history": "откатить по журналу область %s",
   "almighty.fact.bot_spawn": "создать бота %s",
   "almighty.fact.bot_act": "управлять ботом %s",

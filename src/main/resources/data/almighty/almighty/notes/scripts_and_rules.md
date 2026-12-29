@@ -44,9 +44,10 @@ rules until the server stops (lasting game state belongs in files); `event` and 
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
   waits for them. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
   block. Read the world with `view` or `blocks`. A copy of a world elsewhere is plain files: read it in a script call
-  and put its blocks back with `build`; never write the running world's region files (refused: it corrupts the save).
+  and put its blocks back with `build`; never write the running world's region files, by a process either (it corrupts
+  the save; what the server sees of it is refused).
 - "Java cannot list the methods of X": X names a client-only class. What it inherits, its interfaces' methods and its
-  public fields work; the error shows how to call one of its own.
+  public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the

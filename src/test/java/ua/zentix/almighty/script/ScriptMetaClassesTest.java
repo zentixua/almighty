@@ -194,6 +194,7 @@ public class ScriptMetaClassesTest {
             value("sent x", type, "e.with { send('x') }");
             value(1f, type, "e.yaw");
             value(true, type, "e.ready");
+            value(true, type, "e.hasProperty('level') != null && e.hasProperty('nope') == null");
             value(5, type, "e.level = 5; e.level");
             value(type.getName(), type, "e.class.name");
             value(type.getName(), type, "T.name");

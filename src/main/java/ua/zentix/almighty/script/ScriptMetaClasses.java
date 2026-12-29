@@ -3,6 +3,7 @@ package ua.zentix.almighty.script;
 import groovy.lang.GroovyObject;
 import groovy.lang.GroovyRuntimeException;
 import groovy.lang.GroovySystem;
+import groovy.lang.MetaBeanProperty;
 import groovy.lang.MetaClass;
 import groovy.lang.MetaClassImpl;
 import groovy.lang.MetaClassRegistry;
@@ -188,14 +189,24 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
             }
         }
 
+        private MetaMethod getter(String name) {
+            MetaMethod get = getMetaMethod(MetaProperty.getGetterName(name, Object.class), NONE);
+            return get != null ? get : getMetaMethod(MetaProperty.getGetterName(name, boolean.class), NONE);
+        }
+
+        /** {@code hasProperty}. */
+        @Override
+        public MetaProperty getMetaProperty(String name) {
+            MetaMethod getter = getter(name);
+            return getter == null ? super.getMetaProperty(name) : new MetaBeanProperty(name, getter.getReturnType(), getter, null);
+        }
+
         @Override
         @SuppressWarnings("rawtypes")
         public Object getProperty(Class sender, Object object, String name, boolean useSuper, boolean inside) {
             if (!isMap && !(object instanceof Class)) {
-                for (Class<?> kind : new Class<?>[]{Object.class, boolean.class}) {
-                    MetaMethod getter = getMetaMethod(MetaProperty.getGetterName(name, kind), NONE);
-                    if (getter != null) return getter.doMethodInvoke(object, NONE);
-                }
+                MetaMethod getter = getter(name);
+                if (getter != null) return getter.doMethodInvoke(object, NONE);
             }
             Field field = field(object, name);
             try {

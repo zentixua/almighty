@@ -50,11 +50,20 @@ class LiveRegionsTest {
                 "new FileOutputStream(\"${w}/region/r.0.0.mca\").withCloseable { it.write(9) }",
                 "new RandomAccessFile(w.resolve('region/r.0.0.mca').toFile(), 'rw').withCloseable { it.write(9) }",
                 "FileChannel.open(w.resolve('region/r.0.0.mca'), StandardOpenOption.WRITE).close()",
+                "new File(w.toFile(), 'region/r.0.0.mca').with { write('x') }",
+                "new File(w.toFile(), 'region/r.0.0.mca').with { withOutputStream { it.write(9) } }",
+                "new FileOutputStream(\"${w}/region/r.0.0.mca\" as String).withCloseable { it.write(9) }",
+                "Files.newByteChannel(w.resolve('region/r.0.0.mca'), [StandardOpenOption.WRITE] as Set).close()",
+                "org.apache.commons.io.FileUtils.copyFile(new File(dir, 'copy/DIM-1/region/r.0.0.mca'), new File(w.toFile(), 'region/r.0.0.mca'))",
+                "org.apache.commons.io.FileUtils.copyDirectory(new File(dir, 'copy/DIM-1'), w.toFile())",
+                "com.google.common.io.Files.write([9] as byte[], new File(w.toFile(), 'region/r.0.0.mca'))",
+                "new File(w.toFile(), 'DIM-1').deleteDir()", "w.toFile().deleteDir()",
                 "new File(w.toFile(), 'region/r.0.0.mca').delete()"}) {
             Scripts.Result refused = run("live", code);
             assertFalse(refused.ok(), code);
             assertTrue(refused.message().contains("running world") && refused.message().contains("build"), code + " → " + refused.message());
             assertArrayEquals(KEPT, Files.readAllBytes(dir.resolve("live/region/r.0.0.mca")), code);
+            assertArrayEquals(KEPT, Files.readAllBytes(dir.resolve("live/DIM-1/region/r.0.0.mca")), code);
             Scripts.Result copy = run("copy", code);
             assertTrue(copy.ok(), code + " → " + copy.message());
             worlds();
@@ -71,6 +80,9 @@ class LiveRegionsTest {
                 "new RandomAccessFile(w.resolve('region/r.0.0.mca').toFile(), 'r').withCloseable { it.length() } == 3",
                 "FileChannel.open(w.resolve('region/r.0.0.mca'), StandardOpenOption.READ).withCloseable { it.size() } == 3",
                 "Files.copy(w.resolve('region/r.0.0.mca'), dir.toPath().resolve('out.mca')); Files.delete(dir.toPath().resolve('out.mca')); true",
+                "def t = new File(w.toFile(), 'datapacks/p/data/minecraft/loot_table/entities/zombie.json'); t.parentFile.mkdirs(); t.text = '{}'; t.delete()",
+                "new File(w.toFile(), 'datapacks/p').deleteDir()", "Files.createDirectories(w.resolve('region')) != null",
+                "org.apache.commons.io.FileUtils.copyDirectory(new File(w.toFile(), 'region'), new File(dir, 'kept')); new File(dir, 'kept').deleteDir()",
                 "w.resolve('notes.txt').toFile().text = 'region/r.0.0.mca'; w.resolve('notes.txt').toFile().text.size() == 16"}) {
             for (String world : new String[] {"live", "copy"}) {
                 Scripts.Result r = run(world, code);

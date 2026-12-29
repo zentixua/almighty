@@ -15,18 +15,35 @@ import zlib from 'node:zlib';
 export interface ModelAuth {
   /** Where model calls go: the host's ANTHROPIC_BASE_URL, else the API. */
   upstream: string;
-  /** Headers set on every model call (replacing what the box sent under the same names): the credential, and the
-   * owner's `ANTHROPIC_CUSTOM_HEADERS`, which may hold a secret of their gateway. */
+  /** The credential, set on every model call over whatever the box sent. */
   headers: Record<string, string>;
+  /** The owner's `ANTHROPIC_CUSTOM_HEADERS`, which may hold a secret of their gateway: added to every model call, under
+   * the request's own headers (Claude Code's `anthropic-beta` stays whole). */
+  own: Record<string, string>;
   /** The variable the owner's credential came in. The box gets the relay's key under the same name, so that Claude Code
    * knows how the owner pays (a subscription: the one-hour prompt cache, the limits and their reset). Never the secret. */
   mode: 'ANTHROPIC_AUTH_TOKEN' | 'ANTHROPIC_API_KEY' | 'CLAUDE_CODE_OAUTH_TOKEN';
 }
 
-/** `Name: Value` lines, as Claude Code reads `ANTHROPIC_CUSTOM_HEADERS`. */
+/** Headers that belong to one connection and its body, never the owner's to set. */
+const HOP = ['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding',
+  'upgrade'];
+
+/** `Name: Value` lines, as Claude Code reads `ANTHROPIC_CUSTOM_HEADERS`; a line that is no header is skipped. */
 function customHeaders(text = ''): Record<string, string> {
-  const lines = text.split('\n').map(l => [l.slice(0, l.indexOf(':')).trim().toLowerCase(), l.slice(l.indexOf(':') + 1).trim()]);
-  return Object.fromEntries(lines.filter(([name]) => name));
+  const out: Record<string, string> = {};
+  for (const l of text.split('\n')) {
+    const colon = l.indexOf(':');
+    if (colon < 0) continue;
+    const name = l.slice(0, colon).trim().toLowerCase(), value = l.slice(colon + 1).trim();
+    if (HOP.includes(name) || name === 'content-length') continue;
+    try {
+      http.validateHeaderName(name);
+      http.validateHeaderValue(name, value);
+      out[name] = value;
+    } catch { /* not a header */ }
+  }
+  return out;
 }
 
 /** The credential the host can inject, or undefined when it has none (a cloud provider, or only `claude auth login`). */
@@ -34,16 +51,15 @@ export function modelAuth(env: NodeJS.ProcessEnv = process.env): ModelAuth | und
   const upstream = (env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com').replace(/\/+$/, '');
   if (env.CLAUDE_CODE_USE_BEDROCK || env.CLAUDE_CODE_USE_VERTEX || env.CLAUDE_CODE_USE_FOUNDRY) return undefined;
   const own = customHeaders(env.ANTHROPIC_CUSTOM_HEADERS);
-  if (env.ANTHROPIC_AUTH_TOKEN) return { upstream, headers: { ...own, authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` }, mode: 'ANTHROPIC_AUTH_TOKEN' };
-  if (env.ANTHROPIC_API_KEY) return { upstream, headers: { ...own, 'x-api-key': env.ANTHROPIC_API_KEY }, mode: 'ANTHROPIC_API_KEY' };
+  if (env.ANTHROPIC_AUTH_TOKEN) return { upstream, own, headers: { authorization: `Bearer ${env.ANTHROPIC_AUTH_TOKEN}` }, mode: 'ANTHROPIC_AUTH_TOKEN' };
+  if (env.ANTHROPIC_API_KEY) return { upstream, own, headers: { 'x-api-key': env.ANTHROPIC_API_KEY }, mode: 'ANTHROPIC_API_KEY' };
   if (env.CLAUDE_CODE_OAUTH_TOKEN)
-    return { upstream, headers: { ...own, authorization: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` }, mode: 'CLAUDE_CODE_OAUTH_TOKEN' };
+    return { upstream, own, headers: { authorization: `Bearer ${env.CLAUDE_CODE_OAUTH_TOKEN}` }, mode: 'CLAUDE_CODE_OAUTH_TOKEN' };
   return undefined;
 }
 
 /** Request headers never forwarded: hop-by-hop, and every credential the box could have set. */
-const DROP = new Set(['host', 'connection', 'keep-alive', 'proxy-authorization', 'proxy-connection', 'te', 'trailer',
-  'transfer-encoding', 'upgrade', 'authorization', 'x-api-key']);
+const DROP = new Set([...HOP, 'authorization', 'x-api-key']);
 
 /** The paths a box may call and each one's methods: the model API's that Claude Code uses (nothing else of the
  * owner's account is reachable) and the bridge's MCP endpoint and `/rpc`. */
@@ -134,7 +150,7 @@ export class Relay {
     const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
     const target = new URL(base.href.replace(/\/+$/, '') + url);
     if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
-    const headers: http.OutgoingHttpHeaders = {};
+    const headers: http.OutgoingHttpHeaders = bridge ? {} : { ...this.o.auth.own };
     for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
     if (bridge) headers.authorization = `Bearer ${this.o.token()}`;
     else Object.assign(headers, this.o.auth.headers);

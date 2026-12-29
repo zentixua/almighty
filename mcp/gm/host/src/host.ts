@@ -225,11 +225,10 @@ export class Host implements MindEvents {
   private async afterGap() {
     this.reconcile(await this.api.minds());
     this.tellNoBoxes();
-    const base = this.baseText;
-    if (base !== undefined) this.baseText = await this.api.base();
+    if (this.baseText !== undefined) this.baseText = await this.api.base();
     for (const m of this.minds.values()) {
-      if (m.state === 'down') continue;
-      if (this.baseText !== base) this.restartOnceIdle(m);
+      if (m.state !== 'live') continue;
+      if (m.base !== this.baseText) this.restartOnceIdle(m);
       else void m.reconnect().then(ok => ok || this.restartOnceIdle(m));
     }
   }
@@ -314,6 +313,8 @@ export class Host implements MindEvents {
     this.store.forget(name);
     this.readStops.delete(name);
     this.diskHeld.delete(name);
+    this.refusedModels.delete(name);
+    for (const k of [...this.told]) if (k.endsWith(`:${name}`)) this.told.delete(k);
     const relay = this.relays.get(name);
     this.relays.delete(name);
     if (m && this.egress.has(name)) this.flushEgressOnClose(name);
@@ -506,8 +507,9 @@ export class Host implements MindEvents {
       base = this.baseText;
     }
     if (m.state !== 'starting' || m.closed) return;
-    const shape = shapeOf(this.cfg, m.info.powers, this.boxes, m.info.allow);
-    if (!shape.boxed) return m.start(base, shape);
+    // As the powers are when the process starts: they may change while its relay does.
+    const shape = () => shapeOf(this.cfg, m.info.powers, this.boxes, m.info.allow);
+    if (!shape().boxed) return m.start(base, shape());
     let relay = this.relays.get(m.name);
     if (!relay) {
       try {
@@ -525,12 +527,14 @@ export class Host implements MindEvents {
     }
     if (m.state !== 'starting' || m.closed) return;
     const spawner = this.boxes.spawner ?? boxSpawner;
-    m.start(base, shape, {
+    const now = shape();
+    if (!now.boxed) return m.start(base, now);
+    m.start(base, now, {
       relayPort: relay.port,
       relayKey: relay.key,
       spawn: spawner({
         cfg: this.cfg, mind: m.name, relayPort: relay.port, relayKey: relay.key, credential: this.boxes.auth!.mode, denyRead: this.boxes.denyRead ?? this.cfg.workspace.deny_read,
-        web: { open: shape.web, domains: this.cfg.workspace.domains },
+        web: { open: now.web, domains: this.cfg.workspace.domains },
         onEgress: e => this.countEgress(m.name, e),
       }),
     });
@@ -754,8 +758,8 @@ export class Host implements MindEvents {
   }
 
   /** No hold is left: what waited goes in. */
-  private resume() {
-    for (const k of [...this.told]) if (!k.startsWith('limit:')) this.told.delete(k);
+  private resume(overloaded = false) {
+    for (const k of [...this.told]) if (!k.startsWith('limit:') && !(overloaded && k.startsWith('model_limit:'))) this.told.delete(k);
     for (const m of this.minds.values()) this.pump(m);
     this.drain();
   }
@@ -788,7 +792,7 @@ export class Host implements MindEvents {
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
-    this.providerAnswers();
+    if (r.subtype === 'success' && r.num_turns > 0 && !r.terminal_reason?.startsWith('aborted')) this.providerAnswers(m.standsIn);
     // The turn's last text goes with the ack of a person's line when that line was all the turn read: the mod says it
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
@@ -848,6 +852,7 @@ export class Host implements MindEvents {
       m.backlog.unshift(retry);
     }
     this.spent(m, spendUsd, read, r);
+    this.told.delete(`model_limit:${m.name}`);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
     return retry;
   }
@@ -895,11 +900,12 @@ export class Host implements MindEvents {
     }
   }
 
-  /** An answered turn ends a pause whose end the provider did not name. */
-  private providerAnswers() {
+  /** An answered turn ends a pause whose end the provider did not name. While another model stands in, the overload goes
+   * on: it was told, and is not told again with each line. */
+  private providerAnswers(standsIn: boolean) {
     if (this.modelLimitKnown || this.modelLimitUntil <= this.now()) return;
     this.modelLimitUntil = 0;
-    this.resume();
+    this.resume(standsIn);
   }
 
   /** The provider refused: every mind waits until `until` (its own word), else for `model_limit_pause_s`. A later end than the one told is told again, so the people waiting read the real one. */

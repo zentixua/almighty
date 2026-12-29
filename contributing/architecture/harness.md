@@ -98,7 +98,7 @@ file holds new turns and stops background tasks (`host.limit budget`); a provide
 Claude Code's first retry (`api_retry`) until the reset it names, else `model_limit_pause_s` or the next answered turn
 (`host.limit model_limit`); a refused account is `host.limit failed` at once. Sonnet stands in for an overloaded or missing model
 (`fallbackModel`). A new model, effort or token goes into the running session (`Mind.apply`), and after a bridge gap it gets a
-new connection (`Mind.reconnect`); only a new brief, base or powers restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
+new connection (`Mind.reconnect`); once no call to the bridge runs; only a new brief, base or powers, or a model after Sonnet (the stand-in is chosen at the start), restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
 are then off. An optional local

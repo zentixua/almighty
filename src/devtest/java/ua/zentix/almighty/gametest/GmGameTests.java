@@ -779,6 +779,17 @@ public final class GmGameTests {
         return player;
     }
 
+    /** A chat line written as the game sends it (its own packet codec): throws what would disconnect the player. */
+    static void encode(GameTestHelper h, net.minecraft.network.chat.Component line) {
+        var buf = ua.zentix.almighty.platform.Platform.get().registryBuffer(io.netty.buffer.Unpooled.buffer(), h.getLevel().registryAccess());
+        try {
+            net.minecraft.network.protocol.game.ClientboundSystemChatPacket.STREAM_CODEC.encode(buf,
+                    new net.minecraft.network.protocol.game.ClientboundSystemChatPacket(line, false));
+        } finally {
+            buf.release();
+        }
+    }
+
     /**
      * Feed: join, player command (not a GM command as the player), private GM message ({@code /gm}), death with
      * cause, and player leave.

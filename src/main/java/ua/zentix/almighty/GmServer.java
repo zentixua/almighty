@@ -787,7 +787,7 @@ public final class GmServer {
             if (!line.has("key")) {
                 String as = ua.zentix.almighty.platform.JsonFields.string(line, "as");
                 p.sendSystemMessage(ua.zentix.almighty.act.Chat.whisper(net.minecraft.network.chat.Component.literal(
-                        ua.zentix.almighty.platform.JsonFields.string(line, "text", "")), lang, as));
+                        ua.zentix.almighty.platform.PlainText.fit(ua.zentix.almighty.platform.JsonFields.string(line, "text", ""))), lang, as));
                 continue;
             }
             String key = line.get("key").getAsString();

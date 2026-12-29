@@ -59,7 +59,11 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
 - `say {deliveries: [{to, text | component, style, as, buttons}], done, ask, keep_private}` (`act/Deliveries`):
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
   delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
-  a refused delivery sends none. Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next
+  a refused delivery sends none. One string in a packet's text holds at most 65,535 bytes of modified UTF-8
+  (`PlainText.MAX_UTF`), and a longer one disconnects its reader: a `say` text, or any string of its component, past it is a 400
+  (`Chat.text`), such a string in a command's text is refused below the owner (`ComponentCheck`), and what the server
+  itself puts in a line is cut to it (`GmMessages.get`, `Prompts.line`); a receipt's hover is short long before that
+  (`ReceiptSender.exact`). Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next
   join by `GmServer.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
   never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/@all` (spoken lines; muted players skipped), `mind/<m>`
   (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that

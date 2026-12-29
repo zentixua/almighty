@@ -47,7 +47,8 @@ class ToolsTest {
                 "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"up\",\"image\":false}");
         call("view", "{\"kind\":\"eye\",\"who\":\"0a1b2c3d-0000-4000-8000-000000000001\"}", "see", "{\"uuid\":\"0a1b2c3d-0000-4000-8000-000000000001\"}");
         call("view", "{\"kind\":\"eye\",\"eye\":[0,64,0],\"yaw\":90}", "see", "{\"at\":[0,64,0],\"yaw\":90}");
-        call("build", "{\"undo\":5}", "undo", "{\"job\":5}");
+        // Undo is by change alone: job numbers start again with every server start, and one change may hold many jobs.
+        assertThrows(Tools.ToolError.class, () -> route("build", "{\"undo\":5}"));
         // The paths below owner (plan 4.12) and the journal's undo reach the bridge through the tools.
         call("build", "{\"undo_change\":7}", "undo", "{\"change\":7}");
         call("build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5],\"since\":60,\"by\":\"@tnt\"},\"dimension\":\"the_end\"}",
@@ -115,9 +116,9 @@ class ToolsTest {
                 {"status", "{\"name\":\"Alex\"}"}, {"rule", "{\"action\":\"add\"}"}, {"rule", "{\"action\":\"remove\"}"},
                 {"rule", "{\"action\":\"list\",\"on\":\"tick\"}"}, {"view", "{\"kind\":\"map\"}"}, {"view", "{\"kind\":\"map\",\"center\":[0,0,0]}"},
                 {"view", "{\"kind\":\"eye\",\"who\":\"A\",\"yaw\":1}"}, {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0],\"end\":[1,1,1],\"who\":\"A\"}"},
-                {"build", "{}"}, {"build", "{\"undo\":1,\"dimension\":\"x\"}"}, {"build", "{\"undo\":1,\"undo_change\":2}"},
+                {"build", "{}"}, {"build", "{\"undo_change\":1,\"dimension\":\"x\"}"}, {"build", "{\"ops\":[],\"undo_change\":2}"},
                 {"build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5]}}"}, {"build", "{\"undo_history\":{\"page\":\"1-2-3\"}}"},
-                {"build", "{\"undo\":1,\"override\":true}"},
+                {"build", "{\"undo_change\":1,\"override\":true}"},
                 {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
@@ -131,7 +132,7 @@ class ToolsTest {
     @Test
     void everyToolPassesThePlayersTicket() throws Tools.ToolError {
         call("say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}],\"for\":\"t1\"}");
-        call("build", "{\"undo\":3,\"for\":\"t1\"}", "undo", "{\"job\":3,\"for\":\"t1\"}");
+        call("build", "{\"undo_change\":3,\"for\":\"t1\"}", "undo", "{\"change\":3,\"for\":\"t1\"}");
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}", "command", "{\"commands\":[\"time set day\"],\"for\":\"t1\"}");
         call("status", "{\"for\":\"t1\"}", "status", "{\"for\":\"t1\"}");
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"for\":5}"));
@@ -170,7 +171,7 @@ class ToolsTest {
     void everyToolPassesTheSummary() throws Tools.ToolError {
         call("command", "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}", "command",
                 "{\"commands\":[\"time set day\"],\"for\":\"t1\",\"summary\":\"make it day\"}");
-        call("build", "{\"undo\":3,\"summary\":\"put it back\"}", "undo", "{\"job\":3,\"summary\":\"put it back\"}");
+        call("build", "{\"undo_change\":3,\"summary\":\"put it back\"}", "undo", "{\"change\":3,\"summary\":\"put it back\"}");
         assertThrows(Tools.ToolError.class, () -> route("say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}],\"summary\":[1]}"));
     }
 
@@ -205,7 +206,7 @@ class ToolsTest {
                 java.util.Map.entry("say", List.of("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")),
                 java.util.Map.entry("script", List.of("{\"code\":\"1\"}")),
                 java.util.Map.entry("rule", List.of("{}", "{\"action\":\"add\",\"on\":\"tick\"}", "{\"action\":\"remove\",\"name\":\"x\"}")),
-                java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo\":1}")),
+                java.util.Map.entry("build", List.of("{\"ops\":[]}", "{\"undo_change\":1}")),
                 java.util.Map.entry("area", List.of("{}", "{\"action\":\"prepare\",\"start\":[0,0],\"end\":[1,1]}")),
                 java.util.Map.entry("job", List.of("{}", "{\"id\":1}", "{\"id\":1,\"cancel\":true}")),
                 java.util.Map.entry("bot", List.of("{}", "{\"action\":\"spawn\",\"name\":\"Bob\"}")),

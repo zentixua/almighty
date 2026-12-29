@@ -310,6 +310,42 @@ final class Gt {
         //?}
     }
 
+    /** The whitelist enforced (as {@code enforce-whitelist}) or off. */
+    static void enforceWhitelist(MinecraftServer server, boolean on) {
+        server.setEnforceWhitelist(on);
+        //? if >=26.1 {
+        /*server.setUsingWhitelist(on);
+        *///?} else {
+        server.getPlayerList().setUsingWhiteList(on);
+        //?}
+    }
+
+    /** What {@code /whitelist reload} does once the list is read. */
+    static void kickUnlisted(MinecraftServer server) {
+        //? if >=26.1 {
+        /*server.kickUnlistedPlayers();
+        *///?} else {
+        server.kickUnlistedPlayers(server.createCommandSourceStack());
+        //?}
+    }
+
+    /** Vanilla's answer to a newcomer's login: null when they may join, else the refusal. */
+    static net.minecraft.network.chat.Component loginRefusal(MinecraftServer server, GameProfile profile) {
+        java.net.SocketAddress address = new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 1);
+        //? if >=26.1 {
+        /*return server.getPlayerList().canPlayerLogin(address, new net.minecraft.server.players.NameAndId(profile));
+        *///?} else {
+        return server.getPlayerList().canPlayerLogin(address, profile);
+        //?}
+    }
+
+    /** What the server list shows now (vanilla builds it every 5 s). */
+    static net.minecraft.network.protocol.status.ServerStatus.Players listed(MinecraftServer server) throws ReflectiveOperationException {
+        java.lang.reflect.Method build = MinecraftServer.class.getDeclaredMethod("buildPlayerStatus");
+        build.setAccessible(true);
+        return (net.minecraft.network.protocol.status.ServerStatus.Players) build.invoke(server);
+    }
+
     /** Fire ticking (GameTest turns it off): 1.21.1 {@code doFireTick}; 26.x the spread radius, -1 meaning everywhere. */
     static void fireTick(ServerLevel level, boolean on) {
         //? if >=26.1 {
@@ -399,5 +435,26 @@ final class Gt {
             if (reason != null && (Player) e.getEntity() instanceof ServerPlayer p) p.connection.disconnect(net.minecraft.network.chat.Component.literal(reason));
         });
         //?}
+    }
+
+    /** The dimension searches look in: with biomes and structures as in any world, unlike the flat ones. */
+    //? if >=26.3 {
+    /*static final String SEARCHED = "almighty_test:searches";
+    *///?} else
+    static final String SEARCHED = "minecraft:the_nether";
+
+    /**
+     * From 26.3 vanilla looks for no structure in a world made without them, as the test world is: from here on it counts as
+     * one with them. Only {@link #SEARCHED} gets any (the test data's {@code flat_all_dimensions} preset).
+     */
+    static void structures(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.3 {
+        /*try {
+            ua.zentix.almighty.platform.Reflect.field(net.minecraft.world.level.levelgen.WorldOptions.class, "generateStructures")
+                    .set(server.getWorldGenSettings().options(), true);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        *///?}
     }
 }

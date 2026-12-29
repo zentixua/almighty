@@ -30,7 +30,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Restart | Threads for calls that wait for a job or a player's answer: one per worker waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). |
-| `work.build_max_blocks` | `2000000` | At once | Most block positions in one build. |
+| `work.build_max_blocks` | `2000000` | At once | Most block positions in one build or one saved place. A saved place takes about 0.3 KB of memory a position while its file is written or read: 640 MB for 2,000,000. |
 | `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk, and never below 1500; a value above that is replaced by the default. A large value adds that many chunk tickets at once when a big area is prepared. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | At once | Write a `lag` event when more than this many ms pass between two ticks. |
@@ -44,7 +44,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `streams.max_events` | `50000` | At once | Events kept in the world's streams (`<world>/almighty/streams/`: what players said to the game master, chat, game events, what each player was shown). Past it the oldest go; a reader is told how many it missed. |
 | `streams.days` | `7` | At once | Days an event stays in the streams. |
 | `streams.kept_lines` | `8` | At once | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |
-| `consistency.hold_seconds` | `60` | At once | The game master's block work for one player's request holds its place while it runs and this many seconds after: another player's request there is refused as busy and the game master tells that player whose work is there, so two requests never silently overwrite each other. One player's own requests never block each other. 0: off. |
+| `consistency.hold_seconds` | `60` | At once | The game master's block work holds its place while it runs and this many seconds after: another request there is refused as busy and the game master tells its player whose work is there, so two requests never silently overwrite each other. One conversation of the game master never blocks itself; two do hold each other off, also for one player. 0: off. |
 | `consistency.global_window_seconds` | `60` | At once | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
 | `consistency.global_settle_ms` | `1000` | At once | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
 | `audit.days` | `30` | Restart | Days of audit log kept in `logs/almighty/`. |
@@ -73,7 +73,7 @@ The optional client part's settings, on a player's computer (on NeoForge also in
 | Key | Default | Meaning |
 |---|---|---|
 | `voice.microphone` | `""` | Part of the microphone's name; empty: the system default. |
-| `voice.language` | `"auto"` | The language you speak (an ISO 639-1 code such as `en`, `ru`, `uk`); `auto`: detected. |
+| `voice.language` | `"auto"` | The languages you speak, the main one first (ISO 639-1 codes: `"ru"` or `"ru, en, uk"`); no other is recognised. `auto`: detected. |
 | `voice.show_hint` | `true` | Show once where to set the voice key when a server offers voice. |
 
 See also: [`policy.toml`](policy.md) · [Files](files.md) · [Performance](../admin/performance.md)

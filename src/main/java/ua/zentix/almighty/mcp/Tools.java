@@ -180,12 +180,12 @@ public final class Tools {
     private static JsonObject act() {
         return JsonParser.parseString("""
                 {"name": "act", "title": "Act in the world",
-                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers) or undo (a job id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
+                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers/save/template) or undo_change (a change id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
                  "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
                  "inputSchema": {"type": "object", "properties": {
                    "kind": {"type": "string", "enum": ["command", "build", "say"]},
                    "commands": {"type": "array", "items": {"type": "string"}},
-                   "ops": {"type": "array", "items": {"type": "object"}}, "undo": {"type": "integer"},
+                   "ops": {"type": "array", "items": {"type": "object"}}, "undo_change": {"type": ["integer", "string"]},
                    "text": {"type": "string"}, "to": {"type": "array", "items": {"type": "string"}},
                    "dimension": {"type": "string"}}, "required": ["kind"]}}""").getAsJsonObject();
     }
@@ -265,15 +265,11 @@ public final class Tools {
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "undo", "undo_change", "undo_history", "override", "dimension", "wait");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("undo") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
+                a.allow("ops", "undo_change", "undo_history", "override", "dimension", "wait");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
                 if (given != 1) {
-                    throw new ToolError("build: exactly one of ops (build), undo (job number to undo), undo_change (change id to revert)"
+                    throw new ToolError("build: exactly one of ops (build), undo_change (change id to revert)"
                             + " or undo_history (what the server's logging mod recorded)");
-                }
-                if (a.has("undo")) {
-                    a.only("build undo", "dimension", "override");
-                    yield call("undo", "job", a.get("undo"), "wait", a.get("wait"));
                 }
                 if (a.has("undo_change")) {
                     a.only("build undo_change", "dimension", "override");
@@ -336,12 +332,12 @@ public final class Tools {
                 yield new Call("file", p);
             }
             case "act" -> {
-                a.allow("kind", "commands", "ops", "undo", "text", "to", "dimension");
+                a.allow("kind", "commands", "ops", "undo_change", "text", "to", "dimension");
                 a.need("kind");
                 String kind = a.get("kind").getAsString();
                 yield switch (kind) {
                     case "command" -> {
-                        a.only("act command", "ops", "undo", "text", "to");
+                        a.only("act command", "ops", "undo_change", "text", "to");
                         a.need("commands");
                         yield call("command", "commands", a.get("commands"), "dimension", a.get("dimension"));
                     }
@@ -350,7 +346,7 @@ public final class Tools {
                         yield route("build", strip(args, "kind", "commands", "text", "to"));
                     }
                     case "say" -> {
-                        a.only("act say", "commands", "ops", "undo", "dimension");
+                        a.only("act say", "commands", "ops", "undo_change", "dimension");
                         // One delivery per player named, else one to everyone online.
                         JsonArray deliveries = new JsonArray();
                         JsonElement to = a.get("to");

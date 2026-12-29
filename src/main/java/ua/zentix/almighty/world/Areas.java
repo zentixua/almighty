@@ -260,7 +260,7 @@ public final class Areas {
                 int before = counts.addTo(chunk, 1);
                 // The ticket still exists if the chunk was waiting for release.
                 if (before == 0 && !queue.remove(chunk)) {
-                    add(chunks, chunk);
+                    add(chunks, chunk, RADIUS);
                     //? if >=26.1 {
                     /*if (tickets != null && !has(tickets.getTickets(chunk))) no.add(chunk);
                     *///?} else {
@@ -304,19 +304,36 @@ public final class Areas {
         return leases.get(id);
     }
 
-    private static void add(ServerChunkCache chunks, long chunk) {
+    /**
+     * Holds one chunk while a search on its own thread waits for it to reach {@code status} ({@code act/Searches}), until
+     * {@link #letGo}: a ticket at that status' own level, so nothing around it generates. Server thread.
+     */
+    public static void hold(ServerLevel level, int x, int z, net.minecraft.world.level.chunk.status.ChunkStatus status) {
+        add(level.getChunkSource(), Mc.chunkKey(x, z), radius(status));
+    }
+
+    public static void letGo(ServerLevel level, int x, int z, net.minecraft.world.level.chunk.status.ChunkStatus status) {
+        remove(level.getChunkSource(), Mc.chunkKey(x, z), radius(status));
+    }
+
+    /** The radius vanilla's ticket call takes for a status: below 0 for one before a full chunk (radius {@value #RADIUS}). */
+    private static int radius(net.minecraft.world.level.chunk.status.ChunkStatus status) {
+        return net.minecraft.server.level.ChunkLevel.byStatus(net.minecraft.server.level.FullChunkStatus.FULL) - net.minecraft.server.level.ChunkLevel.byStatus(status);
+    }
+
+    private static void add(ServerChunkCache chunks, long chunk, int radius) {
         //? if >=26.1 {
-        /*chunks.addTicketWithRadius(TICKET, Mc.chunkPos(chunk), RADIUS);
+        /*chunks.addTicketWithRadius(TICKET, Mc.chunkPos(chunk), radius);
         *///?} else {
-        chunks.addRegionTicket(TICKET, Mc.chunkPos(chunk), RADIUS, chunk);
+        chunks.addRegionTicket(TICKET, Mc.chunkPos(chunk), radius, chunk);
         //?}
     }
 
-    private static void remove(ServerChunkCache chunks, long chunk) {
+    private static void remove(ServerChunkCache chunks, long chunk, int radius) {
         //? if >=26.1 {
-        /*chunks.removeTicketWithRadius(TICKET, Mc.chunkPos(chunk), RADIUS);
+        /*chunks.removeTicketWithRadius(TICKET, Mc.chunkPos(chunk), radius);
         *///?} else {
-        chunks.removeRegionTicket(TICKET, Mc.chunkPos(chunk), RADIUS, chunk);
+        chunks.removeRegionTicket(TICKET, Mc.chunkPos(chunk), radius, chunk);
         //?}
     }
 
@@ -383,7 +400,7 @@ public final class Areas {
             for (Iterator<Long> it = e.getValue().iterator(); it.hasNext() && budget > 0; budget--) {
                 long chunk = it.next();
                 it.remove();
-                remove(chunks, chunk);
+                remove(chunks, chunk, RADIUS);
             }
         }
     }
@@ -396,12 +413,12 @@ public final class Areas {
             ServerChunkCache chunks = e.getKey().getChunkSource();
             LongOpenHashSet no = refused.get(e.getKey());
             for (long chunk : e.getValue().keySet()) {
-                if (no == null || !no.contains(chunk)) remove(chunks, chunk);
+                if (no == null || !no.contains(chunk)) remove(chunks, chunk, RADIUS);
             }
         }
         for (Map.Entry<ServerLevel, LongLinkedOpenHashSet> e : releasing.entrySet()) {
             ServerChunkCache chunks = e.getKey().getChunkSource();
-            for (long chunk : e.getValue()) remove(chunks, chunk);
+            for (long chunk : e.getValue()) remove(chunks, chunk, RADIUS);
         }
         refs.clear();
         releasing.clear();

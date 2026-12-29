@@ -1395,6 +1395,80 @@ public final class GmBotGameTests {
         h.succeed();
     }
 
+    /** Checks with one bot and one person on the server, in one tick. */
+    private interface BotAndPerson {
+        void check(MinecraftServer server, Bot bot, ServerPlayer person) throws Exception;
+    }
+
+    /**
+     * Runs {@code beforeJoin} (person null) with a bot alone on the server, then {@code after} once a person has joined.
+     * It waits for a tick with nobody else's mock player online: GameTest's server has exactly one player slot.
+     */
+    private static void withBotAndPerson(GameTestHelper h, String name, BotAndPerson beforeJoin, BotAndPerson after) {
+        MinecraftServer server = h.getLevel().getServer();
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    var others = BotPlayer.people(server.getPlayerList().getPlayers());
+                    if (!others.isEmpty()) throw new GameTestAssertException("another test's player is online: " + others);
+                })
+                .thenExecute(() -> {
+                    ServerPlayer person = null;
+                    try {
+                        Bot bot = spawn(h, name, 5.5, 5.5, "");
+                        beforeJoin.check(server, bot, null);
+                        person = GmGameTests.player(h, "GmTestPerson", UUID.randomUUID());
+                        after.check(server, bot, person);
+                    } catch (RuntimeException e) {
+                        // A failed check fails this test; wrapped, it would stop the server.
+                        throw e;
+                    } catch (Exception e) {
+                        throw new GameTestAssertException(e.toString());
+                    } finally {
+                        if (person != null && server.getPlayerList().getPlayer(person.getUUID()) == person) server.getPlayerList().remove(person);
+                        leave(h, name);
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** A bot takes no player slot (docs/features/bots.md): a newcomer gets the only one, and a person in it still fills the server. */
+    @GameTest(template = "floor", batch = "gm_bot_slots", timeoutTicks = 400, skyAccess = true)
+    public static void aBotTakesNoPlayerSlot(GameTestHelper h) {
+        GameProfile newcomer = new GameProfile(UUID.randomUUID(), "GmTestNewcomer");
+        withBotAndPerson(h, "GmTestSlot", (server, bot, person) -> {
+            check(server.getPlayerList().getMaxPlayers() == 1, "the test counts on one slot");
+            check(Gt.loginRefusal(server, newcomer) == null, "a bot filled the server: " + Gt.loginRefusal(server, newcomer));
+        }, (server, bot, person) -> check(Gt.loginRefusal(server, newcomer) != null, "a person must still fill the slot"));
+    }
+
+    /** A whitelist reload kicks unlisted people and no bot (docs/features/bots.md). */
+    @GameTest(template = "floor", batch = "gm_bot_whitelist", timeoutTicks = 400, skyAccess = true)
+    public static void aWhitelistReloadKeepsBots(GameTestHelper h) {
+        withBotAndPerson(h, "GmTestListed", (server, bot, person) -> {}, (server, bot, person) -> {
+            try {
+                Gt.enforceWhitelist(server, true);
+                Gt.kickUnlisted(server);
+            } finally {
+                Gt.enforceWhitelist(server, false);
+            }
+            check(bot.online(), "the whitelist kicked a bot");
+            // The connection, not the player list: on 26.4 a kicked player leaves the list on the connection's next tick.
+            check(!person.connection.isAcceptingMessages(), "an unlisted person must still be kicked");
+        });
+    }
+
+    /** The server list counts and names people only (docs/features/bots.md). */
+    @GameTest(template = "floor", batch = "gm_bot_server_list", timeoutTicks = 400, skyAccess = true)
+    public static void theServerListShowsPeople(GameTestHelper h) {
+        withBotAndPerson(h, "GmTestShown", (server, bot, person) -> {
+            var listed = Gt.listed(server);
+            check(listed.online() == 0 && listed.sample().isEmpty(), "a bot in the server list: " + listed);
+        }, (server, bot, person) -> {
+            var listed = Gt.listed(server);
+            check(listed.online() == 1 && listed.sample().size() == 1, "one person in the server list: " + listed);
+        });
+    }
+
     /**
      * #654 (100 moving bots held the server thread until the watchdog stopped it): bot ticks stay within
      * {@code bots.ms_per_tick} whatever the bots do, and the ones left out take their turn on the next ticks. Each of

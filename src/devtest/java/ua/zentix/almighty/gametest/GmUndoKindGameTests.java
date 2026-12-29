@@ -348,7 +348,7 @@ public final class GmUndoKindGameTests {
             check(!Mc.forcedChunks(level).contains(Mc.chunkKey(cx, cz)), "forced before it loaded");
             check(level.getChunkSource().getChunkNow(cx, cz) == null, "the call loaded the chunk on the server thread");
             long job = line.get("job").getAsLong();
-            long change = gm.jobs().changeOf(job);
+            long change = gm.jobs().get(job).changeId();
             check(change > 0, "the job writes into the call's change");
             // Background loading cannot keep up with GameTest ticks (tests.md): the test loads the box and its ring itself.
             for (int i = cx - 1; i <= cx + 2; i++) for (int j = cz - 1; j <= cz + 1; j++) level.getChunk(i, j);

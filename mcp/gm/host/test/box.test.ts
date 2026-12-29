@@ -19,6 +19,8 @@ import { modelAuth, Relay, resetAt, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
+/** The same for what a box needs of Linux itself: its temp folder and the length of a socket's path. */
+const LINUX = { skip: process.platform !== 'linux' && 'boxes need Linux' };
 
 test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', BOX, () => {
   const d = mindDirs('/state', 'alex');
@@ -327,7 +329,7 @@ test('a real box, where this machine can build one: the canary holds, and ending
   }
 });
 
-test('a box\'s sockets get a new folder of their own, short enough for a socket\'s path', BOX, () => {
+test('a box\'s sockets get a new folder of their own, short enough for a socket\'s path', LINUX, () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-sock-'));
   const long = path.join(base, 'x'.repeat(80));
   fs.mkdirSync(long);
@@ -364,14 +366,14 @@ async function inBox(t: TestContext, stateDir: string, script: string): Promise<
   return out;
 }
 
-test('a real box has a temp folder of its own and sees nothing of the machine\'s', async t => {
+test('a real box has a temp folder of its own and sees nothing of the machine\'s', LINUX, async t => {
   const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
   const planted = fs.mkdtempSync('/tmp/gm-planted-');
   fs.writeFileSync(path.join(planted, 'f'), 'PLANTED');
-  const shared = !fs.existsSync(RUNTIME_SHARED_TMP) && process.platform === 'linux';
+  const shared = !fs.existsSync(RUNTIME_SHARED_TMP);
   if (shared) fs.mkdirSync(RUNTIME_SHARED_TMP);
   const file = path.join(RUNTIME_SHARED_TMP, `gm-${process.pid}`);
-  if (process.platform === 'linux') fs.writeFileSync(file, 'PLANTED');
+  fs.writeFileSync(file, 'PLANTED');
   try {
     const out = await inBox(t, state, `cat ${planted}/f ${file}; echo x > ${file}; echo "tmp $TMPDIR"; mktemp; ls /tmp`);
     if (out === undefined) return;
@@ -389,7 +391,7 @@ test('a real box has a temp folder of its own and sees nothing of the machine\'s
   }
 });
 
-test('a real box works with a long state_dir and a long TMPDIR in the host user\'s home', async t => {
+test('a real box works with a long state_dir and a long TMPDIR in the host user\'s home', LINUX, async t => {
   const home = fs.mkdtempSync(path.join(os.homedir(), '.gm-long-'));
   const state = path.join(home, 's'.repeat(100));
   const tmp = path.join(home, 't'.repeat(100));

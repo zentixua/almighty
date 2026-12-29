@@ -1,5 +1,8 @@
 package ua.zentix.almighty.gametest;
 
+import com.github.quiltservertools.ledger.Ledger;
+import com.github.quiltservertools.ledger.actions.BlockChangeActionType;
+import com.github.quiltservertools.ledger.database.ActionQueueService;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
@@ -26,6 +29,8 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -55,6 +60,7 @@ public final class GmLedgerGameTests {
         private final String params;
         private CompletableFuture<JsonElement> asked;
         private String last = "nothing yet";
+        private long askedAt;
 
         Asking(GmServer gm, String agent, BlockPos a, BlockPos b, String extra) {
             this.gm = gm;
@@ -74,7 +80,9 @@ public final class GmLedgerGameTests {
                 for (String part : parts) all &= last.contains(part);
                 if (all) return o;
             }
-            if (asked == null) {
+            // An agent has 1200 calls a minute, and ticks here do not wait.
+            if (asked == null && System.nanoTime() - askedAt > 50_000_000L) {
+                askedAt = System.nanoTime();
                 try {
                     asked = gm.dispatch().invoke(caller, "history", params(params));
                 } catch (RpcException e) {
@@ -159,6 +167,45 @@ public final class GmLedgerGameTests {
             check(dirt.get("who").getAsString().equals("@tnt (LedgerBomber)"), "who lit it: " + dirt);
             check(dirt.get("count").getAsInt() > 1 && dirt.has("from"), "one blast is one entry: " + dirt);
         }).thenExecute(() -> level.getServer().getPlayerList().remove(bomber)).thenSucceed();
+    }
+
+    /**
+     * docs/features/building.md: a collapse another mod logs through Ledger's API comes back whole, asked for while Ledger
+     * still has most of it to write.
+     */
+    @GameTest(template = "floor", batch = "gm_ledger", timeoutTicks = LONG)
+    public static void aCollapseStillBeingWrittenComesBackWhole(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos lo = h.absolutePos(new BlockPos(1, 2, 1)), hi = h.absolutePos(new BlockPos(5, 5, 5));
+        List<BlockPos> places = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(lo, hi)) places.add(p.immutable());
+        // Rubble falls on each place and is broken again, over and over: 150,000 rows in one tick.
+        var stood = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.OAK_PLANKS);
+        var air = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.AIR);
+        var rubble = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.COBBLESTONE);
+        var last = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.ANDESITE);
+        int rounds = 1500;
+        for (int k = 0; k < rounds; k++) {
+            for (BlockPos p : places) {
+                var row = new BlockChangeActionType();
+                row.setTimestamp(java.time.Instant.now());
+                row.setPos(p);
+                row.setWorld(net.minecraft.resources.ResourceLocation.parse(ua.zentix.almighty.world.Dims.id(level)));
+                row.setOldObjectIdentifier(k == 0 ? stood : k % 2 == 0 ? rubble : air);
+                // What lies there at the end is in no earlier row: a part of the rows never fits the world.
+                row.setObjectIdentifier(k == rounds - 1 ? last : k % 2 == 0 ? air : rubble);
+                row.setSourceName("collapse");
+                Ledger.getApi().logAction(row);
+            }
+        }
+        for (BlockPos p : places) level.setBlock(p, Blocks.ANDESITE.defaultBlockState(), 2);
+        check(ActionQueueService.INSTANCE.getSize() > 100_000, "still to be written: " + ActionQueueService.INSTANCE.getSize());
+        CompletableFuture<JsonElement> f = undo(gm, String.format(Locale.ROOT, "{\"history\":{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":600},\"wait\":50}",
+                lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ()));
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(f.isDone(), "rolling back")).thenExecute(() -> {
+            for (BlockPos p : places) check(level.getBlockState(p).is(Blocks.OAK_PLANKS), "as it stood at " + p + ": " + f.join());
+        }).thenSucceed();
     }
 
     private static int count(ServerLevel level, net.minecraft.world.item.Item item, BlockPos... at) {

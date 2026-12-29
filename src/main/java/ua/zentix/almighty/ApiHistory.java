@@ -50,6 +50,8 @@ final class ApiHistory {
     private static final int LIMIT_SECONDS = 10;
     /** A read the logger never answers holds its agent's place this long, then another may be tried. */
     private static final long STUCK_NANOS = TimeUnit.MINUTES.toNanos(1);
+    /** With more rows than this still to write the logger is behind, and the answer says so; fewer are the usual half second's. */
+    private static final int BEHIND = 1000;
     private static final long TEN_YEARS = 10L * 366 * 24 * 3600;
     /** The game master's own changes named beside the rows at most. */
     private static final int MAX_CHANGES = 50;
@@ -93,7 +95,10 @@ final class ApiHistory {
             throw e;
         }
         Folded rows = new Folded(asked.placesOnly());
-        pages(asked, asked.page(), rows, mine.since()).whenComplete((next, e) -> {
+        gm.history().unwritten(asked.query()).thenCompose(n -> {
+            rows.unwritten = n;
+            return pages(asked, asked.page(), rows, mine.since());
+        }).whenComplete((next, e) -> {
             if (e != null) read.completeExceptionally(e);
             else read.complete(next);
         });
@@ -226,6 +231,10 @@ final class ApiHistory {
         out.addProperty("logger", logger);
         out.addProperty("now", time(Instant.now(), zone));
         out.addProperty("rows", rows.shown);
+        if (rows.unwritten > BEHIND) {
+            out.addProperty("incomplete", logger + " is still writing its log, " + rows.unwritten + " rows to go: the newest may be missing here,"
+                    + " ask again in a minute");
+        }
         JsonArray entries = new JsonArray();
         for (Entry e : rows.entries) entries.add(e.json(zone));
         out.add("entries", entries);
@@ -267,6 +276,8 @@ final class ApiHistory {
         final List<Entry> entries = new ArrayList<>();
         /** Rows read from the logger, and those of them the entries hold. */
         int read, shown;
+        /** Rows the logger had still to write when it was asked ({@link WorldHistory.Source#unwritten}). */
+        int unwritten;
         private final boolean placesOnly;
 
         Folded(boolean placesOnly) {

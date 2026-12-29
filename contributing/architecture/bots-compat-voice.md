@@ -17,7 +17,8 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   do not load on a dedicated server (signatures with `ClientLevel`; Groovy cannot see them either; scripts access
   ships only through `gm.ship`).
   `ledger/LedgerHistory` reads who changed what in the world (#744) from Ledger (Fabric) or Neo-Ledger, its NeoForge port:
-  one mod id and one interface, `LedgerApi`. It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`
+  one mod id and one interface, `LedgerApi` (beside it only the length of its queue, `ActionQueueService.size`, as
+  `/ledger status` says it: the API has no word for rows not written yet). It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`
   (field of `GmServer`) turns a source off with one log line when a `LinkageError` shows its interface has changed, also
   one from inside a future, which runs on the logger's threads. `ApiHistory` is the bridge method `history`: one running
   call per agent, 10 s for an answer (Ledger's queries wait while a level's `noSave` is set), `until` fixed in the page

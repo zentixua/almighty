@@ -129,7 +129,7 @@ public final class GmTemplateGameTests {
                 String.format(p, xyz(h.absolutePos(door)), "oak_door[half=lower]"), String.format(p, xyz(h.absolutePos(door.above())), "oak_door[half=upper]")));
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, room));
         AtomicReference<List<BlockState>> before = new AtomicReference<>(), wreck = new AtomicReference<>();
-        var marker = h.spawn(Gt.MARKER, 5, 2, 3);
+        var marker = h.spawn(Gt.MARKER, 5, 3, 3);
         h.startSequence()
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
@@ -143,7 +143,7 @@ public final class GmTemplateGameTests {
                     JsonObject r = done(f.get());
                     JsonObject saved = r.getAsJsonArray("saved").get(0).getAsJsonObject();
                     check(saved.get("template").getAsString().equals(name) && saved.get("origin").toString().equals(xyz(h.absolutePos(lo)))
-                            && saved.get("entities_left_out").getAsInt() == 1, "what was saved: " + r);
+                            && saved.has("entities_left_out") && saved.get("entities_left_out").getAsInt() == 1, "what was saved: " + r);
                     check(r.get("changed").getAsInt() == 0 && states(h, lo, hi).equals(before.get()), "a save writes nothing: " + r);
                     check(java.nio.file.Files.exists(Mc.templateFile(h.getLevel().getServer(), ResourceLocation.parse(name))), "it is vanilla's file");
                     // Never over a template that is there: nothing would bring that one back.
@@ -162,7 +162,7 @@ public final class GmTemplateGameTests {
                     JsonObject r = done(f.get());
                     check(states(h, lo, hi).equals(before.get()), "every block is as it was saved: " + states(h, lo, hi));
                     // Wall, torch, post, vine, chest, gold and both halves of the door; the barrel and the air stay untouched.
-                    check(r.get("changed").getAsInt() == 8 && r.get("unchanged").getAsInt() == 5 * 3 * 5 - 8, "only what differs: " + r);
+                    check(r.get("changed").getAsInt() == 8 && r.has("unchanged") && r.get("unchanged").getAsInt() == 5 * 3 * 5 - 8, "only what differs: " + r);
                     ItemStack back = Gt.blockEntity(h, robbed, ChestBlockEntity.class).getItem(0);
                     check(back.is(Items.DIAMOND) && back.getCount() == 3, "the chest is full again: " + back);
                     check(items(h, robbed).isEmpty(), "nothing dropped: " + items(h, robbed));
@@ -212,7 +212,7 @@ public final class GmTemplateGameTests {
                 .thenExecute(() -> {
                     gm.policies().set(before);
                     JsonObject r = done(f.get());
-                    check(r.get("changed").getAsInt() == 1 && r.get("data_left_out").getAsInt() == 1, "one new chest, without its data: " + r);
+                    check(r.get("changed").getAsInt() == 1 && r.has("data_left_out") && r.get("data_left_out").getAsInt() == 1, "one new chest, without its data: " + r);
                     check(Gt.blockEntity(h, chest, ChestBlockEntity.class).getItem(0).getCount() == 3, "the chest that stands keeps its items");
                     check(Gt.blockEntity(h, chest.above(), ChestBlockEntity.class).isEmpty(), "the new one is empty");
                     delete(h, chests);

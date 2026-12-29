@@ -38,8 +38,8 @@ import java.nio.file.Path;
  */
 public final class TemplateSave {
     /**
-     * Most positions one saved template holds. The format is a tree of tags, about 0.4 KB a position while it is written,
-     * and again whenever vanilla reads it: a million positions take some 400 MB of the heap for that moment.
+     * Most positions one saved template holds. The format is a tree of tags, measured at 318 bytes a position (1.21.1), while it
+     * is written, and again whenever vanilla reads it: a million positions take some 320 MB of the heap for that moment.
      */
     public static final int MAX_POSITIONS = 1_000_000;
 

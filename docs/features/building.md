@@ -20,6 +20,20 @@ there for another request is refused as busy and writes nothing; the game master
 and picks another place or waits. A conversation of the game master never blocks itself, whomever it works for; two
 conversations do hold each other off, also when both work for one player.
 
+### Save a place and put it back
+
+"Save the arena", then after the battle "put the arena back": the game master saves a place as a vanilla structure
+template and lays it down again, writing only the blocks that differ, with chests as full as they were. It works
+whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
+change, so it can be undone.
+
+- Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
+- Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
+  still standing keep what they hold.
+- A save never replaces an earlier one: each has its own name, up to 1,000,000 blocks. The files are in the world folder
+  under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
+  name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
+
 ### Undo
 
 Every call that changes something opens a change, and the change journal records each block it writes with what was
@@ -128,6 +142,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000). Plan a large structure as several builds, so one
   part can be undone alone.
+- One saved place: at most 1,000,000 positions. A larger one is saved as several.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's
   limit (`commandModificationBlockLimit`, 32,768 by default).
 - Chunks for a build: ready within 2 minutes, or the build fails.

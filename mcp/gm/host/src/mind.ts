@@ -79,10 +79,11 @@ export interface MindEvents {
 /** Denied in every shape, each for its reason: durable timers belong to the world (mod rules), not to a process that
  * dies on restart (Cron*, ScheduleWakeup); these act on a claude.ai account or a desktop the server does not own
  * (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this way, people are
- * reached with `say` (AskUserQuestion). */
+ * reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and undo apply, and
+ * no other Claude Code session at all (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents). */
 export const ALWAYS_DENIED = [
   'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact',
-  'SendUserFile', 'AskUserQuestion',
+  'SendUserFile', 'AskUserQuestion', 'ListAgents',
 ];
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */
@@ -93,7 +94,10 @@ const WEB_TOOLS = ['WebFetch', 'WebSearch'];
 /** Environment variables an unboxed mind's process never gets (the host's own bridge credential). */
 // CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
 // effort setting included): effort comes from those, not from the operator's shell.
-const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL'];
+// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION mark what a Claude Code shell starts: with them, a host started from such a
+// shell would have its notes read as bare text (Claude Code ignores the declared scheduled run).
+const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL',
+  'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION'];
 
 /** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
 export interface Shape {
@@ -314,6 +318,10 @@ export class Mind {
       cwd: d.work,
       resume,
       settingSources: [],
+      // What the user's other sessions send is refused, and only the servers named here are connected.
+      settings: { crossSessionInbound: 'refuse' },
+      settingsDelivery: 'initialize',
+      strictMcpConfig: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append },
       ...toolOptions(shape),
       permissionPrompts: 'none',

@@ -13,6 +13,8 @@ export type MindCall = (method: string, params: Record<string, unknown>) => Prom
 
 /** How deep a scope tree goes below its root (the mod's `ScopePaths.MAX_DEPTH`). */
 export const MAX_DEPTH = 6;
+/** A subagent's id as Claude Code makes it: never the name of a session. */
+const AGENT_ID = /^a[0-9a-f]{16}$/;
 /** The prefix of the bridge's tools as Claude Code names them. */
 const TOOL_PREFIX = 'mcp__almighty__';
 
@@ -39,7 +41,7 @@ export class Subscopes {
   private readonly paths = new Map<string, Promise<string | undefined>>();
   /** Subagent id -> how many times the mind stopped it (started again, it gets a fresh scope). */
   private readonly stops = new Map<string, number>();
-  /** A background subagent's name (`Agent {name}`) -> its id: `TaskStop` takes either. */
+  /** A subagent's name (`Agent {name}`) -> its id: `TaskStop` and `SendMessage` take either. */
   private readonly names = new Map<string, string>();
 
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void) {}
@@ -48,7 +50,10 @@ export class Subscopes {
   hooks(): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
     return {
       SubagentStart: [{ hooks: [async input => { this.start(input); return {}; }] }],
-      PreToolUse: [{ matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] }],
+      PreToolUse: [
+        { matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] },
+        { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
+      ],
       PostToolUse: [
         { matcher: 'TaskStop', hooks: [async input => { await this.stopped(input); return {}; }] },
         { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
@@ -83,6 +88,23 @@ export class Subscopes {
     const given = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input as Record<string, unknown> : {};
     return {
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, scope: path } },
+    };
+  }
+
+  /**
+   * `SendMessage` reaches the mind's own subagents (and `main`, from a subagent) and nothing else: the same tool
+   * addresses other Claude Code sessions by name. A subagent's name is replaced by its id, which no session can bear.
+   */
+  address(input: HookInput): HookJSONOutput {
+    if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'SendMessage') return {};
+    const given = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input as Record<string, unknown> : {};
+    const to = typeof given.to === 'string' ? given.to : '';
+    const id = to === 'main' || AGENT_ID.test(to) ? to : this.names.get(to);
+    return {
+      hookSpecificOutput: id === undefined
+        ? { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason:
+          'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
+        : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
     };
   }
 

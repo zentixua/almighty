@@ -202,7 +202,7 @@ class FileTreeTest {
     void pathsAreLowercaseAndTablesGoToTheirOwnWriter() throws RpcException {
         assertEquals("memory/steve/likes.md", FileTree.clean("/Memory/Steve/likes.md", false));
         assertEquals("games/", FileTree.clean("games/", true));
-        for (String table : List.of("policy.toml", "settings.toml", "norms.md", "world.toml", "rights/x.json",
+        for (String table : List.of("policy.toml", "settings.toml", "norms.md", "world.toml", "world/norms.md", "world/world.toml", "rights/x.json",
                 "effects/x.json", "profiles/x.toml", "scripts/x.groovy", "roles/gm.md", "datapacks/arena")) {
             assertTrue(FileTree.table(table), table);
         }

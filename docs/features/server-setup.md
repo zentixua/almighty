@@ -10,7 +10,8 @@ its history and lets you walk it back.
 
 ### First setup
 
-A new world starts on the profile its facts suggest: a world with more than 30 player slots or no whitelist gets
+What you decide is kept with the server, so a new world starts with the same profile and house norms, and nothing is
+asked again. On a server nobody has set up, a world starts on the profile its facts suggest: a world with more than 30 player slots or no whitelist gets
 `public`, a creative one `creative-friends`, any other `survival-friends`. Until you answer, the game master asks you
 once, in one short line, to tell it in two sentences what the server is and how you play. From your answer it writes
 the house norms and proposes the profile that fits. Answering is optional: without it the suggested profile stays.
@@ -37,12 +38,20 @@ summary of what changes (on a server that verifies nobody, a second click). How 
 [Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles). Your own copy of a template goes in
 `config/almighty/profiles/<name>.toml` and wins over the shipped one.
 
+Your choice is the server's (`config/almighty/world.toml`) and holds in every world. Ask for a profile "for this world
+only" and it is kept in `<world>/almighty/world.toml`, which wins there. A later choice for the server replaces it in the
+world you are in.
+
 ### House norms
 
 The house norms are a few sentences of your own about how the server plays ("small pranks are fine, but nobody's base
 gets blown up without asking me first"). The game master reads them beside every message addressed to it. Change them
-with one sentence at any time. They are kept in `<world>/almighty/norms.md` and change no right: rights stay the
-server's.
+with one sentence at any time. They change no right: rights stay the server's.
+
+They are kept in `config/almighty/norms.md` and outlive a world: change the map, and they still hold. Say that a norm is
+for this world only ("on this map nobody builds") and it goes into `<world>/almighty/norms.md`, which holds there instead
+of the server's. Norms you give the server later replace it in the world you are in. The game master's answer says which
+of the two it wrote. Its memory, files and rules stay with their world.
 
 ### Reply style
 
@@ -82,7 +91,7 @@ Each kind of file is a row of the rights table, owner by default:
 | Node | What it lets a player have the game master change |
 |---|---|
 | `almighty.file.policy` | `policy.toml` (one that grants still waits for the owner) |
-| `almighty.file.world` | The world's profile (one that grants still needs the owner's click) |
+| `almighty.file.world` | The profile, the server's or one world's (one that grants still needs the owner's click) |
 | `almighty.file.norms` | The house norms |
 | `almighty.file.roles` | A game master's role |
 | `almighty.file.settings` | `config/almighty-common.toml`, except the machine's own keys |
@@ -97,6 +106,7 @@ does. Details: [Permission nodes](../reference/permission-nodes.md).
 
 - "This is a survival server for five friends; pranks are fine, griefing is not."
 - "Switch to the role-play profile."
+- "On this map only: nobody builds outside the arena."
 - "Reply to people privately from now on."
 - "Set the bot limit to 4."
 - "Make Bob a builder until 23:00."

@@ -96,6 +96,8 @@ public final class GmGameTests {
     /** The world on {@code profile} (world.toml, setup done), read at once. */
     static void useProfile(GameTestHelper h, GmServer gm, String profile) {
         try {
+            // The tests' profile is the world's own; a test that chose one for the server leaves none behind.
+            ua.zentix.almighty.policy.Setup.write(gm.profiles().serverToml(), new ua.zentix.almighty.policy.Setup.World(null, false, false));
             ua.zentix.almighty.policy.Setup.write(gm.profiles().worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, false, false));
         } catch (IOException e) {
             throw new GameTestAssertException("world.toml: " + e);

@@ -133,7 +133,9 @@ class ProfileTest {
 
             // A world picks its profile in world.toml; without one it is the default template (locked when unreadable).
             Path world = tmp.resolve("world.toml");
-            Profiles.Loaded loaded = new Profiles.Loaded(owner, world);
+            Path server = tmp.resolve("server").resolve("world.toml");
+            Profiles.Loaded loaded = new Profiles.Loaded(owner, server, world);
+            assertTrue(loaded.fresh(), "nobody chose: setup starts here");
             loaded.refresh(rm, 0);
             String none = all.containsKey(Profiles.DEFAULT) ? Profiles.DEFAULT : "locked";
             assertEquals(none, loaded.active().name());
@@ -151,6 +153,24 @@ class ProfileTest {
             Files.writeString(world, "profile = 3\n");
             loaded.refresh(rm, 5 * Profiles.Loaded.REREAD_MS);
             assertEquals("locked", loaded.active().name(), "a broken world.toml locks to the owner");
+
+            // The server's choice outlives the world: a new one starts with it, setup done; a world's own wins there.
+            Files.createDirectories(server.getParent());
+            Files.writeString(server, "profile = \"rp\"\nsetup = \"done\"\n");
+            Profiles.Loaded next = new Profiles.Loaded(owner, server, tmp.resolve("next").resolve("world.toml"));
+            assertFalse(next.fresh(), "a new world of a server set up needs no setup");
+            next.refresh(rm, 0);
+            assertEquals("rp", next.active().name());
+            assertEquals(new Setup.World("rp", false, false), next.world());
+            Files.writeString(world, "profile = \"public\"\nsetup = \"pending\"\n");
+            assertEquals(new Setup.World("rp", false, false), loaded.world(), "a suggestion nobody answered yields to the owner's choice");
+            Files.writeString(world, "lan = \"asked\"\n");
+            assertEquals(new Setup.World("rp", false, true), loaded.world());
+            Files.writeString(world, "profile = \"public\"\n");
+            assertEquals("public", loaded.world().profile(), "the world's own choice wins in it");
+            Files.writeString(server, "profile = 3\n");
+            assertEquals("public", loaded.world().profile(), "which needs nothing of the server's file");
+            assertEquals("locked", next.world().profile(), "a broken server choice locks the worlds that follow it");
         }
     }
 

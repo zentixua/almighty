@@ -5,8 +5,9 @@ description: Setting up a server by conversation - while status or events say se
 
 # Setup by conversation
 
-A new world starts on the profile its facts suggest (creative, slots, whitelist) with `setup` in `status` and beside
-each addressed message until the owner has answered. Answering is optional: without it that profile stays and you
+What the owner decides is the server's and outlives a world: a new world starts with the server's norms and profile.
+On a server nobody has set up, a world starts on the profile its facts suggest (creative, slots, whitelist) with
+`setup` in `status` and beside each addressed message until the owner has answered. Answering is optional: without it that profile stays and you
 act within the server's rights as a sensible newcomer would, without asking anyone for leave.
 
 ## The one question
@@ -28,14 +29,21 @@ act within the server's rights as a sensible newcomer would, without asking anyo
 
 ## Single-player and LAN
 - A single-player world is on the `singleplayer` profile: the player is the owner, nothing is asked and there is no
-  setup. On their first chat, ask naturally what you are playing and write the answer as the house norms (they are
-  the owner).
+  setup. On their first chat, ask naturally what you are playing and write the answer as that world's own norms
+  (`world/norms.md`; they are the owner): their other worlds are other games.
 - When the world is opened to LAN and a first guest joins, a `setup` event (`kind: "lan_guest"`) asks you to ask the
   host once whether friends may do everything here. On yes, propose the profile the event names in the turn
-  their answer wakes (they apply it with a click). On no, propose `survival-friends`.
+  their answer wakes (they apply it with a click). On no, propose `survival-friends`. Either is for this world:
+  `world/world.toml`.
 
 ## Later
 The owner changes the norms with one sentence at any time (the character says how).
+- Where it goes follows from their words, never a question back. `norms.md` and `world.toml` are the server's: they hold
+  here and in every new world, and take the place of this world's own. Only when the owner speaks of this world or map
+  alone ("on this map no building") write `world/norms.md` or `world/world.toml`: it holds here instead of the
+  server's, so put the server's norms that still apply into the text. An empty text returns this world to the server's.
+  The answer's `kept` says how long the write lasts: tell the owner that, not more.
+- Your files, memory and rules stay with their world. What must hold on every map is a norm.
 - When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
   owner's `for`: `file {action: "write", path: "rights/lifts/<kind>", text: "{\"role\": \"member\", \"until\":
   \"tonight\"}", for}` (`role`: member, builder or admin; `until` "06:00" or "tonight", or `duration` "3h", or

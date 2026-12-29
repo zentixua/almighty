@@ -79,7 +79,10 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         this.asker = asker;
     }
 
-    /** The world's own files (feedback F11): {@code norms.md} (the house norms) and {@code world.toml} (its profile). */
+    /**
+     * What the owner says the server is (feedback F11): {@code norms.md} (the house norms) and {@code world.toml} (the
+     * profile), the server's; under {@code world/} this world's own, which win here.
+     */
     private ua.zentix.almighty.knowledge.Norms norms;
     private Profiles.Loaded profiles;
 
@@ -185,40 +188,48 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     static final String NORMS = "norms.md";
     static final String WORLD = "world.toml";
 
-    /** The world's files, served under {@code file} beside the config ones; the same owner-origin rule. */
-    private JsonObject worldFile(Args a, String action, String path) throws IOException, RpcException {
+    /** The document a path of {@code file} names at either level ({@code world/norms.md} is {@code norms.md}). */
+    private static String document(String path) {
+        return path.equals(Setup.path(NORMS, true)) ? NORMS : path.equals(Setup.path(WORLD, true)) ? WORLD : path;
+    }
+
+    /** Norms and profile of either level, served under {@code file} beside the config ones; the same owner-origin rule. */
+    private JsonObject setupFile(Args a, String action, String path) throws IOException, RpcException {
         if (norms == null) throw RpcException.notFound("No world files on this server");
-        if (path.equals(NORMS)) {
+        boolean world = !path.equals(document(path));
+        if (document(path).equals(NORMS)) {
             boolean may = may(a, Node.FILE_NORMS);
             return switch (action) {
                 case "read" -> {
                     JsonObject out = new JsonObject();
                     out.addProperty("path", path);
-                    out.addProperty("text", norms.text());
+                    out.addProperty("text", norms.text(world));
+                    if (!world && norms.worldsOwn()) out.addProperty("in_force_here", Setup.path(NORMS, true));
                     yield out;
                 }
                 case "write" -> {
-                    JsonObject done = norms.write(a.string("text"), may);
+                    JsonObject done = norms.write(a.string("text"), may, world);
                     String setup = profiles.setupAfterNorms();
                     if (setup != null) done.addProperty("setup", setup);
                     yield done;
                 }
-                case "undo" -> norms.undo(may);
+                case "undo" -> norms.undo(may, world);
                 default -> throw RpcException.badRequest("action: read, write or undo");
             };
         }
-        Path p = profiles.worldToml();
+        Path p = world ? profiles.worldToml() : profiles.serverToml();
         switch (action) {
             case "read" -> {
                 JsonObject out = new JsonObject();
                 out.addProperty("path", path);
                 out.addProperty("text", Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : "");
+                out.addProperty("in_force_here", profiles.world().profile());
                 return out;
             }
             case "write" -> {
-                return chooseProfile(a, may(a, Node.FILE_WORLD), owner(a), p);
+                return chooseProfile(a, may(a, Node.FILE_WORLD), owner(a), world);
             }
-            default -> throw RpcException.badRequest("action: read or write (" + WORLD + ")");
+            default -> throw RpcException.badRequest("action: read or write (" + path + ")");
         }
     }
 
@@ -226,13 +237,14 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     static final String SECOND = "_setup_second";
 
     /**
-     * The world's profile (feedback F16): only an owner origin chooses it. A choice that only restricts applies at
+     * The profile, the server's or this {@code world}'s own (feedback F16): only an owner origin chooses it. The server's
+     * holds in this world too (its own choice goes); an empty text for the world's own returns to the server's. A choice that only restricts applies at
      * once; one that grants anything (more kinds for a role, a wider reach, larger limits) is put to the owner as a
      * summary the server renders from the parsed profiles, applied by their click, even when the owner asked for it
      * in words (the agent may have misread them). The console applies at once. On a server that verifies nobody
      * (identity offline: anyone can join with a friend's name) a granting choice needs a second click.
      */
-    private JsonObject chooseProfile(Args a, boolean may, boolean owner, Path p) throws IOException, RpcException {
+    private JsonObject chooseProfile(Args a, boolean may, boolean owner, boolean world) throws IOException, RpcException {
         if (!may) throw new RpcException(403, "policy", "The world's profile is chosen only when the owner asks (or a role holding "
                 + Node.FILE_WORLD.key() + ")");
         Setup.World asked;
@@ -241,24 +253,34 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         } catch (Profiles.Invalid e) {
             throw RpcException.badRequest("world.toml refused, the current one stays: " + e.getMessage());
         }
-        if (!profiles.exists(asked.profile())) {
+        String path = Setup.path(WORLD, world);
+        Profiles.Profile servers;
+        try {
+            String s = Setup.world(profiles.serverToml()).profile();
+            servers = s == null ? null : profiles.all().getOrDefault(s, Profiles.LOCKED);
+        } catch (Profiles.Invalid e) {
+            servers = Profiles.LOCKED;
+        }
+        boolean back = world && asked.profile() == null && servers != null;
+        if (asked.profile() == null && !back) throw RpcException.badRequest(path + " refused: profile = \"<name>\"");
+        if (!back && !profiles.exists(asked.profile())) {
             throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
         }
         // One lock with the LAN mark: read, decide and write the world file together.
         synchronized (profiles) {
-            // The profile on disk now (the cached one may be up to a few seconds old).
-            Setup.World now;
-            try {
-                now = Setup.world(p);
-            } catch (Profiles.Invalid e) {
-                // An unreadable file is the locked profile: any choice from it grants, so it waits for the owner's click.
-                now = new Setup.World(Profiles.LOCKED.name(), false, false);
-            }
+            // The profile on disk now (the cached one may be up to a few seconds old). An unreadable file is the locked
+            // profile: any choice from it grants, so it waits for the owner's click.
+            Setup.World now = profiles.world();
             Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LOCKED);
-            Profiles.Profile neu = profiles.all().getOrDefault(asked.profile(), Profiles.LOCKED);
+            Profiles.Profile neu = back ? servers : profiles.all().getOrDefault(asked.profile(), Profiles.LOCKED);
             String grants = Setup.grants(old, neu);
+            if (grants == null && !world && servers != null) {
+                // Nothing more here, but perhaps more than the server's own choice gave every other world.
+                grants = Setup.grants(servers, neu);
+                if (grants != null) old = servers;
+            }
             boolean console = a.caller().agent() == null;
-            boolean clicked = applied();
+            boolean clicked = applied(path);
             if (grants != null && !console) {
                 // A holder of file.world who is not the owner narrows at once; the owner's click is the owner's (E4.5).
                 if (!owner) throw new RpcException(403, "policy", "This profile grants " + grants + ": only the owner chooses it");
@@ -267,7 +289,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 // Only the server's words reach the owner here: no agent summary beside the rendered grants.
                 proposal.remove(Summary.PARAM);
                 if (!clicked) {
-                    throw asker.propose(new Args(proposal, a.caller()), "Apply the " + neu.name() + " profile to this world (from " + old.name()
+                    throw asker.propose(new Args(proposal, a.caller()), "Apply the " + neu.name() + " profile to " + (world ? "this world" : "this server") + " (from " + old.name()
                             + ")", grants, "the owner (setup: the " + neu.name() + " profile)");
                 }
                 if (policies.current().identity() == Identity.Mode.OFFLINE && !a.raw().has(SECOND)) {
@@ -277,12 +299,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                             + "can join with a friend's name and get these rights.\n" + grants, "the owner (second check: offline identity)");
                 }
             }
-            Setup.write(p, new Setup.World(asked.profile(), false, now.lanAsked()));
+            if (!world) Setup.write(profiles.serverToml(), new Setup.World(neu.name(), false, false));
+            // The server's choice, or the way back to it, leaves this world without one of its own.
+            Setup.write(profiles.worldToml(), new Setup.World(world && !back ? neu.name() : null, false, now.lanAsked()));
             profiles.reread();
-            JsonObject out = done(WORLD, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
+            JsonObject out = done(path, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
                     : "applied (the owner clicked Apply)");
             out.addProperty("profile", neu.name());
             out.addProperty("summary", Setup.summary(neu));
+            out.addProperty("kept", Setup.kept(WORLD, world && !back));
             out.addProperty("undo", "write the previous profile back (" + old.name() + "): a narrowing applies at once");
             return out;
         }
@@ -384,7 +409,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         throw RpcException.badRequest("path: policy.toml, scripts/<name>.groovy, roles/<agent>.md, rights/<name>.json, "
                 + "effects/<name>.json, profiles/<name>.toml (lowercase letters, "
-                + "digits, - and _), " + NORMS + " or " + WORLD);
+                + "digits, - and _), " + NORMS + " or " + WORLD + " (this world's own: " + Setup.path(NORMS, true) + ", "
+                + Setup.path(WORLD, true) + ")");
     }
 
     static final String APPROVED = "scripts/approved.json";
@@ -456,7 +482,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * travels with {@code /almighty export} unless {@link #STAYS} says why not. A new writer adds its example.
      */
     public static final List<String> WRITES = List.of("policy.toml", "scripts/x.groovy", "roles/x.md",
-            "rights/x.json", "effects/x.json", "profiles/x.toml", APPROVED, "roles.json", "kind-grants.json");
+            "rights/x.json", "effects/x.json", "profiles/x.toml", APPROVED, "roles.json", "kind-grants.json", NORMS, WORLD);
     public static final List<Pattern> PATHS = List.of(SCRIPT, ROLE, TABLE);
     /** What never travels: approvals pin code to this server's owner (imported scripts wait for the new owner). */
     public static final java.util.Set<String> STAYS = java.util.Set.of(APPROVED);
@@ -492,8 +518,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     /** Where {@code file {action: "history"}} finds a table's earlier texts (the profile choice and datapacks keep none here). */
     @Override
     public ua.zentix.almighty.documents.FileTree.StoredAt stored(String path) {
-        if (path.equals(NORMS)) return norms == null ? null : new ua.zentix.almighty.documents.FileTree.StoredAt(
-                ua.zentix.almighty.documents.DocumentStore.at(norms.file().getParent()), NORMS);
+        if (document(path).equals(NORMS)) return norms == null ? null : new ua.zentix.almighty.documents.FileTree.StoredAt(
+                ua.zentix.almighty.documents.DocumentStore.at(norms.file(!path.equals(NORMS)).getParent()), NORMS);
         if (path.equals(SETTINGS)) return new ua.zentix.almighty.documents.FileTree.StoredAt(
                 ua.zentix.almighty.documents.DocumentStore.at(dir.getParent()), ua.zentix.almighty.documents.Settings.FILE);
         if (path.equals("policy.toml") || SCRIPT.matcher(path).matches() || ROLE.matcher(path).matches() || TABLE.matcher(path).matches()) {
@@ -511,7 +537,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         String action = a.string("action");
         try {
             String path = a.has("path") ? a.string("path") : null;
-            if (NORMS.equals(path) || WORLD.equals(path)) return worldFile(a, action, path);
+            if (path != null && (document(path).equals(NORMS) || document(path).equals(WORLD))) return setupFile(a, action, path);
             if (path != null && path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) return packFile(a, action, path);
             if (SETTINGS.equals(path)) return settingsFile(a, action);
             return switch (action) {
@@ -573,13 +599,15 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             files.add(f);
         }
         if (norms != null) {
-            for (Path p : List.of(norms.file(), profiles.worldToml())) {
-                if (!Files.isRegularFile(p)) continue;
-                JsonObject f = new JsonObject();
-                f.addProperty("path", p.getFileName().toString());
-                f.addProperty("bytes", Files.size(p));
-                f.addProperty("world", true);
-                files.add(f);
+            for (boolean world : new boolean[] {false, true}) {
+                for (Path p : List.of(norms.file(world), world ? profiles.worldToml() : profiles.serverToml())) {
+                    if (!Files.isRegularFile(p)) continue;
+                    JsonObject f = new JsonObject();
+                    f.addProperty("path", Setup.path(p.getFileName().toString(), world));
+                    f.addProperty("bytes", Files.size(p));
+                    if (world) f.addProperty("world", true);
+                    files.add(f);
+                }
             }
         }
         // The GM's datapacks (E6.3, G27): listed under the path file reads and writes them by, datapacks/<name>.
@@ -671,11 +699,6 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         if (ROLE.matcher(path).matches()) return Node.FILE_ROLES;
         if (SCRIPT.matcher(path).matches()) return Node.FILE_SCRIPTS;
         return Node.FILE_POLICY;
-    }
-
-    /** A setup proposal (world.toml) the owner applied with their own click (F16). */
-    private static boolean applied() {
-        return applied(WORLD);
     }
 
     /** A proposal for {@code path} the owner applied with their own click (F16; G15 for the active profile's table). */

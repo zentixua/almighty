@@ -1419,7 +1419,8 @@ public final class GmBotGameTests {
                 Gt.enforceWhitelist(server, false);
             }
             check(bot.online(), "the whitelist kicked a bot");
-            check(server.getPlayerList().getPlayer(person.getUUID()) == null, "an unlisted person must still be kicked");
+            // The connection, not the player list: on 26.4 a kicked player leaves the list on the connection's next tick.
+            check(!person.connection.isAcceptingMessages(), "an unlisted person must still be kicked");
         });
     }
 

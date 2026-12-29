@@ -68,5 +68,12 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the
   crosshair, entities around with angles and visibility, sounds heard, and a small picture.
+- A marked bot in no team is in `almighty_bots`, which puts the marker over its head. Put it in a team of your own
+  (`team join`) and it stays there; out of that team it is back in `almighty_bots` within a second.
+- Bots leave when the server stops, and nothing spawns them again by itself. `spawn` with the same name and no `pos`
+  brings one back where it was, with its inventory; repeat `skin`, `marker` and `auto_respawn` if you had set them. For
+  bots that must be there after every start, a mind keeps a rule that wakes it to do it: `rule {action: "add", name:
+  "bots-back", on: "server/restart", then: [{"deliver": "mind/<you>", "note": "spawn Guide and Guard again, without
+  pos"}]}`. Below the owner the rule expires (`ttl_hours`, at most 7 days): renew it.
 - A bot costs the server as much as a player: remove bots you no longer need. Whether a bot may take a real player's
   name or skin is the server's call: a refusal says so.

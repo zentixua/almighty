@@ -29,6 +29,7 @@ What it cannot say:
 - Anything from before the logger was installed, or that its owner has purged.
 - What the game master itself built: `own_changes` lists those changes; `build {undo: id}` takes one back.
 - Edits by tools like WorldEdit, and what some mods' machines move.
+- What another mod's own explosions remove may be missing: no rows after such a blast do not mean nothing was lost.
 
 ## Rolling it back
 

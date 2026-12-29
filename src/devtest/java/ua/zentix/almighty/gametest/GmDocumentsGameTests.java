@@ -64,7 +64,7 @@ public final class GmDocumentsGameTests {
         GmServer gm = gm(h);
         String before = gm.norms().text();
         try {
-            gm.norms().write("E43: creative friends.", true);
+            gm.norms().write("E43: creative friends.", true, false);
             long change = newest(gm, "file norms.md");
             boolean refused = false;
             try {
@@ -79,7 +79,7 @@ public final class GmDocumentsGameTests {
             check(u.getAsJsonObject("files").getAsJsonArray("restored").size() == 1, "the owner's undo restores it: " + u);
             check(gm.norms().text().equals(before), "the earlier norms are back");
         } finally {
-            if (!gm.norms().text().equals(before)) gm.norms().write(before, true);
+            if (!gm.norms().text().equals(before)) gm.norms().write(before, true, false);
         }
         h.succeed();
     }

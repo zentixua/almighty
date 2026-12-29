@@ -82,7 +82,7 @@ rules until the server stops (lasting game state belongs in files); `event` and 
   only where its creator may build and expires after `ttl_hours` (at most 7 days). Every rule joins your current
   scope: `scope stop` removes it.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `persist`
-  (survives restarts; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
+  (survives restarts, stays with this world; default true), `budget_ms`. `rule {action: "list"}` shows your rules and every claiming rule.
 - A rule turns itself off (`rule.off` on `system`, with the reason) when its average time per tick goes over
   `budget_ms` (default 5, at most 2.5 below owner), one run takes over 20 x budget, 10 errors in a row, it writes over
   200 events in a second, or its event fires off the server thread. Bots it drove stop. A turned-off rule keeps its

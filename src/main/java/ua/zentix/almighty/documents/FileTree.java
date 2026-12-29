@@ -30,7 +30,7 @@ import java.util.stream.Stream;
  * <p>Paths by where they live:
  * <ul>
  * <li>the owner's tables ({@link #table}): {@code policy.toml}, {@code settings.toml}, {@code norms.md},
- * {@code world.toml}, {@code rights/}, {@code effects/}, {@code profiles/}, {@code scripts/}, {@code roles/},
+ * {@code world.toml} (this world's own of the two under {@code world/}), {@code rights/}, {@code effects/}, {@code profiles/}, {@code scripts/}, {@code roles/},
  * {@code datapacks/}: handed to {@code policy/ConfigFiles}, which keeps their validators, rights rows and friction;</li>
  * <li>the mod's manual, read-only: {@code notes/almighty/} (the jar's notes, the base, the role templates) and
  * {@code notes/<namespace>/} for notes other mods and datapacks ship ({@code data/<ns>/almighty/notes/});</li>
@@ -72,7 +72,8 @@ public final class FileTree {
     private static final Pattern RESERVED = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     /** The owner's single-file tables, in the order the root hint names them. */
     private static final List<String> TABLE_FILES_SHOWN = List.of("settings.toml", "policy.toml", "norms.md", "world.toml");
-    private static final Set<String> TABLE_FILES = Set.copyOf(TABLE_FILES_SHOWN);
+    /** With this world's own norms and profile, which win over the server's here. */
+    private static final Set<String> TABLE_FILES = Set.of("settings.toml", "policy.toml", "norms.md", "world.toml", "world/norms.md", "world/world.toml");
     private static final List<String> TABLE_DIRS = List.of("rights/", "effects/", "profiles/", "scripts/", "roles/", "datapacks/");
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
@@ -152,7 +153,9 @@ public final class FileTree {
     }
 
     public FileTree hide(Hide h) {
-        this.hide = h == null ? (who, path) -> false : h;
+        // A drop of an owner's table hides this world's own copy of it too (file:norms.md: world/norms.md).
+        this.hide = h == null ? (who, path) -> false : (who, path) -> h.hidden(who, path)
+                || path.startsWith("world/") && TABLE_FILES.contains(path) && h.hidden(who, path.substring("world/".length()));
         return this;
     }
 

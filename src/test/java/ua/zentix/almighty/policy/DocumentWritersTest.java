@@ -102,10 +102,10 @@ class DocumentWritersTest {
     @Test
     void worldTomlAndWorldNotesKeepHistory(@TempDir Path world) throws Exception {
         Path toml = world.resolve("world.toml");
-        new Profiles.Loaded(null, toml);
+        new Profiles.Loaded(null, world.resolve("config").resolve("world.toml"), toml);
         Setup.write(toml, new Setup.World("survival-friends", true, false));
         Setup.write(toml, new Setup.World("creative-friends", false, false));
-        assertEquals(1, Setup.store(toml).history("world.toml").size());
+        assertEquals(2, Setup.store(toml).history("world.toml").size());
         assertEquals("creative-friends", Setup.world(toml).profile());
         Setup.store(toml).undo("world.toml");
         assertEquals("survival-friends", Setup.world(toml).profile());

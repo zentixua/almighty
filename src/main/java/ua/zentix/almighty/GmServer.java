@@ -1154,13 +1154,49 @@ public final class GmServer {
             if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
         }
         List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
-        for (String p : scopes.serving(person)) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        java.util.function.Consumer<String> add = path -> {
+            String p = scopes.opened(path);
+            at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        };
+        scopes.serving(person).forEach(add);
         if (grants != null) {
             for (ua.zentix.almighty.policy.Grants.Grant g : grants.of(person)) {
-                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(g.grantee(), scopes.paused(g.grantee())));
+                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) add.accept(g.grantee());
             }
         }
         return ua.zentix.almighty.mind.Touching.of(claims, at, to);
+    }
+
+    /**
+     * Where the person of a line stands and what is under their crosshair as it goes to mind {@code to} ({@code dimension},
+     * {@code x}, {@code y}, {@code z}, {@code looking_at} as {@code status {player}} shows it, an entity with the
+     * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
+     * own call would be refused. Server thread, in the tick the line came.
+     */
+    public JsonObject place(ua.zentix.almighty.rules.Rules.Line line, String to) {
+        if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
+        JsonObject out = new JsonObject();
+        for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(line.person());
+        net.minecraft.world.phys.HitResult hit = p == null ? null : ua.zentix.almighty.world.Observe.crosshair(p);
+        if (hit == null) return out;
+        JsonObject look = ua.zentix.almighty.world.Observe.lookingAt(p, hit);
+        // Whose work it is is a look at the world (changes, scope list), a right of its own.
+        if (hit instanceof net.minecraft.world.phys.EntityHitResult e
+                && gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_WORLD, to)) {
+            String scope = scopeOf(e.getEntity());
+            if (scope != null) look.addProperty("scope", scope);
+        }
+        out.add("looking_at", look);
+        return out;
+    }
+
+    /** The scope whose work made this entity (a bot's own, or that of the change that summoned it), or null: none, or gone. */
+    private String scopeOf(net.minecraft.world.entity.Entity e) {
+        ua.zentix.almighty.bot.Bot bot = e instanceof net.minecraft.server.level.ServerPlayer p ? bots.of(p) : null;
+        JsonObject change = bot != null ? null : journal.describe(ua.zentix.almighty.audit.Journal.changeOf(e));
+        String path = bot != null ? bot.scope : change == null ? null : ua.zentix.almighty.platform.JsonFields.string(change, "scope");
+        return path != null && scopes.exists(path) ? scopes.opened(path) : null;
     }
 
     public Areas areas() {

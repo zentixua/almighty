@@ -63,6 +63,13 @@ final class Scope {
         this.opened = opened;
     }
 
+    /** Whether this is the child the server made for work done for a person ({@code Scopes#personal}), not one somebody opened. */
+    boolean personal() {
+        if (serves == null || ScopePaths.isRoot(path)) return false;
+        String last = path.substring(path.lastIndexOf('/') + 1);
+        return last.equals(ScopePaths.forSegment(serves)) || servesName != null && last.equals(ScopePaths.forSegment(servesName));
+    }
+
     JsonObject json() {
         JsonObject o = new JsonObject();
         o.addProperty("path", path);

@@ -12,7 +12,8 @@ can read:
 
 - the world: blocks, entities, maps and views;
 - players: names, UUIDs, positions, health and inventories (other players' only with `almighty.observe.players`,
-  admin by default, see [Permission nodes](../reference/permission-nodes.md));
+  admin by default, see [Permission nodes](../reference/permission-nodes.md)). Each message a player sends it comes with
+  where that player stands and the block or creature under their crosshair;
 - who changed what, where and when, if the server has a [logging mod](../features/compatibility.md#world-history). With
   `almighty.observe.players` that is everyone's history. Any player can ask for their own, and for what happened to
   blocks and containers inside a claim they belong to. That includes what others did there before it was claimed, and

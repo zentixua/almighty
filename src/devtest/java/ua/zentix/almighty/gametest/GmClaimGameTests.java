@@ -162,6 +162,63 @@ public final class GmClaimGameTests {
         h.succeed();
     }
 
+    /**
+     * A line says where its person stands and what is under their crosshair, as status {player} does: a block, or the
+     * entity before it with the scope whose change summoned it. A mind that dropped observe.self gets neither.
+     */
+    @GameTest(template = "floor", batch = "gm_claim_place", timeoutTicks = 100)
+    public static void aLineSaysWhereItsPersonStandsAndLooks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "pl-alex", UUID.randomUUID());
+        Policy before = owning(gm, h, alex);
+        net.minecraft.core.BlockPos feet = h.absolutePos(new net.minecraft.core.BlockPos(1, 1, 1)), wall = feet.offset(0, 1, 5);
+        net.minecraft.world.entity.Entity pig = null;
+        try {
+            gm.minds().open(opening("pl-host"));
+            gm.minds().open(new Minds.Opening("pl-blind", "agent:gm", null, null, null, List.of("observe.self"), Set.of("observe.self"),
+                    "A test mind.", null, null, 0, 0, false, 60, null));
+            h.getLevel().setBlockAndUpdate(wall, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
+            alex.teleportTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5);
+            alex.setYRot(0);
+            alex.setXRot(0);
+            call(gm, "rule.add", "{\"on\":\"player/pl-alex\",\"name\":\"pl-host\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/pl-host\"}]}");
+            check(gm.inbox().gm(alex, "paint this", "gm", () -> {}), "accepted");
+            JsonObject line = lines(gm, "pl-host").getFirst();
+            check(line.get("x").getAsInt() == feet.getX() && line.get("y").getAsInt() == feet.getY() && line.get("z").getAsInt() == feet.getZ()
+                    && line.has("dimension"), "where they stand: " + line);
+            JsonObject look = line.getAsJsonObject("looking_at");
+            check(look != null && look.get("block").getAsString().equals("minecraft:gold_block")
+                    && look.get("pos").equals(ua.zentix.almighty.world.Observe.pos(wall)), "the block under the crosshair: " + line);
+            // An entity before the wall, summoned in a game's scope.
+            gm.scopes().open(GM.withMind("pl-host"), "mind:pl-host/zoo", null, null);
+            pig = h.spawn(Gt.PIG, new net.minecraft.core.BlockPos(1, 2, 4));
+            pig.setNoGravity(true);
+            var change = gm.journal().begin("gm", "command", null, "mind:pl-host/zoo");
+            change.summoned(line.get("dimension").getAsString(), pig);
+            change.release();
+            check(gm.inbox().gm(alex, "feed this", "gm", () -> {}), "accepted");
+            look = lines(gm, "pl-host").get(1).getAsJsonObject("looking_at");
+            check(look != null && look.has("entity") && look.getAsJsonObject("entity").get("uuid").getAsString().equals(pig.getUUID().toString())
+                    && "mind:pl-host/zoo".equals(look.get("scope").getAsString()), "the entity before the block, with its scope: " + look);
+            JsonObject status = call(gm, "player", "{\"name\":\"pl-alex\"}").getAsJsonObject().getAsJsonObject("looking_at");
+            check(status.getAsJsonObject("entity").get("uuid").equals(look.getAsJsonObject("entity").get("uuid")), "status {player} sees the same: " + status);
+            // A mind that may not look at people is not told where they are.
+            remove(gm, "pl-host");
+            call(gm, "rule.add", "{\"on\":\"player/pl-alex\",\"name\":\"pl-blind\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/pl-blind\"}]}");
+            check(gm.inbox().gm(alex, "where am I?", "gm", () -> {}), "accepted");
+            JsonObject blind = lines(gm, "pl-blind").getFirst();
+            check(!blind.has("x") && !blind.has("dimension") && !blind.has("looking_at"), "no place, no look: " + blind);
+        } finally {
+            remove(gm, "pl-host", "pl-blind");
+            for (String m : List.of("pl-host", "pl-blind")) close(gm, m);
+            if (pig != null) pig.discard();
+            h.getLevel().removeBlock(wall, false);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
     /** Never silent: no host connected, the person is told nobody is listening and why, in their language. */
     @GameTest(template = "floor", batch = "gm_claim_nobody", timeoutTicks = 100)
     public static void withNoHostThePersonIsToldNobodyListens(GameTestHelper h) throws Exception {

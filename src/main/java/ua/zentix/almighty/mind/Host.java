@@ -244,6 +244,8 @@ public final class Host {
         if (e != null) {
             o.add("source", e.get("source").deepCopy());
             if (e.has("via")) o.add("via", e.get("via"));
+            // As they spoke, so also on a redelivery: it says what "here" and "this" in the text were.
+            for (String k : Minds.PLACE) if (e.has(k)) o.add(k, e.get(k).deepCopy());
             // What touched the person when the line came; after a restart it may be stale, so a redelivery leaves it out.
             if (e.has("touching") && !d.redelivered) o.add("touching", e.get("touching"));
             // Which of the mind's lent powers the speaker lacks (#618): kept on a redelivery, a warning is never dropped.

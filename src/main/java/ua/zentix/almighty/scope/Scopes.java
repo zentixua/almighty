@@ -158,12 +158,11 @@ public final class Scopes {
             name = null;
         }
         synchronized (this) {
-            String hex = person.toString().replace("-", "");
             String seg = name != null ? ScopePaths.forSegment(name) : null;
             String path = seg != null ? at + "/" + seg : null;
             Scope child = path != null ? tree.get(path) : null;
             if (path == null || child != null && !person.equals(child.serves)) {
-                path = at + "/for-" + hex.substring(0, 28);
+                path = at + "/" + ScopePaths.forSegment(person);
                 child = tree.get(path);
             }
             if (child == null) {
@@ -295,6 +294,21 @@ public final class Scopes {
             }
             return false;
         }
+    }
+
+    /**
+     * The scope a person or a mind knows {@code path} by: itself when somebody opened it, else the nearest one above that
+     * was opened (or the root). The server makes the rest by itself: a subagent's own ({@link #callScope}) and the
+     * {@code for-<name>} child of work done for a person ({@link #personal}). One whose paused state differs from the
+     * scope above it keeps its own path.
+     */
+    public synchronized String opened(String path) {
+        for (Scope s = tree.get(path); s != null && !ScopePaths.isRoot(path) && (s.implicit || s.personal()); s = tree.get(path)) {
+            String above = ScopePaths.parent(path);
+            if (paused(above) != paused(path)) break;
+            path = above;
+        }
+        return path;
     }
 
     /** Whether {@code path} (or a scope above it) is stopped. */

@@ -200,7 +200,7 @@ class PolicyFilesTest {
     void theOwnersTablesAreFilesOfTheTree(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends(""));
         Path world = Files.createDirectories(dir.resolve("world"));
-        var tree = new ua.zentix.almighty.documents.FileTree(world).tables(f);
+        var tree = new ua.zentix.almighty.documents.FileTree(world.resolve("config"), world, "world").tables(f);
         var agent = new ua.zentix.almighty.documents.FileAccess.Who(false, null, "gm", null, false);
         Caller console = new Caller(null, "console", null);
         String table = "{\"defaults\": {\"build\": \"guest\"}}";

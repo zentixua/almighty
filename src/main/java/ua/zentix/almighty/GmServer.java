@@ -83,7 +83,7 @@ public final class GmServer {
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** The minds the GM host runs (gm-sessions WP3): their registry, inboxes, tokens and the host protocol. */
     private final ua.zentix.almighty.mind.Minds minds;
-    /** WP5: the world's file tree (memory, games, skills, notes, world facts) beside the owner's tables. */
+    /** WP5: the game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
     /** WP8: people's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
@@ -219,19 +219,10 @@ public final class GmServer {
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
-        ua.zentix.almighty.documents.DocumentStore.listen(new ua.zentix.almighty.documents.DocumentStore.Listener() {
-            @Override
-            public void changed(ua.zentix.almighty.documents.DocumentStore store, String path, String before, String after) {
-                documents.changed(store, path, before, after);
-                // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
-                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
-            }
-
-            @Override
-            public void purged(ua.zentix.almighty.documents.DocumentStore store, String path, java.util.Set<String> shas) {
-                documents.purged(store, path, shas);
-                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
-            }
+        ua.zentix.almighty.documents.DocumentStore.listen((store, path, before, after) -> {
+            documents.changed(store, path, before, after);
+            // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
+            if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });
         // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
         this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
@@ -529,7 +520,7 @@ public final class GmServer {
         wireMinds();
         // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
         minds.role(() -> ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), minds.hostAgent()));
-        this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(almightyConfig, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))

@@ -16,7 +16,7 @@ Every player and every agent has one of five roles. Each includes everything bel
 | owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
 | admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
 | builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
-| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the world's files (memory, games, skills, notes) |
+| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the game master's files (memory, games, skills, notes) |
 | guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
 
 Commands always go through vanilla's own permission checks: a request runs its commands at the requester's own

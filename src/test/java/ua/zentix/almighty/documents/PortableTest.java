@@ -53,9 +53,10 @@ class PortableTest {
         put(config, "norms.md", "Be kind everywhere.\n");
         put(config, "world.toml", "profile = \"rp\"\n");
         put(world, "rules.json", RULES);
-        put(world, "files/memory/ann/likes.md", "Ann likes boats.");
-        put(world, "files/memory/ann/likes.history/000000000000001.md", "old");
-        put(world, "files.meta/memory/ann/likes.md.json", "{\"subject\":\"ann\"}");
+        put(config, "files/memory/ann/likes.md", "Ann likes boats.");
+        put(config, "files/memory/ann/likes.history/000000000000001.md", "old");
+        put(config, "files.meta/memory/ann/likes.md.json", "{\"subject\":\"ann\"}");
+        put(world, "files/games/raid/state.json", "{}");
         put(world, "changes/1.bin", "journal");
         put(world, "requests.json", "{}");
         return tmp.resolve("a");
@@ -70,11 +71,13 @@ class PortableTest {
             assertFalse(n.matches(".*(token|voice\\.key|oauth|changes/|\\.history/|requests\\.json|approved\\.json).*"), "no secret, approval, journal or history: " + n);
         }
         assertTrue(names.containsAll(List.of("config/policy.toml", "config/roles.json", "config/norms.md", "config/world.toml", "world/norms.md",
-                "world/rules.json", "world/files/memory/ann/likes.md", "world/files.meta/memory/ann/likes.md.json", "manifest.json")), names.toString());
+                "world/rules.json", "config/files/memory/ann/likes.md", "config/files.meta/memory/ann/likes.md.json", "world/files/games/raid/state.json", "manifest.json")), names.toString());
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         var out = Portable.importFrom(zip, config, world, "online", Set.of("gm"));
         assertTrue(Files.readString(config.resolve("policy.toml")).contains(OWNER), "owners by UUID");
         assertTrue(Files.readString(config.resolve("roles.json")).contains("builder"), "roles by UUID");
+        assertEquals("Ann likes boats.", Files.readString(config.resolve("files/memory/ann/likes.md")), "what outlives a world arrives as the server's");
+        assertEquals("{}", Files.readString(world.resolve("files/games/raid/state.json")), "a game with the world");
         var rules = JsonParser.parseString(Files.readString(world.resolve("rules.json"))).getAsJsonObject().getAsJsonArray("rules");
         assertFalse(rules.get(0).getAsJsonObject().has("unloaded"), "a known agent's rule loads");
         assertTrue(rules.get(1).getAsJsonObject().get("unloaded").getAsString().contains("helper"), "an unknown agent's rule arrives unloaded");
@@ -92,6 +95,19 @@ class PortableTest {
         Path config = tmp.resolve("b/config/almighty"), world = tmp.resolve("b/world/almighty");
         assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, world, "online", Set.of("gm")));
         assertFalse(Files.exists(config.resolve("policy.toml")));
+    }
+
+    /** An archive of another format would put files where nothing reads them: refused, nothing written. */
+    @Test
+    void anotherFormatIsRefused(@TempDir Path tmp) throws Exception {
+        Path zip = tmp.resolve("old.zip"), config = tmp.resolve("b/config/almighty");
+        try (ZipOutputStream z = new ZipOutputStream(Files.newOutputStream(zip))) {
+            z.putNextEntry(new ZipEntry("manifest.json"));
+            z.write("{\"format\":1,\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"world\",\"path\":\"files/skills/a.md\"}]}".getBytes());
+            z.closeEntry();
+        }
+        assertThrows(Portable.Refused.class, () -> Portable.importFrom(zip, config, tmp.resolve("b/world/almighty"), "online", Set.of("gm")));
+        assertFalse(Files.exists(tmp.resolve("b")));
     }
 
     @Test
@@ -185,10 +201,13 @@ class PortableTest {
             assertEquals(!stays, Portable.travels("config", w), "config/almighty/" + w + (stays ? " stays" : " must travel"));
         }
         // The world's documents: norms, the profile choice, the file tree and its metadata, rules, mutes, the GM's datapacks and packs.
-        for (String w : java.util.List.of("norms.md", "world.toml", "files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "rules.json", "mutes.json",
+        for (String w : java.util.List.of("norms.md", "world.toml", "files/world/x.md", "files/games/ann/a/b/c/d/e/f/g.json", "rules.json", "mutes.json",
                 "files.meta/games/raid/state.json.json", "datapacks/almighty-x.json", "packs.json",
                 "packs/" + "a".repeat(40) + ".zip")) {
             assertTrue(Portable.travels("world", w), "<world>/almighty/" + w + " must travel");
+        }
+        for (String c : java.util.List.of("files/notes/x.md", "files/memory/ann/a/b/c/d/e/f/g.json", "files.meta/skills/raid.md.json")) {
+            assertTrue(Portable.travels("config", c), "config/almighty/" + c + " must travel");
         }
         assertFalse(Portable.travels("config", "agents/x.token"), "secrets never travel");
     }

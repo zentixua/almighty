@@ -41,9 +41,6 @@ public final class DocumentStore {
     /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
     public interface Listener {
         void changed(DocumentStore store, String path, String before, String after);
-
-        /** A document and its history were removed for good ({@link #purge}): the hashes of every text it held. */
-        default void purged(DocumentStore store, String path, java.util.Set<String> shas) {}
     }
 
     private static volatile Listener listener;
@@ -272,19 +269,15 @@ public final class DocumentStore {
     /**
      * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
      * forgotten): the file, its history entries and their marks, its undone texts and its last mark; the history
-     * folder goes when nothing else (a same-named document of another extension) is left in it. The listener hears the
-     * hashes of every text removed, so the journal's copies go too. False when there was nothing to remove.
+     * folder goes when nothing else (a same-named document of another extension) is left in it. No other copy exists:
+     * the journal of every world points here by hash ({@link #kept}). False when there was nothing to remove.
      */
     public boolean purge(String path) throws IOException {
-        java.util.Set<String> shas = new java.util.TreeSet<>();
-        boolean any;
         synchronized (lock) {
             Path f = file(path);
-            any = Files.exists(f);
-            if (any) shas.add(sha(read(path)));
+            boolean any = Files.exists(f);
             String ext = ext(path);
             for (Path entry : history(path)) {
-                shas.add(sha(Files.readString(entry, StandardCharsets.UTF_8)));
                 Files.deleteIfExists(entry);
                 Files.deleteIfExists(sidecar(entry));
                 any = true;
@@ -293,7 +286,6 @@ public final class DocumentStore {
             if (Files.isDirectory(undone)) {
                 try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext)) {
                     for (Path u : s) {
-                        shas.add(sha(Files.readString(u, StandardCharsets.UTF_8)));
                         Files.deleteIfExists(u);
                         any = true;
                     }
@@ -303,17 +295,30 @@ public final class DocumentStore {
             Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
             Files.deleteIfExists(f);
             deleteIfEmpty(historyDir(path));
+            return any;
         }
-        shas.remove(sha(""));
-        Listener l = listener;
-        if (any && l != null) {
-            try {
-                l.purged(this, path, shas);
-            } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: the journal's copies of {} not removed: {}", path, e.toString());
+    }
+
+    /**
+     * The document's text with this hash, while the store still keeps it (its history, or what an undo took away), or
+     * null. A write keeps the text it replaces, so what the last change of a document replaced is always here.
+     */
+    public String kept(String path, String sha) throws IOException {
+        if (sha.equals(sha(""))) return "";
+        synchronized (lock) {
+            List<Path> all = history(path);
+            Path undone = historyDir(path).resolve("undone");
+            if (Files.isDirectory(undone)) {
+                try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext(path))) {
+                    s.forEach(all::add);
+                }
             }
+            for (Path entry : all) {
+                String text = Files.readString(entry, StandardCharsets.UTF_8);
+                if (sha(text).equals(sha)) return text;
+            }
+            return null;
         }
-        return any;
     }
 
     private static void deleteIfEmpty(Path dir) throws IOException {

@@ -10,11 +10,12 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Who may read, write and purge one file of the world's tree ({@link FileTree}): its metadata and the decision.
+ * Who may read, write and purge one file of the game masters' tree ({@link FileTree}): its metadata and the decision.
  *
  * <p>Metadata per file: {@code readers} and {@code writers} (names of people and minds, an agent's name, {@code all},
  * {@code owner}; {@code mind:<name>} and {@code agent:<name>} name one exactly), {@code subject} (the person the file is
- * about), {@code created_by} (the writer's principal, {@code Caller.principal()}) and {@code created}. Unset lists are
+ * about), {@code created_by} (the writer's principal, {@code Caller.principal()}), {@code created} and, for a file of
+ * the server's, {@code world} (the world its text was last written in, {@link FileTree}). Unset lists are
  * the default: every game master mind and agent reads and writes, people only through {@code subject}. A set list
  * holds: someone outside {@code readers} cannot read the file, a mind included; its creator keeps both (a mind that
  * hides a secret from others still reads its own). Writing needs reading (a write is compare-and-set against what
@@ -64,7 +65,7 @@ public final class FileAccess {
     }
 
     /** One file's metadata; {@code readers} or {@code writers} null: the default (every mind and agent). */
-    public record Meta(List<String> readers, List<String> writers, String subject, String createdBy, String created) {
+    public record Meta(List<String> readers, List<String> writers, String subject, String createdBy, String created, String world) {
         public Meta {
             readers = readers == null ? null : List.copyOf(readers);
             writers = writers == null ? null : List.copyOf(writers);
@@ -77,6 +78,7 @@ public final class FileAccess {
             if (subject != null) o.addProperty("subject", subject);
             if (createdBy != null) o.addProperty("created_by", createdBy);
             if (created != null) o.addProperty("created", created);
+            if (world != null) o.addProperty("world", world);
             return o;
         }
 
@@ -84,16 +86,21 @@ public final class FileAccess {
             if (text == null || text.isBlank()) return null;
             try {
                 JsonObject o = JsonParser.parseString(text).getAsJsonObject();
-                return new Meta(names(o.get("readers")), names(o.get("writers")), str(o, "subject"), str(o, "created_by"), str(o, "created"));
+                return new Meta(names(o.get("readers")), names(o.get("writers")), str(o, "subject"), str(o, "created_by"), str(o, "created"), str(o, "world"));
             } catch (RuntimeException e) {
                 // A damaged metadata file hides the file from everyone but the server, never opens it.
-                return new Meta(List.of(), List.of(), null, null, null);
+                return new Meta(List.of(), List.of(), null, null, null, null);
             }
         }
 
         public Meta with(List<String> readers, List<String> writers, String subject) {
             return new Meta(readers != null ? readers : this.readers, writers != null ? writers : this.writers,
-                    subject != null ? (subject.isEmpty() ? null : subject) : this.subject, createdBy, created);
+                    subject != null ? (subject.isEmpty() ? null : subject) : this.subject, createdBy, created, world);
+        }
+
+        /** The same with the text's world ({@code null}: not known). */
+        public Meta in(String world) {
+            return new Meta(readers, writers, subject, createdBy, created, world);
         }
 
         /** Whether the file is private: a readers list is set. */

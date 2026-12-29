@@ -15,7 +15,7 @@ settings and its limits. Start with game master mode, then read the pages for wh
 | [Maps and views](views.md) | Maps, side views, a bot's or a player's eyes, and what they cost |
 | [Bot players](bots.md) | Bots that join as players: what they can do, the `[bot]` mark, who may bring them in |
 | [Scripts and rules](scripts-and-rules.md) | Groovy scripts and event rules: approval, budgets, automatic switch-off |
-| [Memory, notes and files](memory.md) | What the game master keeps in the world's files, who reads it, erasing it |
+| [Memory, notes and files](memory.md) | What the game master keeps in its files, who reads it, erasing it |
 | [Datapacks, resource packs and restarts](packs.md) | The game master's datapacks and resource packs, reloads, supervised restarts |
 | [Voice](voice.md) | Players speaking to the game master: the ElevenLabs key, cost and limits |
 | [Other mods](compatibility.md) | What LuckPerms, claim mods, Immersive Aircraft and Sable add |

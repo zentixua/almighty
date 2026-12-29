@@ -392,6 +392,46 @@ public final class GmDocumentsGameTests {
         h.succeed();
     }
 
+    /**
+     * file: "notes/, skills/, memory/ ... are the server's and outlive a world": what a mind writes here is read and
+     * walked back on the next map, its change here still undoes (from the document's own history), and a purge on the
+     * next map leaves this world's journal nothing to bring back.
+     */
+    @GameTest(template = "floor", batch = "gm_files_next_world", timeoutTicks = 100)
+    public static void theServersFilesOutliveAWorld(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Path next = Files.createTempDirectory("almighty-next");
+        var map = new ua.zentix.almighty.documents.FileTree(gm.files().dir(), next, "next");
+        String memory = "memory/p3-ann/likes.md", skill = "skills/p3-raid.md", note = "notes/p3-house.md";
+        try {
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + skill + "\",\"text\":\"---\\nname: p3-raid\\ndescription: a raid\\n---\\n1. Start.\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + note + "\",\"text\":\"The house.\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + memory + "\",\"text\":\"Boats.\"}");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + memory + "\",\"text\":\"Trains.\"}");
+            long second = newest(gm, "file");
+            for (String p : new String[] {skill, note, memory}) check(on(map, "read", p).has("world"), "read on the next map, which says whose it is: " + p);
+            check(undoAs(gm, HOST_MIND, second) == 0 && on(map, "read", memory).get("text").getAsString().equals("Boats."), "undo {change} reaches the server's file");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + memory + "\",\"text\":\"\"}");
+            long removed = newest(gm, "file");
+            on(map, "undo", memory);
+            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + memory + "\"}").get("text").getAsString().equals("Boats."), "walked back on the next map");
+            file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + memory + "\",\"text\":\"\"}");
+            on(map, "purge", memory);
+            for (long c : new long[] {newest(gm, "file"), removed}) undoAs(gm, GM, c);
+            check(refused(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + memory + "\"}") == 404, "forgotten on one map, no undo on another brings it back");
+        } finally {
+            for (String p : new String[] {skill, note, memory}) purge(gm, p);
+            org.apache.commons.io.FileUtils.deleteQuietly(next.toFile());
+        }
+        h.succeed();
+    }
+
+    /** A file call on another map's tree, as the server. */
+    private static JsonObject on(ua.zentix.almighty.documents.FileTree tree, String action, String path) throws Exception {
+        return tree.call(new ua.zentix.almighty.bridge.Args(params("{\"action\":\"%s\",\"path\":\"%s\"}", action, path), Caller.INTERNAL),
+                ua.zentix.almighty.documents.FileAccess.Who.SERVER).join().getAsJsonObject();
+    }
+
     /** WP5 (file: "skills/<name>.md ... that any mind can find and run later"): a skill one mind saved, another finds by search. */
     @GameTest(template = "floor", batch = "gm_files_skill", timeoutTicks = 100)
     public static void aSkillFileIsFoundBySearch(GameTestHelper h) throws Exception {
@@ -480,8 +520,8 @@ public final class GmDocumentsGameTests {
     }
 
     /**
-     * Review of WP5 (purge: a file and its history go, nothing else): journal texts live once by hash, so purging one
-     * file keeps a text another file's change still points at, and that change's undo still restores it.
+     * Review of WP5 (purge: a file and its history go, nothing else): each file keeps its own earlier texts, so purging
+     * one leaves the same words in another file's history, and that file's change still undoes.
      */
     @GameTest(template = "floor", batch = "gm_files_purge_shared", timeoutTicks = 100)
     public static void aPurgeKeepsTextsOtherFilesStillNeed(GameTestHelper h) throws Exception {

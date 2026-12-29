@@ -106,7 +106,9 @@ public final class ElevenLabs {
 
     /**
      * The realtime WebSocket address for a token: manual commits (the client commits when the player stops), PCM at
-     * {@code sampleRate}, and an optional language hint ({@code null} or {@code auto}: the provider detects it).
+     * {@code sampleRate}, and the player's languages, comma-separated ({@code null} or {@code auto}: the provider detects
+     * the language). Named ones are a limit: the provider recognises no other (its realtime guide, "Language options",
+     * and event reference, "Language code", 29.12.2026), so only the player's own setting names any. A malformed code is left out.
      */
     public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
         return realtime(api, token, model, sampleRate, language, null);
@@ -122,8 +124,13 @@ public final class ElevenLabs {
                 .append("&commit_strategy=").append(strategy != null && ScribeModels.STRATEGIES.contains(strategy) ? strategy : ScribeModels.commitStrategy(m));
         if (!"manual".equals(strategy)) q.append("&vad_silence_threshold_secs=").append(ScribeModels.SILENCE_SECONDS);
         if (language != null && !language.isBlank() && !language.equalsIgnoreCase("auto")) {
-            String code = language.strip().toLowerCase(Locale.ROOT);
-            if (code.matches("[a-z]{2,3}")) q.append("&language_code=").append(code);
+            String parameter = "&language_code=";
+            for (String part : language.split(",")) {
+                String code = part.strip().toLowerCase(Locale.ROOT);
+                if (!code.matches("[a-z]{2,3}")) continue;
+                q.append(parameter).append(code);
+                parameter = "&secondary_languages=";
+            }
         }
         return URI.create(ws + "://" + api.getAuthority() + q);
     }

@@ -44,8 +44,8 @@ A script runs until it ends, is cancelled, its time limit passes or its game is 
 
 The game master can keep a script in a file of its own (`games/`, `skills/`) and run it from there again and again, with
 other values each time; the audit names the file and its version. Such a script runs with the rights of whoever asks, as
-one sent with the call does, so it needs the same right (`almighty.engine`). Whoever may write that file decides what
-runs.
+one sent with the call does, so it needs the same right (`almighty.engine`). The game master names the version
+it knows: a file somebody changed since does not run.
 
 Owner-approved scripts are files in `config/almighty/scripts/<name>.groovy`. Once you approve one with [`/almighty
 script approve <name>`](../reference/commands.md#almighty-script), anyone with `almighty.scripts.run` may have the game

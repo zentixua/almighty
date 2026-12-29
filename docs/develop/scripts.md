@@ -30,6 +30,7 @@ script that sleeps, waits for a call's answer or is paused does not count, and a
 |---|---|---|
 | `code` | | Groovy source, up to 64 KB; the last expression is the result |
 | `path` | | Instead of `code`: a file of the [file tree](../reference/files.md) with the Groovy, read as the caller. The audit names its path and version, not its text |
+| `version` | | With `path`, required: the version a `file` write or read answered. A file changed since is not run (409 `conflict`) |
 | `name` | | Instead of `code`: an approved script ([Approved scripts](#approved-scripts)) |
 | `args` | `{}` | Values the script reads as `args` |
 | `wait` | 30 | Seconds to wait for the result (at most 50); past it the call answers with the running job |
@@ -52,7 +53,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 | `gm.sync { server -> … }` | Runs a block on the server thread with the game's objects; the owner's code only ([Game objects](#game-objects)) |
 | `args` | The call's `args` |
 | `println` | Writes to the answer's `output` |
-| `evaluate(text)` | Compiles and runs more Groovy as part of the script: the same checks, imports, variables and stop. `evaluate(gm.call('file', [action: 'read', path: 'skills/x/lib.groovy']).text)` uses another file's code |
+| `evaluate(text)` | Compiles and runs more Groovy as part of the script: the same checks, imports, variables and stop. Another file's code: `evaluate(gm.call('file', [action: 'read', path: 'skills/x/lib.groovy']).text)`; compare the answer's `version` first, since others may write that file |
 | `requester` | In an approved script only: the UUID of the player whose request ran it, or null |
 
 Values in and out are maps, lists, strings, numbers and booleans. A refused call (rights, a wrong argument) throws an

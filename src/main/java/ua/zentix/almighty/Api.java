@@ -549,11 +549,12 @@ public final class Api {
     /**
      * A {@code script {path}} call with the file's text as its {@code code}, read as the caller ({@code file} read, its
      * readers and drops) before any check: the deny list, a question to a person and the run all see this one text, and
-     * {@code path} and {@code version} stay in the call for the audit. An allowed question runs again with the text asked about.
+     * {@code path} and {@code version} stay in the call for the audit. The caller names the {@code version} it knows, as
+     * {@code base} of a file write: a text somebody changed since is not its code and does not run. An allowed question runs again with the text asked about.
      */
     static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
-        if (p.has("code") && p.has("version") && again != null && again.method.equals("script")) return p;
+        if (p.has("code") && again != null && again.method.equals("script")) return p;
         if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
@@ -570,6 +571,13 @@ public final class Api {
             throw e;
         }
         if (!file.has("text") || !file.has("version")) throw RpcException.badRequest("path: " + p.get("path") + " has no text to run");
+        String known = p.get("version") instanceof com.google.gson.JsonPrimitive v ? v.getAsString() : "";
+        String now = file.get("version").getAsString();
+        if (known.length() < 6) throw RpcException.badRequest("version: which text of the file to run, as file write or file read answered it");
+        if (!now.startsWith(known)) {
+            throw RpcException.conflict(p.get("path") + " changed since version " + known + ": not run; it is " + now + " now. Read it before you run it")
+                    .detail("version", now);
+        }
         JsonObject out = new JsonObject();
         // First, so the audit's clipped text always names them.
         out.add("path", p.get("path"));

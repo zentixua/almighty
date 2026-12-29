@@ -7,8 +7,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 ## Added
 
-- **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, args}`) with
-  other values each time, instead of sending the whole text again. The audit names the file and its version.
+- **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
+  args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
+  does not run. The audit names the file and its version.
 
 ## Fixed
 

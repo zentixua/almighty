@@ -335,7 +335,8 @@ public final class GmScriptGameTests {
 
     /**
      * {@code script {path, args}}: the file's text runs as sent code would, one file uses another's through
-     * {@code evaluate}, a missing file is the file tree's 404, and the audit names the path and version, not the text.
+     * {@code evaluate}, a missing file is the file tree's 404, a file changed since the caller's version does
+     * not run, and the audit names the path and version, not the text.
      */
     @GameTest(template = "floor", batch = "gm_script_path", timeoutTicks = 4000, skyAccess = true)
     public static void aScriptRunsFromAFile(GameTestHelper h) throws RpcException {
@@ -351,7 +352,12 @@ public final class GmScriptGameTests {
             check(e.status() == 404, "a missing file: " + e.status() + " " + e.getMessage());
         }
         check(rejected(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"code\":\"1\"}")).contains("exactly one"), "one source");
-        var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"args\":{\"n\":21}}"));
+        String run = "{\"path\":\"games/gm-test-path/run.groovy\"%s}";
+        check(rejected(h, "script", params(run, "")).contains("version"), "the caller names the version it knows");
+        now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/run.groovy\",\"text\":\"'later'\"}")));
+        check(rejected(h, "script", params(run, ",\"version\":\"" + version + "\"")).contains("changed since"), "somebody's later text does not run");
+        now(call(h, "file", params("{\"action\":\"undo\",\"path\":\"games/gm-test-path/run.groovy\"}")));
+        var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"version\":\"" + version + "\",\"args\":{\"n\":21}}"));
         h.succeedWhen(() -> {
             pace(5);
             JsonObject r = answer(f);
@@ -368,17 +374,14 @@ public final class GmScriptGameTests {
      * by a pause before its next call, another starts and ends at once; and a stop ends the waiting ones.
      */
     @GameTest(template = "floor", batch = "gm_script_slots", timeoutTicks = 40_000, skyAccess = true)
-    public static void waitingScriptsTakeNoSlot(GameTestHelper h) throws RpcException {
+    public static void waitingScriptsTakeNoSlot(GameTestHelper h) {
         GmServer gm = gm(h);
-        var who = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("script-slots", "s".repeat(32),
-                "gm", "g".repeat(32))).get("script-slots"), "test");
         List<Long> waiting = new java.util.ArrayList<>();
-        now(gm.dispatch().invoke(who, "scope.open", params("{\"name\":\"asleep\"}")));
         for (int i = 0; i < ua.zentix.almighty.GmConfig.SCRIPTS_THREADS.get(); i++) {
-            waiting.add(now(gm.dispatch().invoke(who, "script", params("{\"code\":\"gm.sleep(600000)\",\"wait\":0,\"timeout_s\":120}"))).getAsJsonObject().get("id").getAsLong());
+            waiting.add(now(call(h, "script", params("{\"code\":\"gm.sleep(600000)\",\"wait\":0,\"timeout_s\":120,\"scope\":\"gm-slots-asleep\"}")))
+                    .getAsJsonObject().get("id").getAsLong());
         }
-        now(gm.dispatch().invoke(who, "scope.open", params("{\"name\":\"held\"}")));
-        waiting.add(now(gm.dispatch().invoke(who, "script", params("{\"code\":\"while (true) gm.call('status', [:])\",\"wait\":0,\"timeout_s\":120}")))
+        waiting.add(now(call(h, "script", params("{\"code\":\"while (true) gm.call('status', [:])\",\"wait\":0,\"timeout_s\":120,\"scope\":\"gm-slots-held\"}")))
                 .getAsJsonObject().get("id").getAsLong());
         java.util.concurrent.CompletableFuture<?>[] quick = {null};
         boolean[] stopped = {false};
@@ -388,18 +391,14 @@ public final class GmScriptGameTests {
                 for (long id : waiting) {
                     check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "it started: " + gm.jobs().get(id).describe());
                 }
-                try {
-                    now(gm.dispatch().invoke(who, "scope.pause", params("{\"name\":\"held\"}")));
-                } catch (RpcException e) {
-                    throw new GameTestAssertException(e.getMessage());
-                }
+                now(call(h, "scope.pause", params("{\"name\":\"gm-slots-held\"}")));
                 quick[0] = script(h, "1 + 1", null, null);
             }
             check(quick[0].isDone(), "a script beside waiting ones has not answered yet");
             check(((JsonElement) quick[0].join()).getAsJsonObject().get("value").getAsInt() == 2, "it ran: " + quick[0].join());
             if (!stopped[0]) {
                 stopped[0] = true;
-                gm.cancelJobs("script-slots", false);
+                for (String scope : List.of("asleep", "held")) now(call(h, "scope.stop", params("{\"name\":\"gm-slots-" + scope + "\"}")));
             }
             check(Thread.getAllStackTraces().keySet().stream().noneMatch(t -> waiting.stream().anyMatch(id -> t.getName().equals("Almighty script #" + id))),
                     "the stopped scripts' threads ended");

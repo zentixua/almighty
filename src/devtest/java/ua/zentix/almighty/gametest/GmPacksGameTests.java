@@ -340,11 +340,11 @@ public final class GmPacksGameTests {
         ServerPlayer member = player(h, "pk-member3", UUID.randomUUID());
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[safety]\nask_admin = [\"script\"]"));
         String file = "{\"action\":\"write\",\"path\":\"games/gm-test-asked/a.groovy\",\"text\":\"'%s'\"}";
-        gm.dispatch().invoke(Caller.INTERNAL, "file", params(file, "asked about")).join();
+        String version = gm.dispatch().invoke(Caller.INTERNAL, "file", params(file, "asked about")).join().getAsJsonObject().get("version").getAsString();
         gm.decisions().confirmations().forgetHourForTests();
         String id = null;
         try {
-            gm.dispatch().invoke(GM, "script", params("{\"path\":\"games/gm-test-asked/a.groovy\",\"for\":\"%s\"}", ticket(h, gm, member, "run it")));
+            gm.dispatch().invoke(GM, "script", params("{\"path\":\"games/gm-test-asked/a.groovy\",\"version\":\"" + version + "\",\"for\":\"%s\"}", ticket(h, gm, member, "run it")));
         } catch (RpcException e) {
             check(e.status() == 202, "a member's script waits for an admin: " + e.status() + " " + e.getMessage());
             id = e.details().get("id").getAsString();

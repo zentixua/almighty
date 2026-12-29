@@ -62,7 +62,7 @@ class ScriptThreadsTest {
 
     /**
      * On its own thread a script call's evaluated text follows the script's rules: no game class outside {@code gm.sync},
-     * and files only while no part of the script has a {@code gm.sync}.
+     * and files only while no {@code gm.sync} was compiled before it.
      */
     @Test
     void evaluatedTextFollowsTheThreadItRunsOn() throws Exception {

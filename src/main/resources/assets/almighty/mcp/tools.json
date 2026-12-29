@@ -262,7 +262,11 @@
      },
      "path": {
       "type": "string",
-      "description": "Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. A script uses another file's code with evaluate(gm.call('file', [action: 'read', path: '...']).text)"
+      "description": "Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
+     },
+     "version": {
+      "type": "string",
+      "description": "With path: the file's version you wrote or read (file write and file read answer it); a file changed since is not run (409)"
      },
      "name": {
       "type": "string",

@@ -56,7 +56,7 @@ class ToolsTest {
         // The owner's override of a held box (VISION V22).
         call("build", "{\"ops\":[],\"override\":true}", "build", "{\"ops\":[],\"override\":true}");
         call("command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}", "command", "{\"commands\":[\"fill 0 0 0 1 1 1 stone\"],\"override\":true}");
-        call("script", "{\"path\":\"skills/build/run.groovy\",\"args\":{\"a\":1}}", "script", "{\"path\":\"skills/build/run.groovy\",\"args\":{\"a\":1}}");
+        call("script", "{\"path\":\"skills/build/run.groovy\",\"version\":\"abcdef12\",\"args\":{\"a\":1}}", "script", "{\"path\":\"skills/build/run.groovy\",\"version\":\"abcdef12\",\"args\":{\"a\":1}}");
         call("script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}", "script", "{\"name\":\"welcome\",\"args\":{\"a\":1}}");
         call("events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}", "events", "{\"streams\":[\"chat\",\"player/*\"],\"after\":3}");
         call("rule", "{\"action\":\"add\",\"on\":\"PlayerBlockBreakEvents.BEFORE\",\"when\":{\"block\":\"minecraft:diamond_ore\"},\"then\":[\"cancel\"],\"ttl_hours\":2}",
@@ -120,7 +120,8 @@ class ToolsTest {
                 {"build", "{}"}, {"build", "{\"undo_change\":1,\"dimension\":\"x\"}"}, {"build", "{\"ops\":[],\"undo_change\":2}"},
                 {"build", "{\"undo_history\":{\"start\":[0,1,2],\"end\":[3,4,5]}}"}, {"build", "{\"undo_history\":{\"page\":\"1-2-3\"}}"},
                 {"build", "{\"undo_change\":1,\"override\":true}"},
-                {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"script", "{\"code\":\"1\",\"path\":\"x.groovy\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
+                {"script", "{}"}, {"script", "{\"code\":\"1\",\"name\":\"x\"}"}, {"script", "{\"code\":\"1\",\"path\":\"x.groovy\"}"}, {"script", "{\"path\":\"x.groovy\"}"},
+                {"script", "{\"code\":\"1\",\"version\":\"abcdef12\"}"}, {"rule", "{\"action\":\"remove\",\"id\":1,\"when\":{}}"}, {"area", "{\"action\":\"release\"}"}, {"job", "{\"cancel\":true}"},
                 {"job", "{\"id\":1,\"cancel\":true,\"wait\":3}"}, {"bot", "{\"action\":\"act\",\"name\":\"B\"}"}, {"bot", "{\"action\":\"list\",\"name\":\"B\"}"},
                 {"bot", "{\"action\":\"fly\"}"}, {"file", "{\"text\":\"t\"}"}, {"file", "{\"action\":\"read\"}"},
                 {"file", "{\"action\":\"read\",\"path\":\"a.md\",\"text\":\"t\"}"}, {"file", "{\"action\":\"delete\",\"path\":\"a.md\"}"},

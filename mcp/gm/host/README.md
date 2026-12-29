@@ -51,24 +51,27 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
   mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
   `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
-  boundary (`priority: "next"`). A person's line does not wait for work that can step aside: while the mind waits on
-  shell commands, subagents, web or bridge calls, or while the conversation is being compacted, it goes in as
-  `priority: "now"`, which moves the calls to the background and cancels the host's own `/compact`. While the model
-  is only writing, `now` would cut the turn off, so the line waits for that step to end. Each carries the envelope the base instruction describes:
-  `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind judge · …]`, `[event server
-  restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when anything does (the mod's
-  `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope mind:raid-host/raid (paused), claim
-  raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the result of the turn that read
-  it arrives: the result names the uuid of every message its turn read, notes too. A turn that a line cut off (a race:
-  the call it was to move had just ended) acks nothing; the turn after it takes what it read. A turn that read one person's line alone sends its last text with the
-  ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so an answer written as
-  text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
-  person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
-  it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit, overload)
-  acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again and the
-  next turn that runs takes the delivery by position (handing it over again added a copy per retry, game 08.12). A
-  zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back, or comes
-  back from the mod after a restart.
+  boundary (`priority: "next"`). A person's line does not wait for work that can step aside: a shell command or
+  subagent the mind waits on moves to the background (`backgroundTasks`) as soon as Claude Code can move it (a command
+  about 3 s after it started). A bridge call that has run for a second moves, and the host's own `/compact` is
+  cancelled, by handing the line over as `priority: "now"`. A line still waits for the step the model is writing, for
+  a bridge call that starts after it, and for Claude Code's own automatic compaction. Each carries the envelope the
+  base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
+  judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
+  anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
+  mind:raid-host/raid (paused), claim raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the
+  result of the turn that read it arrives: the result names the uuid of every message its turn read, notes too. When
+  `now` cannot move the call cleanly (a note was queued first, the call had just ended), Claude Code cuts the turn
+  off: that turn acks nothing, the line gets a turn of its own, and a short host note then sends the mind back to the
+  unfinished request, which is acked by the turn that read that note. A turn that read one person's line alone sends
+  its last text with the ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so
+  an answer written as text still reaches them (a turn that read several lines names no addressee and sends none; the
+  mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
+  holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
+  overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
+  and the next turn that runs takes the delivery by position (handing it over again added a copy per retry, game
+  08.12). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
   resume), hands over the stop line after everything delivered before it

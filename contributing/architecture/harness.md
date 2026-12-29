@@ -60,17 +60,21 @@ goes into its instruction where it lacks a power. The plugin is loaded by path w
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both go in with `priority: next`: Claude Code hands them to the model at the next
-tool boundary of the running turn. A person's line goes in with `now` when something can step aside
-(`Mind.handOver`): every running main-thread tool call is one Claude Code moves to the background (shell, `Agent`, web,
-MCP), or the session is compacting (`now` cancels a `/compact`; Claude Code's own automatic compaction it does not
-cancel). With nothing to move, `now` cuts the turn off (`terminal_reason` `aborted_streaming` or `aborted_tools`, still
-a `success` that names the message it read): such a result acks nothing and the next turn takes what it read. Checked
-live on Claude Code 2.1.352 and 2.1.358 (PR #781). Both in the base's envelope (`[player Alex · via chat ·
+tool boundary of the running turn. A person's line does not wait for work that can step aside (`Mind.handOver`,
+`stepAside`): a main-thread call Claude Code announced as a task (`task_started` with its `tool_use_id`: a shell command
+after about 3 s, a subagent at once) goes to the background by `backgroundTasks`, which never cuts a turn; for a step
+of bridge calls alone that has run for a second, and while the session is compacting, the line goes in with `now`
+(it moves MCP calls and cancels a `/compact`; Claude Code's own automatic compaction it does not cancel). `now` cuts the
+turn off when anything else is queued, when the call has just ended, and on a shell command not announced yet
+(`terminal_reason` `aborted_streaming` or `aborted_tools`, still a `success` that names the messages it read): such a
+result acks nothing, and a host `cut` note after the line sends the mind back to them (`Pending.resumedBy`: they are
+acked with that note's turn). Checked live on Claude Code 2.1.352, the main cases on 2.1.358 too (PR #781). Both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
 new process or a compaction, and on a redelivery). `host.ack` when the result naming the message's uuid arrives, with the turn's last text as `reply` when the turn
 read one person's line alone and succeeded (the mod says it to the person when the turn did nothing for them) (`user_message_uuids`,
-which names notes too; a zeroed result acks
+which names notes too, at most 64 messages: the rest
+of a longer turn go by its last tool boundary; a zeroed result acks
 nothing and the delivery goes in again; a turn that failed at the provider acks nothing, keeps what it read
 outstanding (the session holds it) and after a backoff a short host `retry` note starts the next turn);
 `host.session` when a session id is first known; `host.report {tasks, spend_usd}` on `background_tasks_changed` and

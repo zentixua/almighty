@@ -49,12 +49,14 @@ export class StubQuery {
   unechoed = new Set<string>();
   interrupts = 0;
   stopped: string[] = [];
+  /** Calls `backgroundTasks` moved to the background. */
+  moved: string[] = [];
   closed = false;
   sessionId = '';
   total = 0;
   turn = false;
   /** Tool calls of the running turn without a result yet (`tool`, `toolEnds`). */
-  readonly running = new Set<string>();
+  readonly running = new Map<string, string>();
   /** The running turn writes its last step: no tool boundary follows, so what comes now waits for the next turn. */
   lastStep = false;
   private compacting = false;
@@ -82,14 +84,12 @@ export class StubQuery {
           this.turnRead = [];
           this.turn = false;
           this.startTurn();
-        } else if (s.priority === 'now' && !this.running.size) {        // nothing to move: the turn is cut off
+        } else if (s.priority === 'now' && !this.movedForNow()) {        // the turn is cut off
           this.unread.push(s);
-          this.finish('success', false, 'aborted_streaming');
+          this.finish('success', false, 'aborted_tools');
+          this.lastStep = true;                                         // the line's own turn: a short answer in text
         } else if (s.priority === 'later' || this.lastStep) this.unread.push(s);   // waits for a new turn
-        else {                                                        // read at a tool boundary; `now` makes one
-          if (s.priority === 'now') for (const id of [...this.running]) this.toolEnds(id);
-          this.turnRead.push(s);
-        }
+        else this.turnRead.push(s);                                      // read at a tool boundary
       }
     })();
   }
@@ -139,7 +139,7 @@ export class StubQuery {
     this.running.clear();
     this.total += this.ctl.costPerTurn;
     savedTotals.set(this.sessionId, this.total);
-    const echoed = read.filter(s => !this.unechoed.has(s.uuid)).map(s => s.uuid);
+    const echoed = read.filter(s => !this.unechoed.has(s.uuid)).map(s => s.uuid).slice(0, 64);
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
       is_error: isError, terminal_reason: reason, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
@@ -154,13 +154,28 @@ export class StubQuery {
       message: { role: 'assistant', content: [], usage: { input_tokens: 10, cache_read_input_tokens: contextTokens - 10, output_tokens: 5 } } });
   }
 
-  /** The running turn calls a tool, which runs until `toolEnds` (or a `now` line moves it to the background). */
+  /** A `now` line moves running bridge calls to the background and is read in the same turn, but only when nothing is
+   * queued before it; anything else it cuts off (PR #781's live checks). */
+  private movedForNow() {
+    const names = [...this.running.values()];
+    if (!names.length || !names.every(n => n.startsWith('mcp__')) || this.turnRead.length > 1 || this.unread.length) return false;
+    for (const id of [...this.running.keys()]) this.toolEnds(id);
+    return true;
+  }
+
+  /** The running turn calls a tool, which runs until `toolEnds`, `backgroundTasks` or a `now` line moves it. */
   tool(name: string, parentToolUseId: string | null = null) {
     const id = randomUUID();
-    if (!parentToolUseId) this.running.add(id);
+    if (!parentToolUseId) this.running.set(id, name);
     this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
       message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] } });
     return id;
+  }
+
+  /** Claude Code announces a call as a task the turn waits on: `backgroundTasks` can move it from now on. */
+  announce(id: string) {
+    this.emit({ type: 'system', subtype: 'task_started', session_id: this.sessionId, uuid: randomUUID(), task_id: id,
+      tool_use_id: id, description: '', is_backgrounded: false });
   }
 
   toolEnds(id: string) {
@@ -227,6 +242,11 @@ export class StubQuery {
     const still = this.unread.map(s => s.uuid);
     if (this.turn) this.finish('error_during_execution');
     return { still_queued: still };
+  }
+  async backgroundTasks(id: string) {
+    const moved = this.running.has(id);
+    if (moved) { this.moved.push(id); this.toolEnds(id); }
+    return moved;
   }
   async stopTask(id: string) {
     if (this.ctl.hangControl) return new Promise<never>(() => {});

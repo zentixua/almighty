@@ -25,6 +25,8 @@ const RECENT = 5000;
 const REPORT_RETRY_MS = 2_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
+/** The host note that sends a mind back to a turn a person's line cut off. */
+const CUT = 'cut';
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -39,6 +41,17 @@ const TRANSCRIPT_DAYS = 30;
 const TRANSCRIPT_EVERY_MS = 3_600_000;
 /** Distinct destinations kept per mind between reports (the rest are counted under "other"). */
 const EGRESS_HOSTS = 64;
+
+/** Removes a folder a box wrote, whatever permissions it left on the folders inside; links are not followed. */
+function removeTree(dir: string) {
+  const open = (d: string) => {
+    if (!fs.lstatSync(d, { throwIfNoEntry: false })?.isDirectory()) return;
+    fs.chmodSync(d, 0o700);
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name));
+  };
+  open(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+}
 
 /** Whether this machine builds boxes (the probe, box.ts) and what a box needs from the host. */
 export interface Boxes {
@@ -624,12 +637,11 @@ export class Host implements MindEvents {
 
   private removeWorkspace(name: string) {
     const d = mindDirs(this.store.dir, name);
-    try {
-      this.keepTranscripts(name, path.join(d.claude, 'projects'));
-      fs.rmSync(d.root, { recursive: true, force: true });
-    } catch (e) {
-      this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
-    }
+    const tried = (f: () => void) => {
+      try { f(); } catch (e) { this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) }); }
+    };
+    tried(() => this.keepTranscripts(name, path.join(d.claude, 'projects')));
+    tried(() => removeTree(d.root));
   }
 
   /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
@@ -641,19 +653,20 @@ export class Host implements MindEvents {
     fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
     const now = new Date(this.now());
     const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}`);
+    fs.chmodSync(from, 0o700);   // a folder without write permission cannot move to another parent
     fs.renameSync(from, to);
     fs.utimesSync(to, now, now);   // its age counts from the close
   }
 
   private dropOldTranscripts() {
     const kept = path.join(this.store.dir, 'transcripts');
-    try {
-      for (const f of fs.existsSync(kept) ? fs.readdirSync(kept) : []) {
-        const dir = path.join(kept, f);
-        if (this.now() - fs.lstatSync(dir).mtimeMs > TRANSCRIPT_DAYS * 86_400_000) fs.rmSync(dir, { recursive: true, force: true });
+    for (const f of fs.existsSync(kept) ? fs.readdirSync(kept) : []) {
+      const dir = path.join(kept, f);
+      try {
+        if (this.now() - fs.lstatSync(dir).mtimeMs > TRANSCRIPT_DAYS * 86_400_000) removeTree(dir);
+      } catch (e) {
+        this.store.ev('transcripts_error', { dir: f, err: String(e).slice(0, 300) });
       }
-    } catch (e) {
-      this.store.ev('transcripts_error', { err: String(e).slice(0, 300) });
     }
   }
 
@@ -763,8 +776,8 @@ export class Host implements MindEvents {
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
     // has no text: no reply (the mod tells the person instead).
-    // The host's own retry note (a refused turn's bare retry) is not something the turn read for anyone.
-    consumed = consumed.filter(p => !(p.kind === 'notice' && p.id === RETRY));
+    // The host's own notes that only start or resume a turn are not something the turn read for anyone.
+    consumed = consumed.filter(p => !(p.kind === 'notice' && (p.id === RETRY || p.id === CUT)));
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
@@ -798,6 +811,13 @@ export class Host implements MindEvents {
     m.compactAskedAt = m.context;
     this.store.ev('compact_auto', { mind: m.name, context: m.context });
     this.compact(m.name);
+  }
+
+  cut(m: Mind): Pending {
+    const p: Pending = { kind: 'notice', id: CUT, msg: noteMessage(hostText('A person\'s line cut your work short above. '
+      + 'Go on with what is still unfinished there, unless they have changed or stopped it.', this.now(), this.at), CUT) };
+    this.enqueue(m, p);
+    return p;
   }
 
   failedTurn(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {

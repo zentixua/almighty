@@ -1,0 +1,86 @@
+// What the Agent SDK offers a host, against parity.toml, which holds one verdict for each name: `npm run parity`, after
+// `npm ci`; part of the weekly look (contributing/architecture/claude-code-parity.md). It reads the newest published
+// SDK, not the one installed here (`npm run parity -- <version>` reads another), and lists the names without a verdict
+// and the verdicts whose name is gone. It only reports: nothing runs it by itself, and nothing waits for it.
+//
+// The names come from the SDK's type declarations through the TypeScript compiler: a type may be spelled in several
+// ways (a union of aliases, an intersection), and only the compiler says what is in it.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parse } from 'smol-toml';
+import ts from 'typescript';
+
+const SDK = '@anthropic-ai/claude-agent-sdk';
+
+/** The names of each kind that the SDK's declarations hold, by the section of parity.toml that judges them. */
+export function names(file) {
+  const program = ts.createProgram([file], { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, types: [], skipLibCheck: true });
+  const checker = program.getTypeChecker();
+  const module = checker.getSymbolAtLocation(program.getSourceFile(file));
+  const exported = new Map(checker.getExportsOfModule(module).map(s => [s.name, s]));
+  const symbol = name => exported.get(name) ?? (() => { throw new Error(`parity: the SDK no longer exports ${name}; look where it went, then change parity.mjs`); })();
+  const type = name => checker.getDeclaredTypeOfSymbol(symbol(name));
+  const members = name => checker.getPropertiesOfType(type(name)).map(s => s.name);
+  // A readonly tuple of literals, as the SDK declares its lists.
+  const list = name => checker.getTypeArguments(checker.getTypeOfSymbol(symbol(name))).map(t => t.value);
+  const parts = t => (t.isUnion() ? t.types : [t]);
+  const literals = (t, field) => {
+    const p = checker.getPropertyOfType(t, field);
+    return p ? parts(checker.getTypeOfSymbol(p)).filter(v => v.isStringLiteral()).map(v => v.value) : [];
+  };
+  return {
+    option: members('Options'),
+    query: [...type('Query').symbol.members.keys()].map(String),
+    message: parts(type('SDKMessage')).flatMap(t => literals(t, 'type').flatMap(kind => {
+      const subtypes = literals(t, 'subtype');
+      return subtypes.length ? subtypes.map(s => `${kind}/${s}`) : [kind];
+    })),
+    user_field: members('SDKUserMessage'),
+    hook: list('HOOK_EVENTS'),
+    tool: list('BUILTIN_TOOL_NAMES'),
+    agent_field: members('AgentDefinition'),
+    mcp_field: members('McpHttpServerConfig'),
+    function: [...exported.values()].filter(s => s.flags & ts.SymbolFlags.Function).map(s => s.name),
+  };
+}
+
+/** What differs between the SDK's names and the verdicts: `[kind, name]` each. */
+export function compare(sdk, verdicts) {
+  const missing = [], gone = [], twice = [];
+  for (const [kind, found] of Object.entries(sdk)) {
+    const judged = (verdicts[kind] ?? []).flatMap(v => v.names);
+    const has = new Set(found), known = new Set(judged);
+    missing.push(...[...has].filter(n => !known.has(n)).map(n => [kind, n]));
+    gone.push(...[...known].filter(n => !has.has(n)).map(n => [kind, n]));
+    twice.push(...judged.filter((n, i) => judged.indexOf(n) !== i).map(n => [kind, n]));
+  }
+  return { missing, gone, twice };
+}
+
+function download(wanted, dir) {
+  if (!process.env.npm_execpath) throw new Error('parity: run it as `npm run parity`');
+  const tgz = execFileSync(process.execPath, [process.env.npm_execpath, 'pack', '--silent', `${SDK}@${wanted}`], { cwd: dir, encoding: 'utf8' }).trim();
+  execFileSync('tar', ['xzf', tgz], { cwd: dir });
+  const pkg = path.join(dir, 'package');
+  return { types: path.join(pkg, 'sdk.d.ts'), version: JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version };
+}
+
+if (import.meta.main ?? process.argv[1] === import.meta.filename) {
+  const data = parse(fs.readFileSync(path.join(import.meta.dirname, 'parity.toml'), 'utf8'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parity-'));
+  try {
+    const { types, version } = download(process.argv[2] ?? 'latest', dir);
+    const sdk = names(types);
+    const { missing, gone, twice } = compare(sdk, data);
+    const print = (title, rows) => { if (rows.length) console.log(`\n${title}\n${rows.map(([kind, n]) => `  ${kind}: ${n}`).join('\n')}`); };
+    console.log(`Agent SDK ${version}; verdicts written for ${data.sdk}. ${Object.entries(sdk).map(([k, v]) => `${k} ${new Set(v).size}`).join(', ')}.`);
+    print('Without a verdict:', missing);
+    print('No longer in the SDK (take the verdict out):', gone);
+    print('Judged twice:', twice);
+    if (!missing.length && !gone.length && !twice.length) console.log('Every name has its verdict.');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}

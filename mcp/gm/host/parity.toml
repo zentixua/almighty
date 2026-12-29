@@ -1,0 +1,374 @@
+# One verdict for every name the Agent SDK offers a host; `npm run parity` compares it with the newest SDK (parity.mjs).
+# What is off for a reason a reader should know has its row, with the evidence, in
+# contributing/architecture/claude-code-parity.md; here it is one line.
+#
+# verdict: on (a mind has it), off (left out, and why), not relevant (nothing here needs it), planned.
+
+# The SDK version the verdicts were last looked at with.
+sdk = "0.3.358"
+
+[[option]]
+verdict = "on"
+why = "Set by `Mind.start`"
+names = [
+  "cwd", "title", "resume", "model", "fallbackModel", "effort", "env", "systemPrompt", "settings",
+  "settingsDelivery", "settingSources", "strictMcpConfig", "mcpServers", "plugins", "hooks", "tools",
+  "allowedTools", "disallowedTools", "permissionMode", "allowDangerouslySkipPermissions", "permissionPrompts",
+  "stderr", "spawnClaudeCodeProcess",
+]
+
+[[option]]
+verdict = "on"
+why = "Left unset: Claude Code's default is what a mind needs (sessions saved, every discovered skill, adaptive thinking, MCP headers over stdin)"
+names = [
+  "persistSession", "skills", "thinking", "mcpServersDelivery", "pluginDelivery",
+]
+
+[[option]]
+verdict = "planned"
+why = "`/gm who` is to show what a background subagent is doing"
+names = [
+  "agentProgressSummaries",
+]
+
+[[option]]
+verdict = "off"
+why = "Nobody sits at a prompt; what is allowed is the rights table's to say"
+names = [
+  "canUseTool", "askWhenAutoModeCannotCheck", "onElicitation", "onUserDialog", "supportedDialogKinds",
+  "permissionPromptToolName",
+]
+
+[[option]]
+verdict = "off"
+why = "With it an interrupt spares subagents; `/gm stop` must end them"
+names = [
+  "perTaskStopAffordance",
+]
+
+[[option]]
+verdict = "off"
+why = "For the whole session, the host's own `/compact` included; `client_composed` says it per message"
+names = [
+  "verbatimPrompts",
+]
+
+[[option]]
+verdict = "off"
+why = "Files of a scratch folder; the world has the mod's undo"
+names = [
+  "enableFileCheckpointing",
+]
+
+[[option]]
+verdict = "off"
+why = "Output for a screen; the host has none"
+names = [
+  "includePartialMessages", "includeHookEvents", "forwardSubagentText", "promptSuggestions", "debug", "debugFile",
+]
+
+[[option]]
+verdict = "off"
+why = "They cap one session; the owner's cap is per hour over all minds, a mind's own is the mod's"
+names = [
+  "maxTurns", "maxBudgetUsd", "taskBudget",
+]
+
+[[option]]
+verdict = "off"
+why = "The box holds the whole process, not only its shell commands"
+names = [
+  "sandbox",
+]
+
+[[option]]
+verdict = "not relevant"
+why = "Deprecated for `thinking`"
+names = [
+  "maxThinkingTokens",
+]
+
+[[option]]
+verdict = "not relevant"
+why = "Nothing in a mind needs it: one linear conversation with free-text answers, subagents from the plugin, `close()` to end"
+names = [
+  "abortController", "additionalDirectories", "projectConfigRoot", "agent", "agents", "toolAliases", "toolConfig",
+  "continue", "executable", "executableArgs", "extraArgs", "pathToClaudeCodeExecutable", "forkSession", "sessionId",
+  "resumeSessionAt", "resumeDropsTurn", "betas", "outputFormat", "planModeInstructions", "managedSettings",
+]
+
+[[option]]
+verdict = "not relevant"
+why = "Transcripts stay on the owner's disk"
+names = [
+  "sessionStore", "sessionStoreFlush", "loadTimeoutMs",
+]
+
+[[query]]
+verdict = "on"
+why = "Used by `mind.ts`"
+names = [
+  "interrupt", "stopTask", "backgroundTasks", "close", "setModel", "applyFlagSettings", "setMcpServers",
+  "reconnectMcpServer",
+]
+
+[[query]]
+verdict = "off"
+why = "The host reads the context's size from each response's `usage`; this adds requests"
+names = [
+  "getContextUsage",
+]
+
+[[query]]
+verdict = "off"
+why = "Declared unstable; plan limits arrive as `rate_limit_event`"
+names = [
+  "usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET",
+]
+
+[[query]]
+verdict = "off"
+why = "A mind's shape follows from its powers for the life of the process"
+names = [
+  "setPermissionMode", "setMcpPermissionModeOverride", "updateSettings", "toggleMcpServer", "rewindFiles",
+]
+
+[[query]]
+verdict = "not relevant"
+why = "Deprecated"
+names = [
+  "setMaxThinkingTokens",
+]
+
+[[query]]
+verdict = "not relevant"
+why = "For an application with menus, a file viewer or an account page"
+names = [
+  "initializationResult", "reinitialize", "supportedCommands", "supportedModels", "supportedAgents",
+  "mcpServerStatus", "readFile", "reloadPlugins", "reloadSkills", "reloadOutputStyles", "accountInfo",
+  "seedReadState", "readMcpResource", "streamInput",
+]
+
+[[message]]
+verdict = "on"
+why = "Read by `Mind.handle`"
+names = [
+  "assistant", "user", "result/success", "result/error_during_execution", "result/error_max_turns",
+  "result/error_max_budget_usd", "result/error_max_structured_output_retries", "rate_limit_event", "system/init",
+  "system/status", "system/compact_boundary", "system/session_state_changed", "system/api_retry",
+  "system/task_started", "system/task_notification", "system/background_tasks_changed",
+]
+
+[[message]]
+verdict = "on"
+why = "Written to `host.jsonl`"
+names = [
+  "auth_status", "system/permission_denied", "system/informational", "system/notification",
+  "system/model_refusal_fallback", "system/model_refusal_no_fallback", "system/hook_response",
+  "system/session_writes_lost",
+]
+
+[[message]]
+verdict = "planned"
+why = "Carries a subagent's progress summary (`agentProgressSummaries`)"
+names = [
+  "system/task_progress",
+]
+
+[[message]]
+verdict = "off"
+why = "Progress for a screen"
+names = [
+  "tool_progress", "tool_use_summary", "system/hook_started", "system/hook_progress", "system/thinking_tokens",
+  "system/control_request_progress",
+]
+
+[[message]]
+verdict = "off"
+why = "`background_tasks_changed` gives the whole set each time"
+names = [
+  "system/task_updated",
+]
+
+[[message]]
+verdict = "not relevant"
+why = "What sends it is off here or belongs to another application"
+names = [
+  "stream_event", "system/local_command_output", "system/plugin_install", "system/worker_shutting_down",
+  "system/commands_changed", "system/files_persisted", "system/memory_recall", "system/elicitation_complete",
+  "system/mirror_error", "prompt_suggestion", "conversation_reset",
+]
+
+[[user_field]]
+verdict = "on"
+why = "Set by `mind.ts` and `envelope.ts`"
+names = [
+  "type", "message", "parent_tool_use_id", "priority", "origin", "uuid", "session_id", "client_composed",
+]
+
+[[user_field]]
+verdict = "off"
+why = "Adds context without a turn; every note the host hands over asks for one"
+names = [
+  "shouldQuery",
+]
+
+[[user_field]]
+verdict = "not relevant"
+why = "The envelope carries the server's time, the mod cannot tell a paste, and the rest is Claude Code's own on output"
+names = [
+  "isSynthetic", "timestamp", "pasted_content", "inline_pastes", "tool_use_result", "agent_id", "subagent_type",
+  "task_description",
+]
+
+[[hook]]
+verdict = "on"
+why = "`subscopes.ts`"
+names = [
+  "SubagentStart", "PreToolUse", "PostToolUse",
+]
+
+[[hook]]
+verdict = "not relevant"
+why = "The same is known from the messages, or its cause does not occur in a mind"
+names = [
+  "PostToolUseFailure", "PostToolBatch", "Notification", "UserPromptSubmit", "UserPromptExpansion", "SessionStart",
+  "SessionEnd", "Stop", "StopFailure", "Interrupt", "SubagentStop", "PreCompact", "PostCompact", "PreModelSwitch",
+  "PostModelSwitch", "PermissionRequest", "PermissionDenied", "Setup", "TeammateIdle", "TaskCreated",
+  "TaskCompleted", "Elicitation", "ElicitationResult", "ConfigChange", "WorktreeCreate", "WorktreeRemove",
+  "InstructionsLoaded", "CwdChanged", "FileChanged", "DirectoryAdded", "MessageDisplay", "PreSkillShellCommand",
+]
+
+[[tool]]
+verdict = "on"
+why = "Every mind (`BRIDGE_TOOLS`); `SendMessage` to its own subagents"
+names = [
+  "Agent", "SendMessage", "Skill", "TaskStop",
+]
+
+[[tool]]
+verdict = "on"
+why = "With `web`"
+names = [
+  "WebFetch", "WebSearch",
+]
+
+[[tool]]
+verdict = "on"
+why = "The full toolset, in a box or with `isolation = \"none\"`"
+names = [
+  "Bash", "Edit", "EnterWorktree", "ExitWorktree", "Monitor", "NotebookEdit", "Read", "ReportFindings",
+  "ToolSearch", "Workflow", "Write",
+]
+
+[[tool]]
+verdict = "off"
+why = "A timer in the process is invisible to the owner and has no undo; a mod rule is listed and outlives it"
+names = [
+  "CronCreate", "CronDelete", "CronList", "ScheduleWakeup",
+]
+
+[[tool]]
+verdict = "off"
+why = "They act on the owner's account, app or desktop, not on the world"
+names = [
+  "RemoteTrigger", "PushNotification", "Artifact", "SendUserFile",
+]
+
+[[tool]]
+verdict = "off"
+why = "Nobody sits at a prompt; people are reached with `say`"
+names = [
+  "AskUserQuestion",
+]
+
+[[tool]]
+verdict = "off"
+why = "Minds reach each other through the mod"
+names = [
+  "ListAgents",
+]
+
+[[tool]]
+verdict = "not relevant"
+why = "Claude Code leaves it out here by itself (platform, model, no prompt); a mind with the full toolset gets it once it does not"
+names = [
+  "Glob", "Grep", "PowerShell", "LSP", "ListMcpResourcesTool", "ReadMcpResourceTool", "TaskCreate", "TaskGet",
+  "TaskList", "TaskUpdate", "TodoWrite", "EnterPlanMode", "ExitPlanMode", "WaitForMcpServers",
+]
+
+[[tool]]
+verdict = "not relevant"
+why = "For cloud sessions, the desktop or a claude.ai account; in no `system/init` seen"
+names = [
+  "ClaudeDesign", "EndConversation", "OfferChromeSetup", "Projects", "propose_skills", "ReadMcpResourceDirTool",
+  "ReadNotifications", "SendUserMessage", "SetGoal", "ShareOnboardingGuide", "ShowOnboardingRolePicker",
+  "SubagentHandback",
+]
+
+[[tool]]
+verdict = "not relevant"
+why = "Removed from Claude Code"
+names = [
+  "SendFeedback",
+]
+
+[[agent_field]]
+verdict = "on"
+why = "The plugin's `worker`"
+names = [
+  "description", "prompt", "model", "effort", "background", "autoCompactWindow",
+]
+
+[[agent_field]]
+verdict = "off"
+why = "The same as auto memory: beside the mod's notes, unseen by the owner"
+names = [
+  "memory",
+]
+
+[[agent_field]]
+verdict = "not relevant"
+why = "The worker has the mind's tools and mode"
+names = [
+  "tools", "disallowedTools", "mcpServers", "criticalSystemReminder_EXPERIMENTAL", "skills", "initialPrompt",
+  "maxTurns", "omitClaudeMd", "permissionMode", "observer", "observerMessage",
+]
+
+[[mcp_field]]
+verdict = "on"
+why = "`Mind.bridgeServer`"
+names = [
+  "type", "url", "headers", "alwaysLoad", "timeout",
+]
+
+[[mcp_field]]
+verdict = "not relevant"
+why = "Approval by tool; the rights table decides"
+names = [
+  "tools",
+]
+
+[[function]]
+verdict = "on"
+names = [
+  "query",
+]
+
+[[function]]
+verdict = "off"
+why = "A mind's first line starts 0.1 to 0.4 s after its process; a spare process holds 200 to 250 MB"
+names = [
+  "startup", "prewarm",
+]
+
+[[function]]
+verdict = "not relevant"
+why = "Session browsers, tools in the process, Remote Control"
+names = [
+  "archiveSession", "copySubagentsForFork", "copyTranscriptForFork", "createSdkMcpServer", "deleteSession",
+  "filterEscalatingDefaultMode", "foldSessionSummary", "forkSession", "getSessionInfo", "getSessionMessages",
+  "getSubagentMessages", "importSessionToStore", "listSessions", "listSubagents", "loadRemoteControlHost",
+  "matchDeniedModels", "readUsageStats", "renameSession", "resolveSettings", "tagSession", "tool",
+  "unarchiveSession",
+]

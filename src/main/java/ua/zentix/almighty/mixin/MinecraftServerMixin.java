@@ -20,7 +20,8 @@ import java.util.List;
  */
 @Mixin(MinecraftServer.class)
 abstract class MinecraftServerMixin {
-    @ModifyExpressionValue(method = {"kickUnlistedPlayers", "buildPlayerStatus"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/PlayerList;getPlayers()Ljava/util/List;"))
+    // require: both methods, or the start fails.
+    @ModifyExpressionValue(method = {"kickUnlistedPlayers", "buildPlayerStatus"}, require = 2, at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/PlayerList;getPlayers()Ljava/util/List;"))
     private List<ServerPlayer> almighty$people(List<ServerPlayer> online) {
         return BotPlayer.people(online);
     }

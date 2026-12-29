@@ -1384,8 +1384,11 @@ public final class GmBotGameTests {
                         beforeJoin.check(server, bot, null);
                         person = GmGameTests.player(h, "GmTestPerson", UUID.randomUUID());
                         after.check(server, bot, person);
+                    } catch (RuntimeException e) {
+                        // A failed check fails this test; wrapped, it would stop the server.
+                        throw e;
                     } catch (Exception e) {
-                        throw new IllegalStateException(e);
+                        throw new GameTestAssertException(e.toString());
                     } finally {
                         if (person != null && server.getPlayerList().getPlayer(person.getUUID()) == person) server.getPlayerList().remove(person);
                         leave(h, name);

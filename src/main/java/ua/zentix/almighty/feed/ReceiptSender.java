@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.platform.PlainText;
+import ua.zentix.almighty.policy.Confirmations;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -74,6 +76,33 @@ public final class ReceiptSender {
         return undoable;
     }
 
+    /** Calls a receipt's hover writes out, at most; the rest are counted (the journal and the audit log have them all). */
+    static final int SHOWN_CALLS = 8;
+
+    /**
+     * What a receipt's hover says ran: the request's first calls, a line each, while they are at most {@link #SHOWN_CALLS}
+     * and {@link Confirmations#MAX_SHOWN} characters together, then how many more there were. A request may hold any
+     * number of calls, and a call any number of lines.
+     */
+    static String exact(List<Receipts.Call> calls, String lang) {
+        StringBuilder out = new StringBuilder();
+        int n = 0;
+        for (; n < Math.min(SHOWN_CALLS, calls.size()); n++) {
+            String call = shown(calls.get(n));
+            if (n > 0 && out.length() + call.length() > Confirmations.MAX_SHOWN) break;
+            if (n > 0) out.append('\n');
+            out.append(call);
+        }
+        int more = calls.size() - n;
+        if (more > 0) out.append('\n').append(GmMessages.raw(GmMessages.plural("almighty.receipt.more", lang, more), lang).replace("%s", String.valueOf(more)));
+        return out.toString();
+    }
+
+    /** One call as a receipt shows it: exact, clipped to what a question may show. */
+    private static String shown(Receipts.Call c) {
+        return PlainText.clip(Confirmations.render(c.method(), c.params()), Confirmations.MAX_SHOWN);
+    }
+
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
     private void receipt(Receipts.Done done) {
         Journal journal = gm.journal();
@@ -84,7 +113,7 @@ public final class ReceiptSender {
             group(done);
             String summary = null;
             for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
-            if (summary == null) summary = ua.zentix.almighty.policy.Confirmations.render(done.calls().getLast().method(), done.calls().getLast().params());
+            if (summary == null) summary = shown(done.calls().getLast());
             JsonObject o = new JsonObject();
             o.addProperty("key", "almighty.receipt.done");
             JsonArray args = new JsonArray();
@@ -101,12 +130,7 @@ public final class ReceiptSender {
         Long undoable = group(done);
         if (lead == null) lead = done.calls().getLast();
         String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
-        StringBuilder exact = new StringBuilder();
-        for (var c : done.calls()) {
-            if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
-            if (!exact.isEmpty()) exact.append('\n');
-            exact.append(ua.zentix.almighty.policy.Confirmations.render(c.method(), c.params()));
-        }
+        for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
         // A command call's facts were described from the effects it was decided on (read with the requester's own source).
         var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), gm.effectDecisions().decided().facts(lead.change()));
         // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
@@ -115,8 +139,8 @@ public final class ReceiptSender {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             if (meta != null && meta.has("undo")) partial = true;
         }
-        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact.toString(), undoable, partial,
-                ua.zentix.almighty.feed.GmMessages.language(p)));
+        String lang = GmMessages.language(p);
+        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact(done.calls(), lang), undoable, partial, lang));
         ua.zentix.almighty.feed.Status.chime(p, false);
         // The receipt is a real answer: a line still showing ends with it.
         gm.status().end(p.getUUID(), true);

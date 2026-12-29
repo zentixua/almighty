@@ -30,6 +30,8 @@ final class ApiCommands {
             // The settle waits on the server thread's queue: only a call from another thread (the bridge) may wait for it;
             // one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
             boolean settles = !server.isSameThread();
+            // What its lines search for is found off the tick; the call answers once it is.
+            var searches = gm.searches().call(gm);
             return gm.onMain(() -> {
                 java.util.List<String> cmds = ua.zentix.almighty.policy.Confirmations.commands("command", a.raw());
                 // E6.1: stop alone runs through the restart wrapper, decided as any command (kind server.restart, the
@@ -52,7 +54,7 @@ final class ApiCommands {
                             r.owner());
                     gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     gm.effectDecisions().record(decided);
-                    return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines));
+                    return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines, searches));
                 }
                 // In-process (the console, the server, GameTest): level 4, nothing decided or charged.
                 CommandRunner.As as = gm.effectDecisions().commandAs(null);
@@ -61,8 +63,9 @@ final class ApiCommands {
                 // record global settings in the order they ran.
                 List<String> lines = a.strings("commands");
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, true);
-                return commandsRecorded(gm, a, as, shapes, lines);
-            }).thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
+                return commandsRecorded(gm, a, as, shapes, lines, searches);
+            }).thenCompose(searches::answer)
+                    .thenCompose(out -> settles ? gm.consistency().settle(a.caller(), out) : CompletableFuture.completedFuture(out));
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -92,12 +95,15 @@ final class ApiCommands {
      * as its line ran (VISION V22): a later line refused at run time does not lose it.
      */
     private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<ua.zentix.almighty.policy.CommandZones.Shape> shapes,
-                                                List<String> lines) throws RpcException {
+                                                List<String> lines, ua.zentix.almighty.act.Searches.Call searches) throws RpcException {
         if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
-        return gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines,
-                i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as).getAsJsonArray());
+        searches.admit(CommandRunner.sourceFor(gm.server(), a, as), lines);
+        JsonArray out = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines,
+                i -> CommandRunner.commands(gm.server(), oneLine(a, lines.get(i)), as, searches).getAsJsonArray());
+        searches.submit();
+        return out;
     }
 
     /**

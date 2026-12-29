@@ -74,6 +74,16 @@ class ConfirmationsTest {
                 cmd("say " + "x".repeat(Confirmations.MAX_SHOWN)), UUID.randomUUID(), Node.COMMAND, UUID.randomUUID(), "B")).status(),
                 "a call too long to show in full is refused, never shown clipped");
         assertFalse(Confirmations.render("command", cmd("say a§cb\nc")).contains("§"), "shown verbatim");
+        JsonObject hidden = new JsonObject();
+        hidden.addProperty("name", "§".repeat(3000) + "x".repeat(Confirmations.MAX_SHOWN) + "tail");
+        assertEquals(400, assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.REQUESTER, gm, "bot.act", hidden,
+                UUID.randomUUID(), Node.COMMAND, UUID.randomUUID(), "B")).status(), "the § that are not shown hide no clipped end");
+        JsonObject function = new JsonObject();
+        com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+        for (int i = 0; i < 10_000; i++) lines.add("say " + "§".repeat(20) + i);
+        function.add("lines", lines);
+        int shown = Confirmations.render("function", function).length();
+        assertTrue(shown > Confirmations.MAX_SHOWN && shown < 2 * Confirmations.MAX_SHOWN, "refused as a question, yet not joined to its end: " + shown);
     }
 
     /** G81: no cap per agent: 25 players at an event each wait on their own question. */

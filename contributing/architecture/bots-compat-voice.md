@@ -59,4 +59,4 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   state machine; `Microphone` (javax.sound, own thread) and `ScribeStream` (java.net.http WebSocket) feed it through
   a queue drained on the client tick; `client/StatusLine` is the HUD line above the action bar (any source).
   `tools/voice_smoke.sh` checks the provider end to end with a key. Tests: `UiProtocolTest`, `VoiceQuotaTest`,
-  `ElevenLabsTest`, `ScribeTest`, `VoiceSessionTest`; GameTest `GmVoiceGameTests`.
+  `ElevenLabsTest`, `ScribeTest`, `ScribeStreamTest`, `VoiceSessionTest`; GameTest `GmVoiceGameTests`.

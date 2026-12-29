@@ -65,7 +65,7 @@ public final class CommandRunner {
     private CommandRunner() {}
 
     /** Output of one command or function. */
-    private static final class Capture implements CommandSource {
+    static final class Capture implements CommandSource {
         final List<String> output = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
         Boolean success;
@@ -148,13 +148,18 @@ public final class CommandRunner {
 
     /** {@code commands}: a string or list (with or without {@code /}); {@code dimension}, {@code pos}: the source location. */
     public static JsonElement commands(MinecraftServer server, Args args, As as) throws RpcException {
+        return commands(server, args, as, null);
+    }
+
+    /** {@code searches}: takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
+    public static JsonElement commands(MinecraftServer server, Args args, As as, Searches.Call searches) throws RpcException {
         List<String> commands = args.strings("commands");
         if (commands.isEmpty() || commands.size() > MAX_COMMANDS) {
             throw RpcException.badRequest("commands: 1 to " + MAX_COMMANDS + " commands");
         }
         ServerLevel level = Dims.level(server, args);
         // The caller records each line's global setting (Consistency.runRecorded): not marked here.
-        return run(server, level, origin(level, args), null, commands, false, as, true, true);
+        return run(server, level, origin(level, args), null, commands, false, as, true, true, searches);
     }
 
     /**
@@ -163,7 +168,7 @@ public final class CommandRunner {
      * {@code quiet} logs at DEBUG instead of INFO: a rule may call a command every tick.
      */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet) {
-        return run(server, level, pos, as, commands, quiet, As.GM, false, true);
+        return run(server, level, pos, as, commands, quiet, As.GM, false, true, null);
     }
 
     /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
@@ -248,7 +253,7 @@ public final class CommandRunner {
      * is not recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
      */
     private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who,
-                                 boolean laneRecords, boolean records) {
+                                 boolean laneRecords, boolean records, Searches.Call searches) {
         JsonArray results = new JsonArray();
         for (String command : commands) {
             // E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit
@@ -303,7 +308,8 @@ public final class CommandRunner {
             }
             // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
             // read on its parse with the source it runs with.
-            String denied = DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
+            boolean search = searches != null && Searches.asked(ua.zentix.almighty.platform.CommandTree.of(server), source, text);
+            String denied = search ? null : DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
             if (denied != null) {
                 LOG.warn("GM: refused /{}: {}", text, denied);
                 throw new IllegalArgumentException("denied: " + denied);
@@ -331,11 +337,16 @@ public final class CommandRunner {
             Recorder rec = recorder;
             Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
             JsonObject result;
+            Searches.Line line = search ? new Searches.Line(command, capture) : null;
             try {
-                outsideCurrentExecution(() -> ua.zentix.almighty.platform.CommandTree.run(server, from, parsed, text));
+                outsideCurrentExecution(() -> ua.zentix.almighty.platform.CommandTree.run(server, from, parsed, text, line == null ? null : line::instead));
             } finally {
                 result = capture.describe("command", command, mayRunNothing(server, parsed));
                 if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"));
+            }
+            if (line != null && line.reached()) {
+                results.add(searches.add(line));
+                continue;
             }
             if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")
                     && globalCheck.changesGlobal(source, text)) {
@@ -433,7 +444,7 @@ public final class CommandRunner {
 
     /** Commands as {@code who} at a place (declarative rules: as the rule's creator), logged at DEBUG. */
     public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return run(server, level, pos, null, commands, true, who, false, true);
+        return run(server, level, pos, null, commands, true, who, false, true, null);
     }
 
     /**
@@ -441,7 +452,7 @@ public final class CommandRunner {
      * recorded (the undo's own record of a setting is the lane's).
      */
     public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return run(server, level, pos, null, commands, true, As.GM, true, false);
+        return run(server, level, pos, null, commands, true, As.GM, true, false, null);
     }
 
     /** The source {@link #runAs} uses (zone checks before running). */

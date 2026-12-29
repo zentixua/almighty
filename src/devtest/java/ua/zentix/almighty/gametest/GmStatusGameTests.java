@@ -178,6 +178,39 @@ public final class GmStatusGameTests {
     }
 
     /**
+     * The receipt of a request of any size can be sent: a thousand calls with long Cyrillic parameters, and one function
+     * of thousands of lines, each encode with the game's own packet codec (a string past 65,535 bytes disconnects the
+     * player the receipt is for).
+     */
+    @GameTest(template = "floor", batch = "gm_status_long_receipt", timeoutTicks = 400)
+    public static void aLongRequestsReceiptCanBeSent(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID id = UUID.randomUUID();
+        List<net.minecraft.network.chat.Component> heard = new java.util.ArrayList<>();
+        ServerPlayer alex = player(h, "status-long", id, heard::add);
+        heard.clear();
+        int sent = gm.receiptSender().receiptsSent();
+        for (int i = 0; i < 1000; i++) {
+            gm.receipts().call("long-calls", id, "bot.act", params("{\"name\":\"b%d\",\"note\":\"%s\"}", i, "я".repeat(900)), null, 0);
+        }
+        JsonObject lines = new JsonObject();
+        com.google.gson.JsonArray all = new com.google.gson.JsonArray();
+        for (int i = 0; i < 9000; i++) all.add("say строка " + i);
+        lines.add("lines", all);
+        gm.receipts().call("long-function", id, "function", lines, null, 0);
+        gm.receipts().replied("long-calls");
+        gm.receipts().replied("long-function");
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.receiptSender().receiptsSent() >= sent + 2, "no receipts yet"))
+                .thenExecute(() -> {
+                    h.getLevel().getServer().getPlayerList().remove(alex);
+                    check(heard.size() >= 2, "both receipts reached the player: " + heard.size());
+                    for (var line : heard) GmGameTests.encode(h, line);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A build made for Alex shows a progress bar to Alex alone; two builds and a reply for one request give one
      * receipt, and only after the jobs have finished; the bar goes when the work ends.
      */

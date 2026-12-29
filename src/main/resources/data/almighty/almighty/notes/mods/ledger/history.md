@@ -30,6 +30,8 @@ What it cannot say:
 - What the game master itself built: `own_changes` lists those changes; `build {undo: id}` takes one back.
 - Edits by tools like WorldEdit, and what some mods' machines move.
 
+`incomplete`: the logger is still writing, as after a big blast; ask again in a minute before you say what happened.
+
 ## Rolling it back
 
 `build {undo_history: {start, end, since, until, by}}` puts back what those rows recorded, at an admin's request. Read

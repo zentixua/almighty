@@ -152,11 +152,14 @@ public final class Consistency {
     }
 
     /**
-     * The name of the person work is for, or null: from their id, not from a ticket ({@code for} is a mind's to leave out or
-     * give as a name). Any thread.
+     * The name of the person work is for, or null when there is none or the server does not know it: from their id, not from
+     * a ticket ({@code for} is a mind's to leave out or give as a name). From the snapshots and the profile cache alone,
+     * since every call's claim asks. Any thread.
      */
     private String player(java.util.UUID requester) {
-        return requester == null ? null : gm.nameOf(requester);
+        if (requester == null) return null;
+        String seen = ua.zentix.almighty.policy.Nodes.nameOf(requester);
+        return seen != null ? seen : ua.zentix.almighty.platform.Mc.cachedName(gm.server(), requester);
     }
 
     /** Whose work a call's box is ({@link Holds#owner}). */

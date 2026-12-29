@@ -122,7 +122,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 | `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |
-| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other players' requests (0: off) |
+| `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other requests (0: off) |
 
 ## Limits
 

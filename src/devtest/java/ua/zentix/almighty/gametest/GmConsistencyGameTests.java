@@ -379,7 +379,37 @@ public final class GmConsistencyGameTests {
             int[] at = {p.getX(), p.getY(), p.getZ()};
             var box = java.util.List.of(new ua.zentix.almighty.world.Consistency.Box("build", ua.zentix.almighty.world.Dims.id(h.getLevel()), at, at));
             gm.consistency().claim(a.withRequester(UUID.randomUUID()), new JsonObject(), true, box);
+            // A script's or rule's command goes by the mind whose scope its change acts in; so do writes held once a change ended.
+            BlockPos far = abs(h, 9, 2, 9);
+            for (int i = 0; i < 2; i++) {
+                ua.zentix.almighty.audit.Journal.Change change = gm.journal().begin("gm", "script", null, "mind:" + minds[i] + "/for-someone");
+                change.guarded = true;
+                JsonObject inside, beyond;
+                try {
+                    JsonArray ran = ua.zentix.almighty.audit.Journal.with(change, () -> ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(),
+                            h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
+                            java.util.List.of("setblock " + xyz(p) + " minecraft:gold_block", "setblock " + xyz(far) + " minecraft:gold_block"), true));
+                    inside = ran.get(0).getAsJsonObject();
+                    beyond = ran.get(1).getAsJsonObject();
+                } finally {
+                    change.release();
+                }
+                check(inside.has("busy") == (i == 1), "inside the first mind's hold, a script of mind " + i + ": " + inside);
+                check(beyond.has("busy") == (i == 1), "where the first mind's script wrote, a script of mind " + i + ": " + beyond);
+            }
+            // A bot goes by the mind whose program it runs, whoever spawned it.
+            gm.dispatch().invoke(a, "bot.spawn", params("{\"name\":\"GmTestMinds\",\"pos\":[%d, %d, %d],\"gamemode\":\"survival\"}",
+                    far.getX(), far.getY(), far.getZ() + 2)).join();
+            var bot = gm.bots().find("GmTestMinds");
+            // Below the owner: the owner's own bots pass holds.
+            gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]\n[agents.gm]\nceiling = \"admin\"\n"));
+            for (int i = 0; i < 2; i++) {
+                gm.dispatch().invoke(i == 0 ? a : b, "bot.act", params("{\"name\":\"GmTestMinds\",\"actions\":[{\"wait\":150}],\"replace\":true,\"wait\":0}"));
+                String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), p, null);
+                check((why != null && why.startsWith("Busy")) == (i == 1), "a bot driven by mind " + i + " inside the first mind's hold: " + why);
+            }
         } finally {
+            call(gm, "bot.remove", params("{\"name\":\"GmTestMinds\"}"));
             for (String mind : minds) gm.minds().close(mind, "test");
             gm.consistency().testHolds(false, held);
             gm.policies().set(before);

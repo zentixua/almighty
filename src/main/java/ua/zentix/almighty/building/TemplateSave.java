@@ -1,0 +1,136 @@
+package ua.zentix.almighty.building;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.objects.Reference2IntLinkedOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.AtomicFiles;
+
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * A box read into a vanilla structure template (build op {@code save}): the file a structure block's save writes, in the
+ * world's {@code generated} folder, which {@code /place template} and structure blocks read too.
+ *
+ * <p>Vanilla's own way ({@code StructureTemplate.fillFromWorld}, then {@code save}) reads the whole box and writes the
+ * file on the server thread in one tick; here {@link BuildJob} reads it in portions ({@link #read}) and the file is made
+ * off the thread ({@link #write}), in the same format: positions and block states, block entities as
+ * {@code saveWithId}, structure voids left out. Entities are not saved, since a build writes none; they are counted.
+ */
+public final class TemplateSave {
+    /**
+     * Most positions one saved template holds. The format is a tree of tags, about 0.4 KB a position while it is written,
+     * and again whenever vanilla reads it: a million positions take some 400 MB of the heap for that moment.
+     */
+    public static final int MAX_POSITIONS = 1_000_000;
+
+    final ResourceLocation id;
+    private final Path file;
+    private final int[] lo, size;
+    /** Per position (y, then z, then x): its state's number in {@link #palette} plus one; 0: left out. */
+    private final int[] states;
+    private final Reference2IntLinkedOpenHashMap<BlockState> palette = new Reference2IntLinkedOpenHashMap<>();
+    private final Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
+    private int entities;
+
+    /** {@code lo} and {@code hi}: the box's lowest and highest corner. */
+    TemplateSave(ResourceLocation id, Path file, int[] lo, int[] hi) throws RpcException {
+        this.id = id;
+        this.file = file;
+        this.lo = lo.clone();
+        this.size = new int[] {hi[0] - lo[0] + 1, hi[1] - lo[1] + 1, hi[2] - lo[2] + 1};
+        long volume = (long) size[0] * size[1] * size[2];
+        if (volume > MAX_POSITIONS) {
+            throw RpcException.badRequest("save: at most " + MAX_POSITIONS + " positions in one template, not " + volume + ": save the place as several");
+        }
+        this.states = new int[(int) volume];
+    }
+
+    /** Read one position of the box. Server thread. */
+    void read(BlockPos pos, BlockState state, BlockEntity be, HolderLookup.Provider registries) {
+        if (state.is(Blocks.STRUCTURE_VOID)) return;
+        int at = ((pos.getY() - lo[1]) * size[2] + pos.getZ() - lo[2]) * size[0] + pos.getX() - lo[0];
+        int known = palette.getInt(state);
+        if (known == 0) palette.put(state, known = palette.size() + 1);
+        states[at] = known;
+        if (be != null) data.put(at, data(be, registries));
+    }
+
+    /** A block entity's data as a template holds it: vanilla's {@code saveWithId}, everything but where it stands. */
+    static CompoundTag data(BlockEntity be, HolderLookup.Provider registries) {
+        CompoundTag tag = be.saveWithFullMetadata(registries);
+        for (String place : new String[] {"x", "y", "z"}) tag.remove(place);
+        return tag;
+    }
+
+    /** Every position is read: count what stands in the box and is not saved. Server thread. */
+    void read(ServerLevel level) {
+        entities = level.getEntities((Entity) null, new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]),
+                e -> !(e instanceof Player)).size();
+    }
+
+    /** Write the file; never over one that is there, since nothing would bring that back. Off the server thread. */
+    void write() throws IOException {
+        synchronized (TemplateSave.class) {
+            if (Files.exists(file)) throw new FileAlreadyExistsException("template " + id + " exists by now");
+            AtomicFiles.write(file, false, out -> NbtIo.writeCompressed(tag(), out));
+        }
+    }
+
+    private CompoundTag tag() {
+        ListTag blocks = new ListTag();
+        for (int at = 0; at < states.length; at++) {
+            if (states[at] == 0) continue;
+            CompoundTag block = new CompoundTag();
+            block.put("pos", ints(at % size[0], at / size[0] / size[2], at / size[0] % size[2]));
+            block.putInt("state", states[at] - 1);
+            CompoundTag nbt = data.get(at);
+            if (nbt != null) block.put("nbt", nbt);
+            blocks.add(block);
+        }
+        ListTag states = new ListTag();
+        for (BlockState state : palette.keySet()) states.add(NbtUtils.writeBlockState(state));
+        CompoundTag tag = new CompoundTag();
+        tag.put("size", ints(size));
+        tag.put("palette", states);
+        tag.put("blocks", blocks);
+        tag.put("entities", new ListTag());
+        return NbtUtils.addCurrentDataVersion(tag);
+    }
+
+    private static ListTag ints(int... values) {
+        ListTag list = new ListTag();
+        for (int v : values) list.add(IntTag.valueOf(v));
+        return list;
+    }
+
+    /** What was saved, with the {@code origin} that puts it back in its place. */
+    JsonObject describe() {
+        JsonObject o = new JsonObject();
+        o.addProperty("template", id.toString());
+        JsonArray origin = new JsonArray();
+        for (int v : lo) origin.add(v);
+        o.add("origin", origin);
+        if (entities > 0) o.addProperty("entities_left_out", entities);
+        return o;
+    }
+}

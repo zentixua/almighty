@@ -1,0 +1,152 @@
+package ua.zentix.almighty.building;
+
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.blocks.BlockInput;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mixin.StructureTemplateAccess;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.effect.EffectReader;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * Reads a build's block strings and structure templates into {@link Cell}s, each with what the checks need to know, and
+ * keeps them. Off the server thread: registries are read-only after startup, and vanilla's template manager is read by
+ * world generation's threads too.
+ */
+public final class CellReader implements BuildPlan.Resolver<Cell> {
+    private final ServerLevel level;
+    private final HolderLookup<Block> blocks;
+    private final boolean limited;
+    private final boolean data;
+    private final Collection<Cell> all = new ArrayList<>();
+    private final List<TemplateSave> saves = new ArrayList<>();
+    private int entities;
+
+    /**
+     * {@code limited}: below the owner, so content is checked ({@link ContentLimits}); {@code lifted}: the content kinds
+     * the caller's rights hold.
+     */
+    public CellReader(ServerLevel level, boolean limited, Predicate<String> lifted) {
+        this.level = level;
+        this.blocks = level.registryAccess().lookupOrThrow(Registries.BLOCK);
+        this.limited = limited;
+        this.data = !limited || lifted.test(ContentLimits.BLOCKS_DATA);
+    }
+
+    /** Whether any block of the build is so ({@code Cell::explosive}…). */
+    public boolean any(Predicate<Cell> what) {
+        return all.stream().anyMatch(what);
+    }
+
+    /** The templates the build saves. */
+    public List<TemplateSave> saves() {
+        return saves;
+    }
+
+    /** Entities in the templates it lays down, which a build does not write. */
+    public int entities() {
+        return entities;
+    }
+
+    private Cell cell(BlockInput block, BlockState state, CompoundTag nbt, boolean dataLeft, String text, BlockState shown) throws RpcException {
+        // Below owner: block states only, never #almighty:never_build (plan 4.3). E2.6: block data or a never-built block a
+        // row grants these rights (blocks.data, blocks.never_build) is built; what the data holds is still checked by its
+        // own kinds, and what it carries is charged per placed block.
+        ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, nbt) : ContentLimits.Amounts.NONE;
+        Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(EffectReader.EXPLOSIVE_BLOCK),
+                EffectReader.kills(shown, level, BlockPos.ZERO), EffectReader.spreads(shown));
+        all.add(c);
+        return c;
+    }
+
+    @Override
+    public Cell resolve(String s) throws RpcException {
+        try {
+            BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
+            return cell(new BlockInput(r.blockState(), r.properties().keySet(), r.nbt()), null, r.nbt(), false, s, r.blockState());
+        } catch (CommandSyntaxException e) {
+            throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
+        }
+    }
+
+    private static ResourceLocation id(String name) throws RpcException {
+        ResourceLocation id = ResourceLocation.tryParse(name);
+        if (id == null) throw RpcException.badRequest("template: a name of a-z, 0-9, _, -, . and /, not \"" + name + "\"");
+        return id;
+    }
+
+    /**
+     * A structure template by its id, from wherever vanilla finds it (saved in the world, a datapack, a mod). Where the
+     * caller may not write block data, each block comes without it, marked ({@link Cell#dataLeft}).
+     */
+    @Override
+    public BuildPlan.Cells<Cell> template(String name) throws RpcException {
+        ResourceLocation id = id(name);
+        StructureTemplate t = Mc.templates(level.getServer()).get(id).orElseThrow(() ->
+                RpcException.notFound("No structure template " + id + " in the world, a datapack or a mod (op save makes one)"));
+        StructureTemplateAccess in = (StructureTemplateAccess) t;
+        entities += in.almighty$entities().size();
+        int[] size = {t.getSize().getX(), t.getSize().getY(), t.getSize().getZ()};
+        List<StructureTemplate.StructureBlockInfo> infos = in.almighty$palettes().isEmpty() ? new ArrayList<>() : new ArrayList<>(in.almighty$palettes().get(0).blocks());
+        for (StructureTemplate.StructureBlockInfo b : infos) {
+            for (int i = 0; i < 3; i++) {
+                int at = i == 0 ? b.pos().getX() : i == 1 ? b.pos().getY() : b.pos().getZ();
+                if (at < 0 || at >= Math.min(size[i], BuildPlan.Cells.MAX_SIDE)) throw RpcException.badRequest("template " + id + " has blocks outside its size");
+            }
+        }
+        infos.sort(java.util.Comparator.comparingLong(b -> BuildPlan.Cells.at(b.pos().getX(), b.pos().getY(), b.pos().getZ())));
+        long[] positions = new long[infos.size()];
+        List<Cell> out = new ArrayList<>(positions.length);
+        // One cell per state; a block with data has its own.
+        Map<BlockState, Cell> plain = new IdentityHashMap<>(), without = new IdentityHashMap<>();
+        for (int i = 0; i < positions.length; i++) {
+            StructureTemplate.StructureBlockInfo b = infos.get(i);
+            positions[i] = BuildPlan.Cells.at(b.pos().getX(), b.pos().getY(), b.pos().getZ());
+            boolean left = b.nbt() != null && !data;
+            Map<BlockState, Cell> known = left ? without : plain;
+            Cell c = b.nbt() != null && data ? null : known.get(b.state());
+            if (c == null) {
+                c = cell(null, b.state(), data ? b.nbt() : null, left, BlockStateParser.serialize(b.state()), b.state());
+                if (c.data() == null) known.put(b.state(), c);
+            }
+            out.add(c);
+        }
+        return new BuildPlan.Cells<>(size, positions, out);
+    }
+
+    @Override
+    public Cell save(String name, int[] lo, int[] hi) throws RpcException {
+        ResourceLocation id = id(name);
+        // Never over another: nothing would bring that one back, and two names cost nothing.
+        if (Mc.templates(level.getServer()).get(id).isPresent() || saves.stream().anyMatch(s -> s.id.equals(id))) {
+            throw RpcException.conflict("Structure template " + id + " exists: save under another name");
+        }
+        Path file;
+        try {
+            file = Mc.templateFile(level.getServer(), id);
+        } catch (net.minecraft.ResourceLocationException e) {
+            throw RpcException.badRequest("template: " + e.getMessage());
+        }
+        TemplateSave save = new TemplateSave(id, file, lo, hi);
+        saves.add(save);
+        return new Cell(null, null, null, false, save, ContentLimits.Amounts.NONE, false, false, false);
+    }
+}

@@ -44,13 +44,13 @@ and writing files or fetching web pages, are outside Almighty: the app and the m
 in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app where those tools
 can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn them off. The [GM
 host](../install/gm-host.md#boxes) does the first by default: each mind gets Claude Code's full toolset inside a box of
-its own (only its workspace and the system's program folders, no host secrets, no other folder of the machine: not the
-server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network you allow, capped
-memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights
-table decide who gets that: `workspace` (the box with shell and files) and `web` (the web from it). A mind lends them to
-everyone it serves, so drop them (`drop`) for a mind that serves strangers. Where no box can be built, minds keep only
-the bridge and the host says why (`--check`). The sites each box reaches are counted in the audit (a web search runs at
-the model's provider and is not); nothing outside the game is undone.
+its own (only its workspace, a temp folder of its own and the system's program folders, no host secrets, no other folder
+of the machine: not the server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network
+you allow, capped memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows
+of the rights table decide who gets that: `workspace` (the box with shell and files) and `web` (the web from it). A mind
+lends them to everyone it serves, so drop them (`drop`) for a mind that serves strangers. Where no box can be built,
+minds keep only the bridge and the host says why (`--check`). The sites each box reaches are counted in the audit (a web
+search runs at the model's provider and is not); nothing outside the game is undone.
 
 ## What protects the server
 

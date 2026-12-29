@@ -37,6 +37,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The GM host keeps a closed mind's transcripts for 30 days in `transcripts/` ([Privacy](../admin/privacy.md)).
 - Minds use the Almighty tools without looking them up first, and call them from their shell by the same names and
   arguments.
+- Each box of the GM host has a temp folder of its own. A folder in the machine's `/tmp` that your minds need goes in
+  `[workspace] read_only`; otherwise there is nothing to do ([settings](../reference/gm-host.md)).
 - The GM host hardens minds without a box: what people write reaches the game master exactly as written, and a mind
   is kept apart from your other Claude Code sessions and connectors.
 - A large box of blocks, a pack or a long file reaches a game master as the mod sent it. Claude Code used to save results

@@ -32,11 +32,12 @@ public final class Tools {
 
     /**
      * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
-     * its first 2 KB (an agent without file tools cannot read that): the longest they may be, in characters of JSON.
-     * {@code view} by its largest budget, {@code file} by a whole file, whose line breaks and quotes JSON doubles.
+     * its first 2 KB (an agent without file tools cannot read that): the longest they are, in characters. {@code view} by
+     * its largest budget, {@code file} by the longest file sent whole ({@link ResultBudget#WHOLE_FILE}), each with its
+     * summary line and note.
      */
-    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.MAX,
-            "file", 2 * ua.zentix.almighty.documents.FileTree.MAX_CHARS + 2_000);
+    static final Map<String, Integer> LONG_RESULTS = Map.of("view", ResultBudget.budget("blocks") + ResultBudget.SPARE,
+            "file", ResultBudget.WHOLE_FILE + ResultBudget.SPARE);
     /** Where a tool declares it (Claude Code's MCP docs, "Raise the limit for a specific tool"; at most 500,000). */
     static final String RESULT_SIZE = "anthropic/maxResultSizeChars";
 
@@ -315,7 +316,7 @@ public final class Tools {
                 // WP5: one tool over the file tree; each action takes only its own arguments.
                 a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
                 String action = a.string("action", "list");
-                Map<String, List<String>> takes = Map.of("read", List.of("path"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
+                Map<String, List<String>> takes = Map.of("read", List.of("path", "offset"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
                         "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
                         "purge", List.of("path"));
                 if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, list, search, history, undo or purge, not '" + action + "'");

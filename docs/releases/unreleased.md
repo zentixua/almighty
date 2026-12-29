@@ -41,8 +41,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `[workspace] read_only`; otherwise there is nothing to do ([settings](../reference/gm-host.md)).
 - The GM host hardens minds without a box: what people write reaches the game master exactly as written, and a mind
   is kept apart from your other Claude Code sessions and connectors.
-- A large box of blocks, a pack or a long file reaches a game master as the mod sent it. Claude Code used to save results
-  over 50,000 characters to a file and show only their start, which a game master without file tools could not open.
+- A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
+  to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
+  not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.
+- When two conversations change one long file, the later one is told to read it again, so it no longer merges from a
+  text with its middle missing.
 - Undo is offered by the number of the change, which works as long as the change is kept (30 days by default), also after
   a restart. Undoing by job number is gone: job numbers start again with every server start, and one change may be the
   work of many jobs.

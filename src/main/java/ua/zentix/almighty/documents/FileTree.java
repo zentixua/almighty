@@ -196,9 +196,11 @@ public final class FileTree {
             if (folder) return "";
             throw RpcException.badRequest("path: a file's path, such as memory/steve/likes.md");
         }
-        if (p.length() > 200) throw RpcException.badRequest("path: at most 200 characters");
+        // A file inside a datapack has the pack's own, longer paths.
+        boolean pack = p.startsWith(ua.zentix.almighty.packs.DataPacks.DIR);
+        if (p.length() > (pack ? 400 : 200)) throw RpcException.badRequest("path: at most 200 characters");
         String[] parts = p.split("/", -1);
-        if (parts.length > 8) throw RpcException.badRequest("path: at most 8 folders deep");
+        if (parts.length > 8 && !pack) throw RpcException.badRequest("path: at most 8 folders deep");
         for (String s : parts) {
             if (!SEGMENT.matcher(s).matches() || s.endsWith(".history") || s.contains("..") || RESERVED.matcher(s).matches()) {
                 throw RpcException.badRequest("path: \"" + given + "\": lowercase letters, digits, _ - . in each part, separated by /"
@@ -231,6 +233,9 @@ public final class FileTree {
         // Only the catalog pages a list; a list elsewhere is whole, so an offset there would be ignored silently.
         boolean inCatalog = path.startsWith(CATALOG) || path.equals("catalog");
         if (action.equals("list") && a.has("offset") && !inCatalog) throw RpcException.badRequest("offset: only lists and searches under catalog/ page (next_offset)");
+        if (action.equals("read") && a.has("offset") && !path.startsWith(ua.zentix.almighty.packs.DataPacks.DIR)) {
+            throw RpcException.badRequest("offset: only a file inside a datapack is read in parts (next_offset)");
+        }
         try {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
@@ -372,6 +377,23 @@ public final class FileTree {
         return out;
     }
 
+    /**
+     * The longest current text a write conflict carries. An error longer than about 10,000 characters reaches a Claude
+     * Code model without its middle, whatever size the tool declares, and a merge made from that loses the rest.
+     */
+    static final int MAX_CONFLICT_TEXT = 4_000;
+
+    /** A write from an older version: the current text to merge with, or, when it is long, the way to it. */
+    static RpcException changed(String path, String base, String now) {
+        String have = version(now);
+        String what = path + " changed since version " + base + ": not written; it is " + have + " now, ";
+        if (now.length() > MAX_CONFLICT_TEXT) {
+            return RpcException.conflict(what + "read the file again (file {action: \"read\", path}), merge and write with the version it gives")
+                    .detail("version", have);
+        }
+        return RpcException.conflict(what + "read below, merge and write again with base " + have).detail("version", have).detail("text", now);
+    }
+
     /** Writes {@code text} (empty removes the file; its history stays), with the metadata given. */
     private JsonElement write(Args a, String path, FileAccess.Who who) throws IOException, RpcException {
         String text = a.string("text");
@@ -422,9 +444,7 @@ public final class FileTree {
                 String have = version(now);
                 boolean same = base.equals(NEW) ? !exists : exists && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
                 if (!same) {
-                    throw RpcException.conflict(path + " changed since version " + base + ": not written; it is " + have
-                            + " now, read below, merge and write again with base " + have)
-                            .detail("version", have).detail("text", now);
+                    throw changed(path, base, now);
                 }
             }
             if (!exists && !text.isEmpty() && count() >= maxFiles.getAsInt()) {

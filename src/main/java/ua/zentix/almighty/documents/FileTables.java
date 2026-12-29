@@ -39,7 +39,8 @@ final class FileTables {
         switch (action) {
             case "read" -> {
                 JsonObject out = t.call(tableArgs(a, "read", path));
-                if (out.has("text")) out.addProperty("version", FileTree.version(out.get("text").getAsString()));
+                // A file inside a datapack comes with the pack's version.
+                if (out.has("text") && !out.has("version")) out.addProperty("version", FileTree.version(out.get("text").getAsString()));
                 return out;
             }
             case "write" -> {
@@ -55,10 +56,7 @@ final class FileTables {
                     }
                     String base = a.string("base").strip().toLowerCase(Locale.ROOT);
                     boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
-                    if (!same) {
-                        throw RpcException.conflict(path + " changed since version " + base + ": not written; it is " + FileTree.version(now) + " now")
-                                .detail("version", FileTree.version(now)).detail("text", now);
-                    }
+                    if (!same) throw FileTree.changed(path, base, now);
                 }
                 JsonObject out = t.call(tableArgs(a, "write", path));
                 out.addProperty("version", FileTree.version(a.string("text")));

@@ -68,6 +68,21 @@ class FileTreeTest {
                 "nothing was written");
     }
 
+    /** An error that long reaches the model without its middle, and a merge from it would lose the rest of the file. */
+    @Test
+    void aConflictOnALongTextSaysToReadItAgain() throws Exception {
+        FileTree t = tree();
+        String v1 = call(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"one\"}").get("version").getAsString();
+        String longer = "line \\n".repeat(FileTree.MAX_CONFLICT_TEXT / 5);
+        String v2 = call(t, OTHER, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"" + longer + "\"}").get("version").getAsString();
+        RpcException late = refused(t, HOST, "{\"action\":\"write\",\"path\":\"games/a.md\",\"text\":\"two\",\"base\":\"" + v1 + "\"}");
+        assertEquals(409, late.status());
+        assertFalse(late.details().has("text"));
+        assertEquals(v2, late.details().get("version").getAsString());
+        assertTrue(late.getMessage().contains("read the file again"), late.getMessage());
+        assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/a.md\",\"offset\":3}").status(), "never ignored silently");
+    }
+
     @Test
     void readersHideAFileFromEveryoneElseEvenItsName() throws Exception {
         FileTree t = tree();

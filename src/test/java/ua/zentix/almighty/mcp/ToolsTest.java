@@ -10,6 +10,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -339,17 +340,37 @@ class ToolsTest {
                 assertEquals(Tools.LONG_RESULTS.get(name), declared, name);
             }
         }
-        // view answers with blocks, file with packs and whole files: nothing they send is longer than they say.
-        assertTrue(Tools.LONG_RESULTS.get("view") >= ResultBudget.budget("blocks"));
-        assertTrue(Tools.LONG_RESULTS.get("file") >= ResultBudget.budget("pack"));
+        // view answers with blocks, file with packs and files: with the summary line and the note about a cut, nothing they
+        // send is longer than they say.
+        JsonObject blocks = new JsonObject();
+        blocks.addProperty("text", "\"\n".repeat(400_000));
+        assertTrue(sent("blocks", blocks) <= Tools.LONG_RESULTS.get("view"));
+        assertTrue(sent("pack", blocks) <= Tools.LONG_RESULTS.get("file"));
         JsonObject file = new JsonObject();
         file.addProperty("path", "notes/long.md");
         file.addProperty("version", "v1");
         file.addProperty("text", "\"\n".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS / 2));
-        assertTrue(ResultBudget.fit("file", file).json().length() <= Tools.LONG_RESULTS.get("file"));
+        assertTrue(sent("file", file) <= Tools.LONG_RESULTS.get("file"));
+        assertNull(ResultBudget.fit("file", file).note(), "the longest text the tree takes comes whole");
+        for (int files : new int[] {3, 512}) {
+            JsonObject inside = new JsonObject();
+            for (int i = 0; i < files; i++) inside.addProperty("data/arena/function/" + "f".repeat(180) + i + ".mcfunction", "say \"hi\"\n".repeat(200_000 / files));
+            JsonObject document = new JsonObject();
+            document.add("files", inside);
+            file.addProperty("path", "datapacks/arena");
+            file.addProperty("text", document.toString());
+            assertTrue(sent("file", file) <= Tools.LONG_RESULTS.get("file"));
+        }
         // The client's own ceiling.
         Tools.LONG_RESULTS.values().forEach(chars -> assertTrue(chars > 50_000 && chars <= 500_000));
         // Every other budget stays under the size nobody has to declare.
         ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack").contains(method), method));
+    }
+
+    /** How many characters a result goes out with, all its texts together. */
+    private static int sent(String method, JsonObject result) {
+        int chars = 0;
+        for (var c : McpProtocol.content(method, result, true).getAsJsonArray("content")) chars += c.getAsJsonObject().get("text").getAsString().length();
+        return chars;
     }
 }

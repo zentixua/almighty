@@ -275,6 +275,10 @@ public final class GmRuleGameTests {
         // G27: file list shows the GM's datapack documents under the path file takes.
         JsonObject listed = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"list\"}")).join().getAsJsonObject();
         check(listed.toString().contains("\"path\":\"datapacks/e63\""), "file list shows the pack: " + listed);
+        // One file of it by itself, in parts from an offset, with the pack's version.
+        JsonObject whole = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"read\",\"path\":\"datapacks/e63\"}")).join().getAsJsonObject();
+        JsonObject one = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"read\",\"path\":\"datapacks/e63/data/e63/function/load.mcfunction\",\"offset\":3}")).join().getAsJsonObject();
+        check(one.get("text").getAsString().startsWith("block ") && one.get("version").equals(whole.get("version")) && !one.has("next_offset"), "one file: " + one);
         long writeChange = -1;
         for (JsonElement c : gm.journal().list(10)) {
             JsonObject o = c.getAsJsonObject();

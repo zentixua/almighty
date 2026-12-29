@@ -184,19 +184,22 @@ public final class GmLedgerGameTests {
         var stood = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.OAK_PLANKS);
         var air = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.AIR);
         var rubble = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.COBBLESTONE);
-        for (int k = 0; k < 1500; k++) {
+        var last = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(Blocks.ANDESITE);
+        int rounds = 1500;
+        for (int k = 0; k < rounds; k++) {
             for (BlockPos p : places) {
                 var row = new BlockChangeActionType();
                 row.setTimestamp(java.time.Instant.now());
                 row.setPos(p);
                 row.setWorld(net.minecraft.resources.ResourceLocation.parse(ua.zentix.almighty.world.Dims.id(level)));
                 row.setOldObjectIdentifier(k == 0 ? stood : k % 2 == 0 ? rubble : air);
-                row.setObjectIdentifier(k % 2 == 0 ? air : rubble);
+                // What lies there at the end is in no earlier row: a part of the rows never fits the world.
+                row.setObjectIdentifier(k == rounds - 1 ? last : k % 2 == 0 ? air : rubble);
                 row.setSourceName("collapse");
                 Ledger.getApi().logAction(row);
             }
         }
-        for (BlockPos p : places) level.setBlock(p, Blocks.COBBLESTONE.defaultBlockState(), 2);
+        for (BlockPos p : places) level.setBlock(p, Blocks.ANDESITE.defaultBlockState(), 2);
         check(ActionQueueService.INSTANCE.getSize() > 100_000, "still to be written: " + ActionQueueService.INSTANCE.getSize());
         CompletableFuture<JsonElement> f = undo(gm, String.format(Locale.ROOT, "{\"history\":{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":600},\"wait\":50}",
                 lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ()));

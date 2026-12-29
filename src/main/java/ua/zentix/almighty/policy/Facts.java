@@ -125,8 +125,7 @@ public final class Facts {
             case "role" -> out.add(new Fact("almighty.fact.role", word(JsonFields.string(p, "player", "?")), word(JsonFields.string(p, "role", "?"))));
             case "file" -> out.add(new Fact("almighty.fact.file", word(JsonFields.string(p, "path", "?"))));
             case "undo" -> out.add(p.get("history") instanceof JsonObject h ? new Fact("almighty.fact.undo_history", box2(h.get("from"), h.get("to")))
-                    : p.has("change") ? new Fact("almighty.fact.undo_change", word(JsonFields.string(p, "change", "?")))
-                    : new Fact("almighty.fact.undo_job", word(JsonFields.string(p, "job", "?"))));
+                    : new Fact("almighty.fact.undo_change", word(JsonFields.string(p, "change", "?"))));
             case "bot.spawn" -> out.add(new Fact("almighty.fact.bot_spawn", word(JsonFields.string(p, "name", "?"))));
             case "bot.act" -> out.add(new Fact("almighty.fact.bot_act", word(JsonFields.string(p, "name", "?"))));
             case "bot.remove" -> out.add(new Fact("almighty.fact.bot_remove", word(JsonFields.string(p, "name", "?"))));

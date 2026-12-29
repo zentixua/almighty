@@ -362,7 +362,7 @@ public final class GmScriptGameTests {
 
     /**
      * P2: undo reverts what a script did. Every world call of a script (commands, a fill, a summon) joins its one
-     * change, so the result is whole (no undo_partial), and {@code undo {job}} puts every block back and removes what it
+     * change, so the result is whole (no undo_partial), and {@code undo {change}} puts every block back and removes what it
      * summoned.
      */
     @GameTest(template = "floor", batch = "gm_script_undo", timeoutTicks = 4000, skyAccess = true)
@@ -384,7 +384,7 @@ public final class GmScriptGameTests {
                 check(h.getLevel().getBlockState(a).is(Blocks.GOLD_BLOCK) && h.getLevel().getBlockState(b).is(Blocks.STONE), "it wrote");
                 check(h.getLevel().getEntities(Gt.MARKER, e -> Mc.tags(e).contains("gm_script_undo")).size() == 1, "it summoned");
                 JsonObject u = new JsonObject();
-                u.addProperty("job", r.get("id").getAsLong());
+                u.addProperty("change", r.get("change").getAsLong());
                 u.addProperty("wait", 0);
                 undo[0] = call(h, "undo", u);
             }

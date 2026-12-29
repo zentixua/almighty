@@ -322,38 +322,37 @@ public final class GmGameTests {
                     JsonObject r = result(build);
                     check(r.get("state").getAsString().equals("done"), "build: " + r);
                     check(r.get("changed").getAsLong() == 1024, "changed count is not 1024: " + r);
-                    id.set(r.get("id").getAsLong());
+                    id.set(r.get("change").getAsLong());
+                    // Offered by the change, which outlives the job.
+                    check(r.get("undo").getAsString().equals("undo {change: " + id.get() + "}"), "how to undo it: " + r);
                     for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++) h.assertBlockPresent(Blocks.STONE, x, y, z);
                     AABB box = new AABB(net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(15, 1, 15))), net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(32, 7, 32))));
                     check(h.getLevel().getEntitiesOfClass(ItemEntity.class, box).isEmpty(), "chest dropped items");
-                    undo.set(call(h, "undo", params("{\"job\":%d,\"wait\":50}", id.get())));
+                    undo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", id.get())));
                 })
                 .thenWaitUntil(() -> ready(undo.get()))
                 .thenExecute(() -> {
-                    JsonObject r = result(undo.get());
-                    check(r.get("state").getAsString().equals("done") && r.get("undo_of").getAsLong() == id.get(), "undo: " + r);
-                    // One undo (E3.1): the build keeps nothing in memory for it; its undo reverted the build's journal change.
-                    check(gm(h).jobs().get(id.get()).retained() == 0 && r.get("reverted_change").getAsLong() == gm(h).jobs().get(id.get()).changeId()
-                            && r.get("changed").getAsLong() > 0, "undo {job} reverts the job's change: " + r);
+                    JsonObject r = result(undo.get()).getAsJsonObject("job");
+                    check(r.get("state").getAsString().equals("done") && r.get("revert_of_change").getAsLong() == id.get()
+                            && r.get("changed").getAsLong() > 0, "undo {change} reverts the build: " + r);
                     h.assertBlockPresent(Blocks.CHEST, chest);
                     ChestBlockEntity back = Gt.blockEntity(h, chest, ChestBlockEntity.class);
                     check(back.getItem(0).is(Items.DIAMOND) && back.getItem(0).getCount() == 3, "chest after undo: " + back.getItem(0));
                     h.assertBlockPresent(Blocks.GOLD_BLOCK, gold);
                     h.assertBlockPresent(Blocks.AIR, new BlockPos(16, 2, 16));
                     h.assertBlockPresent(Blocks.AIR, new BlockPos(31, 5, 31));
-                    CompletableFuture<JsonElement> again = call(h, "undo", params("{\"job\":%d}", id.get()));
-                    check(again.isCompletedExceptionally(), "second undo of the same build succeeded");
                     try {
-                        again.join();
-                    } catch (CompletionException e) {
-                        check(e.getCause() instanceof RpcException rpc && rpc.getMessage().contains("already undone"), "second undo: " + e.getCause());
+                        gm(h).dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "undo", params("{\"change\":%d}", id.get()));
+                        check(false, "second undo of the same build succeeded");
+                    } catch (RpcException e) {
+                        check(e.getMessage().contains("already undone"), "second undo: " + e);
                     }
                     // The undo brought the chest back full itself: undoing the undo (a redo) is no conflict there.
-                    redo.set(call(h, "undo", params("{\"job\":%d,\"wait\":50}", r.get("id").getAsLong())));
+                    redo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
                 })
                 .thenWaitUntil(() -> ready(redo.get()))
                 .thenExecute(() -> {
-                    JsonObject r = result(redo.get());
+                    JsonObject r = result(redo.get()).getAsJsonObject("job");
                     check(r.get("state").getAsString().equals("done") && !r.has("conflicts"), "redo: " + r);
                     h.assertBlockPresent(Blocks.STONE, chest);
                     Ticks.releaseTestClock(clock);
@@ -376,7 +375,7 @@ public final class GmGameTests {
                     JsonObject r = result(build);
                     check(r.get("state").getAsString().equals("done"), "build: " + r);
                     h.assertBlockPresent(Blocks.OAK_DOOR, new BlockPos(5, 3, 5));
-                    undo.set(call(h, "undo", params("{\"job\":%d,\"wait\":50}", r.get("id").getAsLong())));
+                    undo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
                 })
                 .thenWaitUntil(() -> ready(undo.get()))
                 .thenIdle(2)
@@ -391,7 +390,7 @@ public final class GmGameTests {
     }
 
     /**
-     * Undo never destroys what others did since (plan 4.9, critique S3): a job's undo leaves a block a player put
+     * Undo never destroys what others did since (plan 4.9, critique S3): a build's undo leaves a block a player put
      * there since, and a chest the build placed that someone filled since; the rest goes back.
      */
     @GameTest(template = "floor", batch = "gm_undo_conflicts", timeoutTicks = 400, skyAccess = true)
@@ -411,11 +410,11 @@ public final class GmGameTests {
                     // A player's work afterwards: a block replaced, the chest filled.
                     h.setBlock(b, Blocks.GOLD_BLOCK);
                     Gt.blockEntity(h, box, ChestBlockEntity.class).setItem(0, new ItemStack(Items.EMERALD, 2));
-                    undo.set(call(h, "undo", params("{\"job\":%d,\"wait\":50}", r.get("id").getAsLong())));
+                    undo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));
                 })
                 .thenWaitUntil(() -> ready(undo.get()))
                 .thenExecute(() -> {
-                    JsonObject r = result(undo.get());
+                    JsonObject r = result(undo.get()).getAsJsonObject("job");
                     check(r.get("state").getAsString().equals("done") && r.has("conflicts") && r.get("conflicts").getAsLong() == 2, "undo: " + r);
                     h.assertBlockPresent(Blocks.AIR, a);
                     h.assertBlockPresent(Blocks.GOLD_BLOCK, b);

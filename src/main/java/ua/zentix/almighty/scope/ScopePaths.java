@@ -24,7 +24,6 @@ public final class ScopePaths {
         return slash < 0 ? path : path.substring(0, slash);
     }
 
-    /** The parent of {@code path}, or null for a root. */
     /**
      * Whether what joined {@code path} is mind {@code mind}'s own (its scope root is {@code mind:<mind>}): a mind's work
      * is its own whoever it was made for (06.12 session B1, B9: rules, jobs, changes).
@@ -33,6 +32,14 @@ public final class ScopePaths {
         return path != null && mind != null && root(path).equals("mind:" + mind);
     }
 
+    /** The mind whose tree {@code path} is in ({@code mind:<name>/…}), or null: an agent's tree, or no scope. */
+    public static String mind(String path) {
+        if (path == null) return null;
+        String root = root(path);
+        return root.startsWith("mind:") ? root.substring("mind:".length()) : null;
+    }
+
+    /** The parent of {@code path}, or null for a root. */
     public static String parent(String path) {
         int slash = path.lastIndexOf('/');
         return slash < 0 ? null : path.substring(0, slash);

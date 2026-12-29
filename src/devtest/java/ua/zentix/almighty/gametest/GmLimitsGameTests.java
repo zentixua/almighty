@@ -101,15 +101,15 @@ public final class GmLimitsGameTests {
         Policy before = gm.policies().current();
         BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
         gm.policies().set(Policy.parse("preset = \"private\""));
-        // Job ids from the calls' own answers (other batches' jobs share the queue).
+        // Change ids from the calls' own answers.
         long[] ids = new long[2];
         gm.dispatch().invoke(GM, "build", params(set(at, "minecraft:command_block{Command:\"say hi\"}")))
-                .thenAccept(d -> ids[0] = d.getAsJsonObject().get("id").getAsLong());
+                .thenAccept(d -> ids[0] = d.getAsJsonObject().get("change").getAsLong());
         h.runAfterDelay(10, () -> {
             check(ids[0] > 0, "build answered");
             try {
-                gm.dispatch().invoke(GM, "undo", params("{\"job\":%d,\"wait\":0}", ids[0]))
-                        .thenAccept(d -> ids[1] = d.getAsJsonObject().get("id").getAsLong());
+                gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", ids[0]))
+                        .thenAccept(d -> ids[1] = gm.jobs().get(d.getAsJsonObject().getAsJsonArray("jobs").get(0).getAsLong()).changeId());
             } catch (RpcException e) {
                 throw new GameTestAssertException("owner undo: " + e.getMessage());
             }
@@ -118,7 +118,7 @@ public final class GmLimitsGameTests {
             check(ids[1] > 0, "undo answered");
             try {
                 gm.policies().set(Policy.parse("preset = \"friends\""));
-                RpcException e = refused(gm, "undo", params("{\"job\":%d,\"wait\":0}", ids[1]));
+                RpcException e = refused(gm, "undo", params("{\"change\":%d,\"wait\":0}", ids[1]));
                 check(e.status() == 403 && e.getMessage().contains("redo"), "redo below owner: " + e.getMessage());
             } catch (Policy.Invalid e) {
                 throw new GameTestAssertException(e.getMessage());

@@ -333,12 +333,11 @@ public final class GmGameTests {
                     h.assertBlockPresent(Blocks.GOLD_BLOCK, gold);
                     h.assertBlockPresent(Blocks.AIR, new BlockPos(16, 2, 16));
                     h.assertBlockPresent(Blocks.AIR, new BlockPos(31, 5, 31));
-                    CompletableFuture<JsonElement> again = call(h, "undo", params("{\"change\":%d}", id.get()));
-                    check(again.isCompletedExceptionally(), "second undo of the same build succeeded");
                     try {
-                        again.join();
-                    } catch (CompletionException e) {
-                        check(e.getCause() instanceof RpcException rpc && rpc.getMessage().contains("already undone"), "second undo: " + e.getCause());
+                        gm(h).dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "undo", params("{\"change\":%d}", id.get()));
+                        check(false, "second undo of the same build succeeded");
+                    } catch (RpcException e) {
+                        check(e.getMessage().contains("already undone"), "second undo: " + e);
                     }
                     // The undo brought the chest back full itself: undoing the undo (a redo) is no conflict there.
                     redo.set(call(h, "undo", params("{\"change\":%d,\"wait\":50}", r.get("change").getAsLong())));

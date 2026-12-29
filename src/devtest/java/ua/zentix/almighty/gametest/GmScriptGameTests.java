@@ -623,6 +623,33 @@ public final class GmScriptGameTests {
         }
     }
 
+    /** Names a client-only class in a signature, as many mods' items and connections do. */
+    public static class ClientNamed extends BlockPos {
+        public ClientNamed() {
+            super(1, 2, 3);
+        }
+
+        public void render(net.minecraft.client.Minecraft client) {}
+    }
+
+    /**
+     * On the game's own class loader: a class with a client-only signature is read as far as it can be, and an unknown
+     * property of a class a mixin gave an interface ({@code EntitySelectorAccess}) is said, not Mixin's error.
+     */
+    @GameTest(template = "floor", batch = "gm_script_classes")
+    public static void scriptsReadModdedClasses(GameTestHelper h) throws Exception {
+        try (var code = ua.zentix.almighty.script.Scripts.compile("test", "[e.above().y, e.x, e.getZ()]", 10_000)) {
+            var r = ua.zentix.almighty.script.Scripts.run(code, java.util.Map.of("e", new ClientNamed()));
+            check(r.ok() && List.of(3, 1, 3).equals(r.value()), "what is inherited works: " + r.message() + " " + r.value());
+        }
+        var selector = net.minecraft.commands.arguments.EntityArgument.entity().parse(new com.mojang.brigadier.StringReader("@s"));
+        try (var code = ua.zentix.almighty.script.Scripts.compile("test", "e.yRot", 10_000)) {
+            var r = ua.zentix.almighty.script.Scripts.run(code, java.util.Map.of("e", selector));
+            check(r.message() != null && r.message().contains("No such property: yRot"), "the script's own mistake: " + r.message());
+        }
+        h.succeed();
+    }
+
     /**
      * The thread rule (hard-limits proposal): a script call's own code runs on its own thread, so it may sleep, read and
      * write files and start a process (the engine is the owner's code kind); the guard refuses those only in rules and

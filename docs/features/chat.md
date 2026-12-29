@@ -62,9 +62,8 @@ refused click says why, for example "This button has expired." or "This button w
 
 When a request's work is done, the player hears once: "Done for you: “\<summary>” [Undo]". The summary is the game
 master's own words; the exact call shows on hover (of a long request, the first few and how many more there were; a
-very long call is cut).
-`[Undo]` reverts the whole request. A request with nothing left to show (only replies, reads or files) gives no receipt.
-A player who left gets theirs at the next join.
+very long call is cut). `[Undo]` reverts the whole request. A request with nothing left to show (only replies, reads
+or files) gives no receipt. A player who left gets theirs at the next join.
 
 ### When nobody answers
 

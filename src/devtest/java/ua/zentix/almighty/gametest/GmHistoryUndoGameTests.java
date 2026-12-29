@@ -79,6 +79,8 @@ public final class GmHistoryUndoGameTests {
         final BlockPos lo, hi;
         CompletableFuture<Void> gate = CompletableFuture.completedFuture(null);
         long extra;
+        /** Rows it has still to write: its other rows are only a part. */
+        volatile int unwritten;
         /** The next rows to be given back are not: the logger fails. */
         boolean failOnce;
         int takes;
@@ -149,6 +151,12 @@ public final class GmHistoryUndoGameTests {
         @Override
         public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
             return real.read(q, page);
+        }
+
+        @Override
+        public CompletableFuture<Integer> unwritten(WorldHistory.Query q) {
+            Log l = of(q);
+            return l == null ? real.unwritten(q) : CompletableFuture.completedFuture(l.unwritten);
         }
 
         @Override
@@ -414,6 +422,47 @@ public final class GmHistoryUndoGameTests {
         check(e.status() == 409 && e.getMessage().contains("saving is off"), "why: " + e.getMessage());
         check(log.takes == 0 && log.standing() == 1, "the log was not touched");
         h.succeed();
+    }
+
+    /** docs/features/building.md: rows the logger has not written yet are waited for, or the place would stay as they left it. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void rowsStillBeingWrittenAreWaitedFor(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos p = h.absolutePos(new BlockPos(2, 2, 2));
+        // Broken, then rubble fell there: the log holds only the first row yet.
+        level.setBlock(p, Blocks.COBBLESTONE.defaultBlockState(), 2);
+        log.block(p, Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        log.unwritten = 1;
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenIdle(20).thenExecute(() -> {
+            check(!f.getFirst().isDone() && log.takes == 0, "it waits: " + f.getFirst());
+            log.block(p, Blocks.AIR.defaultBlockState(), Blocks.COBBLESTONE.defaultBlockState(), null);
+            log.unwritten = 0;
+        }).thenWaitUntil(() -> done(f)).thenExecute(() -> {
+            JsonObject blocks = done(f).getAsJsonObject("blocks");
+            check(level.getBlockState(p).is(Blocks.OAK_PLANKS) && !blocks.has("changed_since"), "back, and nobody changed it since: " + done(f));
+        }).thenSucceed();
+    }
+
+    /** A logger that does not catch up in time: refused with what to do, and nothing was marked. */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aLoggerFarBehindIsSaid(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Log log = log(h);
+        log.block(h.absolutePos(new BlockPos(2, 2, 2)), Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        log.unwritten = 345_000;
+        Journal.Change change = gm.journal().begin("internal", "undo", null);
+        WorldHistory.Query q = new WorldHistory.Query(Dims.id(h.getLevel()), log.lo, log.hi, Instant.now().minusSeconds(600), Instant.now(), null, null);
+        CompletableFuture<JsonElement> f = Journal.with(change, () -> new HistoryUndo(gm, 300).rollback(Caller.INTERNAL, new JsonObject(), q, 50));
+        h.startSequence().thenWaitUntil(() -> check(f.isDone(), "it gives up")).thenExecute(() -> {
+            change.release();
+            RpcException no = refused(f);
+            check(no.status() == 409 && no.getMessage().contains("345000") && no.getMessage().contains("ask again"), "said so: " + no.getMessage());
+            check(log.takes == 0 && gm.journal().describe(change.id) == null, "nothing marked, nothing to undo");
+        }).thenSucceed();
     }
 
     /** Rule 8: a mark that comes after the call gave up is given back, and nothing was written. */

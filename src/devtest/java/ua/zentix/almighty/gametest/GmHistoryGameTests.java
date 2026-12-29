@@ -56,6 +56,11 @@ public final class GmHistoryGameTests {
     /** A logger these tests only read from ({@code GmHistoryUndoGameTests} rolls back). */
     private interface ReadOnly extends WorldHistory.Source {
         @Override
+        default CompletableFuture<Integer> unwritten(WorldHistory.Query q) {
+            return CompletableFuture.completedFuture(0);
+        }
+
+        @Override
         default CompletableFuture<Long> count(WorldHistory.Query q, boolean rolledBack) {
             throw new UnsupportedOperationException();
         }
@@ -115,6 +120,39 @@ public final class GmHistoryGameTests {
             if (o.get("type").getAsString().equals("gm") && o.toString().contains(p.getUUID().toString())) return o.get("ticket").getAsString();
         }
         throw new GameTestAssertException("no /gm event");
+    }
+
+    /** docs/features/views.md: while the logger is still writing, the answer says that it may lack the newest. */
+    @GameTest(template = "floor", batch = "gm_history")
+    public static void aLogStillBeingWrittenIsSaid(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        int[] left = {345_000};
+        WorldHistory.Source own = gm.history().swap(new ReadOnly() {
+            @Override
+            public String name() {
+                return "Slow logger";
+            }
+
+            @Override
+            public CompletableFuture<Integer> unwritten(WorldHistory.Query q) {
+                return CompletableFuture.completedFuture(left[0]);
+            }
+
+            @Override
+            public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
+                return CompletableFuture.completedFuture(new WorldHistory.Page(List.of(), page, 1));
+            }
+        });
+        try {
+            JsonObject writing = now(call(gm, Caller.INTERNAL, at, "")).getAsJsonObject();
+            check(writing.has("incomplete") && writing.get("incomplete").getAsString().contains("345000"), "said: " + writing);
+            left[0] = 5;
+            check(!now(call(gm, Caller.INTERNAL, at, "")).getAsJsonObject().has("incomplete"), "the few rows any busy server has in hand are not worth asking again");
+        } finally {
+            gm.history().swap(own);
+        }
+        h.succeed();
     }
 
     /**

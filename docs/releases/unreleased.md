@@ -47,3 +47,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Bots take no player's place. A server with bots no longer answers "The server is full!" while people's slots are
   free, and reloading the whitelist no longer kicks the bots. The server list counts and names people only
   ([Bots](../features/bots.md#limits)).
+- The voice setting `language` takes several languages, the main one first (`ru, en, uk`). Set it when your words come
+  back in a language you do not speak: only the ones you list are recognised.

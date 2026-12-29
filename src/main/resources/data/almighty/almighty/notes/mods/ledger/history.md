@@ -31,6 +31,8 @@ What it cannot say:
 - Edits by tools like WorldEdit, and what some mods' machines move.
 - What another mod's own explosions remove may be missing: no rows after such a blast do not mean nothing was lost.
 
+`incomplete`: the logger is still writing, as after a big blast; ask again in a minute before you say what happened.
+
 ## Rolling it back
 
 `build {undo_history: {start, end, since, until, by}}` puts back what those rows recorded, at an admin's request. Read

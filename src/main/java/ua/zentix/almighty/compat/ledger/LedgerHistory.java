@@ -3,6 +3,7 @@ package ua.zentix.almighty.compat.ledger;
 import com.github.quiltservertools.ledger.Ledger;
 import com.github.quiltservertools.ledger.actions.ActionType;
 import com.github.quiltservertools.ledger.actionutils.ActionSearchParams;
+import com.github.quiltservertools.ledger.database.ActionQueueService;
 import com.github.quiltservertools.ledger.utility.Negatable;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.core.BlockPos;
@@ -31,8 +32,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Ledger (Fabric) and Neo-Ledger, its NeoForge port with the same mod id and the same {@code LedgerApi}, which is all
- * this class uses.
+ * Ledger (Fabric) and Neo-Ledger, its NeoForge port with the same mod id and the same {@code LedgerApi}. Beside it this
+ * class uses only the length of the logger's queue, as {@code /ledger status} says it: the API has no word for it.
  */
 public final class LedgerHistory implements WorldHistory.Source {
     public static final String MOD_ID = "ledger";
@@ -48,10 +49,19 @@ public final class LedgerHistory implements WorldHistory.Source {
                 new WorldHistory.Page(r.getActions().stream().map(LedgerHistory::row).toList(), r.getPage(), r.getPages()));
     }
 
-    /** The logger writes its rows in batches, half a second apart by default ({@code database.batchDelay}). */
+    /** The batch the logger took from its queue last may still be on its way into the database. */
     private static final long BATCH_MS = 1000;
     /** What a container spilled when it was broken; such a row names no player. */
     private static final String BROKE = "broke";
+
+    /** The queue is written in its order, so a later row in the log means that all before it are there: a busy log never empties it. */
+    @Override
+    public CompletableFuture<Integer> unwritten(WorldHistory.Query q) {
+        int queued = ActionQueueService.INSTANCE.getSize();
+        if (queued == 0) return CompletableFuture.completedFuture(0);
+        return Ledger.getApi().countActions(new ActionSearchParams(null, null, q.until().plusMillis(1), null, null, null, null, null, null))
+                .thenApply(later -> later > 0 ? 0 : queued);
+    }
 
     @Override
     public CompletableFuture<Long> count(WorldHistory.Query q, boolean rolledBack) {

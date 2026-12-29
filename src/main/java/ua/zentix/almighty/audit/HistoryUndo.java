@@ -51,8 +51,10 @@ import java.util.function.Supplier;
  */
 public final class HistoryUndo {
     private static final Logger LOG = LogUtils.getLogger();
-    /** The longest a call waits for the logger to count or to mark; a mark that comes later is given back. */
+    /** The longest a call waits for the logger to write what it has in hand, to count or to mark; a mark that comes later is given back. */
     private static final long LIMIT_MS = 30_000;
+    /** How often it is asked whether it has written it. */
+    private static final long ASK_MS = 250;
     /** Ticks a piece waits for its chunks, as an undo's. */
     static final long CHUNK_WAIT_TICKS = 2400;
 
@@ -78,6 +80,7 @@ public final class HistoryUndo {
 
     /** Roll back what {@code q} names. Bridge thread; answers with the last job's description, which holds the whole result. */
     public CompletableFuture<JsonElement> rollback(Caller caller, JsonObject params, WorldHistory.Query q, int waitSeconds) throws RpcException {
+        long asked = System.nanoTime();
         String logger = gm.history().name();
         if (logger == null) throw RpcException.unavailable(ua.zentix.almighty.compat.Compat.noHistory(gm.server()));
         gm.gate().require(caller, params, Node.UNDO_ANY, "putting back what others did, from " + logger + "'s log");
@@ -99,7 +102,8 @@ public final class HistoryUndo {
             }
             gm.consistency().claim(caller, params, !limited, List.of(new Consistency.Box("undo", q.dim(), lo, hi)));
             return null;
-        }).thenCompose(v -> free(logger)).thenCompose(v -> counted(logger, q, false)).thenCompose(n -> ours(change.id, q) ? CompletableFuture.completedFuture(n)
+        }).thenCompose(v -> free(logger)).thenCompose(v -> written(logger, q, asked)).thenCompose(v -> counted(logger, q, false))
+        .thenCompose(n -> ours(change.id, q) ? CompletableFuture.completedFuture(n)
                 : counted(logger, q, true).thenCompose(already -> already == 0 ? CompletableFuture.completedFuture(n) : CompletableFuture.failedFuture(
                         RpcException.conflict(already + " of the rows there were rolled back before, not by this game master (" + logger + "'s own command)."
                                 + " Undoing this rollback would make them stand again, and their items come back twice: take a smaller box, a"
@@ -121,7 +125,9 @@ public final class HistoryUndo {
                     if (e == null) return CompletableFuture.completedFuture(job);
                     // Nothing was written yet: the rows go back before the refusal is said.
                     return giveBackAll(change.id, q).<HistoryItems>thenCompose(x -> CompletableFuture.failedFuture(e));
-                }).thenCompose(f -> f)).thenCompose(job -> gm.await(job, waitSeconds));
+                }).thenCompose(f -> f))
+                // The logger's part counts too: the caller asked for an answer within this time.
+                .thenCompose(job -> gm.await(job, (int) Math.max(0, waitSeconds - TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - asked))));
     }
 
     /** The marks of other rollbacks and undos are written: until then the counts say nothing. A stuck logger is said, not queued on. */
@@ -132,6 +138,24 @@ public final class HistoryUndo {
         }
         return before.handle((v, e) -> (Void) null).orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
             throw new CompletionException(RpcException.conflict(logger + " is still marking the rows of another rollback: try again in a moment"));
+        });
+    }
+
+    /**
+     * The logger has written every row of {@code q}: rolled back with a part of them, places would stay as the rest left
+     * them, and be called changed since.
+     */
+    private CompletableFuture<Void> written(String logger, WorldHistory.Query q, long asked) {
+        return gm.history().unwritten(q).copy().orTimeout(limitMs, TimeUnit.MILLISECONDS).exceptionally(e -> {
+            throw new CompletionException(failure(logger, e));
+        }).thenCompose(n -> {
+            if (n == 0) return CompletableFuture.completedFuture(null);
+            if (System.nanoTime() - asked > TimeUnit.MILLISECONDS.toNanos(limitMs)) {
+                return CompletableFuture.failedFuture(RpcException.conflict(logger + " is still writing its log, " + n + " rows to go: a rollback"
+                        + " now would put back only a part. Nothing was changed; ask again in a minute"));
+            }
+            return CompletableFuture.runAsync(() -> {}, CompletableFuture.delayedExecutor(ASK_MS, TimeUnit.MILLISECONDS))
+                    .thenCompose(v -> written(logger, q, asked));
         });
     }
 

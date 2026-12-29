@@ -401,12 +401,12 @@ public final class GmAwayGameTests {
         Policy before = gm.policies().current();
         UUID id = UUID.randomUUID();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
+        // A wide budget: a busy machine's slow ticks are not what this is about. Below the owner the default caps budget_ms.
+        byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[defaults]\nrule_budget_ms_below_owner = 50\n[agents.gm]\nceiling = \"admin\"");
         ServerPlayer ann = player(h, "aw-rula", id);
         Mc.teleport(ann, h.getLevel(), at.getX() + 1.5, at.getY(), at.getZ() + 0.5, 0, 0);
         GmGameTests.call(h, "role", params("{\"player\":\"aw-rula\",\"role\":\"builder\"}")).join();
         String t = ticket(h, gm, ann, "rules");
-        // A wide budget: a busy machine's slow ticks are not what this is about.
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-places\",\"then\":[{\"command\":\"setblock %s minecraft:gold_block\"}]}", t, xyz(at)));
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-needs\",\"then\":[{\"command\":\"tp @p ~ ~ ~\"}]}", t));
         run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-self\",\"then\":[{\"command\":\"tp @s ~ ~ ~\"}]}", t));

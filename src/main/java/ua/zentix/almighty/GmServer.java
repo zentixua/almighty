@@ -1376,11 +1376,14 @@ public final class GmServer {
      */
     void setupFresh() {
         boolean integrated = !server.isDedicatedServer();
-        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer) && profiles.fresh()) {
+        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer)) {
             String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
                     server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
+            profiles.suggested(profile);
             try {
-                ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+                if (profiles.fresh()) {
+                    ua.zentix.almighty.policy.Setup.write(profiles.worldToml(), new ua.zentix.almighty.policy.Setup.World(profile, !integrated, false));
+                }
             } catch (java.io.IOException e) {
                 LOG.warn("Almighty: could not write world.toml: {}", e.getMessage());
             }

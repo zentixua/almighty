@@ -189,6 +189,18 @@ public final class GmSetupGameTests {
             gm.profile();
             e = waits(gm, "file", params(write, "world.toml", "profile = \\\"survival-friends\\\""));
             check(e.status() == 202, "widening every other world: the owner's click, " + e.getMessage());
+            // The same while nobody chose for the server: the others have the suggestion, less than this world's own.
+            Files.delete(gm.profiles().serverToml());
+            GmGameTests.useProfile(h, gm, "creative-friends");
+            e = waits(gm, "file", params(write, "world.toml", "profile = \\\"creative-friends\\\""));
+            check(e.status() == 202 && !Files.exists(gm.profiles().serverToml()), "this world's wide profile made everyone's: " + e.getMessage());
+            // Undoing a server write brings this world's own choice back with it.
+            JsonObject before = gm.dispatch().invoke(GM, "file", params(write, "world.toml", "profile = \\\"public\\\"")).join().getAsJsonObject();
+            check(before.has("replaced") && profileOnDisk(gm).equals("public"), "replaced, and said so: " + before);
+            var id = java.util.regex.Pattern.compile("undo \\{change: (\\d+)}").matcher(before.get("undo").getAsString());
+            check(id.find(), "the answer names its change: " + before);
+            gm.dispatch().invoke(GM, "undo", params("{\"change\":%s,\"for\":\"%s\"}", id.group(1), t)).join();
+            check(!Files.exists(gm.profiles().serverToml()) && profileOnDisk(gm).equals("creative-friends"), "both levels back: " + profileOnDisk(gm));
         });
         h.succeed();
     }

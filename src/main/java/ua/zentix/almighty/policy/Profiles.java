@@ -299,6 +299,7 @@ public final class Profiles {
         private volatile Map<String, Profile> all = Map.of();
         private volatile Profile active = LOCKED;
         private volatile List<String> errors = List.of();
+        private volatile String suggested = DEFAULT;
 
         /** {@code serverToml}: the owner's choice for the server; {@code worldToml}: this world's own, which wins here. */
         public Loaded(Path ownerDir, Path serverToml, Path worldToml) {
@@ -321,6 +322,22 @@ public final class Profiles {
 
         public Path worldToml() {
             return worldToml;
+        }
+
+        /** The template this server's facts suggest ({@link Setup#suggest}): what a world gets while nobody chose for the server. */
+        public void suggested(String profile) {
+            suggested = profile;
+        }
+
+        /** What a world without a choice of its own gets: the server's choice, else the suggestion; a broken choice locks. */
+        Profile others() {
+            String name;
+            try {
+                name = Setup.world(serverToml).profile();
+            } catch (Invalid e) {
+                return LOCKED;
+            }
+            return all.getOrDefault(name == null ? suggested : name, LOCKED);
         }
 
         /** Whether nobody has chosen or suggested a profile yet, for the server or this world: setup starts here. */

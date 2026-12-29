@@ -152,12 +152,8 @@ public final class Norms {
         out.addProperty("done", how);
         out.add("norms", digest());
         out.addProperty("kept", Setup.kept(PATH, world));
-        String undo = "file {action: \"undo\", path: \"" + path + "\"} with the owner's ticket";
-        if (replaced) {
-            out.addProperty("replaced", "this world's own norms");
-            undo += ", then the same for " + Setup.path(PATH, true) + " to bring this world's own back";
-        }
-        out.addProperty("undo", undo);
+        if (replaced) out.addProperty("replaced", "this world's own norms");
+        out.addProperty("undo", replaced ? Setup.undo() : "file {action: \"undo\", path: \"" + path + "\"} with the owner's ticket");
         return out;
     }
 }

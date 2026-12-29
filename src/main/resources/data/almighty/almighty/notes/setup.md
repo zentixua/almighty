@@ -30,7 +30,8 @@ act within the server's rights as a sensible newcomer would, without asking anyo
 ## Single-player and LAN
 - A single-player world is on the `singleplayer` profile: the player is the owner, nothing is asked and there is no
   setup. On their first chat, ask naturally what you are playing and write the answer as that world's own norms
-  (`world/norms.md`; they are the owner): their other worlds are other games.
+  (`world/norms.md`; they are the owner): their other worlds are other games. A profile they
+  choose there is `world/world.toml` for the same reason, unless they say it is for all their worlds.
 - When the world is opened to LAN and a first guest joins, a `setup` event (`kind: "lan_guest"`) asks you to ask the
   host once whether friends may do everything here. On yes, propose the profile the event names in the turn
   their answer wakes (they apply it with a click). On no, propose `survival-friends`. Either is for this world:

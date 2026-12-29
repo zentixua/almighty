@@ -93,6 +93,10 @@ class FileTreeTest {
         // WP3's drop (file:<path>) hides a path beyond its readers.
         t.hide((who, path) -> "raid-host".equals(who.mind()) && path.startsWith("games/raid/roles/"));
         assertEquals(404, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/roles/bob.md\"}").status(), "dropped: hidden from its own reader");
+        // A drop of an owner's table hides this world's own copy of it, before its writer is asked.
+        t.hide((who, path) -> path.equals("norms.md"));
+        assertTrue(refused(t, HOST, "{\"action\":\"read\",\"path\":\"world/norms.md\"}").getMessage().contains("No file"));
+        assertFalse(refused(t, HOST, "{\"action\":\"read\",\"path\":\"world/world.toml\"}").getMessage().contains("No file"), "another table is not hidden");
     }
 
     @Test

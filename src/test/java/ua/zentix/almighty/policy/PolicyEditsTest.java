@@ -86,11 +86,11 @@ class PolicyEditsTest {
 
         wrote = next.write("No pranks at all.", true, false);
         assertEquals("No pranks at all.", next.text(), "the owner's last word holds here too");
-        assertTrue(wrote.has("replaced") && wrote.get("undo").getAsString().contains("world/norms.md"), wrote.toString());
+        assertTrue(wrote.has("replaced") && wrote.get("undo").getAsString().contains("change"), wrote.toString());
         assertEquals("No pranks at all.", first.text());
         next.undo(true, false);
         next.undo(true, true);
-        assertEquals("An arena: no building.", next.text(), "both undone, as the answer said");
+        assertEquals("An arena: no building.", next.text(), "both undone");
         next.write("", true, true);
         assertEquals("Pranks are fine.", next.text(), "without its own the world is back on the server's");
     }

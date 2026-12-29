@@ -130,7 +130,8 @@ your owner rights. To give the app your rights for everything, add `floor = "own
 ## Rights by effect (world profiles)
 
 A world runs on a profile (`profile = "survival-friends"` and the others in `config/almighty/world.toml`, or in
-`<world>/almighty/world.toml` for that world alone). Until the owner picks one, a world gets one from its facts. It decides commands by what they do, not by their names. The
+`<world>/almighty/world.toml` for that world alone). Until the owner picks one, a world gets one from its facts. It
+decides commands by what they do, not by their names. The
 server reads each command with the game's own parser, names its effect (`self.move`, `others.give`, `spawn`,
 `world.rules`, `others.harm` …) and checks it against the kinds the player's role holds in the profile:
 

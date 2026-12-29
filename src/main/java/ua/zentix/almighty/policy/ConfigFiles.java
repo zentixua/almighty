@@ -254,14 +254,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             throw RpcException.badRequest("world.toml refused, the current one stays: " + e.getMessage());
         }
         String path = Setup.path(WORLD, world);
-        Profiles.Profile servers;
-        try {
-            String s = Setup.world(profiles.serverToml()).profile();
-            servers = s == null ? null : profiles.all().getOrDefault(s, Profiles.LOCKED);
-        } catch (Profiles.Invalid e) {
-            servers = Profiles.LOCKED;
-        }
-        boolean back = world && asked.profile() == null && servers != null;
+        Profiles.Profile others = profiles.others();
+        boolean back = world && asked.profile() == null && Files.isRegularFile(profiles.serverToml());
         if (asked.profile() == null && !back) throw RpcException.badRequest(path + " refused: profile = \"<name>\"");
         if (!back && !profiles.exists(asked.profile())) {
             throw RpcException.badRequest("world.toml refused: no profile " + asked.profile() + " (" + String.join(", ", profiles.all().keySet()) + ")");
@@ -272,12 +266,12 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             // profile: any choice from it grants, so it waits for the owner's click.
             Setup.World now = profiles.world();
             Profiles.Profile old = profiles.all().getOrDefault(now.profile(), Profiles.LOCKED);
-            Profiles.Profile neu = back ? servers : profiles.all().getOrDefault(asked.profile(), Profiles.LOCKED);
+            Profiles.Profile neu = back ? others : profiles.all().getOrDefault(asked.profile(), Profiles.LOCKED);
             String grants = Setup.grants(old, neu);
-            if (grants == null && !world && servers != null) {
-                // Nothing more here, but perhaps more than the server's own choice gave every other world.
-                grants = Setup.grants(servers, neu);
-                if (grants != null) old = servers;
+            if (grants == null && !world) {
+                // Nothing more here, but perhaps more than every other world has now.
+                grants = Setup.grants(others, neu);
+                if (grants != null) old = others;
             }
             boolean console = a.caller().agent() == null;
             boolean clicked = applied(path);
@@ -301,6 +295,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             }
             if (!world) Setup.write(profiles.serverToml(), new Setup.World(neu.name(), false, false));
             // The server's choice, or the way back to it, leaves this world without one of its own.
+            boolean replaced = !world && Files.isRegularFile(profiles.worldToml()) && !now.setupPending();
             Setup.write(profiles.worldToml(), new Setup.World(world && !back ? neu.name() : null, false, now.lanAsked()));
             profiles.reread();
             JsonObject out = done(path, "write", grants == null ? "applied (it only restricts)" : console ? "applied (the console)"
@@ -308,7 +303,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             out.addProperty("profile", neu.name());
             out.addProperty("summary", Setup.summary(neu));
             out.addProperty("kept", Setup.kept(WORLD, world && !back));
-            out.addProperty("undo", "write the previous profile back (" + old.name() + "): a narrowing applies at once");
+            if (replaced) out.addProperty("replaced", "this world's own choice (" + now.profile() + ")");
+            out.addProperty("undo", Setup.undo());
             return out;
         }
     }

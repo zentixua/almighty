@@ -11,12 +11,14 @@ its history and lets you walk it back.
 ### First setup
 
 What you decide is kept with the server, so a new world starts with the same profile and house norms, and nothing is
-asked again. On a server nobody has set up, a world starts on the profile its facts suggest: a world with more than 30 player slots or no whitelist gets
-`public`, a creative one `creative-friends`, any other `survival-friends`. Until you answer, the game master asks you
-once, in one short line, to tell it in two sentences what the server is and how you play. From your answer it writes
-the house norms and proposes the profile that fits. Answering is optional: without it the suggested profile stays.
+asked again. On a server nobody has set up, a world starts on the profile its facts suggest: a world with more than 30
+player slots or no whitelist gets `public`, a creative one `creative-friends`, any other `survival-friends`. Until you
+answer, the game master asks you once, in one short line, to tell it in two sentences what the server is and how you
+play. From your answer it writes the house norms and proposes the profile that fits. Answering is optional: without it
+the suggested profile stays.
 
-A single-player world is on `singleplayer`: the player is the owner and nothing is asked. When the world is opened to
+A single-player world starts on `singleplayer`: the player is the owner, nothing is asked, and what you decide there
+stays with that world unless you say it is for all of them. When the world is opened to
 LAN and the first guest joins, the game master asks the host once whether friends may do everything there.
 
 ### Profiles
@@ -39,8 +41,8 @@ summary of what changes (on a server that verifies nobody, a second click). How 
 `config/almighty/profiles/<name>.toml` and wins over the shipped one.
 
 Your choice is the server's (`config/almighty/world.toml`) and holds in every world. Ask for a profile "for this world
-only" and it is kept in `<world>/almighty/world.toml`, which wins there. A later choice for the server replaces it in the
-world you are in.
+only" and it is kept in `<world>/almighty/world.toml`, which wins there. A later choice for the server replaces it in
+the world you are in.
 
 ### House norms
 
@@ -48,10 +50,10 @@ The house norms are a few sentences of your own about how the server plays ("sma
 gets blown up without asking me first"). The game master reads them beside every message addressed to it. Change them
 with one sentence at any time. They change no right: rights stay the server's.
 
-They are kept in `config/almighty/norms.md` and outlive a world: change the map, and they still hold. Say that a norm is
-for this world only ("on this map nobody builds") and it goes into `<world>/almighty/norms.md`, which holds there instead
-of the server's. Norms you give the server later replace it in the world you are in. The game master's answer says which
-of the two it wrote. Its memory, files and rules stay with their world.
+They are kept in `config/almighty/norms.md` and outlive a world: change the map, and they still hold. Say that a norm
+is for this world only ("on this map nobody builds") and it goes into `<world>/almighty/norms.md`, which holds there
+instead of the server's. Norms you give the server later replace it in the world you are in. The game master's answer
+says which of the two it wrote. Its memory, files and rules stay with their world.
 
 ### Reply style
 

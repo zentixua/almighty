@@ -85,6 +85,12 @@ public final class GmGameTests {
     private static synchronized void startOnProfile(GameTestHelper h, GmServer gm) {
         if (started == gm) return;
         started = gm;
+        try {
+            // Norms live in the config folder, which outlasts the test world: none left by a run that was cut off.
+            for (boolean world : new boolean[] {false, true}) java.nio.file.Files.deleteIfExists(gm.norms().file(world));
+        } catch (IOException e) {
+            throw new GameTestAssertException("norms.md: " + e);
+        }
         restoreProfile(h, gm);
     }
 

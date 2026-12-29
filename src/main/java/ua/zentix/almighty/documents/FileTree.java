@@ -153,7 +153,9 @@ public final class FileTree {
     }
 
     public FileTree hide(Hide h) {
-        this.hide = h == null ? (who, path) -> false : h;
+        // A drop of an owner's table hides this world's own copy of it too (file:norms.md: world/norms.md).
+        this.hide = h == null ? (who, path) -> false : (who, path) -> h.hidden(who, path)
+                || path.startsWith("world/") && TABLE_FILES.contains(path) && h.hidden(who, path.substring("world/".length()));
         return this;
     }
 

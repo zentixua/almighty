@@ -51,7 +51,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   provenance, the base's pin, promises and host path), the MCP tools (`ToolsTest`: the 15 tools, routing, the
   levers under `file` paths, annotations); `CatalogTest`: secret keys), script deadline (`ScriptsTest`: closure and object after execution, interrupting a run,
   nested execution), script threads (`ScriptThreadsTest`: game objects only in `gm.sync`, a stop reaches a spinning
-  script, a stuck thread is abandoned and keeps its slot), bot movement packets (`MovePacketsTest`).
+  script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
+  (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`), bot movement packets (`MovePacketsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
   vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages

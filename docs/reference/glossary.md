@@ -23,12 +23,12 @@ word for each.
 | job | World work that runs over many ticks within the tick budget (a build, an undo, a picture); `/almighty cancel` ends one. |
 | land claim | Chunks a claim mod (Open Parties and Claims, FTB Chunks) gives a player; below the owner, builds keep to them. |
 | mind | One game master conversation the server opens and the GM host runs: a player's companion, or a game's own mind. |
-| norms | The house norms, `<world>/almighty/norms.md`: the owner's short rules for the game master, read beside every message addressed to it. |
+| norms | The house norms, `config/almighty/norms.md` (one world's own: `<world>/almighty/norms.md`): the owner's short rules for the game master, read beside every message addressed to it. |
 | note | A text a mod or datapack ships under `data/<ns>/almighty/notes/` that tells the game master how something works. |
 | owner | A player listed in `owners` in `policy.toml` by UUID, or the console; holds every right. |
 | pause | `/almighty pause`: an agent may only look and clean up until `/almighty resume`. |
 | preset | `private`, `friends` or `public` in `policy.toml`: what an agent does when nobody asked. |
-| profile | A world's rules of play in `<world>/almighty/world.toml` (such as `survival-friends`): which effect kinds each role holds. |
+| profile | The rules of play in `config/almighty/world.toml` (one world's own: `<world>/almighty/world.toml`; such as `survival-friends`): which effect kinds each role holds. |
 | quota | How much one player's requests may take in an hour below the owner (`[quotas]`: blocks built, items given, summons). |
 | receipt | The line a player gets after a request with an effect, with `[Undo]`. |
 | role | Owner, admin, builder, member or guest; each holds everything below it. |

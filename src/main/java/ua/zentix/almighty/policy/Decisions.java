@@ -72,7 +72,7 @@ public final class Decisions {
         e.add("confirmation", outcome);
         long seq = streams.append("mind/" + mind, ua.zentix.almighty.stream.Streams.Source.SERVER, e);
         // The outcome continues the request it answers: the turn reading it acts as whom that call did (P1).
-        m.noted(mind, seq, java.util.List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
+        m.noted(mind, seq, p.caller.acts() != null ? p.caller.acts() : java.util.List.of(p.requester == null ? Gate.Actor.FLOOR : new Gate.Actor(p.requester, p.requesterName)));
     }
 
     /**

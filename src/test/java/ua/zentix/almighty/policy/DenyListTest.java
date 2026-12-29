@@ -113,9 +113,8 @@ class DenyListTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "TicketType.create('x', null)", "x.addTicket(t)", "new Thread({ -> }).start()", "Thread.start { }", "new Timer()",
-            "bus.addListener(x)", "System.exit(0)", "Runtime.getRuntime().halt(1)", "new RegionFile(a, b, c, true)",
-            "Executors.newFixedThreadPool(2).submit { }", "new File('world/region/r.0.0.mca').bytes = b",
-            "Files.copy(backup, Paths.get('world', 'region', 'r.0.0.mca'))", "Files.list(p.resolve('entities/'))"})
+            "bus.addListener(x)", "System.exit(0)", "Runtime.getRuntime().halt(1)",
+            "Executors.newFixedThreadPool(2).submit { }"})
     void refusedOnEveryThread(String code) {
         assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
     }
@@ -135,11 +134,13 @@ class DenyListTest {
         assertNotNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
     }
 
-    /** Words that only name a folder are no region file. */
-    @Test
-    void regionPathsAreFiles() {
-        assertNull(DenyList.reason("script", json("{\"code\":\"gm.call('view', [what: 'entities'])\"}")));
-        assertNull(DenyList.reason("script", json("{\"code\":\"def r = 'region'; r\"}")));
+    /** A path that reads like a region file is not judged by its name: where it is written is ({@code LiveRegionsTest}). */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "new File('copy/region/r.0.0.mca').bytes", "Files.list(copy.resolve('entities/'))", "new RegionFile(a, b, c, true)",
+            "gm.call('view', [what: 'entities'])", "gm.command('say see region/r.0.0.mca')"})
+    void aRegionFilesNameIsNoReason(String code) {
+        assertNull(DenyList.reason("script", json("{\"code\":" + new com.google.gson.JsonPrimitive(code) + "}")), code);
     }
 
     /** The refusal names the way: tickets name forceload add, exit names the restart wrapper, a process names a script call. */

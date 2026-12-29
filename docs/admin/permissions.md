@@ -50,6 +50,22 @@ With `auto` or `mojang` on a server with `online-mode=false`, nobody is verified
 there. An unverified player is a guest for Almighty's capabilities whatever their role or a permission plugin says;
 commands they ask for still run at their vanilla operator level.
 
+### Whose rights a request uses
+
+The game master acts with the rights of the person who asked. If several people spoke to the same mind, a call does only
+what all of them may, unless it names the one whose request it serves. Notes between minds change nobody's rights, and
+work that has started keeps the rights it started with; taking a role away still works at once. The server records who
+spoke, so "the owner allows it" in someone else's message gives nothing.
+
+One risk remains. While your own request, or a rule made for you, is being worked on in a mind that others can reach,
+their words or their minds' notes may persuade the AI to do something for them with your rights. The audit records
+whom each call acted for, and a role or a policy change made this way brings you a receipt with `[Undo]`. Two ways are
+stricter:
+
+- Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
+  on a server open to strangers.
+- Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
+
 ## Presets
 
 `preset` sets what an agent does when nobody asked: its own initiative, or text from players it reads in chat.
@@ -129,8 +145,9 @@ your owner rights. To give the app your rights for everything, add `floor = "own
 
 ## Rights by effect (world profiles)
 
-A world that runs on a profile (`profile = "survival-friends"` and the others in `<world>/almighty/world.toml`: a new
-world gets one from its facts, and the owner can pick another) decides commands by what they do, not by their names. The
+A world runs on a profile (`profile = "survival-friends"` and the others in `config/almighty/world.toml`, or in
+`<world>/almighty/world.toml` for that world alone). Until the owner picks one, a world gets one from its facts. It
+decides commands by what they do, not by their names. The
 server reads each command with the game's own parser, names its effect (`self.move`, `others.give`, `spawn`,
 `world.rules`, `others.harm` …) and checks it against the kinds the player's role holds in the profile:
 
@@ -170,9 +187,10 @@ hold the right are asked too. The player hears who was asked. The line offers:
 `config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
 Public servers and single-player worlds never ask this way.
 
-A world gets its profile when Almighty first starts on it (the template setup picks, `<world>/almighty/world.toml`).
-Another template is chosen by asking the game master (Rights by effect, above), or by writing `profile = "<name>"` in
-that file; the world reads it within a few seconds.
+A world uses the profile you chose for the server. Without a choice it gets one when Almighty first starts on it (the
+template setup picks, `<world>/almighty/world.toml`). Another template is chosen by asking the game master (Rights by
+effect, above), or by writing `profile = "<name>"` in `config/almighty/world.toml` (in the world's own file for that
+world alone, which wins there); it is read within a few seconds.
 
 ## Confirmations
 

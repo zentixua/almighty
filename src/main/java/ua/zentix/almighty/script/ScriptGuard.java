@@ -32,8 +32,8 @@ import java.util.Set;
  * only where it holds the server thread, that is in a rule's script and inside {@code gm.sync}; a {@code script} call's
  * own code runs on its own thread and may do it (the engine is the {@code code} kind, the owner's). What the game calls
  * later or what races the world is refused everywhere: chunk tickets, synchronous chunk loads, event-bus listeners,
- * threads and timers that outlive the script, JVM exit, the server's live region files, and game objects off the server
- * thread. Read from the parse, so a comment or a string that names them is
+ * threads and timers that outlive the script, JVM exit, and game objects off the server thread. Writing the running
+ * world's region files is refused where the file is written ({@link LiveRegions}): the parse cannot tell its place. Read from the parse, so a comment or a string that names them is
  * not refused and a call is not hidden by spacing. Groovy's own {@code SecureASTCustomizer} checks receivers by
  * resolved class only, which a dynamic script rarely has (most receivers are untyped variables); this visitor matches
  * the names the parse gives at conversion, as the regexes did, which is what an accident guard needs (not security: a
@@ -67,13 +67,6 @@ public final class ScriptGuard extends CompilationCustomizer {
      */
     static final String IO = "file reads and writes here hold the server thread past any deadline (rules and gm.sync run on it): do"
             + " them in a script call's own code outside gm.sync, or use the file tool";
-    /** Everywhere: the server's IO worker owns the live region files (their classes, and a path naming one). */
-    static final String REGION = "the server's IO worker owns the live region files: reading or writing them from a script races it and"
-            + " corrupts them; read the world with view or blocks, restore a place with undo or a build";
-    /** A world-data file named in a string: a region (.mca, .mcc) or a region folder (region/, entities/, poi/). */
-    private static final java.util.regex.Pattern REGION_PATH = java.util.regex.Pattern.compile(
-            "(?i)(.*\\.mc[ac]|(.*[/\\\\])?(region|entities|poi)[/\\\\].*|.*[/\\\\](region|entities|poi))");
-
     /**
      * P2 (06.12 review): a {@code script} call's code runs on its own thread, where touching a game object races the
      * server thread (world corruption, which Paper's {@code AsyncCatcher} exists to catch). Read from the parse, best
@@ -88,8 +81,8 @@ public final class ScriptGuard extends CompilationCustomizer {
             Map.entry("TicketType", TICKETS), Map.entry("Executors", OUTLIVES), Map.entry("ThreadPoolExecutor", OUTLIVES),
             Map.entry("ScheduledThreadPoolExecutor", OUTLIVES), Map.entry("CompletableFuture", THREADS),
             Map.entry("ProcessBuilder", PROCESS), Map.entry("EVENT_BUS", BUS),
-            Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", REGION),
-            Map.entry("RegionFileStorage", REGION), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
+            Map.entry("Files", IO), Map.entry("Paths", IO), Map.entry("NbtIo", IO), Map.entry("RegionFile", IO),
+            Map.entry("RegionFileStorage", IO), Map.entry("RandomAccessFile", IO), Map.entry("FileChannel", IO),
             Map.entry("FileInputStream", IO), Map.entry("FileOutputStream", IO), Map.entry("FileReader", IO), Map.entry("FileWriter", IO),
             Map.entry("File", IO));
     /** Methods refused whatever they are called on. */
@@ -284,12 +277,6 @@ public final class ScriptGuard extends CompilationCustomizer {
         /** Whether this point of the code runs on the server thread: a rule's script, or inside a gm.sync block. */
         private boolean serverThread() {
             return !free || sync > 0;
-        }
-
-        @Override
-        public void visitConstantExpression(org.codehaus.groovy.ast.expr.ConstantExpression c) {
-            if (c.getValue() instanceof String s && REGION_PATH.matcher(s).matches()) deny(REGION, c);
-            super.visitConstantExpression(c);
         }
 
         private void deny(String reason, ASTNode node) {

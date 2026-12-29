@@ -82,14 +82,10 @@ public final class AlmightyNeoForge {
             ua.zentix.almighty.act.ChatActions.register(e.getDispatcher());
         });
         bus.addListener((PermissionGatherEvent.Nodes e) -> e.addNodes(platform.nodes().toArray(new PermissionNode<?>[0])));
-        // Bots: marker before the name, and a real player's login takes the name back.
+        // Bots: marker before the name in the tab list (in chat: BotPlayer), and a real player's login takes the name back.
         bus.addListener(EventPriority.LOW, (PlayerEvent.TabListNameFormat e) -> {
             var name = Bots.tabName(e.getEntity(), e.getDisplayName());
             if (name != null) e.setDisplayName(name);
-        });
-        bus.addListener(EventPriority.LOW, (PlayerEvent.NameFormat e) -> {
-            var name = Bots.displayName(e.getEntity(), e.getDisplayname());
-            if (name != null) e.setDisplayname(name);
         });
         bus.addListener(EventPriority.HIGHEST, (PlayerEvent.PlayerLoggedInEvent e) -> {
             if (e.getEntity() instanceof ServerPlayer p) Bots.onLogin(p);

@@ -139,8 +139,10 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
-session per mind), `tools/live/` (the live measurement; [harness](contributing/architecture/harness.md)); versions, CI and
-release gates: [versions-and-loaders](contributing/architecture/versions-and-loaders.md); what each test covers:
+session per mind; what of Claude Code is off and why:
+[claude-code-parity](contributing/architecture/claude-code-parity.md)), `tools/live/` (the live measurement;
+[harness](contributing/architecture/harness.md)); versions, CI and release gates:
+[versions-and-loaders](contributing/architecture/versions-and-loaders.md); what each test covers:
 [testing](contributing/architecture/testing.md).
 
 ## Where knowledge lives

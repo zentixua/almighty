@@ -34,6 +34,10 @@ public final class RoleChanges {
         String roleName = a.string("role").toLowerCase(java.util.Locale.ROOT);
         ua.zentix.almighty.policy.Role role = roleName.equals("clear") ? null : ua.zentix.almighty.policy.Role.parse(roleName);
         if (role == null && !roleName.equals("clear")) throw RpcException.badRequest("role: guest, member, builder, admin, or clear");
+        // Before whose request it is: no right gives this one, so nobody is named as the one who can allow it.
+        if (role == ua.zentix.almighty.policy.Role.OWNER) {
+            throw RpcException.hard(ua.zentix.almighty.policy.Roles.OWNER_WAY).detail("plain", new com.google.gson.JsonPrimitive(ua.zentix.almighty.policy.Roles.OWNER_WAY));
+        }
         if (a.has("duration") && a.has("until")) throw RpcException.badRequest("duration or until, not both");
         long until = RoleCalls.end(a, gm.policies().current().timezone(), java.time.Instant.now());
         net.minecraft.server.level.ServerPlayer online = Mc.playerByName(gm.server(), name);
@@ -63,7 +67,11 @@ public final class RoleChanges {
             Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
             granter = r.effective();
             by = r.ticket().name() + " via " + a.caller().name();
-            if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) throw new RpcException(403, "policy", "Only admins and owners give roles");
+            if (!ua.zentix.almighty.policy.RoleCalls.givesRoles(granter)) {
+                RpcException e = new RpcException(403, "policy", "Only admins and owners give roles");
+                gm.gate().asks().notYours(e, r, "give roles", ua.zentix.almighty.policy.Role.ADMIN);
+                throw e;
+            }
         } else {
             by = a.caller().name() + " (on its own)";
             if (ua.zentix.almighty.policy.RoleCalls.grants(before, role, until)) {

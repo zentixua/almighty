@@ -60,10 +60,10 @@ another agent. Tickets end with a server restart.
 
 ### 403 `for`
 
-**Meaning:** a mind's call names in `for` someone whose words this turn does not carry. The message lists the people it
-may act for.
+**Meaning:** a mind's call names in `for` someone who asked nothing in its current work. The message lists the people
+whose requests it holds.
 
-**What to do:** act for one of them; anyone else asks the game master themself, or an owner grants the right.
+**What to do:** act for one of them; anyone else asks the game master themself or clicks a button it sends them.
 
 ### 403 `owner_only`
 

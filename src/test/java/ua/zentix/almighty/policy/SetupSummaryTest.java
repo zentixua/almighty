@@ -70,7 +70,9 @@ class SetupSummaryTest {
     void worldFileRoundTrips() throws Exception {
         Setup.World w = new Setup.World("rp", true, true);
         assertEquals(w, Setup.world(w.render()));
-        assertEquals(new Setup.World(Profiles.DEFAULT, false, false), Setup.world(""));
+        assertEquals(new Setup.World(null, false, false), Setup.world(""), "no choice of its own: the other level decides");
+        assertEquals("", new Setup.World(null, false, false).render(), "nothing to say: no file");
+        assertEquals(new Setup.World(null, false, true), Setup.world(new Setup.World(null, false, true).render()), "the LAN mark alone chooses nothing");
         assertThrows(Profiles.Invalid.class, () -> Setup.world("setup = \"maybe\""));
         assertEquals("rp", Setup.world("profile = \"rp\"\nlater = 1\n", false).profile(), "a file on disk is read leniently");
     }

@@ -27,6 +27,10 @@ import java.util.regex.Pattern;
  * instead. Thread-safe.
  */
 public final class Roles {
+    /** Why no call gives the owner's role, and the way that makes an owner. */
+    public static final String OWNER_WAY = "Owner is not a role that can be given: the owners are the list owners in policy.toml. At an owner's own"
+            + " request, add the player's UUID to that list (file write policy.toml); or an owner types /almighty owner add <player>.";
+
     private static final Logger LOG = LogUtils.getLogger();
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Pattern DURATION = Pattern.compile("(\\d+)([smhd])");
@@ -301,7 +305,7 @@ public final class Roles {
     }
 
     public synchronized String setUntil(UUID player, String name, Role role, long until, Role granterRole, UUID granter, String by) {
-        if (role == Role.OWNER) return "owners are listed in policy.toml (owners), never granted";
+        if (role == Role.OWNER) return OWNER_WAY;
         Grant own = granter == null ? null : grant(granter);
         if (role != null && own != null && own.until() > 0 && own.role() == granterRole) until = until == 0 ? own.until() : Math.min(until, own.until());
         Grant old = grant(player);

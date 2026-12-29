@@ -160,7 +160,7 @@ class TriggerTest {
                 return null;
             }
 
-            public void say(Declarative.Creator c, String rule, com.google.gson.JsonArray deliveries) {}
+            public void say(Declarative.Creator c, String rule, com.google.gson.JsonArray deliveries, com.google.gson.JsonObject fields) {}
 
             public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
 

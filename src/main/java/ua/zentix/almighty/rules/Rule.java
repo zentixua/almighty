@@ -309,7 +309,7 @@ final class Rule {
                         rules.bus.cancel(event);
                         guard.canceled(c, event, label());
                     }
-                    case "say" -> guard.say(c, label(), filled(a.deliveries(), fields));
+                    case "say" -> guard.say(c, label(), filled(a.deliveries(), fields), fields);
                     case "command" -> guard.command(c, event, fields, Declarative.fill(a.text(), fields, true), label());
                     case "deliver" -> {
                         String mind = Declarative.fill(a.target(), fields, true).substring(5).toLowerCase(Locale.ROOT);

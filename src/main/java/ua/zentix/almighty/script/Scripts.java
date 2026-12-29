@@ -56,6 +56,10 @@ public final class Scripts {
             "net.minecraft.world.level.block.state.BlockState", "net.minecraft.world.phys.AABB", "net.minecraft.world.phys.Vec3",
     };
 
+    static {
+        ScriptMetaClasses.install();
+    }
+
     private Scripts() {}
 
     /** Compiled script: a class in its own loader and a deadline for one run. */

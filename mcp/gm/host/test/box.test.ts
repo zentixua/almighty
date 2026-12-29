@@ -2,22 +2,26 @@
 // (§6.2), the memory choice (§3.5), and, where this machine can build one, a real box (the probe's canary: no host
 // secret readable, no other local port reachable, the relay reachable, the workspace writable; and that ending a
 // mind ends every process in its box, U3).
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { boxDenyRead, boxEnv, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
-import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, mindDirs, programRoots, PROGRAM_ROOTS, quote, runtimeTmp } from '../src/box-spec.js';
+import { boxDenyRead, boxEnv, boxMemoryFiles, boxReadOnly, boxProcesses, diskBytes, overMemory, prepareDirs, probe, startRunner } from '../src/box.js';
+import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, PROGRAM_ROOTS, quote, RUNTIME_SHARED_TMP, socketDir } from '../src/box-spec.js';
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
+import { waitFor } from './fakes.js';
 import { modelAuth, Relay, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
+/** The same for what a box needs of Linux itself: its temp folder and the length of a socket's path. */
+const LINUX = { skip: process.platform !== 'linux' && 'boxes need Linux' };
 
 test('a spec hides the host user\'s home, the host\'s state and every other mind; only the mind\'s folders are writable', BOX, () => {
   const d = mindDirs('/state', 'alex');
@@ -90,14 +94,14 @@ test('a box reads only what it is given: / is closed, the program roots re-opene
   assert.ok(boxDenyRead(cfg, []).includes(CLOSED_ROOT), '/ is denied: the runtime expands it into the root\'s children at each start');
   const open = boxReadOnly(cfg);
   for (const p of programRoots()) assert.ok(open.includes(p), `${p} re-opened`);
-  for (const p of ['/srv', '/opt', '/mnt', '/var', '/run', '/home', '/root', '/media']) assert.ok(!PROGRAM_ROOTS.includes(p), `${p} stays closed`);
+  for (const p of ['/srv', '/opt', '/mnt', '/var', '/run', '/home', '/root', '/media', '/tmp']) assert.ok(!PROGRAM_ROOTS.includes(p), `${p} stays closed`);
   assert.deepEqual(programRoots(p => ['/usr', '/etc', '/lib64'].includes(p)), ['/usr', '/lib64', '/etc'], 'only the roots that exist');
   // The spec: the mind's folders and the program roots under the closed /.
   const d = mindDirs('/home/mc/state', 'alex');
   const s = buildSpec({ dirs: d, stateDir: '/home/mc/state', relayPort: 1, web: { open: false, domains: [] }, command: 'claude', args: [],
     env: {}, denyRead: boxDenyRead(cfg, []), readOnly: open, home: '/home/mc' });
   assert.ok(s.deny_read.includes('/'));
-  for (const p of [d.work, d.home, d.claude, d.tmp, '/usr', '/etc', '/tmp']) assert.ok(s.allow_read.includes(p) || !fs.existsSync(p), p);
+  for (const p of [d.work, d.home, d.claude, d.tmp, '/usr', '/etc']) assert.ok(s.allow_read.includes(p) || !fs.existsSync(p), p);
   // The canary: a closed top-level folder holding something, under no re-opened folder; inside a box it is an empty
   // tmpfs, so its entry must be gone.
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-root-'));
@@ -277,7 +281,7 @@ test('a real box, where this machine can build one: the canary holds, and ending
     assert.ok(p.ok, JSON.stringify(p.steps));
     const d = prepareDirs(cfg.state_dir, 'm');
     const spec = buildSpec({ dirs: d, stateDir: cfg.state_dir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh',
-      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: '/usr/bin:/bin' }, denyRead: [], readOnly: boxReadOnly(cfg) });
+      args: ['-c', 'sleep 300 & sleep 300'], env: { PATH: '/usr/bin:/bin', TMPDIR: d.tmp }, denyRead: [], readOnly: boxReadOnly(cfg) });
     const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec));
     const child = startRunner(file, spec.cwd, () => {});
@@ -301,40 +305,166 @@ test('a real box, where this machine can build one: the canary holds, and ending
   }
 });
 
-test('the runtime\'s sockets go where the box can reach them: a temp folder under a denied path becomes /tmp', () => {
-  assert.equal(runtimeTmp('/tmp', ['/home/mc'], []), '/tmp');
-  assert.equal(runtimeTmp('/var/tmp/x', ['/home/mc'], []), '/var/tmp/x', 'outside every denied path: kept');
-  assert.equal(runtimeTmp('/home/mc/.cache/tmp', ['/home/mc'], []), '/tmp', 'a TMPDIR in the host user\'s home');
-  assert.equal(runtimeTmp('/home/mc', ['/home/mc'], []), '/tmp');
-  assert.equal(runtimeTmp('/home/mcx/tmp', ['/home/mc'], []), '/home/mcx/tmp', 'a sibling is not under it');
-  assert.equal(runtimeTmp('/home/mc/.local/tmp', ['/home/mc'], ['/home/mc/.local']), '/home/mc/.local/tmp', 're-opened: kept');
-  assert.equal(runtimeTmp('/home/mc/..cache', ['/home/mc'], []), '/tmp', 'a child whose name starts with two dots is under it');
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-home-'));
-  const link = path.join(os.tmpdir(), `gm-link-${process.pid}`);
-  fs.symlinkSync(home, link);
+/** Runs `f` with the host's TMPDIR set to `tmp`. */
+async function withTmp<T>(tmp: string, f: () => T | Promise<T>): Promise<T> {
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try { return await f(); } finally {
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+  }
+}
+
+test('what a box must reach is made in the host\'s temp folder, or in /tmp when that one is closed or too long', LINUX, async () => {
+  assert.equal(hostTmp('/var/tmp'), '/var/tmp');
+  assert.equal(hostTmp(`/var/tmp/${'x'.repeat(80)}`), '/tmp', 'no room for a socket\'s name');
+  assert.equal(hostTmp(RUNTIME_SHARED_TMP), '/tmp', 'closed to every box');
+  assert.equal(hostTmp(`${RUNTIME_SHARED_TMP}/x`), '/tmp');
+  assert.equal(hostTmp('/tmp/claude-1000'), '/tmp/claude-1000');
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-sock-'));
   try {
-    assert.equal(runtimeTmp(link, [home], []), '/tmp', 'a symlink into a denied folder is under it, as the runtime resolves it');
+    const [a, b] = await withTmp(base, () => [socketDir(), socketDir()]);
+    assert.equal(path.dirname(a), base);
+    assert.notEqual(a, b, 'one per box');
+    assert.equal(fs.statSync(a).mode & 0o777, 0o700);
   } finally {
-    fs.rmSync(link, { force: true });
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+/** Runs `script` with sh in a real box of `state_dir`'s mind `m`, or skips the test where no box can be built. `ready`
+ * looks at the box from outside once the script has said `ready`; the script then ends when its input does. */
+async function inBox(t: TestContext, stateDir: string, script: string, read_only: string[] = [], ready?: (pid: number) => void): Promise<string | undefined> {
+  const cfg = { ...defaults(), state_dir: stateDir, workspace: { ...defaults().workspace, read_only } };
+  const p = await probe(cfg, []);
+  if (!p.ok && p.steps.some(s => !s.ok && /user namespaces|bubblewrap|socat|ripgrep|root|Linux/.test(s.what))) {
+    t.skip(`no box on this machine: ${p.reason}`);
+    return undefined;
+  }
+  assert.ok(p.ok, JSON.stringify(p.steps));
+  const d = prepareDirs(stateDir, 'm');
+  const spec = buildSpec({ dirs: d, stateDir, relayPort: 9, web: { open: false, domains: [] }, command: 'sh', args: ['-c', script],
+    env: { PATH: '/usr/bin:/bin', TMPDIR: d.tmp }, denyRead: boxDenyRead(cfg, []), readOnly: boxReadOnly(cfg) });
+  const file = path.join(d.root, 'box.json');
+  fs.writeFileSync(file, JSON.stringify(spec));
+  const child = startRunner(file, spec.cwd, () => {}) as unknown as ChildProcess;
+  let out = '';
+  child.stdout!.on('data', c => (out += c));
+  child.stderr!.on('data', c => (out += c));
+  const closed = once(child, 'close');
+  try {
+    if (ready) {
+      await waitFor(() => out.includes('ready'), 'the box', 15_000);
+      ready(boxProcesses(d.root).find(p => p.inside)!.pid);
+    }
+  } finally {
+    child.stdin!.end();
+  }
+  await closed;
+  return out;
+}
+
+test('a real box has a temp folder of its own and sees nothing of the machine\'s', LINUX, async t => {
+  const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
+  const planted = fs.mkdtempSync('/tmp/gm-planted-');
+  fs.writeFileSync(path.join(planted, 'f'), 'PLANTED');
+  const shared = !fs.existsSync(RUNTIME_SHARED_TMP);
+  if (shared) fs.mkdirSync(RUNTIME_SHARED_TMP);
+  const file = path.join(RUNTIME_SHARED_TMP, `gm-${process.pid}`);
+  fs.writeFileSync(file, 'PLANTED');
+  try {
+    const out = await inBox(t, state, `cat ${planted}/f ${file}; echo x > ${file}; echo "tmp $TMPDIR"; mktemp; ls /tmp`);
+    if (out === undefined) return;
+    assert.ok(!out.includes('PLANTED'), out);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'PLANTED', 'nothing written there either');
+    const own = fs.realpathSync(mindDirs(state, 'm').tmp);
+    assert.ok(out.includes(`tmp ${own}\n${own}/tmp.`), out);
+    assert.match(out, /\ngm-box-\w{6}\n$/, 'its sockets\' folder and nothing else');
+    const sockets = /gm-box-\w{6}(?=\n$)/.exec(out)![0];
+    assert.ok(!fs.existsSync(path.join('/tmp', sockets)), 'removed with the box');
+  } finally {
+    if (shared) fs.rmSync(RUNTIME_SHARED_TMP, { recursive: true, force: true }); else fs.rmSync(file, { force: true });
+    fs.rmSync(planted, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test('a real box works with a long state_dir and a long TMPDIR in the host user\'s home', LINUX, async t => {
+  const home = fs.mkdtempSync(path.join(os.homedir(), '.gm-long-'));
+  const state = path.join(home, 's'.repeat(100));
+  const tmp = path.join(home, 't'.repeat(100));
+  fs.mkdirSync(state);
+  fs.mkdirSync(tmp);
+  try {
+    // The probe in it asks the relay through the runtime's sockets.
+    const out = await withTmp(tmp, () => inBox(t, state, 'echo here'));
+    if (out !== undefined) assert.equal(out, 'here\n');
+  } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
 
-test('a real box with the host\'s TMPDIR in its home still reaches its relay (the runtime\'s sockets move to /tmp)', async t => {
-  const cfg = { ...defaults(), state_dir: fs.mkdtempSync(path.join(os.tmpdir(), 'gm-box-')) };
-  const tmp = fs.mkdtempSync(path.join(os.homedir(), '.almighty-tmp-test-'));
-  const before = process.env.TMPDIR;
-  process.env.TMPDIR = tmp;
+test('a real box works with the host\'s TMPDIR in the sandbox runtime\'s folder', LINUX, async t => {
+  const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
+  const made = !fs.existsSync(RUNTIME_SHARED_TMP);
+  fs.mkdirSync(RUNTIME_SHARED_TMP, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(RUNTIME_SHARED_TMP, 'gm-'));
   try {
-    const p = await probe(cfg, []);
-    if (!p.ok && p.steps.some(s => !s.ok && /user namespaces|bubblewrap|socat|ripgrep|root|Linux/.test(s.what))) {
-      t.skip(`no box on this machine: ${p.reason}`);
-      return;
-    }
-    assert.ok(p.ok, JSON.stringify(p.steps));
+    const out = await withTmp(tmp, () => inBox(t, state, 'echo here'));
+    if (out !== undefined) assert.equal(out, 'here\n');
   } finally {
-    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+    fs.rmSync(made ? RUNTIME_SHARED_TMP : tmp, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test('files in a box\'s own memory folders count as its memory; the machine\'s /tmp, opened by read_only, does not', LINUX, async t => {
+  const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
+  const planted = fs.mkdtempSync('/tmp/gm-planted-');
+  const MB = 1024 * 1024;
+  fs.writeFileSync(path.join(planted, 'f'), Buffer.alloc(8 * MB, 1));
+  try {
+    const own = await inBox(t, state, 'for d in /tmp /dev/shm /srv; do head -c 4194304 /dev/zero > $d/own || echo "no $d"; done; echo ready; cat', [], pid => {
+      const held = boxMemoryFiles(pid);
+      assert.ok(held >= 12 * MB && held < 13 * MB, `${held}`);
+    });
+    if (own === undefined) return;
+    const out = await inBox(t, state, `head -c 7 ${planted}/f | wc -c; echo ready; cat`, ['/tmp'], pid => assert.ok(boxMemoryFiles(pid) < MB));
+    assert.equal(out, '7\nready\n', 'the owner opened it');
+    const steps = (await probe({ ...defaults(), workspace: { ...defaults().workspace, read_only: ['/tmp'] } }, [])).steps.map(x => x.what);
+    assert.ok(steps.some(x => /read_only opens it/.test(x)) && !steps.some(x => /cannot see into the machine's \/tmp/.test(x)), steps.join('\n'));
+  } finally {
+    fs.rmSync(planted, { recursive: true, force: true });
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+});
+
+test('a memory folder shared with the machine is not a box\'s memory', LINUX, () => {
+  const dir = fs.mkdtempSync('/dev/shm/gm-');
+  try {
+    fs.writeFileSync(path.join(dir, 'f'), Buffer.alloc(1024 * 1024, 1));
+    assert.equal(boxMemoryFiles(process.pid), 0, 'a process outside every box: all it sees is the machine\'s');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the probe needs no more than the host\'s own temp folder, and says so when it has none', LINUX, async t => {
+  const tmp = fs.mkdtempSync(path.join(os.homedir(), '.gm-tmp-'));
+  const make = fs.mkdtempSync;
+  let refused = '/tmp/';
+  t.mock.method(fs, 'mkdtempSync', (p: string) => {
+    if (p.startsWith(refused)) throw new Error(`EACCES: ${p}`);
+    return make(p);
+  });
+  try {
+    const p = await withTmp(tmp, () => probe(defaults(), []));
+    if (!p.ok && p.steps.some(s => !s.ok && /user namespaces|bubblewrap|socat|ripgrep|root|Linux/.test(s.what))) return t.skip(`no box on this machine: ${p.reason}`);
+    assert.ok(p.ok, JSON.stringify(p.steps));
+    refused = '/';
+    const none = await withTmp(tmp, () => probe(defaults(), []));
+    assert.match(none.reason ?? '', /EACCES/);
+  } finally {
+    t.mock.restoreAll();
     fs.rmSync(tmp, { recursive: true, force: true });
-    fs.rmSync(cfg.state_dir, { recursive: true, force: true });
   }
 });

@@ -44,6 +44,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- Each box of the GM host has a temp folder of its own. A folder in the machine's `/tmp` that your minds need goes in
+  `[workspace] read_only`; otherwise there is nothing to do ([settings](../reference/gm-host.md)).
 - The GM host hardens minds without a box: what people write reaches the game master exactly as written, and a mind
   is kept apart from your other Claude Code sessions and connectors.
 - Undo is offered by the number of the change, which works as long as the change is kept (30 days by default), also after

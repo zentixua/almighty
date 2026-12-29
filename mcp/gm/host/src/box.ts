@@ -11,7 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
-import { buildSpec, CLOSED_ROOT, closedCanary, mindDirs, programRoots, readOnlyDirs, type BoxSpec, type MindDirs, type WebPolicy } from './box-spec.js';
+import {
+  buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, readOnlyDirs, RUNTIME_SHARED_TMP, socketDir,
+  under, type BoxSpec, type MindDirs, type WebPolicy,
+} from './box-spec.js';
 import type { Config } from './config.js';
 import type { ModelAuth } from './relay.js';
 
@@ -149,7 +152,8 @@ export function boxSpawner(b: BoxStart): (o: SpawnOptions) => SpawnedProcess {
 
 /** Starts the runner in its own process group; `kill` ends the whole group (the box's every process). */
 export function startRunner(specFile: string, cwd: string, onEgress: (e: Egress) => void, signal?: AbortSignal): SpawnedProcess {
-  const child: ChildProcess = spawn(process.execPath, [RUNNER, specFile], {
+  const sockets = socketDir();
+  const child: ChildProcess = spawn(process.execPath, [RUNNER, specFile, sockets], {
     cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
     // The runner keeps the host's environment: the runtime's proxy forwards through the host's own proxy, if any.
     env: process.env,
@@ -168,7 +172,11 @@ export function startRunner(specFile: string, cwd: string, onEgress: (e: Egress)
     killGroup('SIGTERM');
     setTimeout(() => killGroup('SIGKILL'), 3000).unref();
   }, { once: true });
-  child.once('exit', () => killGroup('SIGKILL'));
+  child.once('exit', () => {
+    killGroup('SIGKILL');
+    // The runner removes it too, for a host that is gone by then; one ended by SIGKILL cannot.
+    fs.rmSync(sockets, { recursive: true, force: true });
+  });
   const audit = child.stdio[3] as NodeJS.ReadableStream | null;
   let buf = '';
   audit?.on('data', (c: Buffer) => {
@@ -248,10 +256,11 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     return done();
   }
   // The canary: a real box with a stub relay, through the same runner and spec builder the minds use.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'almighty-box-probe-'));
+  let dir: string | undefined;
   const stub = http.createServer((_q, r) => r.end('relay-ok'));
   const closed = net.createServer();
   try {
+    dir = fs.mkdtempSync(path.join(hostTmp(), 'almighty-box-probe-'));
     await new Promise<void>(r => stub.listen(0, '127.0.0.1', () => r()));
     await new Promise<void>(r => closed.listen(0, '127.0.0.1', () => r()));
     const relayPort = (stub.address() as net.AddressInfo).port;
@@ -268,6 +277,10 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
       'const out={read:secrets.filter(f=>{try{return fs.readFileSync(f).length>0}catch{return false}})};',
       `const closedDir=${JSON.stringify(closedDir ?? null)};`,
       'out.closed=closedDir!==null&&fs.existsSync(require("path").join(closedDir.dir,closedDir.entry));',
+      // The machine's /tmp, told by its device and inode, and the runtime's folder in it.
+      'out.tmp=(()=>{try{const s=fs.statSync("/tmp");return [s.dev,s.ino]}catch{return []}})();',
+      `out.shared=fs.existsSync(${JSON.stringify(RUNTIME_SHARED_TMP)});`,
+      `out.tmpdir=(()=>{try{fs.writeFileSync(require("path").join(process.env.TMPDIR,"t"),"x");return process.env.TMPDIR===${JSON.stringify(d.tmp)}}catch{return false}})();`,
       "const p=new URL(process.env.HTTP_PROXY||process.env.http_proxy);",
       "const auth='Basic '+Buffer.from(decodeURIComponent(p.username)+':'+decodeURIComponent(p.password)).toString('base64');",
       'const get=port=>new Promise(r=>{const q=http.request({host:p.hostname,port:p.port,path:`http://127.0.0.1:${port}/`,headers:{"proxy-authorization":auth}},s=>{let b="";s.on("data",c=>b+=c);s.on("end",()=>r(s.statusCode+" "+b))});q.on("error",e=>r("error "+e.code));q.setTimeout(4000,()=>{q.destroy();r("timeout")});q.end()});',
@@ -291,7 +304,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
       const t = setTimeout(() => { (child as unknown as { kill: () => void }).kill(); r(null); }, 30_000);
       child.once('exit', c => { clearTimeout(t); r(c); });
     });
-    let res: { read?: string[]; closed?: boolean; relay?: string; other?: string; direct?: boolean; write?: boolean } = {};
+    let res: { read?: string[]; closed?: boolean; tmp?: number[]; shared?: boolean; tmpdir?: boolean; relay?: string; other?: string; direct?: boolean; write?: boolean } = {};
     try { res = JSON.parse(out); } catch { /* below */ }
     const tail = err.trim().split('\n').slice(-3).join(' | ').slice(0, 400);
     // Ubuntu 24.04 and later strip capabilities from unprivileged user namespaces (AppArmor), which bubblewrap and the
@@ -305,6 +318,14 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
       `it read ${res.read?.join(', ')}: list their folder in [workspace] deny_read`);
     step(res.closed === false, closedDir ? `the box cannot see into ${closedDir.dir}, a folder it was not given` : 'the box reads only what it is given',
       `it saw ${closedDir ? path.join(closedDir.dir, closedDir.entry) : '?'}: the runtime did not close / (update @anthropic-ai/sandbox-runtime)`);
+    const host = fs.statSync('/tmp');
+    const opened = readOnlyDirs(cfg.workspace.read_only).some(p => under('/tmp', p));
+    step(!!res.tmp && (opened || res.tmp[0] !== host.dev || res.tmp[1] !== host.ino),
+      opened ? 'the box reads the machine\'s /tmp: [workspace] read_only opens it' : 'the box cannot see into the machine\'s /tmp',
+      'it saw the machine\'s /tmp: the runtime did not close it (update @anthropic-ai/sandbox-runtime)');
+    step(res.shared === false, `the box cannot see ${RUNTIME_SHARED_TMP}, the sandbox runtime's temp folder`,
+      'the runtime did not close it (update @anthropic-ai/sandbox-runtime)');
+    step(res.tmpdir === true, 'the box has a temp folder of its own', 'TMPDIR inside the box is not the mind\'s own writable folder');
     step(!res.direct && !String(res.other).startsWith('200'), 'the box cannot reach other local ports',
       `an unlisted loopback port answered (${res.other}): the network namespace is not isolated`);
     step(String(res.relay).startsWith('200 relay-ok'), 'the box reaches its relay', `the relay did not answer (${res.relay})`);
@@ -316,7 +337,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
   } finally {
     stub.close();
     closed.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -392,12 +413,44 @@ export function overMemory(procs: Proc[], capMb: number): Proc | undefined {
   return work.find(p => !LAST.has(p.comm)) ?? work[0];
 }
 
-/** Bytes `dir` takes on disk (allocated blocks, so a sparse file counts what it holds; no links followed). */
+/**
+ * Bytes a box holds in memory outside its processes: what lies in its own tmpfs mounts (`/tmp`, `/dev/shm`, every closed
+ * folder), seen through `pid`, a process inside. A mount the box shares with the machine (the same device at the same
+ * path, as with a `[workspace] read_only` folder on a tmpfs) is not the box's memory.
+ */
+export function boxMemoryFiles(pid: number): number {
+  let mounts: string[] = [];
+  try {
+    // proc_pid_mountinfo(5): the mount point is the fifth field (blanks as octal), the type the first after " - ".
+    mounts = fs.readFileSync(`/proc/${pid}/mountinfo`, 'utf8').split('\n').filter(l => l.split(' - ')[1]?.startsWith('tmpfs '))
+      .map(l => l.split(' ')[4].replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))));
+  } catch { /* gone */ }
+  const dev = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.dev;
+  const seen = new Set<number>();
+  let total = 0;
+  // Shortest first: a mount point hidden by a mount above it is a folder of that one, counted with it.
+  for (const m of mounts.sort((a, b) => a.length - b.length)) {
+    try {
+      const inside = path.join(`/proc/${pid}/root`, m);
+      const d = dev(inside);
+      if (d === undefined || seen.has(d) || d === dev(m)) continue;
+      seen.add(d);
+      total += diskBytes(inside);
+    } catch { /* not readable, or gone */ }
+  }
+  return total;
+}
+
+/** Bytes `dir` takes on its own filesystem (allocated blocks, so a sparse file counts what it holds; no links followed,
+ * nothing mounted beneath it counted). */
 export function diskBytes(dir: string): number {
   let total = 0;
+  let dev: number | undefined;
   const walk = (p: string) => {
     let st: fs.Stats;
     try { st = fs.lstatSync(p); } catch { return; }
+    dev ??= st.dev;
+    if (st.dev !== dev) return;
     total += st.blocks * 512;
     if (st.isDirectory()) {
       let names: string[] = [];

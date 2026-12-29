@@ -126,6 +126,47 @@ class ScriptThreadsTest {
         }
     }
 
+    /** A script that waits takes no slot; one that computes does; a started one goes on whatever computes beside it. */
+    @Test
+    void aWaitingScriptTakesNoSlotAndNeverWaitsForOne() throws Exception {
+        ScriptWorkers workers = new ScriptWorkers(() -> 1, d -> { });
+        CountDownLatch answer = new CountDownLatch(1), end = new CountDownLatch(1), went = new CountDownLatch(1);
+        try (Scripts.Compiled code = Scripts.compile("test", "1", 50, true)) {
+            ScriptJob waits = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            ScriptJob computes = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            ScriptJob third = new ScriptJob(null, code, Map.of(), Caller.INTERNAL, () -> false, 50, 0);
+            assertTrue(workers.start(waits, () -> {
+                try {
+                    ScriptWorkers.idle(() -> answer.await(30, TimeUnit.SECONDS));
+                    went.countDown();
+                    end.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    // The test is over.
+                }
+            }));
+            long deadline = System.nanoTime() + 5_000_000_000L;
+            boolean started = false;
+            while (!started && System.nanoTime() < deadline) {
+                started = workers.start(computes, () -> {
+                    try {
+                        end.await(30, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        // The test is over.
+                    }
+                });
+                if (!started) Thread.sleep(5);
+            }
+            assertTrue(started, "the one slot is free while the first script waits");
+            assertFalse(workers.start(third, () -> { }), "the second computes: the slot is taken");
+            answer.countDown();
+            assertTrue(went.await(5, TimeUnit.SECONDS), "a started script goes on without waiting for the slot");
+            assertFalse(workers.start(third, () -> { }), "both compute");
+        } finally {
+            answer.countDown();
+            end.countDown();
+        }
+    }
+
     /** #745: a refusal a script does not catch ends it with its message alone, so the message names who can allow it. */
     @Test
     void anUncaughtRefusalNamesWhoCanAllowIt() {

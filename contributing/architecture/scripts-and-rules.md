@@ -60,10 +60,12 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   Mixin refuses the lookup of `<Interface>BeanInfo`) gets `Partial`: the methods of every superclass and interface Java
   lists, their properties, public fields; a missing member names the class, the cause and the call by exact types.
 - A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
-  call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
-  (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile
-  `[limits]` key, per requester, 1 in every shipped profile) bounds how many run at once (429 `limit`), so nobody
-  below the owner holds every thread. The call answers within `wait` seconds
+  call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) to start while `scripts.threads`
+  (default 2) others compute (`ScriptWorkers.start`); one in `gm.sleep`, waiting for a call's answer or held by a pause
+  does not count (`ScriptWorkers.idle`), and a started script never waits for a slot again (taking it back after each sleep
+  would stop a game loop behind two long computations). `timeout_s` and `ms` count from the start. Below the
+  owner, the rights table's `live_scripts` row (a profile `[limits]` key, per requester, 1 in every shipped profile)
+  bounds how many exist at once, waiting ones included (429 `limit`), so nobody below the owner holds every slot. The call answers within `wait` seconds
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
   most its calls held the server thread in one tick, `Change.onServer` timed in `onMain`: at most the budget plus two
   calls, the one running when the budget ran out and tick end's one; `call_ms_max`: its longest call) or the running job.
@@ -81,8 +83,10 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   right after the result is never refused as running. The JVM cannot kill a thread (`Thread.stop` throws since JDK 20): a thread still running
   `ScriptWorkers.ABANDON_MS` (8.5 s) after its stop is abandoned, said once as `script_abandoned` on `server`, its
   change closed, its job failed (a `timeout_s` stop too), and it keeps its slot until its Java call returns. Server stop stops every script (daemon threads).
-- Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot),
-  `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
+- Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot, a waiting script takes none and a started one
+  never waits for one),
+  `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `waitingScriptsTakeNoSlot`,
+  `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
   `GmJournalGameTests.scriptWritesAreRecorded`, `GmLimitsGameTests` (the `live_scripts` 429).
 
 Rules stay synchronous: a rule on a loader event decides `cancel` inside the event, so its script runs on the server

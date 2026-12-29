@@ -19,7 +19,8 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 ## Scripts
 
 A `script` call runs Groovy on a thread of its own, never the server's, so the world keeps ticking however long it
-runs. It is a job: it waits for a free script thread (`scripts.threads`, default 2) and joins the caller's scope.
+runs. It is a job and joins the caller's scope. It waits to start while `scripts.threads` (default 2) others compute; a
+script that sleeps, waits for a call's answer or is paused does not count, and a started one never waits for a slot.
 
 ```json
 {"method": "script", "params": {"code": "(1..5).each { i -> gm.command(\"summon minecraft:firework_rocket ${i * 2} 80 0\"); gm.sleep(500) }"}}

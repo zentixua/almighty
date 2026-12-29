@@ -334,6 +334,49 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * {@code scripts.threads} counts scripts that compute: beside as many sleeping scripts as there are slots and one held
+     * by a pause before its next call, another starts and ends at once; and a stop ends the waiting ones.
+     */
+    @GameTest(template = "floor", batch = "gm_script_slots", timeoutTicks = 40_000, skyAccess = true)
+    public static void waitingScriptsTakeNoSlot(GameTestHelper h) throws RpcException {
+        GmServer gm = gm(h);
+        var who = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("script-slots", "s".repeat(32),
+                "gm", "g".repeat(32))).get("script-slots"), "test");
+        List<Long> waiting = new java.util.ArrayList<>();
+        now(gm.dispatch().invoke(who, "scope.open", params("{\"name\":\"asleep\"}")));
+        for (int i = 0; i < ua.zentix.almighty.GmConfig.SCRIPTS_THREADS.get(); i++) {
+            waiting.add(now(gm.dispatch().invoke(who, "script", params("{\"code\":\"gm.sleep(600000)\",\"wait\":0,\"timeout_s\":120}"))).getAsJsonObject().get("id").getAsLong());
+        }
+        now(gm.dispatch().invoke(who, "scope.open", params("{\"name\":\"held\"}")));
+        waiting.add(now(gm.dispatch().invoke(who, "script", params("{\"code\":\"while (true) gm.call('status', [:])\",\"wait\":0,\"timeout_s\":120}")))
+                .getAsJsonObject().get("id").getAsLong());
+        java.util.concurrent.CompletableFuture<?>[] quick = {null};
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            pace(5);
+            if (quick[0] == null) {
+                for (long id : waiting) {
+                    check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "it started: " + gm.jobs().get(id).describe());
+                }
+                try {
+                    now(gm.dispatch().invoke(who, "scope.pause", params("{\"name\":\"held\"}")));
+                } catch (RpcException e) {
+                    throw new GameTestAssertException(e.getMessage());
+                }
+                quick[0] = script(h, "1 + 1", null, null);
+            }
+            check(quick[0].isDone(), "a script beside waiting ones has not answered yet");
+            check(((JsonElement) quick[0].join()).getAsJsonObject().get("value").getAsInt() == 2, "it ran: " + quick[0].join());
+            if (!stopped[0]) {
+                stopped[0] = true;
+                gm.cancelJobs("script-slots", false);
+            }
+            check(Thread.getAllStackTraces().keySet().stream().noneMatch(t -> waiting.stream().anyMatch(id -> t.getName().equals("Almighty script #" + id))),
+                    "the stopped scripts' threads ended");
+        });
+    }
+
+    /**
      * P2: a stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
      * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
      */

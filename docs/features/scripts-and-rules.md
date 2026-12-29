@@ -118,7 +118,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 | Key | Default | Meaning |
 |---|---|---|
 | `scripts.enabled` | `true` | Groovy scripts and rules with a script |
-| `scripts.threads` | `2` | How many scripts run at once (1 to 16); more wait for a free thread |
+| `scripts.threads` | `2` | How many scripts may compute when another wants to start (1 to 16); one that sleeps, waits for a call or is paused does not count |
 
 In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/policy.md#defaults)):
 
@@ -132,7 +132,7 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 ## Limits
 
 - Rules on the server: `max_rules` (100).
-- Scripts running at once: `scripts.threads` (2); below the owner, `live_scripts` per player in the world's profile (1
+- Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner, `live_scripts` per player in the world's profile (1
   in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.

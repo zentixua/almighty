@@ -171,7 +171,7 @@ public final class GmClaimGameTests {
         GmServer gm = gm(h);
         ServerPlayer alex = player(h, "pl-alex", UUID.randomUUID());
         Policy before = owning(gm, h, alex);
-        net.minecraft.core.BlockPos feet = h.absolutePos(new net.minecraft.core.BlockPos(1, 1, 1)), wall = feet.offset(0, 1, 5);
+        net.minecraft.core.BlockPos feet = h.absolutePos(new net.minecraft.core.BlockPos(1, 2, 1)), wall = feet.offset(0, 1, 5);
         net.minecraft.world.entity.Entity pig = null;
         try {
             gm.minds().open(opening("pl-host"));
@@ -191,7 +191,7 @@ public final class GmClaimGameTests {
                     && look.get("pos").equals(ua.zentix.almighty.world.Observe.pos(wall)), "the block under the crosshair: " + line);
             // An entity before the wall, summoned in a game's scope.
             gm.scopes().open(GM.withMind("pl-host"), "mind:pl-host/zoo", null, null);
-            pig = h.spawn(Gt.PIG, new net.minecraft.core.BlockPos(1, 2, 4));
+            pig = h.spawn(Gt.PIG, new net.minecraft.core.BlockPos(1, 3, 4));
             pig.setNoGravity(true);
             var change = gm.journal().begin("gm", "command", null, "mind:pl-host/zoo");
             change.summoned(line.get("dimension").getAsString(), pig);

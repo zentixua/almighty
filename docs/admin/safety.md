@@ -44,13 +44,13 @@ and writing files or fetching web pages, are outside Almighty: the app and the m
 in the outside world are not in Almighty's change journal and cannot be undone with it. Run the app where those tools
 can do no harm (its own user or container, its sandbox on, no access to the server's files), or turn them off. The [GM
 host](../install/gm-host.md#boxes) does the first by default: each mind gets Claude Code's full toolset inside a box of
-its own (only its workspace and the system's program folders, no host secrets, no other folder of the machine: not the
-server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network you allow, capped
-memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows of the rights
-table decide who gets that: `workspace` (the box with shell and files) and `web` (the web from it). A mind lends them to
-everyone it serves, so drop them (`drop`) for a mind that serves strangers. Where no box can be built, minds keep only
-the bridge and the host says why (`--check`). The sites each box reaches are counted in the audit (a web search runs at
-the model's provider and is not); nothing outside the game is undone.
+its own (only its workspace, a temp folder of its own and the system's program folders, no host secrets, no other folder
+of the machine: not the server's files, other servers or uploads; a folder a mind needs goes in `read_only`; the network
+you allow, capped memory and disk), and the bridge is the box's only way into the game, with the mind's rights. Two rows
+of the rights table decide who gets that: `workspace` (the box with shell and files) and `web` (the web from it). A mind
+lends them to everyone it serves, so drop them (`drop`) for a mind that serves strangers. Where no box can be built,
+minds keep only the bridge and the host says why (`--check`). The sites each box reaches are counted in the audit (a web
+search runs at the model's provider and is not); nothing outside the game is undone.
 
 ## What protects the server
 
@@ -84,12 +84,15 @@ the model's provider and is not); nothing outside the game is undone.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack
-  enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off the
-  tick, `forceload add` after loading its chunks in the background), `gamerule randomTickSpeed` above 4096 (about one
-  random tick per block per tick: saved in the world, a higher value could stop the server at every start), command
-  chain length or forks above 1 048 576, `/almighty`, building, loading or teleporting at Sable ship plot coordinates,
-  and scripts that take chunk tickets, load chunks synchronously, start threads or timers, register listeners, write
-  the running world's region files (reading them, and a copy of a world elsewhere, is fine) or exit the JVM; rules
+  enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off
+  the tick, `forceload add` after loading its chunks in the background), `locate biome` and `locate structure` inside
+  a function, a rule or behind `execute store` (in a `command` call, `execute in|at|positioned` included, the server
+  searches off the tick and the answer waits for it, up to 30 seconds, then names the job that goes on; one search
+  ends after 60 seconds), `gamerule randomTickSpeed` above 4096 (about one random tick per block per tick: saved in
+  the world, a higher value could stop the server at every start), command chain length or forks above 1 048 576,
+  `/almighty`, building, loading or teleporting at Sable ship plot coordinates, and scripts that take chunk tickets,
+  load chunks synchronously, start threads or timers, register listeners, write the running
+  world's region files (reading them, and a copy of a world elsewhere, is fine) or exit the JVM; rules
   and `gm.sync` blocks also may not sleep, start processes or read and write files, since the world waits for them (a
   script call without a `gm.sync` block may). You can still run such commands in the console.
 - **The server keeps its tick time.** Game master work shares a fixed time per tick (`work.ms_per_tick`, 3 ms), whatever

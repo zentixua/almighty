@@ -211,7 +211,7 @@ public final class AlmightyCommand {
         StringBuilder out = new StringBuilder("Almighty friction, last " + hours + " h (" + lines.size() + " players):");
         for (String l : lines) out.append("\n").append(l);
         if (lines.isEmpty()) out.append(" nothing yet");
-        source.sendSuccess(() -> Component.literal(out.toString()), false);
+        source.sendSuccess(() -> Component.literal(ua.zentix.almighty.platform.PlainText.fit(out.toString())), false);
         return lines.size();
     }
 

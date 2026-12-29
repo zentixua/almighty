@@ -24,10 +24,12 @@ stay; a closed folder is an empty tmpfs inside. The canary looks for one entry o
 it sees it), the host user's home, `state_dir`, the token file, the host config, systemd's credentials
 folder, `~/.claude/.credentials.json`, the server folder the token file belongs to (`…/config/almighty/token`; with
 the token from elsewhere `--check` asks for it in `deny_read`) and `[workspace] deny_read`; read-only beneath them:
-the program roots (`PROGRAM_ROOTS`: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/tmp`, and the `/nix` and `/gnu`
+the program roots (`PROGRAM_ROOTS`: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, and the `/nix` and `/gnu`
 package stores, those that exist), the host's `node_modules`, Node's folder, the plugin, `~/.local/bin`,
 `~/.local/lib`, `~/.local/share/uv` and `[workspace] read_only` (a folder a mind needs elsewhere, e.g. `/opt/tools`,
-goes there). No resolver folder is re-opened: a box has its own network namespace and every name is resolved by the
+goes there). The machine's temp folder is closed: `TMPDIR` is the mind's `tmp`, and `/tmp` holds only the box's own
+socket folder (`socketDir`, one per box, placed by `hostTmp`; the sandbox runtime's default `/tmp/claude` is closed as
+a credential path). No resolver folder is re-opened: a box has its own network namespace and every name is resolved by the
 runtime's proxy outside it. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
 `/v1/messages`, `count_tokens`, `/v1/models` to the model API with the host's credential), no body on bodyless
@@ -43,12 +45,12 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 `bypassPermissions`; box without `workspace`, or no box at all = `Agent`, `TaskStop`, `SendMessage`, `Skill` (+
 `WebSearch` with `web`) under `dontAsk`; `isolation = "none"` = the preset unboxed for `engine` holders only. Always
 denied: `ScheduleWakeup` (cron tools and `/loop`: `CLAUDE_CODE_DISABLE_CRON`), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
-`AskUserQuestion`, `ListAgents`; `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
+`AskUserQuestion`, `ListAgents`, `Skill(schedule)`, `Agent` with `isolation: "remote"` (`Subscopes.here`); `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
 messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
-bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, no other loopback port, the relay
+bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, not the machine's `/tmp`, its own `TMPDIR`, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
-process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's `/dev/shm` over it, or
+process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; files in the box's own tmpfs mounts over it (`boxMemoryFiles`, from `mountinfo`), or
 its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`,
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is

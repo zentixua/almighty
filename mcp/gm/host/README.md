@@ -121,9 +121,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
   Always denied, each for its reason: `ScheduleWakeup`, with the cron tools and `/loop`
   (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule, these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
-  a claude.ai account or a desktop the server does not own), `AskUserQuestion` (nobody answers it; people are reached
+  a claude.ai account or a desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it; people are reached
   with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
-  and messages from the user's other Claude Code sessions are refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
+  and messages from the user's other Claude Code sessions are refused). A subagent runs in the mind's process or a
+  worktree (`isolation: "remote"` is refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user
   setting is read (`settingSources: []`), auto memory is off, no MCP server but
   the bridge is connected (`strictMcpConfig`), and the skills are the plugin's and Claude Code's own. What people and
@@ -156,7 +157,7 @@ unattended runs.
 
 - **Inside:** the mind's folder `state_dir/minds/<mind>/` holds `work` (its workspace and working directory), `home`,
   `claude` (its own `CLAUDE_CONFIG_DIR`: its transcripts are its own) and `tmp`: the only writable paths. A box reads
-  only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/tmp`, `/nix`,
+  only what it is given: of `/` only the program roots (`/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, `/nix`,
   `/gnu`; the kernel's `/proc`, `/dev`, `/sys`), read-only; every other top-level folder (`/srv`, `/opt`, `/mnt`, `/media`, `/var`, `/run`, `/home`,
   `/root`, other servers) is closed, and a folder a mind needs there goes in `[workspace] read_only`. The host user's home, `state_dir` (every other mind), the host's secrets wherever they live (the token
   file, the host config, systemd's credentials folder), the server the token file belongs to (the folder holding
@@ -185,22 +186,24 @@ unattended runs.
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.
 - **Resources:** the box runs at nice 19, so the server wins the CPU. Memory (`[workspace] mem_mb`, 1 GiB): over it,
-  the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
-  over the cap stops the box. Disk (`disk_mb`,
+  the largest work process (never Claude Code or the box itself) is ended and the mind told; files in the
+  box's own memory folders (`/tmp`, `/dev/shm` and the closed ones; not a machine folder opened by `read_only`) over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
   a note to free space first. Stopping it again frees nothing, so a folder still over the cap stops the box again only
   once it grew by a tenth of the cap (at least 1 MiB; Claude Code's transcript grows every turn) since it was stopped:
   no paid turn every minute on the same note. Back under the cap (or at the host's first check), the limit clears.
   Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
-- **The runtime's sockets:** the sandbox runtime keeps its proxy sockets in the runner's temp folder; one under a
-  denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
+- **Temp folders:** a box has its own: `TMPDIR` is the mind's `tmp`, and its `/tmp` is empty but for the folder with its
+  own proxy sockets (`gm-box-…`, read-only, made in the host's temp folder for this box, or in `/tmp` when that one is
+  under `/tmp/claude` or its path is too long for a socket, and removed with the box). The sandbox runtime's `/tmp/claude`
+  is closed to every box, `read_only` or not.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
   Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
   30 days after the mind closed.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
-  state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its
+  state file or `~/.claude/.credentials.json`, must not see the machine's `/tmp` unless `read_only` opens it, must have its own, must not reach another local port, must reach its relay and write its
   workspace), and a credential the relays can add (an API key, a gateway
   token or a `claude setup-token` token; a cloud provider or a bare `claude auth login` cannot be relayed). Any failure: no
   boxes (table above), with the failed step and its fix.

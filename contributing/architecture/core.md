@@ -34,12 +34,19 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
   3 ms); the first job gets at least one slice. With several agents' jobs each agent gets an equal share and one slice,
   the first turn rotating per tick (`JobsTest`). Completion emits a `job` feed event (except snapshots). History:
-  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): `undo {job}`
-  reverts the journal change it wrote into (`Job.changeId`, still known for 10 000 jobs after they leave the history).
+  last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
+  answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
 - `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
 
-- `building/`: plan (`BuildPlan`: fill/set/layers, no world needed for unit tests) and build/undo job (`BuildJob`).
+- `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
+  (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
+  content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among
+  themselves, only where the world differs (`GmTemplateGameTests`). `save` reads a box in the job's portions and writes
+  vanilla's template file off the server thread (`TemplateSave`): vanilla's own `fillFromWorld` and `/place template` do
+  the whole box in one tick, and `/place template` also spawns the template's entities again and is not recorded whole
+  (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
+  out (`data_left_out`), or a saved chest would copy its items.
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
   (`BlockText`), PNG without AWT (`Png`).

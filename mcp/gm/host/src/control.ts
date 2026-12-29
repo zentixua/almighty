@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { MAX_SOCKET_PATH } from './box-spec.js';
 
 export interface Controlled {
   compact(mind: string): boolean;
@@ -24,9 +25,6 @@ export function answer(host: Controlled, line: string): Record<string, unknown> 
   }
   return { ok: false, error: 'unknown command: {"compact": "<mind>"}' };
 }
-
-/** Linux's limit on a socket path (sun_path, 108 bytes with its NUL): Node binds a cut-off path past it. */
-export const MAX_SOCKET_PATH = 107;
 
 /** Serve the control socket at `file`. An old socket there is replaced; anything else there is refused, never deleted. */
 export async function serveControl(file: string, host: Controlled): Promise<net.Server> {

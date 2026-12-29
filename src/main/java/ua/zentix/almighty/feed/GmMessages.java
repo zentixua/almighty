@@ -26,9 +26,11 @@ public final class GmMessages {
     /**
      * A translated line: the client's own translation if it has the mod, else English or Russian by its language. A
      * line that names the game master is the server's text with the display name filled in, under a key no client
-     * translates ({@code <key>#}), so a renamed game master is never shown by its default name.
+     * translates ({@code <key>#}), so a renamed game master is never shown by its default name. A string argument (a
+     * command, a name, an error) is cut to what a packet can carry ({@link ua.zentix.almighty.platform.PlainText#fit}).
      */
-    public static Component get(String key, String language, Object... args) {
+    public static Component get(String key, String language, Object... values) {
+        Object[] args = java.util.Arrays.stream(values).map(v -> v instanceof String s ? ua.zentix.almighty.platform.PlainText.fit(s) : v).toArray();
         String text = text(key, language);
         if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, ua.zentix.almighty.GmConfig.name()), args);
         return Component.translatableWithFallback(key, text, args);

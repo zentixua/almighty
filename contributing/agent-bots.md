@@ -103,7 +103,11 @@ again (a new click for `attack`/`use`).
 - Respawn (death, leaving the End): `PlayerList.respawn` recreates the player with `new ServerPlayer`; no NeoForge
   event selects the class. `PlayerListMixin` (`@WrapOperation` on that `new`, MixinExtras) creates `BotPlayer` only
   for bots, leaving others untouched, like Carpet: a narrow mixin rather than bot relogin or our own `respawn` copy.
-  No other mixins.
+- Slots and whitelist: a bot enters past vanilla's login checks but stands in its player list. Where vanilla goes over
+  that list and means people, `BotPlayer.people` leaves the bots out: the slot limit (`PlayerListMixin`), the kick of
+  unlisted players and the server list's number and names (`MinecraftServerMixin`). Elsewhere a bot stays a player:
+  `/list`, the query protocol and `PlayerList.getPlayerCount`, which also keeps a server with only bots from pausing as
+  empty (26.x).
 - Connection: `BotConnection` (a `Connection(SERVERBOUND)`) + `EmbeddedChannel(BotSink, connection)` (active in the constructor),
   then `NetworkRegistry.configureMockConnection`: NEOFORGE connection type with every mod channel (otherwise mod
   packets to bots would fail). Login: `placeNewPlayer` with `CommonListenerCookie(…, ConnectionType.NEOFORGE)`.

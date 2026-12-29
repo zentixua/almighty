@@ -1,5 +1,7 @@
 package ua.zentix.almighty.bridge;
 
+import ua.zentix.almighty.policy.Gate.Actor;
+
 import java.util.UUID;
 
 /**
@@ -11,14 +13,11 @@ import java.util.UUID;
  * the token, never from parameters. {@code scope} is where the call acts (null: its principal's current scope): a
  * call's {@code scope} parameter after {@code Dispatch} resolved it in the principal's own tree. It says where, never who:
  * rights still come from the token and the call's actors (game 07.12: a mind's workers each act in a scope of their own).
- * {@code asked} is the person an agent's running script acts for ({@code Api.script} sets it from the script's own ticket;
- * null: any other call): its calls are theirs for as long as it runs, with the rights they hold at each, and there is no
- * ticket in them that something else could use (#745).
+ * {@code acts} is whose request the call serves, every one of whom bounds it: worked out once ({@code Gate.designate} for a
+ * mind's call, {@code Api.script} for an agent's script) and carried by whatever the call makes, so nothing that arrives
+ * later changes it; what they may do is read live at each check. Null: not worked out (an agent's call goes by its ticket).
  */
-public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, Asked asked) {
-    /** Whom a script was asked for. */
-    public record Asked(UUID player, String name) {}
-
+public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, java.util.List<Actor> acts) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
 
     public Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
@@ -55,23 +54,23 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
     }
 
     public Caller withRequester(UUID player) {
-        return new Caller(agent, address, player, worker, mind, scope, asked);
+        return new Caller(agent, address, player, worker, mind, scope, acts);
     }
 
     public Caller withWorker(String name) {
-        return new Caller(agent, address, requester, name, mind, scope, asked);
+        return new Caller(agent, address, requester, name, mind, scope, acts);
     }
 
     public Caller withMind(String name) {
-        return new Caller(agent, address, requester, worker, name, scope, asked);
+        return new Caller(agent, address, requester, worker, name, scope, acts);
     }
 
     public Caller withScope(String path) {
-        return new Caller(agent, address, requester, worker, mind, path, asked);
+        return new Caller(agent, address, requester, worker, mind, path, acts);
     }
 
-    /** This caller, acting for the person its script was asked for. */
-    public Caller withAsked(Asked person) {
-        return new Caller(agent, address, person == null ? requester : person.player(), worker, mind, scope, person);
+    /** This caller, serving this request ({@code acts}), recorded as {@code player}'s. */
+    public Caller withActs(java.util.List<Actor> by, UUID player) {
+        return new Caller(agent, address, player, worker, mind, scope, by == null ? null : java.util.List.copyOf(by));
     }
 }

@@ -127,15 +127,16 @@ public final class Dispatch {
     }
 
     /**
-     * Who asked: from the call's ticket ({@code for}), or for a mind the person its turn acts as (P1); null if none or
-     * not valid (the gate then refuses it).
+     * The caller with whose request it serves and who asked, worked out once per call: from the call's ticket
+     * ({@code for}), or for a mind from its current work; unchanged when nobody asked or {@code for} is not valid (the
+     * gate then refuses it). 403 for a {@code for} that names somebody else in a call whose request is already fixed.
      */
     @FunctionalInterface
     public interface Requester {
-        java.util.UUID of(Caller caller, JsonObject params);
+        Caller of(Caller caller, JsonObject params) throws RpcException;
     }
 
-    private volatile Requester requester = (c, p) -> null;
+    private volatile Requester requester = (c, p) -> c;
 
     public void requester(Requester r) {
         this.requester = r;
@@ -340,14 +341,16 @@ public final class Dispatch {
         try {
             agentCaller = scoped(agentCaller, name, given);
             bound = binder.bind(agentCaller, name, given);
+            if (agentCaller.agent() != null && (bound.has("for") || agentCaller.mind() != null || agentCaller.acts() != null)) {
+                agentCaller = requester.of(agentCaller, bound);
+            }
         } catch (RpcException e) {
             // A refused for is a refusal like any other: audited.
             tell(agentCaller, name, heard(name, given), listeners.isEmpty() ? "" : clipped(heard(name, given), MAX_PARAMS_TEXT), null, e, start, 0);
             throw e;
         }
         JsonObject p = bound;
-        Caller caller = agentCaller.agent() != null && agentCaller.requester() == null && (p.has("for") || agentCaller.mind() != null || agentCaller.asked() != null)
-                ? agentCaller.withRequester(requester.of(agentCaller, p)) : agentCaller;
+        Caller caller = agentCaller;
         // Made here (a bridge thread): the call may end on the server thread, which should not serialize a big plan.
         JsonObject shown = heard(name, p);
         String text = listeners.isEmpty() ? "" : clipped(shown, MAX_PARAMS_TEXT);

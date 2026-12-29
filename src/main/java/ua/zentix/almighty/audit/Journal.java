@@ -518,9 +518,10 @@ public final class Journal {
 
         /**
          * An entity this change's command spawned ({@code CommandRecord}): tagged {@link #summonTag} (a vanilla scoreboard tag,
-         * saved with the entity) and recorded, so an undo can discard it. Server thread.
+         * saved with the entity) and recorded, so an undo can discard it; one summoned with a name is listed in the index
+         * too ({@link #summonedFor}), unless the command chose its UUID ({@code ownId}). Server thread.
          */
-        public void summoned(String dim, net.minecraft.world.entity.Entity entity) {
+        public void summoned(String dim, net.minecraft.world.entity.Entity entity, boolean ownId) {
             if (closed || failed) return;
             try {
                 open();
@@ -528,7 +529,9 @@ public final class Journal {
                 int d = dim(dim);
                 // The player it was summoned at (nearest within Part.NEAR, not a bot): theirs to restore (F7).
                 UUID at = nearest(entity);
-                JournalFiles.summoned(out, d, entity.getUUID(), Fingerprints.held(entity), at);
+                int held = Fingerprints.held(entity);
+                JournalFiles.summoned(out, d, entity.getUUID(), held, at);
+                if (requester != null && entity.hasCustomName() && !ownId) named(id, entity.getUUID(), held);
                 if (at != null && near.size() < 64) near.add(at);
                 count++;
                 entities++;
@@ -1009,8 +1012,9 @@ public final class Journal {
         for (int i = all.size() - 1; i >= 0 && out.size() < limit; i--) {
             if (!which.test(all.get(i))) continue;
             JsonObject e = all.get(i).deepCopy();
-            // Where it wrote is for the server's own lookups (F7), not for agents' listings.
+            // Where it wrote and whom it named is for the server's own lookups (F7), not for agents' listings.
             e.remove("area");
+            e.remove("named");
             out.add(e);
         }
         return out;
@@ -1035,6 +1039,34 @@ public final class Journal {
             if (ours) out.add(summonTag(c.get("id").getAsLong()));
         }
         return out;
+    }
+
+    /**
+     * List an entity change {@code id} summoned with a name, and what it held ({@link #summonedFor}): about 50 bytes each,
+     * counted in the journal's size as the rest of the entry is.
+     */
+    private synchronized void named(long id, UUID entity, int held) {
+        JsonObject e = index.get(id);
+        if (e == null) return;
+        if (!e.has("named")) e.add("named", new JsonObject());
+        e.getAsJsonObject("named").addProperty(entity.toString(), held);
+    }
+
+    /**
+     * Whether a change made for {@code requester} summoned {@code e} with the name it was given there, and nobody changed
+     * it since: what that change's undo would remove ({@link Fingerprints#changed}). The summon tag only says which change to
+     * look at: anyone who may {@code /tag} a wild animal can write it, so the change's own list decides.
+     */
+    public boolean summonedFor(net.minecraft.world.entity.Entity e, UUID requester) {
+        long id = requester == null ? 0 : changeOf(e);
+        if (id == 0) return false;
+        int held;
+        synchronized (this) {
+            JsonObject c = index.get(id);
+            if (c == null || !madeFor(c, requester) || !(c.get("named") instanceof JsonObject named) || !named.has(e.getUUID().toString())) return false;
+            held = named.get(e.getUUID().toString()).getAsInt();
+        }
+        return !Fingerprints.changed(e, held);
     }
 
     /**

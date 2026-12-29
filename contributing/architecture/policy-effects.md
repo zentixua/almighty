@@ -57,7 +57,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   (`EffectTable`: longest prefix, kinds by target self|others|entities|none, later files and datapacks override; `"consent": false` marks an entry no person's grant reaches, [policy-gate](policy-gate.md#consent-grants);
   vanilla's in `data/minecraft/almighty/effects/vanilla.json`; none → `mods`), whom it targets (selectors and game
   profiles resolved per fork: the requester and their pets or vehicle, another player and theirs, a named mob counts
-  as someone's, else entities; bots are entities), its arguments in plain words for questions, receipts
+  as someone's (the requester's when a change made for them summoned it with a name and nobody changed it since,
+  [journal](journal.md); `GmSummonGameTests.aNamedSummonIsItsRequesters`), else entities; bots are entities), its arguments in plain words for questions, receipts
   (`Effect.args`, `policy/Facts`; never a decision; the effects each call was
   decided on are described by its change, `DecidedCalls`: bounded facts, not the effects), places, quota amounts, explosives (`#almighty:explosive` summoned: TNT, crystals, fireballs, wither skulls, lightning (G86); G65: a block in the block tag
   `#almighty:explosive` placed by setblock or fill, and an entity's NBT that explodes: explosive `Passengers`, `ignited`,

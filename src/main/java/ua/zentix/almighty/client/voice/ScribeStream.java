@@ -8,7 +8,9 @@ import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -33,6 +35,8 @@ public final class ScribeStream {
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     private final String language;
+    /** The languages to expect ({@link Scribe#context}), until the first chunk has carried them; null: none, or sent. */
+    private String context;
     private final Listener listener;
     /** A chunk waiting for the socket, and whether it commits. */
     private record Pending(byte[] pcm, boolean commit) {}
@@ -51,8 +55,10 @@ public final class ScribeStream {
     private WebSocket socket;
     private CompletableFuture<?> sending = CompletableFuture.completedFuture(null);
 
-    public ScribeStream(String language, Listener listener) {
+    /** {@code language}: the player's setting; {@code expected}: the languages they probably speak, used when it names none. */
+    public ScribeStream(String language, Collection<Locale> expected, Listener listener) {
         this.language = language;
+        this.context = ElevenLabs.languageCode(language) == null ? Scribe.context(expected) : null;
         this.listener = listener;
     }
 
@@ -127,7 +133,8 @@ public final class ScribeStream {
 
     private void send(byte[] chunk, boolean commit) {
         WebSocket s = socket;
-        String message = Scribe.chunk(chunk, chunk.length, rate, commit);
+        String message = Scribe.chunk(chunk, chunk.length, rate, commit, context);
+        context = null;
         samplesSent += chunk.length / 2;
         // One send at a time, in order (WebSocket allows a single outstanding send).
         sending = sending.thenCompose(v -> s.sendText(message, true)).exceptionally(e -> {

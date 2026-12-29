@@ -73,7 +73,7 @@ The optional client part's settings, on a player's computer (on NeoForge also in
 | Key | Default | Meaning |
 |---|---|---|
 | `voice.microphone` | `""` | Part of the microphone's name; empty: the system default. |
-| `voice.language` | `"auto"` | The language you speak (an ISO 639-1 code such as `en`, `ru`, `uk`); `auto`: detected. |
+| `voice.language` | `"auto"` | The only language to recognise (an ISO 639-1 code such as `en`, `ru`, `uk`); `auto`: any language, expecting the game's and the system's. |
 | `voice.show_hint` | `true` | Show once where to set the voice key when a server offers voice. |
 
 See also: [`policy.toml`](policy.md) · [Files](files.md) · [Performance](../admin/performance.md)

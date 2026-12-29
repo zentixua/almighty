@@ -5,6 +5,9 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
 import java.util.Base64;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 import static ua.zentix.almighty.platform.JsonFields.string;
 
@@ -35,13 +38,42 @@ public final class Scribe {
             "rate_limited", "queue_overflow", "resource_exhausted", "session_time_limit_exceeded", "input_error",
             "invalid_request", "chunk_size_exceeded", "insufficient_audio_activity", "transcriber_error");
 
-    /** One chunk of PCM audio, committed or not. */
-    public static String chunk(byte[] pcm, int length, int sampleRate, boolean commit) {
+    /** The provider's advice for {@code previous_text}: it works best under 50 characters. */
+    static final int CONTEXT_LENGTH = 50;
+
+    /**
+     * The languages a speaker probably uses, as the text context of a session ({@code previous_text}); null: none known.
+     * Text context guides the model and forbids nothing. {@code language_code} and {@code secondary_languages} do:
+     * with them the provider recognises only the languages listed (its realtime event reference, "Language code",
+     * 29.12.2026), and a player may speak one that neither the game nor the system is set to.
+     * Only ISO 639-1 languages are named: Minecraft's joke languages have longer codes, some of them another language's.
+     */
+    public static String context(Collection<Locale> languages) {
+        Set<String> known = Set.of(Locale.getISOLanguages());
+        Set<String> names = new LinkedHashSet<>();
+        for (Locale l : languages) {
+            if (!known.contains(l.getLanguage())) continue;
+            names.add(l.getDisplayLanguage(Locale.ENGLISH));
+            if (text(names).length() >= CONTEXT_LENGTH) {
+                names.remove(l.getDisplayLanguage(Locale.ENGLISH));
+                break;
+            }
+        }
+        return names.isEmpty() ? null : text(names);
+    }
+
+    private static String text(Set<String> names) {
+        return "Spoken in " + String.join(" or ", names) + ".";
+    }
+
+    /** One chunk of PCM audio, committed or not; {@code context} (may be null) goes with a session's first chunk only. */
+    public static String chunk(byte[] pcm, int length, int sampleRate, boolean commit, String context) {
         JsonObject o = new JsonObject();
         o.addProperty("message_type", "input_audio_chunk");
         o.addProperty("audio_base_64", Base64.getEncoder().encodeToString(length == pcm.length ? pcm : java.util.Arrays.copyOf(pcm, length)));
         o.addProperty("commit", commit);
         o.addProperty("sample_rate", sampleRate);
+        if (context != null) o.addProperty("previous_text", context);
         return o.toString();
     }
 

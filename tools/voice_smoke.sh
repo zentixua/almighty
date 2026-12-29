@@ -4,7 +4,7 @@
 # partial and committed transcripts.
 #   ELEVENLABS_API_KEY=sk_... tools/voice_smoke.sh [file.wav] [language: auto|ru|en|...] [model: auto|<id>]
 # Without a key it shows the provider's refusal (a dummy key). The WAV must be 16-bit mono PCM at 16000, 22050, 24000,
-# 44100 or 48000 Hz; src/test/resources/voice/{ru,en}.wav are spoken samples (espeak-ng).
+# 44100 or 48000 Hz; SMOKE_EXPECT=en,ru names the languages to expect, as the client does with auto. src/test/resources/voice/{ru,en}.wav are spoken samples (espeak-ng).
 set -e
 cd "$(dirname "$0")/.."
 ./gradlew -q :1.21.1-neoforge:testClasses

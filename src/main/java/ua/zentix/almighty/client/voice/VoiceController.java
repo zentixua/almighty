@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.voice;
 
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.client.ClientConfig;
+import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.ui.UiProtocol;
 import ua.zentix.almighty.voice.Scribe;
 
@@ -49,7 +50,7 @@ public final class VoiceController implements VoiceSession.Effects {
     @Override
     public void start(int id) {
         String language = ClientConfig.LANGUAGE.get();
-        ScribeStream s = new ScribeStream(language, new ScribeStream.Listener() {
+        ScribeStream s = new ScribeStream(language, ClientMc.languages(), new ScribeStream.Listener() {
             @Override
             public void event(Scribe.Event e) {
                 events.add(() -> {

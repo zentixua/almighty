@@ -20,7 +20,7 @@ public final class ClientConfig {
         Setting.Declarer b = new Setting.Declarer();
         b.section("voice");
         MICROPHONE = b.string("microphone", "", "Part of the microphone's name; empty: the system default.");
-        LANGUAGE = b.string("language", "auto", "Language you speak (ISO 639-1 code such as en, ru, uk); auto: detected.");
+        LANGUAGE = b.string("language", "auto", "The only language to recognise (ISO 639-1 code such as en, ru, uk); auto: any, expecting the game's and the system's.");
         SHOW_HINT = b.bool("show_hint", true, "Show once where to set the voice key when a server offers voice.");
         ALL = b.all();
     }

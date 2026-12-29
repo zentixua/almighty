@@ -5,9 +5,13 @@ import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
 import java.util.Base64;
+import java.util.List;
+import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Scribe v2 Realtime messages, on samples shaped as the API reference's schemas (29.11.2026). */
 class ScribeTest {
@@ -53,10 +57,21 @@ class ScribeTest {
     @Test
     void audioChunk() {
         byte[] pcm = {1, 2, 3, 4, 5, 6};
-        JsonObject o = JsonParser.parseString(Scribe.chunk(pcm, 4, 16000, true)).getAsJsonObject();
+        JsonObject o = JsonParser.parseString(Scribe.chunk(pcm, 4, 16000, true, null)).getAsJsonObject();
         assertEquals("input_audio_chunk", o.get("message_type").getAsString());
         assertArrayEquals(new byte[]{1, 2, 3, 4}, Base64.getDecoder().decode(o.get("audio_base_64").getAsString()));
         assertEquals(true, o.get("commit").getAsBoolean());
         assertEquals(16000, o.get("sample_rate").getAsInt());
+    }
+
+    /** The languages to expect: each named once, only real ones, and short enough for the provider's advice. */
+    @Test
+    void contextNamesTheLanguages() {
+        assertEquals("Spoken in English or Russian.", Scribe.context(List.of(Locale.of("en", "gb"), Locale.of("ru", "RU"), Locale.of("en", "US"))));
+        assertNull(Scribe.context(List.of()));
+        assertNull(Scribe.context(List.of(Locale.ROOT, Locale.forLanguageTag("lol-us"), Locale.forLanguageTag("enws"))), "joke languages and none");
+        String many = Scribe.context(List.of(Locale.of("en"), Locale.of("ru"), Locale.of("uk"), Locale.of("pt"), Locale.of("az")));
+        assertEquals("Spoken in English or Russian or Ukrainian.", many);
+        assertTrue(many.length() < Scribe.CONTEXT_LENGTH);
     }
 }

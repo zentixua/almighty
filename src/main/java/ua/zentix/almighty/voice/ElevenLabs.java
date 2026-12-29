@@ -106,7 +106,7 @@ public final class ElevenLabs {
 
     /**
      * The realtime WebSocket address for a token: manual commits (the client commits when the player stops), PCM at
-     * {@code sampleRate}, and an optional language hint ({@code null} or {@code auto}: the provider detects it).
+     * {@code sampleRate}, and the one language to recognise, if the player chose it ({@link #languageCode}).
      */
     public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
         return realtime(api, token, model, sampleRate, language, null);
@@ -121,10 +121,17 @@ public final class ElevenLabs {
                 .append("&audio_format=pcm_").append(sampleRate)
                 .append("&commit_strategy=").append(strategy != null && ScribeModels.STRATEGIES.contains(strategy) ? strategy : ScribeModels.commitStrategy(m));
         if (!"manual".equals(strategy)) q.append("&vad_silence_threshold_secs=").append(ScribeModels.SILENCE_SECONDS);
-        if (language != null && !language.isBlank() && !language.equalsIgnoreCase("auto")) {
-            String code = language.strip().toLowerCase(Locale.ROOT);
-            if (code.matches("[a-z]{2,3}")) q.append("&language_code=").append(code);
-        }
+        String code = languageCode(language);
+        if (code != null) q.append("&language_code=").append(code);
         return URI.create(ws + "://" + api.getAuthority() + q);
+    }
+
+    /**
+     * The {@code language_code} of a language setting; null ({@code auto}, empty, malformed): the provider detects it.
+     * With a code the provider recognises that language only, so nothing but the player's own choice sets it.
+     */
+    public static String languageCode(String setting) {
+        String code = setting == null ? "" : setting.strip().toLowerCase(Locale.ROOT);
+        return code.matches("[a-z]{2,3}") ? code : null;
     }
 }

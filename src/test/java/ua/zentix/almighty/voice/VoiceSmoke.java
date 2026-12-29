@@ -6,8 +6,11 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioInputStream;
 import javax.sound.sampled.AudioSystem;
 import java.io.File;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * A manual end-to-end check against the real provider (not a unit test; {@code tools/voice_smoke.sh} runs it): mints
@@ -18,7 +21,8 @@ import java.util.concurrent.TimeUnit;
  * Like a real microphone: {@code SMOKE_TAIL} seconds after the speech before the end (key release),
  * {@code SMOKE_NOISE} gaussian noise amplitude in that tail (0: digital silence), {@code SMOKE_GAP} seconds of the
  * same tail between the speech and a second copy of it (two segments), {@code SMOKE_STRATEGY} a commit strategy
- * other than the model's (manual, vad, turn_prediction).
+ * other than the model's (manual, vad, turn_prediction), {@code SMOKE_EXPECT} the languages a client would name with
+ * language auto (tags, comma-separated: {@code en,ru}; none: no hint).
  */
 public final class VoiceSmoke {
     private VoiceSmoke() {}
@@ -78,11 +82,14 @@ public final class VoiceSmoke {
         }
         System.out.println("streaming " + wav + " at " + rate + " Hz, language " + language + ", model " + model);
 
+        String expect = System.getenv("SMOKE_EXPECT");
+        List<Locale> expected = expect == null ? List.of() : Stream.of(expect.split(",")).map(Locale::forLanguageTag).toList();
+
         CountDownLatch done = new CountDownLatch(1);
         // The end was sent: from then a commit (or an error, or the close) is the answer to it.
         boolean[] ended = new boolean[1];
         long start = System.currentTimeMillis();
-        ScribeStream stream = new ScribeStream(language, new ScribeStream.Listener() {
+        ScribeStream stream = new ScribeStream(language, expected, new ScribeStream.Listener() {
             @Override
             public void event(Scribe.Event e) {
                 long ms = System.currentTimeMillis() - start;

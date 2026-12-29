@@ -6,6 +6,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
 
+import java.util.List;
+import java.util.Locale;
+
 /** Client game-version differences of the client part (as {@code platform/Mc} is for the server side). */
 public final class ClientMc {
     private ClientMc() {}
@@ -76,6 +79,13 @@ public final class ClientMc {
         /*mc.gui.setScreen(null);
         *///?} else
         mc.setScreen(null);
+    }
+
+    /** The languages this player probably speaks: the game's, the system's, and the one its dates and numbers are in. */
+    public static List<Locale> languages() {
+        String game = Minecraft.getInstance().getLanguageManager().getSelected();
+        return List.of(Locale.forLanguageTag(game.replace('_', '-')), Locale.getDefault(Locale.Category.DISPLAY),
+                Locale.getDefault(Locale.Category.FORMAT));
     }
 
     /** F1: the HUD is hidden. */

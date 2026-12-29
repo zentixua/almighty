@@ -394,7 +394,7 @@ public final class GmDocumentsGameTests {
 
     /**
      * file: "notes/, skills/, memory/ ... are the server's and outlive a world": what a mind writes here is read and
-     * walked back on the next map, its change here still undoes (from the document's own history), and a purge on the
+     * walked back on the next map, its change here still undoes, and a purge on the
      * next map leaves this world's journal nothing to bring back.
      */
     @GameTest(template = "floor", batch = "gm_files_next_world", timeoutTicks = 100)
@@ -422,6 +422,32 @@ public final class GmDocumentsGameTests {
         } finally {
             for (String p : new String[] {skill, note, memory}) purge(gm, p);
             org.apache.commons.io.FileUtils.deleteQuietly(next.toFile());
+        }
+        h.succeed();
+    }
+
+    /**
+     * file: "every write is journaled and undoable": also past the {@code DocumentStore.KEEP} versions {@code file undo}
+     * walks back, as when one game saves its state all evening.
+     */
+    @GameTest(template = "floor", batch = "gm_files_many_writes", timeoutTicks = 200)
+    public static void aLongChainOfWritesIsUndoneWhole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/p3-long/state.json";
+        int writes = ua.zentix.almighty.documents.DocumentStore.KEEP + 10;
+        java.util.List<Long> changes = new java.util.ArrayList<>();
+        try {
+            for (int i = 0; i < writes; i++) {
+                file(gm, HOST_MIND, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"round " + i + "\"}");
+                changes.add(newest(gm, "file"));
+            }
+            for (int i = writes - 1; i > 0; i--) {
+                check(undoAs(gm, HOST_MIND, changes.get(i)) == 0, "change " + i + " undoes");
+                String now = file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString();
+                check(now.equals("round " + (i - 1)), "back to round " + (i - 1) + ", not " + now);
+            }
+        } finally {
+            purge(gm, path);
         }
         h.succeed();
     }
@@ -521,7 +547,7 @@ public final class GmDocumentsGameTests {
 
     /**
      * Review of WP5 (purge: a file and its history go, nothing else): each file keeps its own earlier texts, so purging
-     * one leaves the same words in another file's history, and that file's change still undoes.
+     * one leaves the same words of another, and that file's change still undoes.
      */
     @GameTest(template = "floor", batch = "gm_files_purge_shared", timeoutTicks = 100)
     public static void aPurgeKeepsTextsOtherFilesStillNeed(GameTestHelper h) throws Exception {

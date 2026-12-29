@@ -52,7 +52,7 @@ import java.util.stream.Stream;
  * ({@link FileAccess}: readers, writers, subject, creator) is a document of the same store under
  * {@code files.meta/<path>.json}, so it is journaled and undone beside the text. List and search never show a file
  * the caller cannot read, not even its name. Purge removes a file, its metadata and every text kept of it (the
- * history, which the journal of every world only points at). Every write, undo and purge is announced
+ * texts the journal of every world only points at). Every write, undo and purge is announced
  * ({@link Listener}: the {@code file/<path>} stream).
  *
  * <p>Why our own: a file tree with per-file readers for named minds and players, versions the model can name and a
@@ -619,7 +619,8 @@ public final class FileTree {
 
     /**
      * The world of the text kept as {@code entry}: that of the metadata in force when it was replaced, which is the first
-     * metadata replaced since (entries are named by their time), or today's when none was.
+     * metadata replaced since (entries are named by their time), or today's when none was. A hint: after an {@code undo {change}}, which puts the
+     * two back in the other order, it may name the other world.
      */
     private String worldAt(String path, FileAccess.Meta now, Path entry) throws IOException {
         String name = entry.getFileName().toString(), at = name.substring(0, name.indexOf('.'));

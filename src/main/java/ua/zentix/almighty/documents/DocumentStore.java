@@ -268,9 +268,9 @@ public final class DocumentStore {
 
     /**
      * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
-     * forgotten): the file, its history entries and their marks, its undone texts and its last mark; the history
+     * forgotten): the file, its history entries and their marks, its undone and kept texts and its last mark; the history
      * folder goes when nothing else (a same-named document of another extension) is left in it. No other copy exists:
-     * the journal of every world points here by hash ({@link #kept}). False when there was nothing to remove.
+     * the journal of every world names texts by hash and reads them here ({@link #kept}). False when there was nothing to remove.
      */
     public boolean purge(String path) throws IOException {
         synchronized (lock) {
@@ -282,15 +282,16 @@ public final class DocumentStore {
                 Files.deleteIfExists(sidecar(entry));
                 any = true;
             }
-            Path undone = historyDir(path).resolve("undone");
-            if (Files.isDirectory(undone)) {
-                try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext)) {
+            for (String folder : List.of("undone", "texts")) {
+                Path dir = historyDir(path).resolve(folder);
+                if (!Files.isDirectory(dir)) continue;
+                try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*." + ext)) {
                     for (Path u : s) {
                         Files.deleteIfExists(u);
                         any = true;
                     }
                 }
-                deleteIfEmpty(undone);
+                deleteIfEmpty(dir);
             }
             Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
             Files.deleteIfExists(f);
@@ -299,26 +300,21 @@ public final class DocumentStore {
         }
     }
 
-    /**
-     * The document's text with this hash, while the store still keeps it (its history, or what an undo took away), or
-     * null. A write keeps the text it replaces, so what the last change of a document replaced is always here.
-     */
-    public String kept(String path, String sha) throws IOException {
+    /** Keeps {@code text} by its hash as long as the document lives (the journal's changes name texts by hash). */
+    void keep(String path, String text) throws IOException {
+        Path f = text(path, sha(text));
+        if (!text.isEmpty() && !Files.exists(f)) ua.zentix.almighty.platform.AtomicFiles.write(f, text);
+    }
+
+    /** The text of the document kept with this hash, or null (never kept, or purged). */
+    String kept(String path, String sha) throws IOException {
         if (sha.equals(sha(""))) return "";
-        synchronized (lock) {
-            List<Path> all = history(path);
-            Path undone = historyDir(path).resolve("undone");
-            if (Files.isDirectory(undone)) {
-                try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext(path))) {
-                    s.forEach(all::add);
-                }
-            }
-            for (Path entry : all) {
-                String text = Files.readString(entry, StandardCharsets.UTF_8);
-                if (sha(text).equals(sha)) return text;
-            }
-            return null;
-        }
+        Path f = text(path, sha);
+        return Files.isRegularFile(f) ? Files.readString(f, StandardCharsets.UTF_8) : null;
+    }
+
+    private Path text(String path, String sha) {
+        return historyDir(path).resolve("texts").resolve(sha + "." + ext(path));
     }
 
     private static void deleteIfEmpty(Path dir) throws IOException {

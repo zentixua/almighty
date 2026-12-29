@@ -18,8 +18,8 @@ import java.util.concurrent.Executor;
  * Change records point at document history (ADR-7, E4.3): one undo covers files too. Every document write the store
  * makes inside a journal change ({@link Journal#current()}: a bridge call with effects, a world task it runs) is listed
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
- * wrote no block. The journal keeps no text: the document's own store has what each write replaced
- * ({@link DocumentStore#kept}), so a purge there leaves no copy in the journal of any world. A write outside any change
+ * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
+ * so a purge there leaves nothing for the journal of any world to bring back. A write outside any change
  * (the console, an owner's command) opens a change of its own, so it is undoable too. {@code undo {change}} restores
  * the files newest first through the store, each only while it still holds that change's text (else a conflict: a
  * hand edit or a later write stays), and the document's reloader runs. The document's own history
@@ -111,6 +111,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
         if (own) c = journal.begin("console", "file " + path, null);
         try {
             synchronized (lock) {
+                store.keep(path, before);
+                store.keep(path, after);
                 Path list = dir.resolve(c.id + ".files.json");
                 JsonArray all = read(list);
                 JsonObject p = new JsonObject();

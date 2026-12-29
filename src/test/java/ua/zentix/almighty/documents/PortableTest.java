@@ -129,7 +129,7 @@ class PortableTest {
             z.putNextEntry(new ZipEntry("config/token"));
             z.write("stolen".getBytes());
             z.putNextEntry(new ZipEntry("manifest.json"));
-            z.write(("{\"format\":1,\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"config\",\"path\":\"../../evil.md\"},"
+            z.write(("{\"format\":" + Portable.FORMAT + ",\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"config\",\"path\":\"../../evil.md\"},"
                     + "{\"root\":\"config\",\"path\":\"token\"}]}").getBytes());
         }
         Path config = tmp.resolve("b/config/almighty");
@@ -163,7 +163,7 @@ class PortableTest {
             z.putNextEntry(new ZipEntry("world/packs/" + sha + ".zip"));
             z.write("another pack".getBytes());
             z.putNextEntry(new ZipEntry("manifest.json"));
-            z.write(("{\"format\":1,\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"world\",\"path\":\"packs/" + sha + ".zip\"}]}").getBytes());
+            z.write(("{\"format\":" + Portable.FORMAT + ",\"uuids\":\"online\",\"agents\":[],\"files\":[{\"root\":\"world\",\"path\":\"packs/" + sha + ".zip\"}]}").getBytes());
         }
         Path other = tmp.resolve("c/world/almighty");
         assertThrows(Portable.Refused.class, () -> Portable.importFrom(evil, tmp.resolve("c/config/almighty"), other, "online", Set.of()));

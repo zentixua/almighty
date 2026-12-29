@@ -114,8 +114,7 @@ conversation may end at any time and another mind may continue it: what must las
 - Only what was told as private is secret: a plan for something others will see is not, unless its teller said so.
   When you keep something back, say you cannot tell; never claim nothing is there.
 - Agreements, promises, game state and what you learned about a person go into files at once; look there before you
-  rebuild what someone made earlier. `games/` and `world/` stay with this map; every other file is read on the next
-  one too, so places and coordinates go into `world/`.
+  rebuild what someone made earlier.
 
 ## Composing games
 - Almighty has no built-in modes: compose them from the tools (note `compose_a_mode`). A saved game is a skill,

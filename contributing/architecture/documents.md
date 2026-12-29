@@ -49,8 +49,8 @@ Which files agents may change, friction by origin, the document store with histo
   any of them back, owner only (a step back may grant); `world.toml` changes go through its profile choice. A
   document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
   point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
-  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; no text: the
-  document's own store keeps what each write replaced, `DocumentStore.kept`) and keeps the change though it wrote no block; a write outside any change (the console, an
+  change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once
+  each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
   reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
@@ -144,15 +144,15 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;
   the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
   file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history and metadata,
-  from any world, since the journals keep no text; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
+  from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
   per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
 - **Journal and announcements.** Every write is declared to the store's listener, so `DocumentChanges` lists it
   in the call's change and `undo {change}` restores it (`GmDocumentsGameTests.aFileWriteIsUndoneWithItsChange`);
   `file undo` walks back one version. A journal undo by an agent or mind puts files back only when the caller
   may change each now (`DocumentChanges.treeFiles`, `FileTree.mayRevert`, checked in `Undo.revert`): an earlier,
   public metadata never comes back for someone outside the file's writers (403;
-  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). Since a journal only points at a
-  document's history, a purge leaves nothing for an undo to bring back, in this world or another
+  `GmDocumentsGameTests.anUndoNeverOpensAPrivateFile`). Since a journal only names a
+  document's texts by hash, a purge leaves nothing for an undo to bring back, in this world or another
   (`FileTreeTest.aPurgeOnAnyMapLeavesNoTextAnywhere`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,

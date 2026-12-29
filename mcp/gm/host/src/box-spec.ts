@@ -93,20 +93,32 @@ export function under(p: string, dir: string): boolean {
 export const MAX_SOCKET_PATH = 107;
 /** The longest name the sandbox runtime gives a socket in its temp folder (`claude-socks-<16 hex>.sock`), with some room. */
 const SOCKET_NAME = 40;
-
-/**
- * A new folder for one box's proxy sockets (the sandbox runtime keeps them in the runner's temp folder, and the box must
- * reach them): in `base`, or in `/tmp` when a socket's path there would be too long. It belongs to one box and is
- * the only thing of the machine's temp folder that box sees. `startRunner` removes it.
- */
-export function socketDir(base = os.tmpdir()): string {
-  const name = 'gm-box-';
-  const longest = Buffer.byteLength(path.join(base, `${name}XXXXXX`)) + 1 + SOCKET_NAME;
-  return fs.mkdtempSync(path.join(longest > MAX_SOCKET_PATH ? '/tmp' : base, name));
-}
+/** The start of a socket folder's name. */
+const SOCKETS = 'gm-box-';
 
 /** The sandbox runtime's default temp folder. A box uses its mind's own instead, so this one is closed (box-run.ts). */
 export const RUNTIME_SHARED_TMP = '/tmp/claude';
+
+/** Where the host makes what a box must reach: the host's temp folder, or `/tmp` when that one is closed to every box
+ * (`RUNTIME_SHARED_TMP`) or too long for the path of a socket in it. */
+export function hostTmp(base = os.tmpdir()): string {
+  const longest = Buffer.byteLength(path.join(base, `${SOCKETS}XXXXXX`)) + 1 + SOCKET_NAME;
+  return longest > MAX_SOCKET_PATH || under(base, RUNTIME_SHARED_TMP) ? '/tmp' : base;
+}
+
+/** A new folder for one box's proxy sockets: the sandbox runtime keeps them in the runner's temp folder, and the box
+ * must reach them. `startRunner` removes it. */
+export function socketDir(): string {
+  return fs.mkdtempSync(path.join(hostTmp(), SOCKETS));
+}
+
+/** Whether two paths are one folder (a box's `/tmp` is the machine's only when the owner opened it). */
+export function sameFolder(a: string, b: string): boolean {
+  try {
+    const x = fs.statSync(a), y = fs.statSync(b);
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch { return false; }
+}
 
 /** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, and the
  * package stores of Nix and Guix, whose programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the

@@ -11,7 +11,7 @@ import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
-import { boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
+import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { mindDirs } from './box-spec.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
@@ -566,7 +566,7 @@ export class Host implements MindEvents {
       // The box's own /dev/shm and /tmp are memory no process holds: seen through a box process's root. Over the cap,
       // ending a process frees none of it, so the box stops (and the mind resumes with the notice).
       const inBox = procs.find(p => p.inside);
-      const shmMb = inBox ? Math.round(['dev/shm', 'tmp'].reduce((s, p) => s + diskBytes(`/proc/${inBox.pid}/root/${p}`), 0) / 1024 / 1024) : 0;
+      const shmMb = inBox ? Math.round(boxMemoryFiles(`/proc/${inBox.pid}/root`) / 1024 / 1024) : 0;
       if (shmMb > cap) {
         this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
         m.kill();

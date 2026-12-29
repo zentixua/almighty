@@ -186,22 +186,23 @@ unattended runs.
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.
 - **Resources:** the box runs at nice 19, so the server wins the CPU. Memory (`[workspace] mem_mb`, 1 GiB): over it,
   the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
-  and `/tmp` (both memory) over the cap stops the box. Disk (`disk_mb`,
+  and `/tmp` (both memory; not the machine's `/tmp` opened by `read_only`) over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
   a note to free space first. Stopping it again frees nothing, so a folder still over the cap stops the box again only
   once it grew by a tenth of the cap (at least 1 MiB; Claude Code's transcript grows every turn) since it was stopped:
   no paid turn every minute on the same note. Back under the cap (or at the host's first check), the limit clears.
   Under the systemd unit, `MemoryMax` and `TasksMax` cap every box together.
 - **Temp folders:** a box has its own: `TMPDIR` is the mind's `tmp`, and its `/tmp` is empty but for the folder with its
-  own proxy sockets (`gm-box-…`, read-only, made in the host's temp folder for this box, or in `/tmp` when that path is
-  too long for a socket, and removed with the box).
+  own proxy sockets (`gm-box-…`, read-only, made in the host's temp folder for this box, or in `/tmp` when that one is
+  under `/tmp/claude` or its path is too long for a socket, and removed with the box). The sandbox runtime's `/tmp/claude`
+  is closed to every box, `read_only` or not.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
   Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
   30 days after the mind closed.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
-  state file or `~/.claude/.credentials.json`, must not see into the machine's temp folder, must have its own, must not reach another local port, must reach its relay and write its
+  state file or `~/.claude/.credentials.json`, must not see the machine's `/tmp` unless `read_only` opens it, must have its own, must not reach another local port, must reach its relay and write its
   workspace), and a credential the relays can add (an API key, a gateway
   token or a `claude setup-token` token; a cloud provider or a bare `claude auth login` cannot be relayed). Any failure: no
   boxes (table above), with the failed step and its fix.

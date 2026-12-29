@@ -28,7 +28,7 @@ the program roots (`PROGRAM_ROOTS`: `/usr`, `/bin`, `/sbin`, `/lib*`, `/etc`, an
 package stores, those that exist), the host's `node_modules`, Node's folder, the plugin, `~/.local/bin`,
 `~/.local/lib`, `~/.local/share/uv` and `[workspace] read_only` (a folder a mind needs elsewhere, e.g. `/opt/tools`,
 goes there). The machine's temp folder is closed: `TMPDIR` is the mind's `tmp`, and `/tmp` holds only the box's own
-socket folder (`socketDir`, one per box; the sandbox runtime's default `/tmp/claude` is closed as
+socket folder (`socketDir`, one per box, placed by `hostTmp`; the sandbox runtime's default `/tmp/claude` is closed as
 a credential path). No resolver folder is re-opened: a box has its own network namespace and every name is resolved by the
 runtime's proxy outside it. The only listed destination is the mind's relay (`relay.ts`, `127.0.0.1:<port>` per mind):
 origin-form targets only, each path with its own methods (`/mcp`, `/rpc` to the bridge with the mind's token;
@@ -47,10 +47,10 @@ each minute (WebSearch runs at the provider and is not seen). Inside, `NO_PROXY`
 denied: `Cron*`, `ScheduleWakeup`, `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile`,
 `AskUserQuestion`, `ListAgents`, `Skill(schedule)`, `Agent` with `isolation: "remote"` (`Subscopes.here`); `SendMessage` reaches a mind's own subagents only (`Subscopes.address`), other sessions'
 messages are refused (`crossSessionInbound`), and the bridge is the only MCP server (`strictMcpConfig`); without `web` also `WebFetch`, `WebSearch`. The probe (start and `--check`): Linux, not root,
-bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, nothing of the machine's temp folder, its own `TMPDIR`, no other loopback port, the relay
+bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, not the machine's `/tmp`, its own `TMPDIR`, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
-process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's `/dev/shm` and `/tmp` over it, or
+process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's own `/dev/shm` and `/tmp` over it (`boxMemoryFiles`), or
 its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`,
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is

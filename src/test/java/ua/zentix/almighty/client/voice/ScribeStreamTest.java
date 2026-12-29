@@ -16,20 +16,19 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What an utterance's connection sends, read by a local WebSocket server (the JDK has only the client side). */
 class ScribeStreamTest {
-    private static final List<Locale> EXPECTED = List.of(Locale.of("en", "us"), Locale.of("ru", "RU"), Locale.of("uk", "UA"));
-
     /** The request line, and the messages of one utterance: a chunk, the last one with the commit, the marker. */
     private record Sent(String request, List<JsonObject> messages) {}
 
@@ -48,7 +47,7 @@ class ScribeStreamTest {
                     throw new IllegalStateException(e);
                 }
             });
-            ScribeStream stream = new ScribeStream(language, EXPECTED, new ScribeStream.Listener() {
+            ScribeStream stream = new ScribeStream(language, new ScribeStream.Listener() {
                 @Override
                 public void event(Scribe.Event event) {}
 
@@ -104,20 +103,29 @@ class ScribeStreamTest {
         return b.toString();
     }
 
-    /** Auto: the first chunk, and no other (the provider refuses it later), names the languages; the address limits none. */
-    @Test
-    void autoExpectsLanguagesAndForbidsNone() throws Exception {
-        Sent sent = speak("auto");
-        assertFalse(sent.request().contains("language"), sent.request());
-        assertEquals("Spoken in English or Russian or Ukrainian.", sent.messages().get(0).get("previous_text").getAsString());
-        for (JsonObject later : sent.messages().subList(1, 3)) assertFalse(later.has("previous_text"), "only the first chunk may carry it");
+    /** The language parameters of the address for a setting; the messages themselves say nothing of languages. */
+    private static String languages(String setting) throws Exception {
+        Sent sent = speak(setting);
+        for (JsonObject m : sent.messages()) {
+            assertEquals(Set.of("message_type", "audio_base_64", "commit", "sample_rate"), m.keySet());
+        }
+        String query = sent.request().split(" ")[1].split("\\?")[1];
+        return Arrays.stream(query.split("&")).filter(p -> p.contains("language")).collect(Collectors.joining("&"));
     }
 
-    /** A language the player chose is the only one: nothing the client guesses goes with it. */
     @Test
-    void aChosenLanguageStandsAlone() throws Exception {
-        Sent sent = speak("uk");
-        assertTrue(sent.request().contains("&language_code=uk"), sent.request());
-        for (JsonObject m : sent.messages()) assertFalse(m.has("previous_text"));
+    void autoLeavesTheLanguageToTheProvider() throws Exception {
+        assertEquals("", languages("auto"));
+    }
+
+    @Test
+    void oneLanguage() throws Exception {
+        assertEquals("language_code=ru", languages("ru"));
+    }
+
+    /** The main language first, the parameter for the others repeated once each, as the provider's guide shows it. */
+    @Test
+    void severalLanguages() throws Exception {
+        assertEquals("language_code=ru&secondary_languages=en&secondary_languages=uk", languages("ru, en, uk"));
     }
 }

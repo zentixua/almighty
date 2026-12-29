@@ -21,9 +21,8 @@ and you keep playing. Esc cancels. The text goes to the game master exactly as `
 Settings (`config/almighty-client.toml`, or the mod list on NeoForge): microphone, language (auto). On macOS the
 launcher needs microphone access (System Settings, Privacy and Security, Microphone).
 
-With `auto` you may speak any language; the recogniser is told to expect the ones your game and your system are set to.
-If short phrases still come back in a wrong language, set the code of yours (`ru`, `uk`): then only that one is
-recognised.
+If your words come back in a language you do not speak, write the ones you do in `language`, the main one first:
+`ru`, or `ru, en, uk`. Only those are recognised then; with `auto` the language is detected each time.
 
 ## Where your voice goes
 

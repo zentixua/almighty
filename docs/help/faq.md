@@ -73,8 +73,8 @@ costs as much as a player; `bots.max` limits them (8 by default).
 
 ## Are bots real players?
 
-They are server players without a client: they count in the player list and act only through the packets a client
-sends. They are marked `[bot]` and never take a player's UUID.
+They are server players without a client: they stand in the player list and act only through the packets a client
+sends. They are marked `[bot]`, never take a player's UUID and [take no player slot](../features/bots.md#limits).
 
 ## Can a cloud chat (claude.ai, ChatGPT in the browser) connect?
 

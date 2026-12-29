@@ -72,7 +72,6 @@ test('what a person writes reaches the model as they wrote it, and nothing else 
   fs.writeFileSync(path.join(dir, 'notes.txt'), 'x\n');
   bridge.push(line('d0', 'hello'));
   await acked('d0');
-  // Words with a meaning of their own in Claude Code's prompt.
   for (const [i, text] of [`@${path.join(dir, 'notes.txt')}`, 'ultracode a castle', '/compact'].entries()) {
     const before = model.requests.at(-1)!.messages.length;
     bridge.push(line(`d${i + 1}`, text));
@@ -100,7 +99,7 @@ test('SendMessage reaches a mind\'s own subagents, by name or id, and no other C
     const step = said(r).includes('delivery d2') ? [send('helper', 'BY-NAME'), send(id, 'BY-ID'), send('owner-session', 'TO-OWNER')][done.length - 1] : undefined;
     return done.length ? step : { tools: [{ name: 'Agent', input: { name: 'helper', description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: true } }] };
   });
-  // A session of the same user in the same configuration folder, as the owner's own terminal would be.
+  // A second session on the same machine.
   let peers = '';
   const owner = await new FakeModel(r => {
     const done = results(r);

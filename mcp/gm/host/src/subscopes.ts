@@ -13,7 +13,7 @@ export type MindCall = (method: string, params: Record<string, unknown>) => Prom
 
 /** How deep a scope tree goes below its root (the mod's `ScopePaths.MAX_DEPTH`). */
 export const MAX_DEPTH = 6;
-/** A subagent's id as Claude Code makes it: never the name of a session. */
+/** A subagent's id as Claude Code makes it. */
 const AGENT_ID = /^a[0-9a-f]{16}$/;
 /** The prefix of the bridge's tools as Claude Code names them. */
 const TOOL_PREFIX = 'mcp__almighty__';
@@ -92,8 +92,8 @@ export class Subscopes {
   }
 
   /**
-   * `SendMessage` reaches the mind's own subagents (and `main`, from a subagent) and nothing else: the same tool
-   * addresses other Claude Code sessions by name. A subagent's name is replaced by its id, which no session can bear.
+   * `SendMessage` reaches the mind's own subagents (and `main`, from a subagent) and nothing else. A subagent's name is
+   * replaced by its id, which stays the same subagent's whatever else bears that name.
    */
   address(input: HookInput): HookJSONOutput {
     if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'SendMessage') return {};

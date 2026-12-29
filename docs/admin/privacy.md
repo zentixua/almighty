@@ -45,8 +45,8 @@ The mod sends no telemetry and checks for no updates. The server connects out in
 | A player is looked up by name and is not in the server's cache (a bot with an account's skin, a role or owner change, `/almighty approve … owner <player>`, `/almighty log <name>`) | Mojang, through the server's own profile lookup | The name |
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
-With voice, the player's client streams the speech to ElevenLabs with that token; the audio never passes through the
-server, and the text that comes back goes to the game master as `/gm <text>` would ([Voice](../features/voice.md)).
+With voice, the player's client streams the speech to ElevenLabs with that token, and names the languages the game
+and the system are set to if the player chose none; the audio never passes through the server, and the text that comes back goes to the game master as `/gm <text>` would ([Voice](../features/voice.md)).
 Without a key, voice is off and nothing is sent.
 
 ## What players are told

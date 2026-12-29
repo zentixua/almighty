@@ -43,10 +43,11 @@ public final class Scribe {
 
     /**
      * The languages a speaker probably uses, as the text context of a session ({@code previous_text}); null: none known.
-     * Text context guides the model and forbids nothing. {@code language_code} and {@code secondary_languages} do:
-     * with them the provider recognises only the languages listed (its realtime event reference, "Language code",
-     * 29.12.2026), and a player may speak one that neither the game nor the system is set to.
-     * Only ISO 639-1 languages are named: Minecraft's joke languages have longer codes, some of them another language's.
+     * The provider documents text context as guidance, and {@code language_code} and {@code secondary_languages} as a
+     * limit to the languages listed (its realtime event reference, "Language code", 29.12.2026), while a player may speak
+     * one that neither the game nor the system is set to. How much the context helps is not measured: tools/voice_smoke.sh.
+     * Only languages with an ISO 639-1 code are named. Minecraft's joke languages have longer codes, some of them another
+     * language's ({@code lol}), and nothing tells those from the few real ones such as Filipino, which get no hint.
      */
     public static String context(Collection<Locale> languages) {
         Set<String> known = Set.of(Locale.getISOLanguages());

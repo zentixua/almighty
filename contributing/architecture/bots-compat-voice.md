@@ -43,9 +43,9 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
   `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each
   commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
-  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers); languages: with the client's `voice.language` on `auto` the first chunk's
+  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation); languages: with the client's `voice.language` on `auto` the first chunk's
   `previous_text` names those of the game and the system (`ClientMc.languages`, `Scribe.context`), a hint; `language_code` and
-  `secondary_languages` limit recognition to what they list, so only the player's own choice sends a `language_code` (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  `secondary_languages` limit recognition to what they list, so only the player's own choice sends a `language_code`. The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
   `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. The long-text box
   (1.21.1, where the game has no dialogs; 26.x uses a vanilla dialog, [feed-and-chat](feed-and-chat.md)): a client

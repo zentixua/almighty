@@ -81,7 +81,10 @@ public final class ClientMc {
         mc.setScreen(null);
     }
 
-    /** The languages this player probably speaks: the game's, the system's, and the one its dates and numbers are in. */
+    /**
+     * The languages this player probably speaks: the game's, the system's, and the one its dates and numbers are in.
+     * No test covers it: it reads a running client.
+     */
     public static List<Locale> languages() {
         String game = Minecraft.getInstance().getLanguageManager().getSelected();
         return List.of(Locale.forLanguageTag(game.replace('_', '-')), Locale.getDefault(Locale.Category.DISPLAY),

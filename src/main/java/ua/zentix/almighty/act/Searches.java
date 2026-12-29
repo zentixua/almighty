@@ -24,6 +24,7 @@ import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Areas;
+import ua.zentix.almighty.world.UnsafeRegions;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -110,6 +111,9 @@ public final class Searches {
      */
     public static ChunkAccess chunk(ServerLevel level, int x, int z, ChunkStatus status) {
         goOn();
+        // A mod's own chunks (ship plots) take no ticket of ours, and removing one there would unload them (world/Areas).
+        UnsafeRegions.Region unsafe = UnsafeRegions.at(x << 4) != null ? UnsafeRegions.at(x << 4) : UnsafeRegions.at(z << 4);
+        if (unsafe != null) throw new Ended(unsafe.command());
         MinecraftServer server = level.getServer();
         try {
             server.submit(() -> Areas.hold(level, x, z, status)).get();

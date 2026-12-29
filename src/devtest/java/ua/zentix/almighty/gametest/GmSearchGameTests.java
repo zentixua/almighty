@@ -139,7 +139,7 @@ public final class GmSearchGameTests {
                 if (before[0] < 0) before[0] = chunks.chunkMap.size();
                 // One chunk a candidate, never the hundreds around a full one.
                 int held = chunks.chunkMap.size() - before[0], ticks = gm.server().getTickCount() - asked;
-                check(ticks < 200 || held < 2_000, held + " chunks held after " + ticks + " ticks");
+                check(ticks < 200 || held < 500, held + " chunks held after " + ticks + " ticks");
                 inRealTime(ticks > 1_000, "well under way");
                 check(!endless.isDone() && gm.jobs().cancel(job.id()), "it was still searching");
                 after.add(commands(h, ABSENT));

@@ -10,3 +10,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
 - A refusal names the person who asked when they can allow it themself, making an owner says how it is done, and a
   refused button tells the game master why.
+- A bot stays in the scoreboard team it was put in, so team games work with bots: death messages, friendly fire, colours
+  and `@a[team=...]`. It keeps its `[bot]` in chat and the tab list; over its head it has it while it is in no other team.

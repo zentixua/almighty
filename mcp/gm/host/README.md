@@ -62,7 +62,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mind:raid-host/raid (paused), claim raid-join→raid-host] text`. The host acks a delivery (`host.ack`) with
   the turn that read it: Claude Code says of every message when a turn took it and when it is done with
   (`command_lifecycle`), and the turn is over once its result is here and nothing it read is open. A Claude Code that
-  does not say it is told in `host.jsonl` (`no_message_frames`): the mind works on, but no delivery can be acked. When
+  does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. When
   `now` cannot move the call cleanly (a note was queued first, the call had just ended), Claude Code cuts the turn
   off: that turn acks nothing, the line gets a turn of its own, and a short host note then sends the mind back to the
   unfinished request, which is acked by the turn that read that note. A turn that read one person's line alone sends
@@ -144,8 +144,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
   on `system`. While a mind's model is overloaded or missing, Sonnet answers for it (`fallbackModel`; a mind on Sonnet has
   no stand-in, and no weaker model ever acts with a mind's rights); each switch is in `host.jsonl` (`model_fallback`). A
-  new model, effort or token reaches the running session at once, background work included; a new brief, new powers or a
-  cleared model restart it once it is idle. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
+  new model, effort or token reaches the running session at once, background work included; a new brief, new powers, a
+  cleared model or a model after Sonnet (the stand-in is chosen at the start) restart it once it is idle. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
   `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and
   `CLAUDE_CODE_SUBAGENT_MODEL` ([model configuration](https://code.claude.com/docs/en/model-config)); boxes get them
   and Claude Code's other settings for models and requests (`ownerEnv` in `box.ts`). Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;

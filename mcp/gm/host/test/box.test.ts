@@ -137,7 +137,7 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let token = 'tok-1';
   const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
-    ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: craft\nX-Gate: a:b' })! }).start();
+    ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: craft\nno colon here\nnocolon\nbad name: x\nHost: elsewhere\nanthropic-beta: mine-1\nX-Gate: a:b' })! }).start();
   const call = async (p: string, headers: Record<string, string>) => {
     const r = await fetch(`http://127.0.0.1:${relay.port}${p}`, { method: 'POST', headers, body: '{"x":1}' });
     return r.text();
@@ -156,6 +156,8 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   assert.equal(seen[2].headers['x-api-key'], undefined, 'the box\'s key is dropped');
   assert.equal(seen[2].headers['anthropic-beta'], 'a-1', 'as Claude Code sent it');
   assert.deepEqual([seen[2].headers['x-tenant'], seen[2].headers['x-gate']], ['craft', 'a:b'], 'the owner\'s own headers are added outside the box');
+  assert.equal(seen[2].headers.host, new URL(upUrl).host);
+  assert.deepEqual(Object.keys(modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_CUSTOM_HEADERS: 'no colon here\nnocolon\nbad name: x\nX-A: b' })!.own), ['x-a'], 'a line that is no header is skipped');
   assert.equal(seen[0].headers['x-tenant'], undefined, 'to the model only');
   await relay.close();
   up.close();

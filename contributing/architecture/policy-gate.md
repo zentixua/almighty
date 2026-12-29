@@ -20,8 +20,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   script, `EffectDecisions.unaskedOwner`; asked means the ticket and every `with` carry a ticket, `asked`; the floor
   checked is the subject's, `floorSet(r.agent())`; hard-limits proposal; an explicit `floor = "owner"` keeps them,
   `GmDecideGameTests.theOwnersKindsActOnlyOnAPersonsRequest`); `for: <ticket>` → that player's rights, capped
-  by the ceiling (a ticket only narrows); a mind's call → every person whose words or request its current work
-  carries, at once (`Gate.acting`, `RightsTable.Subject.also`: allowed only what all of them may; P1,
+  by the ceiling (a ticket only narrows); a mind's call → the person who asked for it, never above the
+  mind's owner (`Gate.asking`, `Gate.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one

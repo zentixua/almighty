@@ -1,19 +1,16 @@
 package ua.zentix.almighty;
 
 import com.google.gson.JsonElement;
-import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.commands.arguments.blocks.BlockInput;
-import net.minecraft.commands.arguments.blocks.BlockStateParser;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.Block;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.building.BuildPlan;
+import ua.zentix.almighty.building.Cell;
+import ua.zentix.almighty.building.CellReader;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.List;
@@ -32,54 +29,25 @@ final class ApiBuild {
     static CompletableFuture<JsonElement> build(GmServer gm, Args a) throws RpcException {
         MinecraftServer server = gm.server();
         ServerLevel level = Dims.level(server, a);
-        HolderLookup<Block> blocks = server.registryAccess().lookupOrThrow(Registries.BLOCK);
-        // Below owner: block states only, never #almighty:never_build (plan 4.3).
         var buildRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
         boolean limited = buildRights != null && !buildRights.owner();
-        // E2.6: block data or a never-built block a row grants these rights (blocks.data, blocks.never_build) is built;
-        // what the data holds is still checked by its own kinds, and what it carries is charged per placed block.
-        java.util.Map<String, ua.zentix.almighty.policy.ContentLimits.Amounts> carried = new java.util.HashMap<>();
-        // G65: block specs that place an explosive block (TNT), counted per placed block below.
-        java.util.Set<String> explosive = new java.util.HashSet<>();
-        // G117: block specs that kill whoever stands in them (lava, fire, a solid block), checked against players below.
-        java.util.Set<String> smothering = new java.util.HashSet<>();
-        // Block specs that spread on their own (fire, a fluid source or waterlogged block; EffectReader.spreads): undo
-        // cannot take back what they burn or flood, as a command placing them.
-        java.util.Set<String> spreading = new java.util.HashSet<>();
-        BuildPlan<BlockInput> plan = ua.zentix.almighty.policy.ContentLimits.collect(
-                () -> BuildPlan.parse(a.array("ops"), s -> {
-                    try {
-                        BlockStateParser.BlockResult r = BlockStateParser.parseForBlock(blocks, s, true);
-                        if (r.blockState().is(ua.zentix.almighty.policy.effect.EffectReader.EXPLOSIVE_BLOCK)) explosive.add(s);
-                        if (ua.zentix.almighty.policy.effect.EffectReader.kills(r.blockState(), level, net.minecraft.core.BlockPos.ZERO)) smothering.add(s);
-                        if (ua.zentix.almighty.policy.effect.EffectReader.spreads(r.blockState())) spreading.add(s);
-                        if (limited) {
-                            var held = ua.zentix.almighty.policy.ContentLimits.block(server, s, r.blockState(), r.nbt());
-                            if (!held.equals(ua.zentix.almighty.policy.ContentLimits.Amounts.NONE)) carried.put(s, held);
-                        }
-                        return new BlockInput(r.blockState(), r.properties().keySet(), r.nbt());
-                    } catch (CommandSyntaxException e) {
-                        throw RpcException.badRequest("block \"" + s + "\": " + e.getMessage());
-                    }
-                }, Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get()))
-                .within(limited ? gm.gate().contentLifted(buildRights) : k -> false);
-        // Only where block data with items or mobs was let through: walk the plan once more to count each placed block.
-        ua.zentix.almighty.policy.ContentLimits.Amounts held = ua.zentix.almighty.policy.ContentLimits.Amounts.NONE;
-        if (!carried.isEmpty()) {
-            BuildPlan<ua.zentix.almighty.policy.ContentLimits.Amounts> count = BuildPlan.parse(a.array("ops"),
-                    s -> carried.getOrDefault(s, ua.zentix.almighty.policy.ContentLimits.Amounts.NONE),
-                    Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
-            BuildPlan.Placement<ua.zentix.almighty.policy.ContentLimits.Amounts> at = new BuildPlan.Placement<>();
-            while (count.next(at)) if (at.block != null) held = held.plus(at.block);
-        }
-        final ua.zentix.almighty.policy.ContentLimits.Amounts carriedTotal = held;
+        java.util.function.Predicate<String> lifted = limited ? gm.gate().contentLifted(buildRights) : k -> false;
+        CellReader cells = new CellReader(level, limited, lifted);
+        BuildPlan<Cell> plan = ContentLimits.collect(() -> BuildPlan.parse(a.array("ops"), cells, Mc.minBuildHeight(level),
+                Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get())).within(lifted);
+        // Below the owner, what block data carries and explosives (G65) are charged per placed block: the plan is walked
+        // for them, only where it has any.
+        ContentLimits.Amounts held = ContentLimits.Amounts.NONE;
         long explosives = 0;
-        if (limited && !explosive.isEmpty()) {
-            BuildPlan<Boolean> count = BuildPlan.parse(a.array("ops"), explosive::contains,
-                    Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
-            BuildPlan.Placement<Boolean> at = new BuildPlan.Placement<>();
-            while (count.next(at)) if (Boolean.TRUE.equals(at.block)) explosives++;
+        if (limited && cells.any(c -> c.explosive() || !c.carried().none())) {
+            BuildPlan.Placement<Cell> at = new BuildPlan.Placement<>();
+            while (plan.next(at)) {
+                if (!at.block.carried().none()) held = held.plus(at.block.carried());
+                if (at.block.explosive()) explosives++;
+            }
+            plan.rewind();
         }
+        final ContentLimits.Amounts carriedTotal = held;
         final long explosiveBlocks = explosives;
         int[] b = plan.bounds();
         gm.gate().zone(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, Dims.id(level),
@@ -91,10 +59,10 @@ final class ApiBuild {
             // Claims (plan 4.7): below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
                 String claimed = gm.claimRefusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
-                if (claimed != null) throw ua.zentix.almighty.policy.ContentLimits.refusal(ua.zentix.almighty.policy.ContentLimits.CLAIMS, "Not built: " + claimed);
+                if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not built: " + claimed);
                 // G117: a plan that fills another player's feet or head with what kills them is harm undo cannot bring
                 // back (G114's test, shared with setblock, fill and clone): the owner's to decide.
-                if (!smothering.isEmpty()) {
+                if (cells.any(Cell::kills)) {
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
                     ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
@@ -102,12 +70,10 @@ final class ApiBuild {
                         // The last op at each such position decides (a room carved out of a fill leaves air), one look per
                         // op and position, never a walk of the plan on the server thread (review of #537).
                         java.util.Set<Long> fills = new java.util.HashSet<>();
-                        BuildPlan<Boolean> look = BuildPlan.parse(a.array("ops"), smothering::contains,
-                                Mc.minBuildHeight(level), Mc.maxBuildHeight(level) - 1, GmConfig.BUILD_MAX_BLOCKS.get());
                         for (long k : stand) {
                             net.minecraft.core.BlockPos q = net.minecraft.core.BlockPos.of(k);
-                            BuildPlan.Placement<Boolean> at = look.finalAt(q.getX(), q.getY(), q.getZ());
-                            if (at != null && Boolean.TRUE.equals(at.block) && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
+                            BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
+                            if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
                         }
                         var hit = ua.zentix.almighty.policy.effect.EffectReader.buried(level, requester, gm.bots()::isBotName, lo, hi,
                                 q -> fills.contains(q.asLong()));
@@ -121,14 +87,14 @@ final class ApiBuild {
                 gm.effectDecisions().decideBuild(buildRights, a.raw(), level, new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}, explosiveBlocks);
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
-                if (!spreading.isEmpty() || explosiveBlocks > 0) {
+                if (cells.any(Cell::spreads) || explosiveBlocks > 0) {
                     String why = gm.gate().unrestorableRefusal(buildRights.agent(), requester,
                             explosiveBlocks > 0 ? "world.explosive" : "blocks");
                     if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
                 }
             }
             // Its own blocks come back on undo; what they burn, flood or blow up does not: the receipt says so.
-            if (!spreading.isEmpty() || !explosive.isEmpty()) {
+            if (cells.any(c -> c.spreads() || c.explosive())) {
                 ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
                 if (c != null) c.unrestorable();
             }
@@ -137,8 +103,8 @@ final class ApiBuild {
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
             if (limited) gm.gate().charge(a.caller().name(), requester,
-                    new ua.zentix.almighty.policy.ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()), explosiveBlocks, 0);
-            return BuildJob.build(level, gm.areas(), plan, Api.CHUNK_WAIT_TICKS);
+                    new ContentLimits.Amounts(carriedTotal.items(), plan.size(), carriedTotal.summons()), explosiveBlocks, 0);
+            return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities(), Api.CHUNK_WAIT_TICKS);
         }, Api.waitSeconds(a));
     }
 }

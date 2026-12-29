@@ -23,7 +23,11 @@ import java.util.Map;
  * <li>{@code {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone", ...}, "layers": [[rows], ...]}}:
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
- * an object {@code {"rows": [...]}} as returned by {@code blocks}.</li>
+ * an object {@code {"rows": [...]}} as returned by {@code blocks};</li>
+ * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
+ * corner at {@code origin};</li>
+ * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
+ * template; it places nothing.</li>
  * </ul>
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
@@ -33,6 +37,30 @@ public final class BuildPlan<B> {
     @FunctionalInterface
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
+
+        /** The structure template {@code name}. */
+        default Cells<B> template(String name) throws RpcException {
+            throw RpcException.notFound("No structure template " + name);
+        }
+
+        /** What reads the box {@code lo..hi} into a new structure template {@code name}. */
+        default B save(String name, int[] lo, int[] hi) throws RpcException {
+            throw RpcException.badRequest("save: not here");
+        }
+    }
+
+    /**
+     * What a structure template lays down: its size, and per block its position from the lowest corner ({@link #at}) in
+     * ascending order, so bottom to top, north to south and west to east as every operation runs.
+     */
+    public record Cells<B>(int[] size, long[] positions, List<B> blocks) {
+        /** Most blocks a template's side may have here: what {@link #at} can hold. */
+        static final int MAX_SIDE = 1 << 21;
+
+        /** A position within a template as one number, ordered by height, then z, then x. */
+        static long at(int x, int y, int z) {
+            return (long) y << 42 | (long) z << 21 | x;
+        }
     }
 
     /** Build position; {@code keep} places only into air. */
@@ -60,6 +88,9 @@ public final class BuildPlan<B> {
 
         /** What this operation places at one position, or null where it places nothing (G117: no walk of the plan). */
         Placement<B> at(int x, int y, int z);
+
+        /** Begin again at the first position. */
+        void rewind();
     }
 
     private final List<Op<B>> ops;
@@ -105,6 +136,17 @@ public final class BuildPlan<B> {
         return null;
     }
 
+    /** Whether the operation {@link #next} last answered from places anything at a position. */
+    boolean covers(int x, int y, int z) {
+        return ops.get(current).at(x, y, z) != null;
+    }
+
+    /** Begin again at the first position (after a walk that only counted). */
+    public void rewind() {
+        current = 0;
+        for (Op<B> op : ops) op.rewind();
+    }
+
     public boolean next(Placement<B> out) {
         while (current < ops.size()) {
             if (ops.get(current).next(out)) return true;
@@ -117,13 +159,26 @@ public final class BuildPlan<B> {
     public static <B> BuildPlan<B> parse(JsonArray json, Resolver<B> resolver, int minY, int maxY, long maxBlocks) throws RpcException {
         if (json.isEmpty() || json.size() > MAX_OPS) throw RpcException.badRequest("ops: 1 to " + MAX_OPS + " operations");
         Map<String, B> cache = new HashMap<>();
-        Resolver<B> cached = s -> {
-            B b = cache.get(s);
-            if (b == null) {
-                b = resolver.resolve(s);
-                cache.put(s, b);
+        Resolver<B> cached = new Resolver<>() {
+            @Override
+            public B resolve(String s) throws RpcException {
+                B b = cache.get(s);
+                if (b == null) {
+                    b = resolver.resolve(s);
+                    cache.put(s, b);
+                }
+                return b;
             }
-            return b;
+
+            @Override
+            public Cells<B> template(String name) throws RpcException {
+                return resolver.template(name);
+            }
+
+            @Override
+            public B save(String name, int[] lo, int[] hi) throws RpcException {
+                return resolver.save(name, lo, hi);
+            }
         };
         List<Op<B>> ops = new ArrayList<>();
         long total = 0;
@@ -171,7 +226,16 @@ public final class BuildPlan<B> {
                 yield new Fill<>(p, p, resolver.resolve(args.string("block")), "replace", null);
             }
             case "layers" -> layers(args, resolver);
-            default -> throw RpcException.badRequest("op: fill, set or layers, not " + kind);
+            case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template")));
+            case "save" -> {
+                int[] a = args.ints("from", 3), b = args.ints("to", 3), lo = new int[3], hi = new int[3];
+                for (int i = 0; i < 3; i++) {
+                    lo[i] = Math.min(a[i], b[i]);
+                    hi[i] = Math.max(a[i], b[i]);
+                }
+                yield new Fill<>(lo, hi, resolver.save(args.string("template"), lo, hi), "save", null);
+            }
+            default -> throw RpcException.badRequest("op: fill, set, layers, template or save, not " + kind);
         };
     }
 
@@ -192,6 +256,11 @@ public final class BuildPlan<B> {
             this.block = block;
             this.mode = mode;
             this.air = air;
+            rewind();
+        }
+
+        @Override
+        public void rewind() {
             x = minX;
             y = minY;
             z = minZ;
@@ -233,7 +302,7 @@ public final class BuildPlan<B> {
 
         @Override
         public Placement<B> at(int px, int py, int pz) {
-            if (px < minX || px > maxX || py < minY || py > maxY || pz < minZ || pz > maxZ) return null;
+            if (mode.equals("save") || px < minX || px > maxX || py < minY || py > maxY || pz < minZ || pz > maxZ) return null;
             boolean shell = px == minX || px == maxX || py == minY || py == maxY || pz == minZ || pz == maxZ;
             if (mode.equals("outline") && !shell) return null;
             Placement<B> out = new Placement<>();
@@ -298,6 +367,11 @@ public final class BuildPlan<B> {
         }
 
         @Override
+        public void rewind() {
+            layer = row = col = 0;
+        }
+
+        @Override
         public long size() {
             return size;
         }
@@ -341,6 +415,57 @@ public final class BuildPlan<B> {
             if (block == null) return null;
             Placement<B> out = new Placement<>();
             out.set(px, py, pz, block, false);
+            return out;
+        }
+    }
+
+    /** A structure template: only the positions it holds, so what it leaves out (structure voids) stays as it is. */
+    private static final class Template<B> implements Op<B> {
+        private final int[] origin;
+        private final Cells<B> cells;
+        private int next;
+
+        Template(int[] origin, Cells<B> cells) {
+            this.origin = origin;
+            this.cells = cells;
+        }
+
+        @Override
+        public void rewind() {
+            next = 0;
+        }
+
+        @Override
+        public long size() {
+            return cells.positions.length;
+        }
+
+        private void put(int i, Placement<B> out) {
+            long at = cells.positions[i];
+            int mask = Cells.MAX_SIDE - 1;
+            out.set(origin[0] + (int) (at & mask), origin[1] + (int) (at >> 42), origin[2] + (int) (at >> 21 & mask), cells.blocks.get(i), false);
+        }
+
+        @Override
+        public boolean next(Placement<B> out) {
+            if (next == cells.positions.length) return false;
+            put(next++, out);
+            return true;
+        }
+
+        @Override
+        public int[] bounds() {
+            return new int[] {origin[0], origin[1], origin[2], origin[0] + cells.size[0] - 1, origin[1] + cells.size[1] - 1, origin[2] + cells.size[2] - 1};
+        }
+
+        @Override
+        public Placement<B> at(int px, int py, int pz) {
+            int x = px - origin[0], y = py - origin[1], z = pz - origin[2];
+            if (x < 0 || x >= cells.size[0] || y < 0 || y >= cells.size[1] || z < 0 || z >= cells.size[2]) return null;
+            int i = java.util.Arrays.binarySearch(cells.positions, Cells.at(x, y, z));
+            if (i < 0) return null;
+            Placement<B> out = new Placement<>();
+            put(i, out);
             return out;
         }
     }

@@ -9,7 +9,8 @@
     "EntitySelectorAccess",
     "PlayerListMixin",
     "PlayerMixin",
-    "StoredUserEntryAccess"
+    "StoredUserEntryAccess",
+    "StructureTemplateAccess"
   ],
   "injectors": {
     "defaultRequire": 1

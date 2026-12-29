@@ -53,6 +53,7 @@ export class Subscopes {
       PreToolUse: [
         { matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] },
         { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
+        { matcher: 'Agent', hooks: [async input => this.here(input)], onFailure: 'block' },
       ],
       PostToolUse: [
         { matcher: 'TaskStop', hooks: [async input => { await this.stopped(input); return {}; }] },
@@ -105,6 +106,17 @@ export class Subscopes {
         ? { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason:
           'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
         : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
+    };
+  }
+
+  /** A subagent runs in its mind's own process, where its bridge calls get their scope: `isolation: "remote"` asks for a
+   * cloud session instead. Claude Code has no setting for this; a worktree stays the mind's to choose. */
+  here(input: HookInput): HookJSONOutput {
+    if (input.hook_event_name !== 'PreToolUse' || input.tool_name !== 'Agent') return {};
+    if ((input.tool_input as { isolation?: unknown } | undefined)?.isolation !== 'remote') return {};
+    return {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason:
+        'Subagents run here, beside you: start it again without `isolation: "remote"`.' },
     };
   }
 

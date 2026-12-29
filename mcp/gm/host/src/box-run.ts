@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// One mind's box: `node box-run.js <spec.json>` runs the command the spec names inside Anthropic's sandbox runtime
-// (`@anthropic-ai/sandbox-runtime`, bubblewrap on Linux: own mount, PID and network namespace, same uid, no root),
+// One mind's box: `node box-run.js <spec.json> <socket folder>` runs the command the spec names inside Anthropic's
+// sandbox runtime (`@anthropic-ai/sandbox-runtime`, bubblewrap on Linux: own mount, PID and network namespace, same uid, no root),
 // with this process's stdin, stdout and stderr. The host starts one per mind (box.ts, through the Agent SDK's
 // `spawnClaudeCodeProcess`), so the runtime's proxy is the mind's own and every connection it decides belongs to that
 // mind (FINAL V7: a shared proxy cannot tell minds apart). Why the library and not the `srt` CLI: the CLI cannot allow
@@ -13,11 +13,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { SandboxManager, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime';
-import { allowedBy, quote, runtimeTmp, type BoxSpec } from './box-spec.js';
+import { allowedBy, quote, RUNTIME_SHARED_TMP, type BoxSpec } from './box-spec.js';
 
 async function main() {
-  const file = process.argv[2];
-  if (!file) throw new Error('usage: box-run <spec.json>');
+  const [, , file, sockets] = process.argv;
+  if (!file || !sockets) throw new Error('usage: box-run <spec.json> <socket folder>');
   const spec = JSON.parse(fs.readFileSync(file, 'utf8')) as BoxSpec;
   // The Minecraft server always wins the CPU: the box and everything it starts run at the lowest priority.
   try { os.setPriority(0, 19); } catch { /* not permitted: keep the inherited priority */ }
@@ -27,8 +27,10 @@ async function main() {
     egress = fs.createWriteStream('', { fd: 3 });
     egress.on('error', () => { egress = undefined; });
   } catch { /* fd 3 not open: no audit lines */ }
-  // The runtime's sockets go in this process's temp folder: one the box can reach, never under a denied path.
-  process.env.TMPDIR = runtimeTmp(os.tmpdir(), spec.deny_read, spec.allow_read);
+  // The runtime keeps its sockets in this process's temp folder: one of this box alone, which the box may read. The
+  // command's TMPDIR is the runtime's to set, from its own variable: the mind's temp folder.
+  process.env.TMPDIR = sockets;
+  process.env.CLAUDE_CODE_TMPDIR = spec.env.TMPDIR;
   const config: SandboxRuntimeConfig = {
     network: {
       // The relay is the only listed destination: the box's door to the bridge and the model.
@@ -38,10 +40,12 @@ async function main() {
     },
     filesystem: {
       denyRead: spec.deny_read,
-      allowRead: spec.allow_read,
+      allowRead: [...spec.allow_read, sockets],
       allowWrite: spec.allow_write,
       denyWrite: [],
     },
+    // The runtime's default temp folder is closed as a credential path: a box has its mind's own.
+    credentials: { files: [{ path: RUNTIME_SHARED_TMP, mode: 'deny' }] },
   } as SandboxRuntimeConfig;
   await SandboxManager.initialize(config, async ({ host, port }) => {
     const allowed = allowedBy(spec.web, host);
@@ -57,6 +61,7 @@ async function main() {
   const child = spawn(argv[0], argv.slice(1), { cwd: spec.cwd, env: spec.env, stdio: 'inherit' });
   const end = async (code: number) => {
     await SandboxManager.reset().catch(() => {});
+    fs.rmSync(sockets, { recursive: true, force: true });
     process.exit(code);
   };
   for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => { try { child.kill(sig); } catch { /* gone */ } });

@@ -12,3 +12,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- A boxed mind's calls to the model carry only the tools the mind has: its own, and with the `web` right the model
+  provider's web search too ([Safety](../admin/safety.md#your-apps-own-tools)).

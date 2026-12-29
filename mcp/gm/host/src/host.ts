@@ -514,7 +514,7 @@ export class Host implements MindEvents {
     if (!relay) {
       try {
         relay = await new Relay({
-          bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
+          bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!, web: () => !!m.shape?.web,
           meter: (model, u) => this.metered(m, model, u),
           allowModel: () => !this.budget.exceeded(this.now()),
         }).start();

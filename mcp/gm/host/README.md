@@ -172,7 +172,9 @@ unattended runs.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
   to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
   go there with the host's credential and the owner's `ANTHROPIC_CUSTOM_HEADERS` added; anything else, an absolute target or a call without the box's key is
-  refused. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  refused. A model call passes with the tools the mind has: its own (`custom`) and, with `web`, the provider's web search and
+  addresses the provider opens; another type of tool or source, or the provider's MCP servers, is refused with its name
+  (`notHad`: a new type needs a line there first). The relay takes the call in whole (64 MiB at most) and streams the answer. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
@@ -182,7 +184,7 @@ unattended runs.
   only listed destination, and Claude Code's own telemetry, error reports and update checks are off
   (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`). With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
-  WebSearch are denied (WebSearch runs at the provider, so only the tool list can stop it).
+  WebSearch are denied (WebSearch runs at the provider: the tool list and the relay decide it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
   what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
   report per model (no price table in the host). It counts toward `budget_usd_per_hour`; while that is spent the relay

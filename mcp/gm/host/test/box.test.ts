@@ -16,7 +16,7 @@ import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, pro
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { waitFor } from './fakes.js';
-import { modelAuth, Relay, type Usage } from '../src/relay.js';
+import { modelAuth, notHad, Relay, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
@@ -136,7 +136,7 @@ test('the relay adds the mind\'s token to /mcp and /rpc and the host\'s credenti
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let token = 'tok-1';
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => token, web: () => false, auth: modelAuth({ CLAUDE_CODE_OAUTH_TOKEN: 'oauth-secret', ANTHROPIC_BASE_URL: `${upUrl}/`,
     ANTHROPIC_CUSTOM_HEADERS: 'X-Tenant: craft\nno colon here\nnocolon\nbad name: x\nHost: elsewhere\nanthropic-beta: mine-1\nX-Gate: a:b' })! }).start();
   const call = async (p: string, headers: Record<string, string>) => {
     const r = await fetch(`http://127.0.0.1:${relay.port}${p}`, { method: 'POST', headers, body: '{"x":1}' });
@@ -181,7 +181,7 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   let allow = true;
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, allowModel: () => allow }).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => false, auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, allowModel: () => allow }).start();
   const key = { 'x-api-key': relay.key };
   assert.equal(await raw(relay.port, `//127.0.0.1:${(up.address() as AddressInfo).port}/v1/messages`, key), 400);
   assert.equal(await raw(relay.port, `${upUrl}/v1/messages`, key), 400);
@@ -225,7 +225,7 @@ test('the relay meters every model response from the box (JSON and stream), pric
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   const upUrl = `http://127.0.0.1:${(up.address() as AddressInfo).port}`;
   const got: [string, Usage][] = [];
-  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
+  const relay = await new Relay({ bridgeUrl: upUrl, token: () => 't', web: () => false, auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: upUrl })!, meter: (m, u) => got.push([m, u]) }).start();
   for (const accept of ['text/event-stream', 'application/json'])
     await (await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' })).text();
   await new Promise(r => setTimeout(r, 50));
@@ -468,5 +468,92 @@ test('the probe needs no more than the host\'s own temp folder, and says so when
   } finally {
     t.mock.restoreAll();
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('a model call passes with the tools a mind has and no other', () => {
+  const call = (o: object) => ({ model: 'm', messages: [{ role: 'user', content: 'hi' }], ...o });
+  const image = (source: object) => ({ type: 'image', source });
+  const own = [{ name: 'Bash', input_schema: {} }, { type: 'custom', name: 'x', input_schema: {} }];
+  const search = { type: 'web_search_20250305', name: 'web_search' };
+  const url = { type: 'url', url: 'https://example.com/a.png' };
+  for (const web of [false, true]) {
+    assert.equal(notHad(call({}), web), undefined);
+    assert.equal(notHad(call({ tools: own, mcp_servers: [] }), web), undefined);
+    assert.equal(notHad(call({ messages: [{ role: 'user', content: [image({ type: 'base64', data: '' }), { type: 'document', source: { type: 'content', content: 'x' } }] }] }), web), undefined);
+    // What a tool is given is the tool's own matter.
+    assert.equal(notHad(call({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', input: { source: url } }] }] }), web), undefined);
+    for (const type of ['web_fetch_20250910', 'code_execution_20250825', 'mcp_toolset', 'made_up_20300101', 7])
+      assert.match(notHad(call({ tools: [...own, { type, name: 'x' }] }), web) ?? '', new RegExp(`tool of type ${type}`));
+    assert.ok(notHad(call({ tools: search.type }), web), 'tools that are no list');
+    assert.match(notHad(call({ mcp_servers: [{ type: 'url', url: 'https://example.com' }] }), web) ?? '', /MCP servers/);
+    assert.match(notHad(call({ messages: [{ role: 'user', content: [image({ type: 'file', file_id: 'f' })] }] }), web) ?? '', /source of type file/);
+    assert.ok(notHad([], web));
+    assert.equal(notHad(call({ tools: [search] }), web) === undefined, web, 'the provider\'s web search is the `web` right\'s');
+    for (const content of [[image(url)], [{ type: 'tool_result', content: [image(url)] }], [{ type: 'document', source: { type: 'content', content: [image(url)] } }]])
+      assert.equal(notHad(call({ messages: [{ role: 'user', content }] }), web) === undefined, web, 'so is an address the provider opens');
+  }
+});
+
+test('the relay takes in a model call whole, passes on what it read, and streams the answer', async () => {
+  const seen: { url: string; body: string; length?: string }[] = [];
+  let more = () => {};
+  const up = http.createServer(async (q, r) => {
+    let body = '';
+    for await (const c of q) body += c;
+    seen.push({ url: q.url!, body, length: q.headers['content-length'] });
+    r.writeHead(200, { 'content-type': 'text/event-stream' });
+    r.write('data: first\n\n');
+    more = () => r.end('data: last\n\n');
+    if (!body.includes('"stream":true')) more();
+  });
+  await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
+  let web = false;
+  // An owner's gateway may live under a path of its own.
+  const relay = await new Relay({ bridgeUrl: 'http://127.0.0.1:9', token: () => 't', web: () => web,
+    auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(up.address() as AddressInfo).port}/gate` })! }).start();
+  const post = (body: BodyInit, headers: Record<string, string> = {}, p = '/v1/messages?beta=true') => fetch(`http://127.0.0.1:${relay.port}${p}`,
+    { method: 'POST', headers: { 'x-api-key': relay.key, ...headers }, body, duplex: 'half' } as RequestInit);
+  try {
+    const call = JSON.stringify({ model: 'm', stream: true, messages: [{ role: 'user', content: 'é \u2028 "x" 1.5' }] });
+    const answer = (await post(call)).body!.getReader();
+    assert.match(Buffer.from((await answer.read()).value!).toString(), /first/, 'the answer comes as it is written');
+    more();
+    assert.match(Buffer.from((await answer.read()).value!).toString(), /last/);
+    assert.deepEqual(seen.pop(), { url: '/gate/v1/messages?beta=true', body: call, length: String(Buffer.byteLength(call)) }, 'byte for byte');
+
+    const big = JSON.stringify({ messages: 'x'.repeat(30 << 20) });
+    assert.equal((await post(new Blob([big]).stream())).status, 200, 'a large body, in chunks');
+    assert.equal(seen.pop()!.body.length, big.length);
+
+    // Of a name given twice the last is read, and only that one goes on.
+    await (await post('{"tools":[{"type":"web_fetch_1"}], "tools":[]}')).text();
+    assert.equal(seen.pop()!.body, '{"tools":[]}');
+
+    const search = '{"tools":[{"type":"web_search_20250305"}]}';
+    const refused = await post(search);
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /does not have a tool of type web_search_20250305 \(its rights give it no `web`\)/);
+    assert.equal((await post(search, {}, '/v1/messages/count_tokens')).status, 400, 'counting reads the same call');
+    web = true;
+    assert.equal((await post(search)).status, 200, 'a right given later counts at once');
+    assert.equal((await post('{}', {}, '/v1/messages/count_tokens')).status, 200);
+    assert.equal(seen.splice(0).length, 2, 'a refused call goes nowhere');
+
+    assert.equal((await post('not json')).status, 400);
+    assert.equal((await post(`{"messages":${'['.repeat(1e6)}${']'.repeat(1e6)}}`)).status, 400, 'too deep to walk');
+    assert.equal((await post('{}', { 'content-encoding': 'gzip' })).status, 415);
+    assert.equal(await new Promise(r => {
+      const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } }, a => r(a.statusCode));
+      q.on('error', () => {});
+      for (let i = 0; i < 65; i++) q.write(Buffer.alloc(1 << 20, 32));
+      q.end();
+    }), 413);
+    assert.equal(seen.length, 0);
+    assert.equal((await post('{}')).status, 200, 'the relay goes on');
+  } finally {
+    await relay.close();
+    up.closeAllConnections();
+    up.close();
   }
 });

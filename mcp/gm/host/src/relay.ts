@@ -65,6 +65,8 @@ const DROP = new Set([...HOP, 'authorization', 'x-api-key']);
  * owner's account is reachable) and the bridge's MCP endpoint and `/rpc`. */
 const MODEL_PATHS: Record<string, string[]> = { '/v1/messages': ['POST'], '/v1/messages/count_tokens': ['POST'], '/v1/models': ['GET'] };
 const BRIDGE_PATHS: Record<string, string[]> = { '/mcp': ['GET', 'POST', 'DELETE'], '/rpc': ['POST'] };
+/** The largest model call taken in, in bytes: the Messages API's own limit is 32 MB. */
+const MAX_CALL = 64 << 20;
 /** Methods that carry no body: one that arrives with a body is refused, so no bytes follow a request upstream. */
 const BODYLESS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 /** No connection reuse upstream: each box request gets a connection of its own, so nothing it sends can be read
@@ -87,11 +89,44 @@ export interface RelayOptions {
   /** Read on every request, so a new token from the mod (`set`) applies at once. */
   token: () => string;
   auth: ModelAuth;
+  /** Whether the mind has `web`, read on every call. */
+  web: () => boolean;
   /** Each model response's usage, for the host's meter (every call from the box, Claude Code's or a script's). */
   meter?: (model: string, u: Usage) => void;
   /** False while the owner's hourly budget is spent: model calls get 429 until it frees. */
   allowModel?: () => boolean;
 }
+
+/**
+ * What in a model call the mind does not have, or undefined when the call may pass. The provider can act for a caller by
+ * itself, so a call passes with the tools a mind has and no other: its own (`custom`, run by whoever sent the call) and,
+ * with `web`, the provider's web search (Claude Code's WebSearch). The same goes for what a message points at: content
+ * sent along, and with `web` an address the provider opens. A type not named here needs a line here first.
+ */
+export function notHad(call: unknown, web: boolean): string | undefined {
+  if (!isObject(call)) return 'a call that is not a JSON object';
+  for (const t of Array.isArray(call.tools) ? call.tools : call.tools == null ? [] : [call.tools]) {
+    const type = isObject(t) ? t.type ?? 'custom' : typeof t;
+    if (type !== 'custom' && !(web && typeof type === 'string' && type.startsWith('web_search_'))) return `a tool of type ${name(type)}`;
+  }
+  if (Array.isArray(call.mcp_servers) ? call.mcp_servers.length : call.mcp_servers != null) return 'MCP servers of the provider';
+  const sources = new Set(['base64', 'text', 'content', ...(web ? ['url'] : [])]);
+  // Content blocks lie in the system prompt, the messages, and the results and documents inside them.
+  const content = (c: unknown): string | undefined => {
+    for (const b of Array.isArray(c) ? c : [c]) {
+      if (!isObject(b)) continue;
+      const s = b.source;
+      if (isObject(s) && !sources.has(s.type as string)) return `a source of type ${name(s.type)}`;
+      const inner = content(b.content) ?? (isObject(s) ? content(s.content) : undefined);
+      if (inner) return inner;
+    }
+    return undefined;
+  };
+  return content(call.system) ?? content(call.messages);
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const name = (x: unknown) => String(x).slice(0, 60);
 
 export class Relay {
   port = 0;
@@ -147,6 +182,15 @@ export class Relay {
     if (BODYLESS.has(method) && body) return this.refuse(res, 400, `${method} with a body`);
     if (!bridge && this.o.allowModel && !this.o.allowModel()) 
       return this.refuse(res, 429, "the owner's hourly budget is spent", { 'x-should-retry': 'false' });
+    if (!bridge && method === 'POST') return this.takeCall(req, res, call => this.send(req, res, call));
+    this.send(req, res);
+  }
+
+  /** Sends a request on, with its secret added: its body as it comes, or `call`. */
+  private send(req: http.IncomingMessage, res: http.ServerResponse, call?: Buffer) {
+    const { url = '', method = 'GET' } = req;
+    const pathname = url.split('?', 1)[0];
+    const bridge = Object.hasOwn(BRIDGE_PATHS, pathname);
     const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
     const target = new URL(base.href.replace(/\/+$/, '') + url);
     if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
@@ -154,6 +198,7 @@ export class Relay {
     for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && v !== undefined) headers[k] = v;
     if (bridge) headers.authorization = `Bearer ${this.o.token()}`;
     else Object.assign(headers, this.o.auth.headers);
+    if (call) headers['content-length'] = call.length;
     const metered = pathname === '/v1/messages' && method === 'POST' && this.o.meter;
     // Only encodings the meter can read.
     if (metered) headers['accept-encoding'] = 'gzip, deflate, br';
@@ -168,7 +213,34 @@ export class Relay {
       res.end(`relay: ${e.message}`);
     });
     res.on('close', () => up.destroy());
-    req.pipe(up);
+    if (call === undefined) req.pipe(up); else up.end(call);
+  }
+
+  /** Takes in a model call, passes it on when the mind has all it asks for, and keeps nothing of it. What goes on is the
+   * call as it was read (Claude Code's own comes out byte for byte the same), so the provider reads what was looked at. */
+  private takeCall(req: http.IncomingMessage, res: http.ServerResponse, pass: (call: Buffer) => void) {
+    if ((req.headers['content-encoding'] ?? 'identity') !== 'identity') return this.refuse(res, 415, 'a model call is plain JSON');
+    let parts: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size <= MAX_CALL) { parts.push(c); return; }
+      if (parts.length) this.refuse(res, 413, `a model call is at most ${MAX_CALL >> 20} MiB`, { connection: 'close' });
+      parts = [];
+    });
+    req.on('end', () => {
+      if (size > MAX_CALL) return;
+      // The box is not trusted: a call too deep to walk or write again is refused like one that is no JSON.
+      let body: Buffer, lacks: string | undefined;
+      try {
+        const call: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
+        parts = [];
+        lacks = notHad(call, this.o.web());
+        body = Buffer.from(JSON.stringify(call));
+      } catch { return this.refuse(res, 400, 'a model call is JSON'); }
+      if (lacks) return this.refuse(res, 400, `this mind does not have ${lacks}${this.o.web() ? '' : ' (its rights give it no `web`)'}`);
+      pass(body);
+    });
   }
 }
 

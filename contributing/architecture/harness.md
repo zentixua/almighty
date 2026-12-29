@@ -50,7 +50,7 @@ messages are refused (`crossSessionInbound`), and the bridge is the only MCP ser
 bwrap, socat, rg, a user namespace made by bwrap, a canary box (no secret file readable, not the machine's `/tmp`, its own `TMPDIR`, no other loopback port, the relay
 reachable, the workspace writable), a credential the relay can add; failure = no boxes for anyone and `host.limit
 workspace` with the fix (told again after every bridge gap). Memory over `[workspace] mem_mb` (the runner's whole
-process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; the box's own `/dev/shm` and `/tmp` over it (`boxMemoryFiles`), or
+process tree; machinery told by `/proc/<pid>/exe`): the largest work process ends; files in the box's own tmpfs mounts over it (`boxMemoryFiles`, from `mountinfo`), or
 its folder over `disk_mb` (allocated blocks): the box stops, a note to the mind (disk also `host.limit workspace`,
 cleared once back under the cap; a folder still over it stops the box again only after growing by a tenth of the cap).
 No per-box process limit (the kernel counts per user; the unit's `TasksMax` bounds all boxes). The workspace is

@@ -358,7 +358,7 @@ test('what a box must reach is made in the host\'s temp folder, or in /tmp when 
 
 /** Runs `script` with sh in a real box of `state_dir`'s mind `m`, or skips the test where no box can be built. `ready`
  * looks at the box from outside once the script has said `ready`; the script then ends when its input does. */
-async function inBox(t: TestContext, stateDir: string, script: string, read_only: string[] = [], ready?: (root: string) => void): Promise<string | undefined> {
+async function inBox(t: TestContext, stateDir: string, script: string, read_only: string[] = [], ready?: (pid: number) => void): Promise<string | undefined> {
   const cfg = { ...defaults(), state_dir: stateDir, workspace: { ...defaults().workspace, read_only } };
   const p = await probe(cfg, []);
   if (!p.ok && p.steps.some(s => !s.ok && /user namespaces|bubblewrap|socat|ripgrep|root|Linux/.test(s.what))) {
@@ -379,7 +379,7 @@ async function inBox(t: TestContext, stateDir: string, script: string, read_only
   try {
     if (ready) {
       await waitFor(() => out.includes('ready'), 'the box', 15_000);
-      ready(`/proc/${boxProcesses(d.root).find(p => p.inside)!.pid}/root`);
+      ready(boxProcesses(d.root).find(p => p.inside)!.pid);
     }
   } finally {
     child.stdin!.end();
@@ -442,19 +442,18 @@ test('a real box works with the host\'s TMPDIR in the sandbox runtime\'s folder'
   }
 });
 
-test('a box\'s own /tmp counts as its memory; the machine\'s, opened by read_only, does not', LINUX, async t => {
+test('files in a box\'s own memory folders count as its memory; the machine\'s /tmp, opened by read_only, does not', LINUX, async t => {
   const state = fs.mkdtempSync(path.join(os.homedir(), '.gm-box-'));
   const planted = fs.mkdtempSync('/tmp/gm-planted-');
   const MB = 1024 * 1024;
   fs.writeFileSync(path.join(planted, 'f'), Buffer.alloc(8 * MB, 1));
   try {
-    const fill = 'head -c 4194304 /dev/zero > /tmp/own; echo ready; cat';
-    const own = await inBox(t, state, fill, [], root => {
-      const held = boxMemoryFiles(root);
-      assert.ok(held >= 4 * MB && held < 5 * MB, `${held}`);
+    const own = await inBox(t, state, 'for d in /tmp /dev/shm /srv; do head -c 4194304 /dev/zero > $d/own || echo "no $d"; done; echo ready; cat', [], pid => {
+      const held = boxMemoryFiles(pid);
+      assert.ok(held >= 12 * MB && held < 13 * MB, `${held}`);
     });
     if (own === undefined) return;
-    const out = await inBox(t, state, `head -c 7 ${planted}/f | wc -c; echo ready; cat`, ['/tmp'], root => assert.equal(boxMemoryFiles(root), 0));
+    const out = await inBox(t, state, `head -c 7 ${planted}/f | wc -c; echo ready; cat`, ['/tmp'], pid => assert.ok(boxMemoryFiles(pid) < MB));
     assert.equal(out, '7\nready\n', 'the owner opened it');
     const steps = (await probe({ ...defaults(), workspace: { ...defaults().workspace, read_only: ['/tmp'] } }, [])).steps.map(x => x.what);
     assert.ok(steps.some(x => /read_only opens it/.test(x)) && !steps.some(x => /cannot see into the machine's \/tmp/.test(x)), steps.join('\n'));

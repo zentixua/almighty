@@ -112,14 +112,6 @@ export function socketDir(): string {
   return fs.mkdtempSync(path.join(hostTmp(), SOCKETS));
 }
 
-/** Whether two paths are one folder (a box's `/tmp` is the machine's only when the owner opened it). */
-export function sameFolder(a: string, b: string): boolean {
-  try {
-    const x = fs.statSync(a), y = fs.statSync(b);
-    return x.dev === y.dev && x.ino === y.ino;
-  } catch { return false; }
-}
-
 /** The folders of `/` a program needs: binaries, libraries (merged-usr links land in `/usr`), settings, and the
  * package stores of Nix and Guix, whose programs and libraries live there. The kernel's `/proc`, `/dev` and `/sys` the
  * runtime mounts itself. */

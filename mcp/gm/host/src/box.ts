@@ -12,8 +12,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import {
-  buildSpec, CLOSED_ROOT, closedCanary, expandHome, hostTmp, mindDirs, programRoots, readOnlyDirs, RUNTIME_SHARED_TMP, sameFolder,
-  socketDir, under, type BoxSpec, type MindDirs, type WebPolicy,
+  buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, programRoots, readOnlyDirs, RUNTIME_SHARED_TMP, socketDir,
+  under, type BoxSpec, type MindDirs, type WebPolicy,
 } from './box-spec.js';
 import type { Config } from './config.js';
 
@@ -308,7 +308,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
     step(res.closed === false, closedDir ? `the box cannot see into ${closedDir.dir}, a folder it was not given` : 'the box reads only what it is given',
       `it saw ${closedDir ? path.join(closedDir.dir, closedDir.entry) : '?'}: the runtime did not close / (update @anthropic-ai/sandbox-runtime)`);
     const host = fs.statSync('/tmp');
-    const opened = cfg.workspace.read_only.some(p => under('/tmp', expandHome(p)));
+    const opened = readOnlyDirs(cfg.workspace.read_only).some(p => under('/tmp', p));
     step(!!res.tmp && (opened || res.tmp[0] !== host.dev || res.tmp[1] !== host.ino),
       opened ? 'the box reads the machine\'s /tmp: [workspace] read_only opens it' : 'the box cannot see into the machine\'s /tmp',
       'it saw the machine\'s /tmp: the runtime did not close it (update @anthropic-ai/sandbox-runtime)');
@@ -402,10 +402,32 @@ export function overMemory(procs: Proc[], capMb: number): Proc | undefined {
   return work.find(p => !LAST.has(p.comm)) ?? work[0];
 }
 
-/** Bytes a box holds in memory outside its processes: its own `/dev/shm` and `/tmp`, seen from `root` (a box process's
- * `/proc/<pid>/root`). A folder that is the machine's (`[workspace] read_only`) is not the box's memory. */
-export function boxMemoryFiles(root: string): number {
-  return ['/dev/shm', '/tmp'].reduce((sum, p) => sum + (sameFolder(path.join(root, p), p) ? 0 : diskBytes(path.join(root, p))), 0);
+/**
+ * Bytes a box holds in memory outside its processes: what lies in its own tmpfs mounts (`/tmp`, `/dev/shm`, every closed
+ * folder), seen through `pid`, a process inside. A mount the box shares with the machine (the same device at the same
+ * path: a `[workspace] read_only` folder, a state_dir on a tmpfs) is not the box's memory.
+ */
+export function boxMemoryFiles(pid: number): number {
+  let mounts: string[] = [];
+  try {
+    // proc_pid_mountinfo(5): the mount point is the fifth field (blanks as octal), the type the first after " - ".
+    mounts = fs.readFileSync(`/proc/${pid}/mountinfo`, 'utf8').split('\n').filter(l => l.split(' - ')[1]?.startsWith('tmpfs '))
+      .map(l => l.split(' ')[4].replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))));
+  } catch { /* gone */ }
+  const dev = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.dev;
+  const seen = new Set<number>();
+  let total = 0;
+  // Shortest first: a mount point hidden by a mount above it is a folder of that one, counted with it.
+  for (const m of mounts.sort((a, b) => a.length - b.length)) {
+    try {
+      const inside = path.join(`/proc/${pid}/root`, m);
+      const d = dev(inside);
+      if (d === undefined || seen.has(d) || d === dev(m)) continue;
+      seen.add(d);
+      total += diskBytes(inside);
+    } catch { /* not readable, or gone */ }
+  }
+  return total;
 }
 
 /** Bytes `dir` takes on its own filesystem (allocated blocks, so a sparse file counts what it holds; no links followed,

@@ -185,8 +185,8 @@ unattended runs.
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.
 - **Resources:** the box runs at nice 19, so the server wins the CPU. Memory (`[workspace] mem_mb`, 1 GiB): over it,
-  the largest work process (never Claude Code or the box itself) is ended and the mind told; the box's own `/dev/shm`
-  and `/tmp` (both memory; not the machine's `/tmp` opened by `read_only`) over the cap stops the box. Disk (`disk_mb`,
+  the largest work process (never Claude Code or the box itself) is ended and the mind told; files in the
+  box's own memory folders (`/tmp`, `/dev/shm` and the closed ones; not a machine folder opened by `read_only`) over the cap stops the box. Disk (`disk_mb`,
   2 GiB, measured every minute): over it, the box stops, the mod hears `host.limit workspace` and the mind resumes with
   a note to free space first. Stopping it again frees nothing, so a folder still over the cap stops the box again only
   once it grew by a tenth of the cap (at least 1 MiB; Claude Code's transcript grows every turn) since it was stopped:

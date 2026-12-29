@@ -28,19 +28,24 @@ export interface Pending {
   sent?: boolean;
   /** Order in which it was yielded to this process. */
   yieldIdx?: number;
-  /** Echoed by an empty (no-turn) result: Claude Code has it; the next real turn takes it by position. */
+  /** Echoed by a result that answered nobody (an empty one, a cut or refused turn): the session holds it, no later
+   * result names it again, and the next turn that ends takes it by position. */
   echoed?: boolean;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
 }
 
-/** A note (scheduled run) rather than a person's words: Claude Code may not echo its uuid on the result. */
+/** A note (scheduled run) rather than a person's words. */
 export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 /** After a background task ends, how long the mind stays busy for the turn Claude Code may start on its result
  * (`settleMs`; tests shorten it). */
 export const timing = { settleMs: 15_000 };
+
+/** The running tool calls Claude Code moves to the background for a person's `now` message instead of cutting the turn
+ * (the SDK's `SDKUserMessage.priority`). Every other tool ends within moments. */
+const STEPS_ASIDE = /^(Bash|PowerShell|Agent|Task|WebFetch|WebSearch|mcp__.+)$/;
 
 function within<T>(p: Promise<T>, ms: number): Promise<{ ok: true; value: T } | { ok: false }> {
   return new Promise(res => {
@@ -118,9 +123,10 @@ export function shapeText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call it as yourself: curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" ' +
-      '-H "content-type: application/json" -d \'{"method":"status","params":{}}\' (the token in your box is a stand-in ' +
-      'that the door swaps for your own). ' + `${web} ${lacks}`;
+      'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
+      '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
+      '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
+      'tool shows you; the token in your box is a stand-in that the door swaps for your own). ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +
@@ -198,6 +204,10 @@ export class Mind {
   private inTurn = false;
   private turnMark = 0;
   private interrupted = false;
+  /** The main thread's tool calls without a result yet, by id: their names. */
+  private readonly running = new Map<string, string>();
+  /** Claude Code is compacting the conversation. */
+  private compacting = false;
   /** A background task ended and no turn has run since (Claude Code may wake one on its result), for `timing.settleMs`. */
   private settling?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
@@ -255,6 +265,8 @@ export class Mind {
     this.yielded = 0;
     this.inTurn = false;
     this.interrupted = false;
+    this.running.clear();
+    this.compacting = false;
     this.shape = shape;
     const d = mindDirs(this.store.dir, this.name);
     for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
@@ -268,7 +280,7 @@ export class Mind {
         if (p) {
           p.sent = true;
           p.yieldIdx = self.yielded++;
-          yield p.msg;
+          yield self.handOver(p);
           continue;
         }
         await new Promise<void>(r => (self.wake = r));
@@ -293,10 +305,11 @@ export class Mind {
       ...toolOptions(shape),
       permissionPrompts: 'none',
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
+      // alwaysLoad: a mind uses these tools on every line; deferred, it looked them up again after each compaction.
       mcpServers: {
         almighty: box
-          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` } }
-          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` } },
+          ? { type: 'http', url: `http://127.0.0.1:${box.relayPort}/mcp`, headers: { authorization: `Bearer ${box.relayKey}` }, alwaysLoad: true }
+          : { type: 'http', url: `${this.cfg.url}/mcp`, headers: { authorization: `Bearer ${this.info.token}` }, alwaysLoad: true },
       },
       env,
       hooks: this.subscopes.hooks(),
@@ -318,6 +331,17 @@ export class Mind {
     }
     this.query = q;
     void this.read(q, gen, resume);
+  }
+
+  /**
+   * The message as it goes in now. A person's line does not wait for what can step aside: `now` moves running tool
+   * calls to the background and cancels a `/compact` (asked for again after it has grown, `Host.compactIfLarge`).
+   * While the model is only writing, `now` would cut the turn off and lose what it was doing, so the line is read at
+   * the next boundary like everything else.
+   */
+  private handOver(p: Pending): Msg {
+    const aside = this.compacting || (this.running.size > 0 && [...this.running.values()].every(t => STEPS_ASIDE.test(t)));
+    return !isNote(p) && aside ? { ...p.msg, priority: 'now' } : p.msg;
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -381,6 +405,8 @@ export class Mind {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
             mcp: m.mcp_servers, plugins: m.plugins.map(p => p.name), plugin_errors: m.plugin_errors ?? [],
           });
+        } else if (m.subtype === 'status') {
+          this.compacting = m.status === 'compacting';
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -414,6 +440,8 @@ export class Mind {
         this.turnBegins();
         // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
         const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
+        if (m.parent_tool_use_id == null)
+          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, c.name);
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (m.error === 'rate_limit' || m.error === 'overloaded') this.events.modelLimit(this, undefined);
         // Claude Code refused the model the mod named (no such model, or not on this account): every retry would fail
@@ -421,6 +449,10 @@ export class Mind {
         if (m.error === 'model_not_found') this.events.modelRefused(this, this.info.model);
         break;
       }
+      case 'user':
+        if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
+          for (const c of m.message.content) if (c.type === 'tool_result') this.running.delete(c.tool_use_id);
+        break;
       default:
         break;
     }
@@ -455,8 +487,17 @@ export class Mind {
       if (done.length) this.events.result(this, done, 0, r);
       return;
     }
+    this.running.clear();
     const mark = this.inTurn ? this.turnMark : this.yielded;
     this.inTurn = false;
+    // A person's `now` line cut the turn off (the tool it was to move had just ended, or more calls were queued behind
+    // it). Claude Code still says success, with half an answer: nobody was answered. The session holds what the turn
+    // read, and the line's own turn follows at once, so the mind stays busy and that turn's result carries the cost.
+    if (!this.interrupted && (r.terminal_reason === 'aborted_streaming' || r.terminal_reason === 'aborted_tools')) {
+      for (const u of uuids ?? []) { const p = this.outstanding.get(u); if (p) p.echoed = true; }
+      this.store.ev('turn_cut', { mind: this.name, reason: r.terminal_reason, read: uuids?.length ?? 0 });
+      return;
+    }
     const interrupted = this.interrupted && r.subtype === 'error_during_execution';
     this.interrupted = false;
     // A zeroed result (a failed start, a crashed worker) read nothing: what was handed over stays outstanding, and
@@ -475,10 +516,10 @@ export class Mind {
       const p = this.outstanding.get(u);
       if (p) take(p);
     }
-    // A note is a scheduled run, which Claude Code need not echo: it belongs to the turn that began after it was
-    // handed over. A person's line is matched by its uuid, or by position once an empty result echoed it.
+    // A message belongs to the turn whose result names it, notes too: one still queued behind this turn is not read.
+    // By position (handed over before the turn began) only what an earlier result already named, or without uuids.
     for (const p of [...this.outstanding.values()])
-      if (p.sent && (isNote(p) || !uuids || p.echoed) && (p.yieldIdx ?? Infinity) < mark) take(p);
+      if (p.sent && (!uuids || p.echoed) && (p.yieldIdx ?? Infinity) < mark) take(p);
     const st = this.store.mind(this.name);
     const total = Number(r.total_cost_usd) || 0;
     // total_cost_usd is the session's running total (a resumed session continues from its transcript's).

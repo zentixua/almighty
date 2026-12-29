@@ -53,6 +53,11 @@ export class StubQuery {
   sessionId = '';
   total = 0;
   turn = false;
+  /** Tool calls of the running turn without a result yet (`tool`, `toolEnds`). */
+  readonly running = new Set<string>();
+  /** The running turn writes its last step: no tool boundary follows, so what comes now waits for the next turn. */
+  lastStep = false;
+  private compacting = false;
   private turnNo = 0;
   private timer?: NodeJS.Timeout;
 
@@ -70,8 +75,21 @@ export class StubQuery {
         if (!this.seen.length) this.emit({ type: 'system', subtype: 'init', session_id: this.sessionId, model: options.model, tools: [], mcp_servers: [], plugins: [] });
         this.seen.push(s);
         if (!this.turn) { this.unread.push(s); this.startTurn(); }
-        else if (s.origin?.kind === 'human') this.turnRead.push(s);   // `next`: folded in at a tool boundary
-        else this.unread.push(s);                                       // `later`: waits for a new turn
+        else if (s.priority === 'now' && this.compacting) {             // the `/compact` is cancelled
+          this.unread.push(s);
+          this.compactingNow(false);
+          this.emptyResume();
+          this.turnRead = [];
+          this.turn = false;
+          this.startTurn();
+        } else if (s.priority === 'now' && !this.running.size) {        // nothing to move: the turn is cut off
+          this.unread.push(s);
+          this.finish('success', false, 'aborted_streaming');
+        } else if (s.priority === 'later' || this.lastStep) this.unread.push(s);   // waits for a new turn
+        else {                                                        // read at a tool boundary; `now` makes one
+          if (s.priority === 'now') for (const id of [...this.running]) this.toolEnds(id);
+          this.turnRead.push(s);
+        }
       }
     })();
   }
@@ -83,7 +101,10 @@ export class StubQuery {
     if (this.turn || !this.unread.length) return;
     this.turn = true;
     const no = ++this.turnNo;
-    this.turnRead = this.unread.splice(0);
+    // A `now` message goes before everything that waits.
+    const now = this.unread.filter(s => s.priority === 'now');
+    this.turnRead = now.length ? now : this.unread;
+    this.unread = now.length ? this.unread.filter(s => s.priority !== 'now') : [];
     this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
     if (this.ctl.manual) return;
     if (this.ctl.turn) { void this.play(no, this.ctl.turn); return; }
@@ -109,17 +130,19 @@ export class StubQuery {
     this.finish();
   }
 
-  /** End the running turn. Claude Code echoes the uuids of people's lines; a note (scheduled run) is not echoed. */
-  finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success') {
+  /** End the running turn. Claude Code echoes the uuid of everything the turn read, declared scheduled runs included. */
+  finish(subtype: 'success' | 'error_during_execution' = 'success', isError = subtype !== 'success', reason = 'completed') {
     if (!this.turn) return;
     const read = this.turnRead.splice(0);
     this.turn = false;
+    this.lastStep = false;
+    this.running.clear();
     this.total += this.ctl.costPerTurn;
     savedTotals.set(this.sessionId, this.total);
-    const echoed = read.filter(s => s.origin?.kind === 'human' && !this.unechoed.has(s.uuid)).map(s => s.uuid);
+    const echoed = read.filter(s => !this.unechoed.has(s.uuid)).map(s => s.uuid);
     this.emit({
       type: 'result', subtype, session_id: this.sessionId, total_cost_usd: this.total, num_turns: 1, duration_ms: 1,
-      is_error: isError, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
+      is_error: isError, terminal_reason: reason, queued_turn_count: this.unread.length, result: isError ? 'API Error: 529 overloaded' : 'ok',
       ...(echoed.length ? { user_message_uuids: echoed, user_message_uuid: echoed[echoed.length - 1] } : {}),
     });
     this.startTurn();
@@ -129,6 +152,27 @@ export class StubQuery {
   request(contextTokens: number, parentToolUseId: string | null = null) {
     this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
       message: { role: 'assistant', content: [], usage: { input_tokens: 10, cache_read_input_tokens: contextTokens - 10, output_tokens: 5 } } });
+  }
+
+  /** The running turn calls a tool, which runs until `toolEnds` (or a `now` line moves it to the background). */
+  tool(name: string, parentToolUseId: string | null = null) {
+    const id = randomUUID();
+    if (!parentToolUseId) this.running.add(id);
+    this.emit({ type: 'assistant', session_id: this.sessionId, parent_tool_use_id: parentToolUseId, uuid: randomUUID(),
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input: {} }] } });
+    return id;
+  }
+
+  toolEnds(id: string) {
+    this.running.delete(id);
+    this.emit({ type: 'user', session_id: this.sessionId, parent_tool_use_id: null, uuid: randomUUID(),
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+  }
+
+  /** Claude Code says whether it is compacting (its `status` message). */
+  compactingNow(on: boolean) {
+    this.compacting = on;
+    this.emit({ type: 'system', subtype: 'status', session_id: this.sessionId, uuid: randomUUID(), status: on ? 'compacting' : null });
   }
 
   /** Claude Code compacted the conversation (its `compact_boundary`). */
@@ -149,7 +193,7 @@ export class StubQuery {
 
   /** Claude Code's empty success right after a resume: no turn ran, yet it echoes the uuids it was handed. */
   emptyResume(opts: { consume?: boolean } = {}) {
-    const echoed = this.turnRead.filter(s => s.origin?.kind === 'human').map(s => s.uuid);
+    const echoed = this.turnRead.map(s => s.uuid);
     // consume: Claude Code counts them as delivered and the real turn's result does not echo them again.
     if (opts.consume) this.unechoed = new Set([...this.unechoed, ...echoed]);
     this.emit({ type: 'result', subtype: 'success', session_id: this.sessionId, total_cost_usd: this.total, num_turns: 0,

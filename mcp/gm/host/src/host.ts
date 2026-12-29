@@ -33,6 +33,10 @@ const FAILURES_TOLD = 3;
 const MEM_EVERY_MS = 5000;
 const DISK_EVERY_MS = 60_000;
 const EGRESS_EVERY_MS = 60_000;
+/** How long a closed mind's transcripts are kept (Claude Code's own default for transcripts, `cleanupPeriodDays`), and
+ * how often older ones are looked for. */
+const TRANSCRIPT_DAYS = 30;
+const TRANSCRIPT_EVERY_MS = 3_600_000;
 /** Distinct destinations kept per mind between reports (the rest are counted under "other"). */
 const EGRESS_HOSTS = 64;
 
@@ -101,6 +105,8 @@ export class Host implements MindEvents {
       this.intervals.push(setInterval(() => this.watchDisk(), DISK_EVERY_MS));
     }
     this.intervals.push(setInterval(() => { for (const n of this.egress.keys()) { const m = this.minds.get(n); if (m) this.report(m); } }, EGRESS_EVERY_MS));
+    this.dropOldTranscripts();
+    this.intervals.push(setInterval(() => this.dropOldTranscripts(), TRANSCRIPT_EVERY_MS));
     for (const i of this.intervals) i.unref();
     while (!this.stopping) await this.pollOnce();
   }
@@ -617,10 +623,37 @@ export class Host implements MindEvents {
   }
 
   private removeWorkspace(name: string) {
+    const d = mindDirs(this.store.dir, name);
     try {
-      fs.rmSync(mindDirs(this.store.dir, name).root, { recursive: true, force: true });
+      this.keepTranscripts(name, path.join(d.claude, 'projects'));
+      fs.rmSync(d.root, { recursive: true, force: true });
     } catch (e) {
       this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+    }
+  }
+
+  /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
+   * into: `transcripts/<mind>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
+   * followed. */
+  private keepTranscripts(name: string, from: string) {
+    if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
+    const kept = path.join(this.store.dir, 'transcripts');
+    fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
+    const now = new Date(this.now());
+    const to = path.join(kept, `${name}-${now.toISOString().replace(/[:.]/g, '-')}`);
+    fs.renameSync(from, to);
+    fs.utimesSync(to, now, now);   // its age counts from the close
+  }
+
+  private dropOldTranscripts() {
+    const kept = path.join(this.store.dir, 'transcripts');
+    try {
+      for (const f of fs.existsSync(kept) ? fs.readdirSync(kept) : []) {
+        const dir = path.join(kept, f);
+        if (this.now() - fs.lstatSync(dir).mtimeMs > TRANSCRIPT_DAYS * 86_400_000) fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch (e) {
+      this.store.ev('transcripts_error', { err: String(e).slice(0, 300) });
     }
   }
 
@@ -749,10 +782,12 @@ export class Host implements MindEvents {
    * A mind past `compact_at_tokens` is compacted after the turn that took it there, as the control socket's `/compact`
    * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
    * grows slower and dearer per line (06.12 session B6: 31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
-   * The base is the session's system prompt, which compaction keeps. Never after a control's own result, never with a
+   * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
+   * window (`autoCompactWindow`): that one runs inside a turn, where a person's line waits for all of it, while this
+   * one runs between turns and gives way to a line (`Mind.handOver`). Never after a control's own result, never with a
    * `/compact` already waiting; asked again only after another quarter of the threshold of growth, over what the last
    * compaction left (a session whose summary and tools alone pass the threshold is not compacted every turn) or over
-   * the last ask (one that failed).
+   * the last ask (one that failed or gave way).
    */
   private compactIfLarge(m: Mind) {
     const at = this.cfg.compact_at_tokens;

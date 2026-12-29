@@ -48,16 +48,19 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mind stops it (`TaskStop`) stops that scope as the mind, so its jobs, rules and bots end with it. A subagent's raw
   `curl` to `/rpc` is not stamped. Its system prompt is Claude Code's own with the mod's base instruction and the mind's brief
   appended (`systemPrompt` preset, not recorded, so a new base or brief applies to the next start).
-- **Deliveries.** A person's line goes in as human input read at the next tool boundary (`priority: "next"`,
-  `origin: {kind: "human"}`); a note from a rule, another mind, a timer or the server goes in as a declared scheduled
-  run (`origin: task-notification / scheduled-trigger`, `priority: "later"`, `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`),
-  never as a person's words. Each carries the envelope the base instruction describes:
+- **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
+  mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
+  `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
+  boundary (`priority: "next"`). A person's line does not wait for work that can step aside: while the mind waits on
+  shell commands, subagents, web or bridge calls, or while the conversation is being compacted, it goes in as
+  `priority: "now"`, which moves the calls to the background and cancels the host's own `/compact`. While the model
+  is only writing, `now` would cut the turn off, so the line waits for that step to end. Each carries the envelope the base instruction describes:
   `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind judge · …]`, `[event server
   restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when anything does (the mod's
   `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope mind:raid-host/raid (paused), claim
   raid-join→raid-host] text`. The host acks a delivery (`host.ack`) when the result of the turn that read
-  it arrives (a person's line by the uuid the result echoes; a note, whose uuid Claude Code need not echo, by the
-  turn that began after it was handed over). A turn that read one person's line alone sends its last text with the
+  it arrives: the result names the uuid of every message its turn read, notes too. A turn that a line cut off (a race:
+  the call it was to move had just ended) acks nothing; the turn after it takes what it read. A turn that read one person's line alone sends its last text with the
   ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so an answer written as
   text still reaches them (a turn that read several lines names no addressee and sends none; the mod then tells the
   person the mind did not answer). A delivery handed over twice (a redelivery while the mind still holds
@@ -159,7 +162,8 @@ unattended runs.
   go there with the host's credential added; anything else, an absolute target or a call without the box's key is
   refused. The box holds neither secret: `ANTHROPIC_API_KEY` and `ALMIGHTY_TOKEN` inside are the relay's random key,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
-  a mind calls the bridge as itself: `curl -s "$ALMIGHTY_URL/rpc" -H "authorization: Bearer $ALMIGHTY_TOKEN" -d '{"method":"status","params":{}}'`, so a 5 MB build
+  a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
+  takes the bridge's raw methods, which are named differently), so a 5 MB build
   plan never passes through the model, and every call goes through the gate, the journal and undo as any other.
 - **Network:** the box has no network of its own; everything leaves through the runtime's proxy. The relay is the
   only listed destination, and Claude Code's own telemetry, error reports and update checks are off
@@ -185,6 +189,8 @@ unattended runs.
   denied path (a `TMPDIR` in the host user's home) is replaced by `/tmp`, so the box always reaches its proxy.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
+  Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
+  30 days after the mind closed.
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
   state file or `~/.claude/.credentials.json`, must not reach another local port, must reach its relay and write its

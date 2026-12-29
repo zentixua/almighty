@@ -74,13 +74,8 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
   await waitFor(() => q.seen.length === 3, 'three messages');
   assert.deepEqual(q.seen.map(s => s.text.match(/delivery (d\d)/)![1]), ['d1', 'd2', 'd3']);
   assert.equal(q.seen[2].text, '[rule dusk · 10:02:15 · delivery d3] Dusk fell.');
-  assert.equal(q.seen[2].priority, 'later');
+  assert.equal(q.seen[2].priority, 'next', 'a note is heard in the running turn too');
   assert.deepEqual(q.seen[2].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'rule' });
-  q.finish();
-  // The people's lines were read by that turn; the note (a scheduled run) waits for a turn of its own.
-  await waitFor(() => bridge.of('host.ack').length === 2, 'acks of the lines');
-  await new Promise(r => setTimeout(r, 50));
-  assert.equal(bridge.of('host.ack').length, 2, 'the note is not acked before its own turn ended');
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'acks');
   assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2', 'd3']);
@@ -142,7 +137,8 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   const append = (o.systemPrompt as { append: string }).append;
   assert.ok(append.startsWith('BASE INSTRUCTION\n\nYou are judge.\n\nYour tools: Almighty\'s bridge'), append);
   assert.match(append, /No shell, files or page fetching here: boxes are off/, 'a mind is told why it has no box');
-  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' } } });
+  assert.deepEqual(o.mcpServers, { almighty: { type: 'http', url: `${bridge.url}/mcp`, headers: { authorization: 'Bearer tok-judge' }, alwaysLoad: true } },
+    'its tools are never looked up again after a compaction');
   assert.deepEqual(o.plugins, [{ type: 'local', path: '/opt/plugin', skipMcpDiscovery: true }]);
   // No box here: the bridge's toolset only (FINAL §5, fail closed for everyone).
   assert.equal(o.permissionMode, 'dontAsk');
@@ -515,8 +511,10 @@ test('stop is confirmed only once everything handed over before it was read too'
   bridge.push(line('alex', 'd1', 'raid'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q = claude.last('alex');
+  q.lastStep = true;
   bridge.push(note('alex', 'd2', 'Wave 2 is due.'));
   await waitFor(() => q.seen.length === 2, 'note handed over');
+  q.lastStep = false;
   bridge.push(stop('alex', 's1'));
   await waitFor(() => q.seen.length === 3, 'stop line');
   q.finish();   // reads d1 and the stop line; the note is still queued
@@ -634,6 +632,86 @@ test('a mind past compact_at_tokens is compacted once after that turn; a subagen
   await stopAll();
 });
 
+test('a person\'s line does not wait for what can step aside: a movable tool, a compaction; anything else is not cut off', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd0', 'hold the arena'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  let n = 0;
+  const settle = () => new Promise(r => setTimeout(r, 30));   // the host has read what the session said
+  const heardAs = async (send: typeof line | typeof note = line) => {
+    await settle();
+    bridge.push(send('alex', `d${++n}`, 'stop'));
+    await waitFor(() => q.seen.length === n + 1, `d${n}`);
+    return q.seen[n].priority;
+  };
+  assert.equal(await heardAs(), 'next', 'only writing: `now` would cut the turn off');
+  for (const tool of ['Bash', 'mcp__almighty__job', 'Agent']) {
+    q.tool(tool);
+    assert.equal(await heardAs(), 'now', `${tool} moves to the background`);
+    assert.equal(await heardAs(), 'next', `${tool} was moved: nothing runs any more`);
+  }
+  const bash = q.tool('Bash');
+  assert.equal(await heardAs(note), 'next', 'a note never moves work aside');
+  const write = q.tool('Write');
+  assert.equal(await heardAs(), 'next', 'a tool that cannot move would be cut off');
+  q.toolEnds(bash);
+  q.toolEnds(write);
+  q.tool('Bash', 'toolu_agent');
+  assert.equal(await heardAs(), 'next', 'a subagent\'s tool holds nobody up');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === n + 1, 'all read by that turn');
+  await stopAll();
+});
+
+test('a person\'s line cancels our /compact and is answered at once', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+  const q = claude.last('alex');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  host.compact('alex');
+  await waitFor(() => q.seen.length === 2, '/compact handed over');
+  q.compactingNow(true);
+  await new Promise(r => setTimeout(r, 30));
+  bridge.push(line('alex', 'd2', 'make it night'));
+  await waitFor(() => q.seen.length === 3, 'line');
+  assert.equal(q.seen[2].priority, 'now');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the line is answered');
+  assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2']);
+  await stopAll();
+});
+
+test('a turn a line cut off answers nobody; a note still queued behind the line\'s turn is not acked by it', async () => {
+  const { bridge, claude, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'build a tower'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.lastStep = true;
+  bridge.push(note('alex', 'd2', 'Dusk fell.'));
+  await waitFor(() => q.seen.length === 2, 'note');
+  q.tool('Bash');
+  await new Promise(r => setTimeout(r, 30));
+  q.running.clear();   // it has just ended, and the host does not know yet
+  bridge.push(line('alex', 'd3', 'stop'));
+  await waitFor(() => q.turnRead.some(s => s.text.includes('delivery d3')), 'the line cut the turn off and has its own');
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(bridge.of('host.ack'), [], 'half an answer is no answer, though Claude Code says success and names d1');
+  assert.ok(bridge.of('host.report').every(r => r.busy), 'the mind never went idle in between');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the next turn answers both lines');
+  await new Promise(r => setTimeout(r, 50));
+  assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd3'], 'the note was not read by that turn');
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 3, 'the note\'s own turn');
+  await stopAll();
+});
+
 test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', UNIX, async () => {
   const { bridge, claude, host, dir, stopAll } = await setup();
   bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
@@ -704,13 +782,14 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(typeof full.spawnClaudeCodeProcess, 'function', 'Claude Code starts inside the box');
   const s = starts.find(b => b.mind === 'full')!;
   assert.deepEqual(s.web, { open: true, domains: [] });
-  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` } } },
+  assert.deepEqual(full.mcpServers, { almighty: { type: 'http', url: `http://127.0.0.1:${s.relayPort}/mcp`, headers: { authorization: `Bearer ${s.relayKey}` }, alwaysLoad: true } },
     'the box holds only its relay\'s key, never the mind\'s token');
   assert.notEqual(s.relayKey, 'tok-full');
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
   assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
+  assert.match((full.systemPrompt as { append: string }).append, /\$ALMIGHTY_URL\/mcp".*"method":"tools\/call"/, 'the shell speaks the tools\' own names and arguments, never raw /rpc methods');
   assert.ok(full.cwd!.endsWith(path.join('minds', 'full', 'work')));
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
@@ -794,8 +873,30 @@ test('new powers restart the mind once idle in its new shape; egress is reported
     [{ host: 'pypi.org', allowed: 2, denied: 0 }, { host: '10.0.0.5', allowed: 0, denied: 1 }]);
   const root = path.join(dir, 'minds', 'alex');
   fs.writeFileSync(path.join(root, 'work', 'x.txt'), 'x');
+  fs.mkdirSync(path.join(root, 'claude', 'projects', 'w'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'claude', 'projects', 'w', 's1.jsonl'), 'said');
   bridge.push({ kind: 'close', mind: 'alex' });
   await waitFor(() => !fs.existsSync(root), 'workspace removed', 6000);
+  // What the mind thought outlives it (game 29.12: the first world's transcripts were gone when they were needed).
+  const kept = fs.readdirSync(path.join(dir, 'transcripts'));
+  assert.equal(kept.length, 1);
+  assert.match(kept[0], /^alex-20/);
+  assert.equal(fs.readFileSync(path.join(dir, 'transcripts', kept[0], 'w', 's1.jsonl'), 'utf8'), 'said');
+  await stopAll();
+});
+
+test('a closed mind\'s transcripts go after 30 days', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gmhost-'));
+  const at = (name: string, days: number) => {
+    const d = path.join(dir, 'transcripts', name);
+    fs.mkdirSync(d, { recursive: true });
+    fs.utimesSync(d, new Date(Date.now() - days * 86_400_000), new Date(Date.now() - days * 86_400_000));
+    return d;
+  };
+  const old = at('old', 31), young = at('young', 29);
+  const { stopAll } = await setup({ dir });
+  await waitFor(() => !fs.existsSync(old), 'the old one removed');
+  assert.ok(fs.existsSync(young));
   await stopAll();
 });
 

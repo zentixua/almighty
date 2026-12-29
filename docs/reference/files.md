@@ -56,6 +56,7 @@ In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the syst
 | `host-state.json` | The last cursor, each mind's session id and live tasks, cost totals, the hour's spend | No | Optional |
 | `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
 | `minds/<name>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
+| `transcripts/<name>-<closed at>/` | A closed mind's Claude Code transcripts, for looking into a complaint; deleted after 30 days | No | No |
 | `~/.almighty-gm-host/`: `host.toml`, `host.env`, `token` | What the first run saved, for this user only: the settings, the API key, a server token you typed in | `host.env`, `token`: yes | Yes |
 | `/etc/almighty/`: `host.toml`, `host.env` | The same for the systemd unit | `host.env`: yes | Yes |
 

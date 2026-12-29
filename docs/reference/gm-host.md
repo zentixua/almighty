@@ -44,7 +44,7 @@ macOS, which have no boxes, it says so and only names the credential.
 | `model_limit_pause_s` | | `30` | Pause after the model provider's rate limit when it gives no reset time, in seconds. With a reset time the host waits until then and players are told how long. |
 | `worker` | | `host` | The name the bridge counts this host's calls by. |
 | `control_socket` | `ALMIGHTY_HOST_CONTROL_SOCKET` | none | A local Unix socket (mode 600; not on Windows) that takes `{"compact": "<mind>"}` lines. Off by default. |
-| `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). |
+| `compact_at_tokens` | | `120000` | Compact a mind's context after the turn that took it past this (0: only Claude Code's own). A player's line interrupts it, and it is asked for again later. |
 | `stub_claude` | | `0` | Test runs only: every mind is a stub that answers after this many ms, with no model. Never on a server people play on. |
 | `isolation` | | `box` | `box`: a box per mind where one can be built (Linux), elsewhere only the bridge; `none`: no boxes, the full toolset only for minds holding `engine`. |
 | `[workspace] mem_mb`, `disk_mb` | | `1024`, `2048` | One box's memory and folder caps, in MiB (0: none). |

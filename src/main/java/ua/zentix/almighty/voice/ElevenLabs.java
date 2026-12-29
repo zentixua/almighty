@@ -108,7 +108,7 @@ public final class ElevenLabs {
      * The realtime WebSocket address for a token: manual commits (the client commits when the player stops), PCM at
      * {@code sampleRate}, and the player's languages, comma-separated ({@code null} or {@code auto}: the provider detects
      * the language). Named ones are a limit: the provider recognises no other (its realtime guide, "Language options",
-     * 29.12.2026), so only the player's own setting names any. A malformed code is left out.
+     * and event reference, "Language code", 29.12.2026), so only the player's own setting names any. A malformed code is left out.
      */
     public static URI realtime(URI api, String token, String model, int sampleRate, String language) {
         return realtime(api, token, model, sampleRate, language, null);

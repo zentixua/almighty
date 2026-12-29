@@ -3,7 +3,6 @@ package ua.zentix.almighty.building;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
-import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -38,6 +37,10 @@ import java.util.Arrays;
  * other half, a torch on a removed wall) drops no item (lead's F4); a block broken by the knock-on shape update of a
  * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
  * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}, lead's N9). Undo does not restore entities.
+ *
+ * <p>A structure template's blocks ({@link Cell#state}) are written as an undo writes: exactly the state and data saved,
+ * without shape updates among themselves, and only where the world differs. A box being saved ({@link Cell#save}) is read
+ * in the same portions; its file is written off the thread once the last position is done ({@link #save}).
  */
 public final class BuildJob extends Job {
     /** Placement flags, as {@code /fill}. */
@@ -124,10 +127,10 @@ public final class BuildJob extends Job {
     private final int[] bounds;
     private final long timeoutTicks;
     /** Build uses a plan; a revert uses the snapshot it restores ({@link Snapshot#bottomUp}). Both are released when the job ends. */
-    private BuildPlan<BlockInput> plan;
+    private BuildPlan<Cell> plan;
     private Snapshot restore;
     private final long total;
-    private final BuildPlan.Placement<BlockInput> cursor = new BuildPlan.Placement<>();
+    private final BuildPlan.Placement<Cell> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
     private long waited, placed, unchanged, kept, done, conflicts;
     /** The journal change this job reverts (0: none). */
@@ -175,7 +178,7 @@ public final class BuildJob extends Job {
     }
 
     private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds, long timeoutTicks,
-                     BuildPlan<BlockInput> plan, Snapshot restore) {
+                     BuildPlan<Cell> plan, Snapshot restore) {
         super(kind);
         this.level = level;
         this.dim = Mc.id(level.dimension()).toString();
@@ -194,9 +197,21 @@ public final class BuildJob extends Job {
         }
     }
 
-    /** Build from a plan; acquire chunks immediately (no lease capacity is a call error). */
-    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<BlockInput> plan, long timeoutTicks) throws RpcException {
+    /** The structure templates this build saves, and the file work once every position is read. */
+    private java.util.List<TemplateSave> saves = java.util.List.of();
+    private java.util.concurrent.CompletableFuture<Void> saving;
+    /** Entities the templates it lays down hold, and blocks written without the data their template has: neither is written. */
+    private int entitiesLeft, dataLeft;
+
+    /**
+     * Build from a plan; acquire chunks immediately (no lease capacity is a call error). {@code saves}: the templates its
+     * {@code save} operations read into; {@code entitiesLeft}: entities in the templates it lays down.
+     */
+    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.List<TemplateSave> saves, int entitiesLeft,
+                                 long timeoutTicks) throws RpcException {
         BuildJob job = new BuildJob("build", level, areas, plan.bounds(), timeoutTicks, plan, null);
+        job.saves = saves;
+        job.entitiesLeft = entitiesLeft;
         job.lease(areas);
         return job;
     }
@@ -297,7 +312,38 @@ public final class BuildJob extends Job {
             }
             running();
         }
-        slices(budget);
+        if (saving == null) slices(budget);
+        else if (saving.isDone()) saved();
+    }
+
+    /** Every position is read: the files are written off the server thread, the job waiting for them. */
+    private void save() {
+        for (TemplateSave s : saves) s.read(level);
+        java.util.List<TemplateSave> files = saves;
+        var templates = Mc.templates(level.getServer());
+        saving = java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                for (TemplateSave s : files) s.write();
+            } catch (java.io.IOException e) {
+                throw new java.util.concurrent.CompletionException(e);
+            } finally {
+                // Here, not in the job, which a cancel may have ended: vanilla remembers that a name had no template, and
+                // must look again.
+                for (TemplateSave s : files) {
+                    s.clear();
+                    templates.remove(s.id);
+                }
+            }
+        }, Mc.ioPool());
+    }
+
+    private void saved() {
+        try {
+            saving.join();
+            finish();
+        } catch (java.util.concurrent.CompletionException e) {
+            fail("The place was not saved: " + e.getCause());
+        }
     }
 
     private void slices(Budget budget) {
@@ -347,7 +393,8 @@ public final class BuildJob extends Job {
                 //?}
             }
             if (!more) {
-                finish();
+                if (saves.isEmpty()) finish();
+                else save();
                 return;
             }
         } while (budget.left());
@@ -413,6 +460,18 @@ public final class BuildJob extends Job {
             conflict(pos);
             return false;
         }
+        Cell cell = plan != null ? cursor.block : null;
+        if (cell != null && cell.save() != null) {
+            cell.save().read(pos, old, be, level.registryAccess());
+            return false;
+        }
+        // A template writes only what differs. Where its data is withheld, a block that still stands is left as it is, in any
+        // state (a lit furnace): writing it would empty it, with nothing to put back.
+        if (cell != null && cell.state() != null && (cell.dataLeft() ? old.is(cell.state().getBlock()) : old == cell.state()
+                && (cell.data() == null || be != null && cell.data().equals(TemplateSave.data(be, level.registryAccess()))))) {
+            unchanged++;
+            return false;
+        }
         CompoundTag oldTag = be != null ? be.saveWithFullMetadata(level.registryAccess()) : null;
         if (strict && be instanceof net.minecraft.world.Container) boxesBack.add(pos.asLong());
         if (be instanceof Clearable container) container.clearContent();
@@ -423,16 +482,17 @@ public final class BuildJob extends Job {
         // Only in an undo or revert, and only when the other half is written by this job too (review of #101: a build
         // over one half, or a revert of one half, keeps vanilla's shape update, or the other half would float).
         int flags = FLAGS;
-        if (plan == null && partnerWritten(old, pos)) flags |= Block.UPDATE_KNOWN_SHAPE;
-        if (plan != null) {
-            changed = cursor.block.place(level, pos, flags);
+        // A template's blocks are as they were saved: none of them reshapes another that is already back.
+        if (plan == null ? partnerWritten(old, pos) : cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
+        if (plan != null && cell.state() == null) {
+            changed = cell.block().place(level, pos, flags);
             record(pos, old, oldTag);
         } else {
-            BlockState target = Block.stateById(restore.state[restoreAt]);
+            BlockState target = plan == null ? Block.stateById(restore.state[restoreAt]) : cell.state();
             changed = level.setBlock(pos, target, flags);
             // Recorded before its entity is put back: that replacement is then this write's, not an edit of its own.
             record(pos, old, oldTag);
-            CompoundTag tag = restore.nbt.get(restoreAt);
+            CompoundTag tag = plan == null ? restore.nbt.get(restoreAt) : cell.data();
             BlockEntity restored = tag != null ? level.getBlockEntity(pos) : null;
             if (restored != null) {
                 // Replaced, not loaded into the live entity: loading merges, so a name or item added since would stay (E3.3).
@@ -443,6 +503,8 @@ public final class BuildJob extends Job {
                 }
                 changed = true;
             }
+            if (cell != null && cell.dataLeft()) dataLeft++;
+            if (cell != null && changed) shapeAround(pos, target);
         }
         if (changed || oldTag != null) {
             // What this write left in a container (an undo of it brought a chest back full, an owner's chest with
@@ -455,6 +517,17 @@ public final class BuildJob extends Job {
             unchanged++;
         }
         return changed;
+    }
+
+    /**
+     * The blocks beside a template take their shape from the one just written, as beside any placed block; one that breaks
+     * drops its item, since no undo of this build puts it back (vanilla clears the flag the same way for its own updates).
+     */
+    private void shapeAround(BlockPos pos, BlockState state) {
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+            BlockPos beside = pos.relative(d);
+            if (!plan.covers(beside.getX(), beside.getY(), beside.getZ())) Mc.shapeUpdate(level, d.getOpposite(), beside, state, pos, FLAGS & ~Block.UPDATE_SUPPRESS_DROPS);
+        }
     }
 
     /**
@@ -489,6 +562,11 @@ public final class BuildJob extends Job {
     @Override
     protected void release() {
         if (lease != null) lease.release();
+        for (TemplateSave s : saves) {
+            if (state() != State.DONE) s.dropped = true;
+            // While the files are being written, that work lets go of it.
+            if (saving == null) s.clear();
+        }
         // Undo lives in the journal (E3.1): nothing of a finished job is kept for it.
         plan = null;
         restore = null;
@@ -519,6 +597,12 @@ public final class BuildJob extends Job {
         if (kept > 0) out.addProperty("kept", kept);
         if (revertOf != 0) out.addProperty("revert_of_change", revertOf);
         if (conflicts > 0) out.addProperty("conflicts", conflicts);
+        if (entitiesLeft > 0) out.addProperty("entities_left_out", entitiesLeft);
+        if (dataLeft > 0) out.addProperty("data_left_out", dataLeft);
+        // What is on disk, also when a later one failed: its name is taken.
+        JsonArray saved = new JsonArray();
+        for (TemplateSave s : saves) if (s.written()) saved.add(s.describe());
+        if (!saved.isEmpty()) out.add("saved", saved);
         if (state() == State.WAITING && lease != null && !lease.released()) {
             out.addProperty("chunks_ready", lease.ready());
             out.addProperty("chunks", lease.chunks());

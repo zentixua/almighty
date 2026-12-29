@@ -161,7 +161,7 @@ public final class Tools {
     private static JsonObject act() {
         return JsonParser.parseString("""
                 {"name": "act", "title": "Act in the world",
-                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers) or undo_change (a change id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
+                 "description": "Change the world or speak: kind command runs commands (a list, without the slash); kind build runs ops (fill/set/layers/save/template) or undo_change (a change id) for anything beyond a few blocks; kind say sends text to players (to: names), the only way anyone hears you. Details: file {action: \\"read\\", path: \\"notes/almighty/game_master.md\\"}.",
                  "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false},
                  "inputSchema": {"type": "object", "properties": {
                    "kind": {"type": "string", "enum": ["command", "build", "say"]},

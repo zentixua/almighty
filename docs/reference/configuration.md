@@ -30,7 +30,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Restart | Threads for calls that wait for a job or a player's answer: one per worker waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick for builds, undos, pictures and other world calls, in ms (0.5 to 20). |
-| `work.build_max_blocks` | `2000000` | At once | Most block positions in one build. |
+| `work.build_max_blocks` | `2000000` | At once | Most block positions in one build or one saved place. A saved place takes about 0.3 KB of memory a position while its file is written or read: 640 MB for 2,000,000. |
 | `work.max_chunks` | `1500` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. At most half the server's heap at 512 KiB a chunk, and never below 1500; a value above that is replaced by the default. A large value adds that many chunk tickets at once when a big area is prepared. |
 | `work.jobs_per_worker`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one worker of an agent, and all its workers together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | At once | Write a `lag` event when more than this many ms pass between two ticks. |

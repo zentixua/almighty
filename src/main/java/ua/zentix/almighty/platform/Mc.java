@@ -491,6 +491,44 @@ public final class Mc {
         return true;
     }
 
+    /** Where a template saved in the world lies ({@code generated/<namespace>/structures}, on 26.x {@code structure}); throws for a name no file may have. */
+    public static java.nio.file.Path templateFile(MinecraftServer server, ResourceLocation id) {
+        //? if >=26.1 {
+        /*return templates(server).worldTemplates().createAndValidatePathToStructure(id,
+                net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager.WORLD_STRUCTURE_LISTER);
+        *///?} else {
+        return templates(server).createAndValidatePathToGeneratedStructure(id, ".nbt");
+        //?}
+    }
+
+    /** Vanilla's structure templates: the world's saved ones, datapacks' and mods'. */
+    public static net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates(MinecraftServer server) {
+        //? if >=26.3 {
+        /*return server.getStructureTemplateManager();
+        *///?} else {
+        return server.getStructureManager();
+        //?}
+    }
+
+    /** Vanilla's threads for file work. */
+    public static java.util.concurrent.Executor ioPool() {
+        //? if >=26.1 {
+        /*return net.minecraft.util.Util.ioPool();
+        *///?} else {
+        return net.minecraft.Util.ioPool();
+        //?}
+    }
+
+    /** The block at {@code pos} takes its shape from {@code neighbour}, now at {@code from}, which lies {@code side} of it. */
+    public static void shapeUpdate(net.minecraft.server.level.ServerLevel level, Direction side, net.minecraft.core.BlockPos pos,
+                                   net.minecraft.world.level.block.state.BlockState neighbour, net.minecraft.core.BlockPos from, int flags) {
+        //? if >=26.1 {
+        /*level.neighborShapeChanged(side, pos, from, neighbour, flags, 512);
+        *///?} else {
+        level.neighborShapeChanged(side, neighbour, pos, from, flags, 512);
+        //?}
+    }
+
     /** The keys of a compound. */
     public static java.util.Set<String> keys(net.minecraft.nbt.CompoundTag tag) {
         //? if >=26.1 {

@@ -43,8 +43,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   (written after the lines, never past them), so numbering continues even when every segment is gone. A torn last line
   is cut before a segment is appended to again; an unreadable line is skipped and the rest kept: seq has gaps
   (events are found by seq, never by index arithmetic). Retention `[streams] days` (7), then `max_events` (50000): past the
-  count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) never pushes
-  out another, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
+  count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) does
+  not push out a quieter one, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
   (`StreamFiles.compact`: written again with the kept events, deleted when none is left, the newest never touched), so
   an old line does not keep the noise around it for `days`, and a start does not load it. A read walks every kept
   event after the cursor (`Patterns`: names and a plain glob, case-insensitive, no regex); `dropped` counts the gaps between the

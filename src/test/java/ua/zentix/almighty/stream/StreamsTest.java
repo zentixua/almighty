@@ -229,6 +229,50 @@ class StreamsTest {
         }
     }
 
+    /** StreamFiles: a damaged byte costs its own line, not the segment, also once the segment is written again. */
+    @Test
+    void aDamagedByteCostsOneLine(@TempDir Path dir) throws Exception {
+        java.util.function.Supplier<Streams.Retention> keep = () -> new Streams.Retention(100_000, Long.MAX_VALUE);
+        Streams s = new Streams(dir, keep, now::get);
+        for (int i = 0; i < 3000; i++) s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.stop();
+        Path segment = dir.resolve("0000000000000001.jsonl");
+        byte[] bytes = Files.readAllBytes(segment);
+        int line = 0, at = 0;
+        while (line < 1499) if (bytes[at++] == '\n') line++;
+        bytes[at] = (byte) 0xff;
+        Files.write(segment, bytes);
+        Streams again = new Streams(dir, keep, now::get);
+        assertEquals(2999, again.stream("chat", 0).size());
+        assertNull(again.get(1500));
+        for (int i = 0; i < StreamFiles.SEGMENT; i++) again.append("chat", Streams.Source.SERVER, typed("c"));
+        again.stop();
+        Streams third = new Streams(dir, keep, now::get);
+        assertEquals(2999 + StreamFiles.SEGMENT, third.stream("chat", 0).size());
+        third.stop();
+    }
+
+    /** StreamFiles: a segment that cannot be read at a start (here a folder in its place) is not written to or removed. */
+    @Test
+    void anUnreadableSegmentIsLeftAlone(@TempDir Path dir) throws Exception {
+        java.util.function.Supplier<Streams.Retention> keep = () -> new Streams.Retention(100_000, Long.MAX_VALUE);
+        Streams s = new Streams(dir, keep, now::get);
+        for (int i = 0; i < StreamFiles.SEGMENT + 10; i++) s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.stop();
+        Path newest = dir.resolve("0000000000004097.jsonl"), aside = dir.resolve("aside");
+        Files.move(newest, aside);
+        Files.createDirectory(newest);
+        Streams again = new Streams(dir, keep, now::get);
+        for (int i = 0; i < StreamFiles.SEGMENT + 10; i++) again.append("chat", Streams.Source.SERVER, typed("c"));
+        again.stop();
+        assertTrue(Files.isDirectory(newest), "left for the next start");
+        Files.delete(newest);
+        Files.move(aside, newest);
+        Streams third = new Streams(dir, keep, now::get);
+        assertEquals(2 * (StreamFiles.SEGMENT + 10), third.stream("chat", 0).size(), "nothing was lost");
+        third.stop();
+    }
+
     /** [streams] max_events and days: the oldest go first; a reader behind them learns how many it missed. */
     @Test
     void retentionByCountAndAge() throws Exception {

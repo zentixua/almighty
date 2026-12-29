@@ -16,8 +16,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -58,8 +60,10 @@ final class StreamFiles {
 
     private final Path dir;
     private final Kept kept;
-    /** How many events each segment holds on disk, by its first seq; none for a segment that could not be read. The writer's, after {@link #load}. */
+    /** How many events each older segment holds on disk, by its first seq. The writer's, after {@link #load}. */
     private final Map<Long, Integer> held = new HashMap<>();
+    /** Segments {@link #load} could not read to the end: memory does not know all they hold, so they are never written to. */
+    private final Set<Long> unread = new HashSet<>();
     private final BlockingQueue<Line> pending = new ArrayBlockingQueue<>(65_536);
     private final AtomicLong lost = new AtomicLong();
     /** The seq of the newest line flushed to disk (0: none this run); what {@code seq} may say at most. */
@@ -81,7 +85,8 @@ final class StreamFiles {
         for (var segment : segments().entrySet()) {
             Path f = segment.getValue();
             int before = events.size();
-            try (BufferedReader in = Files.newBufferedReader(f, StandardCharsets.UTF_8)) {
+            // Not Files.newBufferedReader: it throws at a damaged byte, and the rest of the segment would go with it.
+            try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), StandardCharsets.UTF_8))) {
                 for (String line; (line = in.readLine()) != null; ) {
                     if (line.isBlank()) continue;
                     try {
@@ -96,6 +101,7 @@ final class StreamFiles {
                 }
                 held.put(segment.getKey(), events.size() - before);
             } catch (IOException e) {
+                unread.add(segment.getKey());
                 LOG.error("Almighty streams: cannot read {}: {}", f, e.toString());
             }
         }
@@ -165,7 +171,7 @@ final class StreamFiles {
                     var newest = segments().lastEntry();
                     segment = line.seq();
                     lines = 0;
-                    if (opening && newest != null) {
+                    if (opening && newest != null && !unread.contains(newest.getKey())) {
                         int had = repair(newest.getValue());
                         held.put(newest.getKey(), had);
                         if (had < SEGMENT) {
@@ -219,13 +225,13 @@ final class StreamFiles {
         for (var e : segments().descendingMap().entrySet()) {
             long from = e.getKey();
             if (next != null) {
-                Integer had = held.get(from);
-                List<JsonObject> left = kept.between(had == null ? 0 : from, next);
+                boolean known = !unread.contains(from);
+                List<JsonObject> left = kept.between(known ? from : 0, next);
                 try {
                     if (left.isEmpty()) {
                         Files.deleteIfExists(e.getValue());
                         held.remove(from);
-                    } else if (had != null && had != left.size()) {
+                    } else if (known && held.getOrDefault(from, -1) != left.size()) {
                         replace(e.getValue(), left);
                         held.put(from, left.size());
                     }
@@ -237,14 +243,17 @@ final class StreamFiles {
         }
     }
 
-    /** Write a segment again, whole or not at all (a crash leaves the old one). */
+    /** Write a segment again, whole or not at all: forced to disk before it takes the old one's place, so a crash or a power loss leaves one of them. */
     private static void replace(Path f, List<JsonObject> events) throws IOException {
         Path tmp = f.resolveSibling("segment.tmp");
-        try (Writer out = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+        try (java.io.FileOutputStream file = new java.io.FileOutputStream(tmp.toFile());
+             Writer out = new java.io.BufferedWriter(new java.io.OutputStreamWriter(file, StandardCharsets.UTF_8))) {
             for (JsonObject e : events) {
                 out.write(GSON.toJson(e));
                 out.write('\n');
             }
+            out.flush();
+            file.getFD().sync();
         }
         Files.move(tmp, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }

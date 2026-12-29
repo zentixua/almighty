@@ -65,6 +65,8 @@
   "almighty.grant.receipt": "Granted from your words: %s (%s). This is the game master's reading of what you said; undo it if it is wrong.",
   "almighty.receipt.undo": "Undo",
   "almighty.receipt.undo_hover": "Click to undo it",
+  "almighty.receipt.more.one": "… and %s more action",
+  "almighty.receipt.more.many": "… and %s more actions",
   "almighty.receipt.partial": "(not fully undoable: part of it was not recorded)",
   "almighty.global.overridden": "After your request, %1$s's request ran /%2$s %3$s s later: that is what holds now.",
   "almighty.global.overridden_agent": "After your request, %1$s ran /%2$s on its own %3$s s later: that is what holds now.",

@@ -60,7 +60,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
   delivered on the server thread in one tick: every audience is resolved and every text rendered and checked first, so
   a refused delivery sends none. One string in a packet's text holds at most 65,535 bytes of modified UTF-8
-  (`PlainText.MAX_UTF`), and a longer one disconnects its reader: a `say` text or component past it is a 400
+  (`PlainText.MAX_UTF`), and a longer one disconnects its reader: a `say` text, or any string of its component, past it is a 400
   (`Chat.text`), such a string in a command's text is refused below the owner (`ComponentCheck`), and what the server
   itself puts in a line is cut to it (`GmMessages.get`, `Prompts.line`); a receipt's hover is short long before that
   (`ReceiptSender.exact`). Addresses: `to/<player>` (a whisper; offline, kept on `to/<p>` and shown at the next

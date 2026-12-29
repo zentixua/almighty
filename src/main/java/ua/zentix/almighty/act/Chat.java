@@ -10,6 +10,7 @@ import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.util.List;
 import java.util.UUID;
@@ -71,10 +72,17 @@ public final class Chat {
     /**
      * A delivery's text for {@code recipients}: a component as given (below owner, clicks that act as whoever clicks
      * stripped, G36), or MiniMessage text ({@link Markup#line}, its actions minted for the recipients). Below owner the
-     * shown text never carries the server's marker or writes a game master's name as a speaker (#593).
+     * shown text never carries the server's marker or writes a game master's name as a speaker (#593). A string
+     * longer than the game can send ({@link PlainText#MAX_UTF}): 400.
      */
     static Markup.Line text(MinecraftServer server, Caller caller, JsonObject raw, String text, JsonElement component,
                             List<UUID> recipients, boolean owner, boolean clicks, boolean rule) throws RpcException {
+        // Past it the packet cannot be encoded and its readers are disconnected. Refused, not cut: the agent splits its
+        // own words better.
+        if (component != null ? !PlainText.fits(component) : !PlainText.fits(text)) {
+            throw RpcException.badRequest((component != null ? "component" : "text") + ": at most " + PlainText.MAX_UTF
+                    + " bytes of UTF-8 in one string (the game cannot send more); split it");
+        }
         Markup.Line line;
         if (component != null) {
             JsonElement json = component.deepCopy();

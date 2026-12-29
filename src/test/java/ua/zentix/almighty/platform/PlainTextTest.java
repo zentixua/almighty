@@ -3,7 +3,9 @@ package ua.zentix.almighty.platform;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** {@link PlainText}: clips never cut a character in half, and text loses what the client hides or breaks lines with. */
 class PlainTextTest {
@@ -17,6 +19,23 @@ class PlainTextTest {
         assertEquals("😀😀…", PlainText.clip(emoji, 3));
         assertEquals("a…", PlainText.clip("a b c d", 3), "no blank before the ellipsis");
         assertEquals("…", PlainText.clip("abc", 1));
+    }
+
+    /** {@link PlainText#MAX_UTF} is what {@code DataOutput.writeUTF} takes, whatever the characters' width. */
+    @Test
+    void fitsWhatThePacketCarries() throws Exception {
+        for (String c : new String[] {"a", "я", "€", "😀", "\0"}) {
+            var one = new java.io.ByteArrayOutputStream();
+            new java.io.DataOutputStream(one).writeUTF(c);
+            int most = PlainText.MAX_UTF / (one.size() - 2);
+            String longest = c.repeat(most);
+            assertSame(longest, PlainText.fit(longest));
+            new java.io.DataOutputStream(new java.io.ByteArrayOutputStream()).writeUTF(longest);
+            assertFalse(PlainText.fits(longest + c), c);
+            String cut = PlainText.fit(longest + c);
+            assertTrue(cut.endsWith("…") && !Character.isHighSurrogate(cut.charAt(cut.length() - 2)), c);
+            new java.io.DataOutputStream(new java.io.ByteArrayOutputStream()).writeUTF(cut);
+        }
     }
 
     @Test

@@ -54,12 +54,11 @@ final class PageGuardTest {
     }
 
     @Test
-    void picturesOfAllPagesHaveAnEnd() {
+    void aPagesPicturesHaveAnEnd() {
         assertFalse(Pictures.hold(null, Pictures.ALL));
         assertTrue(Pictures.hold(null, Pictures.ALL / 2));
-        assertTrue(Pictures.hold(null, Pictures.ALL / 2));
         assertFalse(Pictures.hold(null, 1));
-        Pictures.release(null, Pictures.ALL);
+        Pictures.release(null, Pictures.ALL / 2);
         assertTrue(Pictures.hold(null, 1));
         Pictures.release(null, 1);
     }

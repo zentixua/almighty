@@ -574,7 +574,7 @@ public final class GmServer {
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
         // Leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
-        grants.onLeave(rules::left);
+        grants.onLeave(rules.claims()::left);
         // Every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
             ruleActions.fileChanged(path);
@@ -745,18 +745,18 @@ public final class GmServer {
 
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
-     * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
+     * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them). Nobody: the person is told, in their
      * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
      * once unless the rule that claims it first waits for a player's name.
      */
     public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
-                      java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> then) {
+                      java.util.function.Consumer<ua.zentix.almighty.rules.LineClaims.Taken> then) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = streams.get(lineSeq);
-        ua.zentix.almighty.rules.Rules.Line line = new ua.zentix.almighty.rules.Rules.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> told = taken -> {
+        ua.zentix.almighty.rules.LineClaims.Line line = new ua.zentix.almighty.rules.LineClaims.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
+        java.util.function.Consumer<ua.zentix.almighty.rules.LineClaims.Taken> told = taken -> {
             if (taken.rule() == null) {
                 status.end(player.getUUID(), true);
                 ua.zentix.almighty.feed.GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
@@ -766,8 +766,8 @@ public final class GmServer {
             }
             then.accept(taken);
         };
-        if (event == null) told.accept(new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone"));
-        else rules.take("player/" + name, event, line, told);
+        if (event == null) told.accept(new ua.zentix.almighty.rules.LineClaims.Taken(null, null, null, "error", "the line is gone"));
+        else rules.claims().take("player/" + name, event, line, told);
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */
@@ -1239,7 +1239,7 @@ public final class GmServer {
                 long now = System.currentTimeMillis();
                 boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
                 if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
-                    rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
+                    rules.claims().joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
                             ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), minds::scope)) && after.sameMind(minds::openedAt));
                 }
                 var p = ua.zentix.almighty.policy.Logins.player(server, after.grantorId());
@@ -1292,7 +1292,7 @@ public final class GmServer {
      */
     public com.google.gson.JsonArray touching(java.util.UUID person, String name, String to) {
         List<ua.zentix.almighty.mind.Touching.Claim> claims = new java.util.ArrayList<>();
-        for (String[] c : rules.claiming(person, name)) {
+        for (String[] c : rules.claims().claiming(person, name)) {
             if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
         }
         List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
@@ -1315,7 +1315,7 @@ public final class GmServer {
      * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
      * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
      */
-    public JsonObject place(ua.zentix.almighty.rules.Rules.Line line, String to) {
+    public JsonObject place(ua.zentix.almighty.rules.LineClaims.Line line, String to) {
         if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
         JsonObject out = new JsonObject();
         for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));

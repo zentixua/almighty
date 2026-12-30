@@ -37,8 +37,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   (a closure coerces to any Java interface), so it is a rule in the `script` tool description and the `scripts_and_rules` note; use rules (`rule.add`) for
   reactions. Scripts must not load chunks (custom `TicketType`, `level.getChunk`); prepare distant locations with
   `area.prepare` (mods loading their own areas do not need this).
-- Code that runs for the first time links Groovy calls: 5–80 ms (GameTest) for a script's first run, again for each new way
-  through it. Rules therefore omit the first run from timing, average over 20 ticks and turn off at the third overrun. Charge a rule or script only with `CpuTime`, never `nanoTime`: a GC pause is not its work (`TimeBudget`, `Scripts.Deadline`).
+- Code that runs for the first time links Groovy calls: about 1 ms for a script's first run, tens of ms when it is the first to
+  touch a game class, again for each new way through it. Rules therefore omit the first run from timing, average over 20 ticks and turn off at the third overrun. Charge a rule or script only with `CpuTime`, never `nanoTime`: a GC pause is not its work (`TimeBudget`, `Scripts.Deadline`).
 - FML scan data (`EventTypes`): `module-info` (present in many mod jars) has no parent, so `ClassData.parent()` is
   null. Without a null check, every `rule.add` crashes (absent in the cloud with only the GM mod, present on a modpack server).
 - Rules attach to the loader's static bus (`NeoForge.EVENT_BUS` through `GameEvents`): remove them in `GmServer.stop` (the bus outlives singleplayer
@@ -46,11 +46,11 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
 - Beside a login mod a loader event with somebody who has not arrived (`Logins.here`) fires no rule (`Rule.early`): only its
   plain cancel holds, and the join's event waits for the login. `Logins.here` is "their arrival was handled", never "the
   login mod is waiting": `EntityJoinLevelEvent` and early `PlayerLoggedInEvent` listeners run before it knows that it waits.
-- A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `Rules.take`), in the tick it was
+- A person's line is claimed synchronously (`Inbox.deliver` → `GmServer.heard` → `LineClaims.take`), in the tick it was
   said, unless its rule's command waits for a player's name (then `take` answers late, once): the status line and "nobody
   is listening" hang on its answer. Only copies to non-claiming rules go through the
   stream queue (next tick). Do not move claims onto the queue.
-- Exactly one taker: every path that hands a person's line to a mind goes through `Rules.take`; the default route is
+- Exactly one taker: every path that hands a person's line to a mind goes through `LineClaims.take`; the default route is
   a rule file (`data/almighty/almighty/rules/default-route.json`), not code. Rule files are the owner's, re-read on
   change, never written to `rules.json`.
 - A `Rules` copy (tests) keeps its clock state in `rules.state.json` beside its store: give it its own folder, not

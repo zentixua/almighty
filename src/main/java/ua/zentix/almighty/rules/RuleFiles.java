@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The owner's rules as files (gm-sessions WP4): {@code data/<namespace>/almighty/rules/*.json} from the jar and
+ * The owner's rules as files: {@code data/<namespace>/almighty/rules/*.json} from the jar and
  * datapacks (the mod ships {@code default-route.json}: the default route of people's lines), then the owner's
  * {@code config/almighty/rules/*.json}; a file of the same name replaces an earlier one, so the owner overrides the
  * default route by writing {@code config/almighty/rules/default-route.json} (an empty {@code {"rules": []}} removes it).

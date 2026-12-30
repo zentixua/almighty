@@ -465,7 +465,7 @@ public final class GmGateGameTests {
             JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"name\":\"self-me\"}")).join().getAsJsonObject();
             check(String.valueOf(whole.get("looking_at")).contains("self-near"), "who does hold it is told: " + whole);
             GmGameTests.mind(gm, "self-mind");
-            var line = new ua.zentix.almighty.rules.Rules.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
+            var line = new ua.zentix.almighty.rules.LineClaims.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
                     params("{\"dimension\":\"minecraft:overworld\",\"x\":1,\"y\":2,\"z\":3}"));
             JsonObject place = gm.place(line, "self-mind");
             check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);

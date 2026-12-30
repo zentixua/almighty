@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 /**
- * Rules are lever state, undone by the action's inverse (ADR-5, E5.2): every rule a journal change added or removed is
+ * Rules are lever state, undone by the action's inverse: every rule a journal change added or removed is
  * listed in {@code changes/<id>.rules.json} as {@code {op: added|removed, id, name, spec, replaced?}} (the spec as saved,
  * creator and expiry included), and the change is kept though it wrote no block. {@code undo {change}} applies the
  * inverses newest first: a rule it added goes while it is still that rule (same spec; one replaced since is a conflict),
@@ -44,7 +44,7 @@ public final class RuleUndo {
     /**
      * The first rule change {@code id} would bring back whose creator is the owner (by {@code owner}: no creator, or an
      * agent and player at the owner's role), or null: such a rule runs with the owner's rights, no TTL and no re-checks,
-     * so putting it back is the owner's, as writing it was (E5.2 review; documents have the same rule).
+     * so putting it back is the owner's, as writing it was (documents have the same rule).
      */
     public String ownerOnly(long id, java.util.function.Predicate<Declarative.Creator> owner) throws IOException {
         if (!lists.has(id)) return null;

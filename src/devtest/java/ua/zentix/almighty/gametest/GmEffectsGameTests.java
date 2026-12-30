@@ -134,9 +134,9 @@ public final class GmEffectsGameTests {
                               java.util.Set<String> seen, java.util.Set<String> missing) {
         List<String> path = new java.util.ArrayList<>(above);
         if (node instanceof com.mojang.brigadier.tree.LiteralCommandNode<CommandSourceStack> literal) path.add(literal.getLiteral());
-        // A lambda's class is named after the class that wrote it.
         // Sable (1.21.1's test server has it) puts its ships into the game's own /data: its way through it is not the game's.
         if (path.contains("sub_level")) return;
+        // A lambda's class is named after the class that wrote it.
         if (node.getRedirect() == null && node.getCommand() != null && node.getCommand().getClass().getName().startsWith("net.minecraft.")) {
             seen.add(String.join(".", path));
             if (table.lookup(path) == null) missing.add(String.join(".", path));

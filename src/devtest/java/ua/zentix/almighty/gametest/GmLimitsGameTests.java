@@ -755,6 +755,10 @@ public final class GmLimitsGameTests {
                     check(source.status() == 403 && source.getMessage().contains("slot source"), "item " + word + " " + slots + ": " + source.getMessage());
                 }
             }
+            check(refused(gm, "command", commands(t, "execute as @s run item override entity @s " + own + " with minecraft:bread")).getMessage()
+                    .contains("slot source"), "under execute … run");
+            // A condition only reads its slots.
+            run(GM, gm, "command", commands(t, "execute if items entity @s " + own + " minecraft:bread"));
             *///?}
         } finally {
             gm.roles().set(id, "f2-bread", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");

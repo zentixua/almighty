@@ -70,7 +70,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`), the player is told above the hotbar, and the window closes as ever. Any other refusal ends the
   key, not the game (`Guard.refused`).
 - **Lines for later** are refused where they are made: a draft and the history of the chat (`Guard.kept`, `lines`; the list itself goes to a program as a copy), a click that
-  acts as the player or suggests a command (`Guard.click`). Not held: a sign's or a book's text written straight into its arrays and lists; it is text without rights.
+  acts as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through. Not held: a sign's or a book's text written straight into its arrays and lists; it is text without rights.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that

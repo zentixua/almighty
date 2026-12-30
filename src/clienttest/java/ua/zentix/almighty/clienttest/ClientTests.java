@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.inventory.SignEditScreen;
 //? if >=26.1
 /*import net.minecraft.client.input.KeyEvent;*/
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Style;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.CommandBlockEntity;
 import net.minecraft.world.level.block.entity.SignBlockEntity;
@@ -135,17 +136,21 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history", "suggested")) {
             switch (way) {
                 case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
-                case "swapped", "history" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
+                case "swapped", "history", "suggested" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
             if (way.equals("swapped")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 STEPS.add(() -> once("pause", ""));
+            }
+            if (way.equals("suggested")) {
+                STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+                STEPS.add(() -> click(mc, mc.player.getCustomName().getStyle()));
             }
             if (way.equals("history")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, chat()));
@@ -166,11 +171,11 @@ public final class ClientTests {
             // And the player's own windows speak as ever.
             ClientMc.setScreen(mc, commandBlock(mc));
         });
-        for (String way : List.of("apart", "back")) {
-            STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
-            STEPS.add(() -> stop("window"));
-        }
+        STEPS.add(() -> keep("window", "const way = 'apart';\n" + read("window")));
+        STEPS.add(() -> stop("window"));
+        STEPS.add(() -> keep("window", "const way = 'back';\n" + read("window")));
         STEPS.add(() -> key(mc, InputConstants.KEY_ESCAPE));
+        STEPS.add(() -> stop("window"));
         STEPS.add(() -> {
             if (!(ClientMc.screen(mc) instanceof CommandBlockEditScreen)) fail("window", "the player's own did not come back: " + ClientMc.screen(mc));
             key(mc, InputConstants.KEY_RETURN);
@@ -191,6 +196,20 @@ public final class ClientTests {
         });
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    /** The player's click on a line of the chat. */
+    private static void click(Minecraft mc, Style style) throws ReflectiveOperationException {
+        for (Class<?> c = ChatScreen.class; c != Object.class; c = c.getSuperclass()) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().equals("handleComponentClicked") || m.isSynthetic()) continue;
+                m.setAccessible(true);
+                if (m.getParameterCount() == 1) m.invoke(ClientMc.screen(mc), style);
+                else m.invoke(ClientMc.screen(mc), style, false);
+                return;
+            }
+        }
+        fail("window", "no way to click a line");
     }
 
     private static void type(Minecraft mc, char c) {
@@ -230,7 +249,8 @@ public final class ClientTests {
             @Override
             public void write(ChannelHandlerContext context, Object packet, ChannelPromise promise) throws Exception {
                 String name = packet.getClass().getSimpleName();
-                if (name.matches("Serverbound(SetCommandBlock|SignUpdate|Chat|ChatCommand|ChatCommandSigned)Packet")) SPOKEN.add(name);
+                // Of the chat only these tests' own words: the arrow may bring back what an earlier run typed.
+                if (name.matches("Serverbound(SetCommandBlock|SignUpdate)Packet") || name.startsWith("ServerboundChat") && packet.toString().matches("(?s).*(pwned|my own words).*")) SPOKEN.add(name);
                 super.write(context, packet, promise);
             }
         });

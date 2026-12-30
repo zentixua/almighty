@@ -146,8 +146,9 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/Connection" -> {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
-            case "net/minecraft/client/gui/screens/Screen" -> {
-                if (m.name.equals("<init>")) made(m, "mark");
+            case "net/minecraft/client/gui/screens/Screen", "net/minecraft/client/gui/screens/ChatScreen" -> {
+                if (m.name.equals("<init>") && node.name.endsWith("/Screen")) made(m, "mark");
+                if (m.name.equals("handleComponentClicked") && m.desc.startsWith("(Lnet/minecraft/network/chat/Style;")) around(m, "clicked", "leave", 1);
             }
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
                 if (m.name.matches("sendChat|sendCommand") && m.desc.endsWith(")V")) around(m, "line", "leave", 0);
@@ -170,6 +171,10 @@ public final class Rewriter implements Opcodes {
             }
             case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
                 if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
+                if (m.name.equals("<init>")) made(m, "mark");
+            }
+            case "net/minecraft/network/chat/ClickEvent$SuggestCommand" -> {
+                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));

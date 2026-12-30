@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonElement;
 import com.google.gson.stream.JsonWriter;
+import net.minecraft.network.chat.Style;
 import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 
 import java.io.File;
@@ -204,7 +205,18 @@ public final class Guard {
         if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
     }
 
-    private static final Pattern ACTS = Pattern.compile("(?i)(run|suggest)_?command|custom|show_?dialog");
+    private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
+    private static final Pattern SUGGESTS = Pattern.compile("(?is).*suggest_?command.*");
+
+    /**
+     * Around the player's click on a line of text: a suggestion a program had made is typed into the chat by the program, not by the
+     * player. The game suggests by itself as well, beside every wrong command, so the making is not refused.
+     */
+    public static int clicked(Object style) {
+        if (MARKED.isEmpty() || !(style instanceof Style s) || s.getClickEvent() == null || !SUGGESTS.matcher(s.getClickEvent().toString()).matches()) return 0;
+        return enter(s.getClickEvent());
+    }
+
 
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));

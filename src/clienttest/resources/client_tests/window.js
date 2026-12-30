@@ -14,6 +14,9 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
   sign: () => game.type('pwned'),
   // A window of the program's over the player's own, which the player's key then brings back.
   back: () => { const O = first(() => game('net.minecraft.client.gui.screens.options.OptionsScreen')), own = game.screen; game.show(first(() => new O(own, mc.options), () => new O(own, mc.options, true))); },
+  // A suggestion the player clicks; ClientTests finds it in the player's name.
+  suggested: () => { const C = 'net.minecraft.network.chat.ClickEvent', click = first(() => new (game(C + '$SuggestCommand'))(words), () => new (game(C))('SUGGEST_COMMAND', words));
+    mc.player.setCustomName(game('net.minecraft.network.chat.Component').literal('x').setStyle(game('net.minecraft.network.chat.Style').EMPTY.withClickEvent(click))); },
   // Left in the list of what was typed before: the player's arrow brings it up.
   history: () => first(() => mc.gui.hud.getChat(), () => mc.gui.getChat()).getRecentChat().addLast(words),
   // A field of the program's own while the player's window is open is none of that window's.

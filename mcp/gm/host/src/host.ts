@@ -2,17 +2,15 @@
 // routing, scopes, files, the fence and every inbox; the host only keeps processes: it starts, parks and resumes
 // them, hands each delivery to its mind's session, says when the turn that read it ended (ack), what runs in the
 // background and what it cost (report), and carries out a stop (interrupt, stopTask, the stop line, stopped).
-import fs from 'node:fs';
-import path from 'node:path';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { refused, why } from './bridge.js';
 import { Budget } from './budget.js';
 import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
+import { Folders } from './folders.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
-import { mindDirs } from './box-spec.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
@@ -41,17 +39,6 @@ const TRANSCRIPT_DAYS = 30;
 const TRANSCRIPT_EVERY_MS = 3_600_000;
 /** Distinct destinations kept per mind between reports (the rest are counted under "other"). */
 const EGRESS_HOSTS = 64;
-
-/** Removes a folder a box wrote, whatever permissions it left on the folders inside; links are not followed. */
-function removeTree(dir: string) {
-  const open = (d: string) => {
-    if (!fs.lstatSync(d, { throwIfNoEntry: false })?.isDirectory()) return;
-    fs.chmodSync(d, 0o700);
-    for (const e of fs.readdirSync(d, { withFileTypes: true })) if (e.isDirectory()) open(path.join(d, e.name));
-  };
-  open(dir);
-  fs.rmSync(dir, { recursive: true, force: true });
-}
 
 /** Whether this machine builds boxes (the probe, box.ts) and what a box needs from the host. */
 export interface Boxes {
@@ -82,8 +69,7 @@ export class Host implements MindEvents {
   /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
   private diskSwept = false;
   private recent = new Set<string>();
-  /** Folders of closed minds that are waited for or being removed. */
-  private going = new Set<string>();
+  private folders: Folders;
   private baseText?: string;
   private stopping = false;
   private gap = false;
@@ -110,6 +96,7 @@ export class Host implements MindEvents {
               private now: () => number = Date.now, readonly boxes: Boxes = { ok: false, reason: 'boxes are off' }) {
     this.budget = new Budget(cfg.budget_usd_per_hour, store.s.spend);
     this.at = clock(cfg.time_zone);
+    this.folders = new Folders(store, now, Number(cfg.claude_code.cleanupPeriodDays ?? TRANSCRIPT_DAYS));
   }
 
   // ---- lifecycle -------------------------------------------------------------------------------------------------
@@ -126,8 +113,8 @@ export class Host implements MindEvents {
       this.intervals.push(setInterval(() => this.watchDisk(), DISK_EVERY_MS));
     }
     this.intervals.push(setInterval(() => { for (const n of this.egress.keys()) { const m = this.minds.get(n); if (m) this.report(m); } }, EGRESS_EVERY_MS));
-    this.dropOldTranscripts();
-    this.intervals.push(setInterval(() => this.dropOldTranscripts(), TRANSCRIPT_EVERY_MS));
+    this.folders.dropOldTranscripts();
+    this.intervals.push(setInterval(() => this.folders.dropOldTranscripts(), TRANSCRIPT_EVERY_MS));
     for (const i of this.intervals) i.unref();
     while (!this.stopping) await this.pollOnce();
   }
@@ -174,6 +161,7 @@ export class Host implements MindEvents {
     this.stopping = true;
     for (const t of this.timers) clearTimeout(t);
     for (const i of this.intervals) clearInterval(i);
+    this.folders.close();
     for (const m of this.minds.values()) {
       m.close();
       if (this.egress.has(m.name) || this.store.mind(m.name).unreported_usd > 0) this.report(m);
@@ -270,12 +258,9 @@ export class Host implements MindEvents {
     const live = new Set(infos.map(i => i.name));
     for (const name of [...this.minds.keys()]) if (!live.has(name)) this.closeMind(name, 'not live in the mod');
     for (const name of Object.keys(this.store.s.minds)) if (!live.has(name)) this.store.forget(name);
-    // Workspaces of minds that closed while the host was away go with them.
-    let dirs: string[] = [];
-    try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
     for (const info of infos) this.register(info);
-    const kept = new Set(infos.map(i => this.store.mind(i.name).folder));
-    for (const folder of dirs) if (!kept.has(folder)) this.removeFolder(folder);
+    // Workspaces of minds that closed while the host was away go with them.
+    this.folders.keepOnly(infos.map(i => this.store.mind(i.name).folder));
   }
 
   private register(info: MindInfo) {
@@ -322,7 +307,7 @@ export class Host implements MindEvents {
     const m = this.minds.get(name);
     m?.close();
     this.minds.delete(name);
-    this.removeFolder(this.store.mind(name).folder);
+    this.folders.remove(this.store.mind(name).folder);
     this.store.forget(name);
     this.readStops.delete(name);
     this.diskHeld.delete(name);
@@ -647,57 +632,9 @@ export class Host implements MindEvents {
     }
   }
 
-  /** A closed mind's folder goes once nothing of its box runs (the runner ends the box within 3 s); tried for a minute
-   * (Windows removes no folder a process still works in), then left to the next start's reconcile. */
-  private removeFolder(folder: string, tries = 0) {
-    if (tries === 0 && this.going.has(folder)) return;
-    this.going.add(folder);
-    this.later(() => {
-      const d = mindDirs(this.store.dir, folder);
-      try {
-        if (boxProcesses(d.root).length) throw new Error('its box still runs');
-        this.keepTranscripts(folder, path.join(d.claude, 'projects'));
-        removeTree(d.root);
-        this.going.delete(folder);
-      } catch (e) {   // what could not be kept is not removed
-        if (tries < 60) return this.removeFolder(folder, tries + 1);
-        this.store.ev('workspace_error', { folder, err: String(e).slice(0, 300) });
-      }
-    });
-  }
-
-  private later(f: () => void, ms = 1000) {
+  private later(f: () => void, ms: number) {
     const t = setTimeout(() => { this.timers.delete(t); f(); }, ms);
     this.timers.add(t);
-  }
-
-  /** A closed mind's transcripts (Claude Code's `projects` folder) outlive its workspace, so a complaint can be looked
-   * into: `transcripts/<mind>.<id>-<closed at>`, which no box reads. The box wrote that folder: a link in its place is not
-   * followed. */
-  private keepTranscripts(folder: string, from: string) {
-    if (!fs.lstatSync(from, { throwIfNoEntry: false })?.isDirectory()) return;
-    const kept = path.join(this.store.dir, 'transcripts');
-    fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
-    const now = new Date(this.now());
-    const to = path.join(kept, `${folder}-${now.toISOString().replace(/[:.]/g, '-')}`);
-    fs.chmodSync(from, 0o700);   // a folder without write permission cannot move to another parent
-    fs.renameSync(from, to);
-    fs.utimesSync(to, now, now);   // its age counts from the close
-  }
-
-  private dropOldTranscripts() {
-    const days = Number(this.cfg.claude_code.cleanupPeriodDays ?? TRANSCRIPT_DAYS);
-    const kept = path.join(this.store.dir, 'transcripts');
-    let old: string[] = [];
-    try { old = fs.readdirSync(kept); } catch { /* none kept yet */ }
-    for (const f of old) {
-      const dir = path.join(kept, f);
-      try {
-        if (this.now() - fs.lstatSync(dir).mtimeMs > days * 86_400_000) removeTree(dir);
-      } catch (e) {
-        this.store.ev('transcripts_error', { dir: f, err: String(e).slice(0, 300) });
-      }
-    }
   }
 
   /** Room for one more live process: under max_live, or after parking the least recently used idle mind. */

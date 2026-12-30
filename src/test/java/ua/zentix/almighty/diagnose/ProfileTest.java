@@ -4,14 +4,15 @@ import jdk.jfr.FlightRecorder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,11 +44,17 @@ class ProfileTest {
         assertEquals(List.of(), recordings());
     }
 
-    /** Files in the recorder's own folders under the temporary folder, whose names end with the process's number. */
+    /** Files in this process's own recording folders, whose names end with its number; another's may not even be ours to read. */
     private static List<Path> recordings() throws IOException {
-        try (Stream<Path> all = Files.walk(Path.of(System.getProperty("java.io.tmpdir")), 2)) {
-            return all.filter(f -> f.toString().endsWith(".jfr") && f.getParent().toString().endsWith("_" + ProcessHandle.current().pid())).toList();
+        List<Path> files = new ArrayList<>();
+        try (DirectoryStream<Path> own = Files.newDirectoryStream(Path.of(System.getProperty("java.io.tmpdir")), "*_" + ProcessHandle.current().pid())) {
+            for (Path folder : own) {
+                try (DirectoryStream<Path> in = Files.newDirectoryStream(folder, "*.jfr")) {
+                    in.forEach(files::add);
+                }
+            }
         }
+        return files;
     }
 
     @Test

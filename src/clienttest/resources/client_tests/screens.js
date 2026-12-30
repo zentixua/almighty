@@ -22,6 +22,8 @@ if (Edit) works('typing into a field', () => {
   const was = game.widgets().find((w) => w.value !== undefined).value;
   game.type('hi');
   check('typed', game.widgets().some((w) => String(w.value).includes('hi')), game.widgets().map((w) => w.value ?? ''));
+  game.press('backspace');
+  check('a key that is no letter', !game.widgets().some((w) => String(w.value).includes('hi')), game.widgets().map((w) => w.value ?? ''));
   game.show(null);
 });
 works('a key in the world', () => { game.press('key.sneak', true); });

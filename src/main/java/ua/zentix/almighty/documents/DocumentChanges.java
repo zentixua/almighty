@@ -18,7 +18,8 @@ import java.util.concurrent.Executor;
  * Change records point at document history (ADR-7, E4.3): one undo covers files too. Every document write the store
  * makes inside a journal change ({@link Journal#current()}: a bridge call with effects, a world task it runs) is listed
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
- * wrote no block. The texts live once each, by hash, in {@code changes/files/<sha>.txt}. A write outside any change
+ * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
+ * so a purge there leaves nothing for the journal of any world to bring back. A write outside any change
  * (the console, an owner's command) opens a change of its own, so it is undoable too. {@code undo {change}} restores
  * the files newest first through the store, each only while it still holds that change's text (else a conflict: a
  * hand edit or a later write stays), and the document's reloader runs. The document's own history
@@ -57,8 +58,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
     /**
      * Every document change {@code id} wrote that others may not put back under the usual undo rules (policy, profile,
      * norms, roles, grants, scripts, approvals, the owner's notes, settings, datapacks): who may is the caller's rule
-     * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (the world's
-     * file tree, rules.json, packs.json).
+     * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (the game
+     * masters' file tree, rules.json, packs.json).
      */
     public java.util.List<Doc> restricted(long id) throws IOException {
         java.util.List<Doc> out = new java.util.ArrayList<>();
@@ -74,15 +75,15 @@ public final class DocumentChanges implements DocumentStore.Listener {
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
             // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
-            // The world's file tree (FileTree: memory, games, skills, notes, world facts) under the usual undo rules too.
-            if (!(worldDoc && (path.startsWith(FileTree.DIR + "/") || path.startsWith(FileTree.META + "/") || path.equals("rules.json")
-                    || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
+            // The file tree (FileTree, the server's part and the world's) under the usual undo rules too.
+            if (path.startsWith(FileTree.DIR + "/") || path.startsWith(FileTree.META + "/")) continue;
+            if (!(worldDoc && (path.equals("rules.json") || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
         }
         return out;
     }
 
     /**
-     * The world files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
+     * The tree's files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
      * wrote: an undo puts each back only for a caller who may change it now ({@link FileTree#mayRevert}).
      */
     public java.util.Set<String> treeFiles(long id) throws IOException {
@@ -93,11 +94,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
         synchronized (lock) {
             all = read(list);
         }
-        Path world = dir.toAbsolutePath().normalize().getParent();
         for (var e : all) {
-            JsonObject p = e.getAsJsonObject();
-            if (!Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world)) continue;
-            String path = p.get("path").getAsString();
+            String path = e.getAsJsonObject().get("path").getAsString();
             if (path.startsWith(FileTree.DIR + "/")) out.add(path.substring(FileTree.DIR.length() + 1));
             else if (path.startsWith(FileTree.META + "/") && path.endsWith(".json")) {
                 out.add(path.substring(FileTree.META.length() + 1, path.length() - ".json".length()));
@@ -113,8 +111,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
         if (own) c = journal.begin("console", "file " + path, null);
         try {
             synchronized (lock) {
-                keep(before);
-                keep(after);
+                store.keep(path, before);
+                store.keep(path, after);
                 Path list = dir.resolve(c.id + ".files.json");
                 JsonArray all = read(list);
                 JsonObject p = new JsonObject();
@@ -135,41 +133,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 // Released on the server thread, as every change: its file is written there.
                 if (onServerThread.getAsBoolean()) mine.release();
                 else serverThread.execute(mine::release);
-            }
-        }
-    }
-
-    /**
-     * A purged document's texts leave the journal too (a person's right to be forgotten): their copies by hash go, so
-     * an undo of a change that wrote them reports the earlier text gone instead of bringing it back.
-     */
-    @Override
-    public void purged(DocumentStore store, String path, java.util.Set<String> shas) {
-        synchronized (lock) {
-            // Texts live once by hash: one another document's change still points at stays (the same words written
-            // there are that document's, not the purged one's).
-            java.util.Set<String> gone = new java.util.HashSet<>(shas);
-            String root = store.root().toString();
-            try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
-                for (Path f : s) {
-                    for (var e : read(f)) {
-                        JsonObject p = e.getAsJsonObject();
-                        if (p.get("root").getAsString().equals(root) && p.get("path").getAsString().equals(path)) continue;
-                        gone.remove(p.get("before").getAsString());
-                        gone.remove(p.get("after").getAsString());
-                    }
-                }
-            } catch (IOException | RuntimeException e) {
-                LOG.warn("Almighty documents: {} kept in the journal (its changes cannot be read): {}", path, e.toString());
-                return;
-            }
-            for (String sha : gone) {
-                if (!sha.matches("[0-9a-f]{64}")) continue;
-                try {
-                    Files.deleteIfExists(dir.resolve("files").resolve(sha + ".txt"));
-                } catch (IOException e) {
-                    LOG.warn("Almighty documents: {} not removed from the journal: {}", path, e.toString());
-                }
             }
         }
     }
@@ -196,13 +159,12 @@ public final class DocumentChanges implements DocumentStore.Listener {
             String path = p.get("path").getAsString();
             DocumentStore st = DocumentStore.at(Path.of(p.get("root").getAsString()));
             String label = st.root().getFileName() + ":" + path;
-            Path text = dir.resolve("files").resolve(p.get("before").getAsString() + ".txt");
-            if (!Files.isRegularFile(text)) {
+            String back = st.kept(path, p.get("before").getAsString());
+            if (back == null) {
                 conflicts.add(label + " (its earlier text is gone)");
                 continue;
             }
             try {
-                String back = Files.readString(text, StandardCharsets.UTF_8);
                 DocumentStore.Result r = st.write(path, back, p.get("after").getAsString(), null);
                 if (r.reload() != null) conflicts.add(label + " (restored, but " + r.reload() + ")");
                 else restored.add(label);
@@ -216,13 +178,6 @@ public final class DocumentChanges implements DocumentStore.Listener {
         out.add("restored", restored);
         out.add("conflicts", conflicts);
         return out;
-    }
-
-    private void keep(String text) throws IOException {
-        Path f = dir.resolve("files").resolve(DocumentStore.sha(text) + ".txt");
-        if (Files.exists(f)) return;
-        Files.createDirectories(f.getParent());
-        write(f, text);
     }
 
     /** Pointer lists of changes the journal no longer has go (their documents keep their own history). */

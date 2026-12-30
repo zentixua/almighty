@@ -24,7 +24,8 @@ import java.util.zip.ZipOutputStream;
 
 /**
  * Moving Almighty to another server (VISION principle 6, ADR-7, E4.4): one zip of the owner's documents
- * ({@code config/almighty}) and the world's ({@code <world>/almighty}: house norms, profile, rules, the file tree), never
+ * ({@code config/almighty}, the server's part of the file tree included) and the world's ({@code <world>/almighty}: house
+ * norms, profile, rules, its part of the file tree), never
  * a secret (agent tokens, the voice key, sign-in state) nor the journal (block records mean nothing elsewhere) nor
  * documents' histories. The manifest names the agents (so rules keep their creators) and the kind of UUIDs the server
  * uses ({@code online} or {@code offline}: an offline UUID comes from the name, an online one from Mojang, so moving
@@ -36,7 +37,8 @@ import java.util.zip.ZipOutputStream;
  * JDK's own ({@code java.util.zip}).
  */
 public final class Portable {
-    public static final int FORMAT = 1;
+    /** 2: the server's part of the file tree lies under {@code config/}. */
+    public static final int FORMAT = 2;
     static final String MANIFEST = "manifest.json";
 
     /** Files that travel as bytes, not through a document store: resource packs, named by their SHA-1. */
@@ -52,9 +54,11 @@ public final class Portable {
                     // The server's own norms and profile choice; a world's own travel with the world.
                     Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"),
                     // G15: the owner's method defaults travel with the rest of the rights.
-                    Pattern.compile("rights/[^/]+\\.json")),
+                    Pattern.compile("rights/[^/]+\\.json"),
+                    // The server's part of the file tree, each file's readers and writers with it.
+                    Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json")),
             "world", List.of(Pattern.compile("world\\.toml"), Pattern.compile("norms\\.md"), Pattern.compile("rules\\.json"),
-                    // WP5: the game masters' file tree and each file's readers and writers travel together.
+                    // WP5: this world's part of it.
                     Pattern.compile(FileTree.DIR + "/.+"), Pattern.compile(Pattern.quote(FileTree.META) + "/.+\\.json"), Pattern.compile("mutes\\.json"),
                     // G6: the GM's datapacks (documents; written out and left disabled on the new server until its owner
                     // enables them) and resource packs (the state and its content-addressed files).
@@ -174,7 +178,7 @@ public final class Portable {
 
     /**
      * Applies the archive: refused ({@link Refused}) when its UUID kind differs from {@code uuids} or its format is
-     * newer; each file is written through the root's store; rules of an agent not in {@code agents} arrive unloaded.
+     * another (its files would land where nothing reads them); each file is written through the root's store; rules of an agent not in {@code agents} arrive unloaded.
      * Returns what was imported and what was held back.
      */
     public static JsonObject importFrom(Path zip, Path config, Path world, String uuids, Set<String> agents) throws IOException, Refused {
@@ -188,7 +192,10 @@ public final class Portable {
         byte[] m = entries.get(MANIFEST);
         if (m == null) throw new Refused("not an Almighty export (no " + MANIFEST + ")");
         JsonObject manifest = JsonParser.parseString(new String(m, StandardCharsets.UTF_8)).getAsJsonObject();
-        if (manifest.get("format").getAsInt() > FORMAT) throw new Refused("made by a newer Almighty (format " + manifest.get("format") + ")");
+        if (manifest.get("format").getAsInt() != FORMAT) {
+            throw new Refused("made by another version of Almighty (format " + manifest.get("format") + ", this one reads " + FORMAT
+                    + "): update both servers to one version and export again");
+        }
         String from = manifest.get("uuids").getAsString();
         if (!from.equals(uuids)) {
             throw new Refused("the export comes from a server with " + from + " UUIDs and this one uses " + uuids

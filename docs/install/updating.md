@@ -10,6 +10,12 @@ Move a server to a new release of Almighty: the mod, the GM host, the plugin and
   update" part. Alphas and betas are marked Pre-release there and are never shown as Latest: take the newest version
   at the top. Until 1.0.0 a release may change a file without migrating it; the notes say what to do.
 - Back up the world, `config/almighty/` ([files](../reference/files.md)) and the GM host's `host.toml`.
+- From 1.0.0-alpha.6 or older, with the server stopped, move everything except `world/`, `games/` and `rights/` from
+  `<world>/almighty/files/` to `config/almighty/files/`, and the same from `<world>/almighty/files.meta/` to
+  `config/almighty/files.meta/`: the game master's skills, notes and memory are now read only there, and `files.meta/`
+  keeps its private files private. Then delete `<world>/almighty/changes/files/`: it holds old copies of those texts,
+  which erasing no longer reaches. Changes to files made before the update are then undone file by file
+  ("put back the earlier version"), not by their change.
 - Update the mod and the GM host together: the host must come from the same release as the mod. Stop the host
   first (step 1 below), update the mod, then finish the host. From 1.0.0-alpha.4 or older, move the host once
   ([below](#move-the-gm-host-from-100-alpha4)).

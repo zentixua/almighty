@@ -86,7 +86,7 @@ game master proposes the change, so it waits for you.
 | `owner_asks_per_hour` | `6` | The one-line questions to an owner per hour. |
 | `digest_minutes` | `10` | The admins' quiet summary line of waiting requests, at most this often. |
 | `norms_max_chars` | `1000` | The house norms' length in characters. The game master reads them beside every message addressed to it, so longer norms cost more of its attention. |
-| `max_files` | `2000` | Files the game masters may keep in the world (memory, games, skills, notes; not the owner's tables). |
+| `max_files` | `2000` | Files the game masters may keep, the server's and the world's together (memory, games, skills, notes; not the owner's tables). |
 
 ## Stability caps
 

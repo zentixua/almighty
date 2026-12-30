@@ -217,19 +217,27 @@ public final class Undo {
      */
     private JsonObject revertGlobals(List<JournalFiles.Global> globals) {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray();
+        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        Map<String, Boolean> scores = new LinkedHashMap<>();
+        List<JournalFiles.Global> others = new ArrayList<>();
+        // Scores before the objectives they are in, which an undo may take away.
         for (int i = globals.size() - 1; i >= 0; i--) {
             JournalFiles.Global g = globals.get(i);
-            var recorded = new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore());
-            if (ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after()) && ua.zentix.almighty.world.Globals.restore(server, recorded)) {
-                restored.add(g.kind());
-            } else {
-                conflicts.add(g.kind());
-            }
+            if (!g.kind().startsWith("score ")) others.add(g);
+            else if (scores.getOrDefault(g.kind(), true)) scores.put(g.kind(), revertGlobal(g));
         }
+        scores.forEach((kind, back) -> (back ? restored : conflicts).add(kind));
+        for (JournalFiles.Global g : others) (revertGlobal(g) ? restored : conflicts).add(g.kind());
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
         return out;
+    }
+
+    /** Whether the setting still held what the change left, and is back as it was before. */
+    private boolean revertGlobal(JournalFiles.Global g) {
+        return ua.zentix.almighty.world.Globals.holds(server, g.kind(), g.after())
+                && ua.zentix.almighty.world.Globals.restore(server, new ua.zentix.almighty.world.Globals.Recorded(g.kind(), g.after(), g.restore()));
     }
 
     /**

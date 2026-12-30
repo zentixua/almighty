@@ -30,6 +30,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.ScoreHolder;
 import org.slf4j.Logger;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
@@ -65,7 +67,8 @@ import java.util.function.Supplier;
  * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
  * </ul>
  * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store
- * … score}) are read before and after it (type 9, #576, {@code Journal.Change.score}): each a map lookup.
+ * … score}) are read before and after it (type 9, #576, {@code Journal.Change.score}): only in the objectives it names, two map lookups
+ * and a few strings each, none where it names more holders than one change records.
  *
  * <p>Where it runs is read as vanilla runs it: the {@code execute} modifiers of the parse are applied to the source one by
  * one ({@code RedirectModifier}, as brigadier's {@code ContextChain.runModifier}), keeping a source a condition drops
@@ -109,8 +112,13 @@ public final class CommandRecord implements CommandRunner.Recorder {
         if (!(level instanceof ServerLevel server)) return false;
         Journal.Change change = Journal.current();
         if (change == null) return false;
-        for (var covers : WRITING.get()) if (covers.test(server, pos)) return true;
-        return change.covers(Mc.id(server.dimension()).toString(), pos);
+        return recording(server, pos) || change.covers(Mc.id(server.dimension()).toString(), pos);
+    }
+
+    /** Whether a recorded command now running has copied {@code pos}, or a running revert will still write it. */
+    public static boolean recording(ServerLevel level, BlockPos pos) {
+        for (var covers : WRITING.get()) if (covers.test(level, pos)) return true;
+        return false;
     }
 
     /**
@@ -131,8 +139,10 @@ public final class CommandRecord implements CommandRunner.Recorder {
         final List<Box> boxes = new ArrayList<>();
         final List<At> ats = new ArrayList<>();
         final Map<UUID, ServerPlayer> players = new LinkedHashMap<>();
-        /** Score holders by name. */
-        final Set<String> holders = new java.util.LinkedHashSet<>();
+        /** Whose scores, by name, and in which objectives. */
+        final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
+        final Set<String> objectives = new java.util.LinkedHashSet<>();
+        boolean everyObjective;
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
@@ -144,7 +154,9 @@ public final class CommandRecord implements CommandRunner.Recorder {
             boxes.addAll(p.boxes);
             ats.addAll(p.ats);
             players.putAll(p.players);
-            holders.addAll(p.holders);
+            holders.putAll(p.holders);
+            objectives.addAll(p.objectives);
+            everyObjective |= p.everyObjective;
             allPlayers |= p.allPlayers;
             unrecorded |= p.unrecorded;
             unrestorable |= p.unrestorable;
@@ -245,7 +257,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     if (l.getLiteral().equals("score")) score = true;
                 }
             }
-            if (store && score) holders(plan, b, sources, inFunction, moved);
+            if (store && score) scores(plan, c, b, sources, inFunction, moved);
             else if (store) plan.unrecorded = true;
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
                 if (a.getResult() instanceof EntitySelector s && random(s)) plan.unrecorded = true;
@@ -282,7 +294,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
             case NOTHING -> {}
-            case SETTINGS -> holders(plan, lastBuilt, sources, inFunction, moved);
+            case SETTINGS -> scores(plan, last, lastBuilt, sources, inFunction, moved);
             case PARTIAL -> plan.unrestorable = true;
             case UNRECORDED -> plan.unrecorded = true;
             case BOX, AT, ITEMS -> {
@@ -333,6 +345,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
                     if (placed == null) continue;
                     plan.boxes.add(placed);
                     plan.positions += placed.size();
+                    // Vanilla checks that the template's place is loaded before it turns it: what lies outside is not copied.
+                    if (!loaded(placed)) plan.unrecorded = true;
                     if (plan.positions > MAX_POSITIONS) {
                         plan.boxes.clear();
                         plan.unrecorded = true;
@@ -365,6 +379,13 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
     }
 
+    private static boolean loaded(Box box) {
+        for (int x = box.x0() >> 4; x <= box.x1() >> 4; x++) {
+            for (int z = box.z0() >> 4; z <= box.z1() >> 4; z++) if (box.level().getChunkSource().getChunkNow(x, z) == null) return false;
+        }
+        return true;
+    }
+
     /**
      * The box a structure template fills from {@code at}, turned and mirrored as the command's arguments say (#563); null when
      * there is no such template (the command fails). Read as the command itself reads it: vanilla keeps it loaded for it.
@@ -382,38 +403,72 @@ public final class CommandRecord implements CommandRunner.Recorder {
     }
 
     /**
-     * Whose scores the arguments of {@code built} name. A selector is not known before the command where it picks at random or
-     * lines before it ({@code inFunction}) may change whom it matches, nor is a source these may have {@code moved}.
+     * Whose scores the arguments of {@code c} name, and in which objectives. A selector is not known before the command where
+     * it picks at random or lines before it ({@code inFunction}) may change whom it matches, nor is a source these may have
+     * {@code moved}.
      */
-    private static void holders(Plan plan, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built, List<CommandSourceStack> sources,
-                                boolean inFunction, boolean moved) {
+    private static void scores(Plan plan, CommandContext<CommandSourceStack> c, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built,
+                               List<CommandSourceStack> sources, boolean inFunction, boolean moved) {
+        boolean named = false, objective = false;
         for (ParsedArgument<CommandSourceStack, ?> a : built.getArguments().values()) {
             if (!(a.getResult() instanceof net.minecraft.commands.arguments.ScoreHolderArgument.Result)) continue;
+            named = true;
             if (a.getResult() instanceof net.minecraft.commands.arguments.ScoreHolderArgument.SelectorResult s
                     && (inFunction || random(((ua.zentix.almighty.mixin.ScoreHolderSelectorAccess) (Object) s).almighty$selector()))
                     || inFunction && moved) {
                 plan.unrecorded = true;
                 continue;
             }
-            for (CommandSourceStack src : sources) for (var holder : Mc.scoreHolders(a.getResult(), src)) plan.holders.add(holder.getScoreboardName());
+            for (CommandSourceStack src : sources) for (var holder : Mc.scoreHolders(a.getResult(), src)) plan.holders.putIfAbsent(holder.getScoreboardName(), holder);
         }
+        if (!named) return;
+        for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
+            if (n.getNode() instanceof ArgumentCommandNode<CommandSourceStack, ?> a
+                    && ua.zentix.almighty.platform.CommandTree.type(a) instanceof net.minecraft.commands.arguments.ObjectiveArgument) {
+                objective = true;
+                plan.objectives.add(built.getArguments().get(a.getName()).getResult().toString());
+            }
+        }
+        // scoreboard players reset <holder>: every score they have.
+        if (!objective) plan.everyObjective = true;
     }
 
-    private static Map<String, Globals.Recorded> scores(MinecraftServer server, Set<String> holders) {
-        Map<String, Globals.Recorded> out = new LinkedHashMap<>();
-        for (String holder : holders) out.putAll(Globals.scores(server, holder));
+    /** The scores {@code plan} names as they stand, or null when they are more than one change records ({@link Journal#SCORES_MAX}). */
+    private static Map<ScoreAt, Globals.Score> scores(MinecraftServer server, Plan plan) {
+        if (plan.holders.size() > Journal.SCORES_MAX) return null;
+        var board = server.getScoreboard();
+        List<Objective> objectives = plan.everyObjective ? List.copyOf(board.getObjectives())
+                : plan.objectives.stream().map(board::getObjective).filter(java.util.Objects::nonNull).toList();
+        Map<ScoreAt, Globals.Score> out = new LinkedHashMap<>();
+        for (var holder : plan.holders.values()) {
+            for (Objective o : objectives) {
+                Globals.Score score = Globals.score(server, holder, o);
+                if (score != null) out.put(new ScoreAt(holder, o), score);
+            }
+            if (out.size() > Journal.SCORES_MAX) return null;
+        }
         return out;
     }
 
+    /** One holder's place in one objective. */
+    private record ScoreAt(ScoreHolder holder, Objective objective) {}
+
     /** The scores that differ from {@code before} go into {@code change}. */
-    private static void record(MinecraftServer server, Journal.Change change, Set<String> holders, Map<String, Globals.Recorded> before) {
-        Map<String, Globals.Recorded> now = scores(server, holders);
-        Set<String> kinds = new java.util.LinkedHashSet<>(before.keySet());
-        kinds.addAll(now.keySet());
-        for (String kind : kinds) {
-            Globals.Recorded was = before.getOrDefault(kind, Globals.noScore(kind));
-            String after = now.containsKey(kind) ? now.get(kind).after() : "absent";
-            if (!was.after().equals(after)) change.score(was, after);
+    private static void record(MinecraftServer server, Journal.Change change, Plan plan, Map<ScoreAt, Globals.Score> before) {
+        Map<ScoreAt, Globals.Score> now = before == null ? null : scores(server, plan);
+        if (now == null) {
+            change.unrecorded();
+            return;
+        }
+        Set<ScoreAt> places = new java.util.LinkedHashSet<>(before.keySet());
+        places.addAll(now.keySet());
+        for (ScoreAt at : places) {
+            Globals.Score was = before.get(at), is = now.get(at);
+            Globals.Recorded back = was == null ? Globals.noScore(at.holder(), at.objective()) : was.back();
+            // A score taken away takes its own name and number format along; one that is the game's to write stays away.
+            if (is == null && was.more()) change.unrecorded();
+            String after = is == null ? "absent" : is.back().after();
+            if (!back.restore().isEmpty() && !back.after().equals(after)) change.score(back, after);
         }
     }
 
@@ -489,7 +544,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
-        Map<String, Globals.Recorded> scores = scores(server, plan.holders);
+        Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
         List<Box> boxes = List.copyOf(plan.boxes);
         java.util.function.BiPredicate<ServerLevel, BlockPos> copied = (level, pos) -> {
             for (Box b : boxes) if (b.level() == level && b.contains(pos)) return true;
@@ -511,7 +566,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             });
             PlayerSnapshot.record(server, change, players);
-            if (!plan.holders.isEmpty()) record(server, change, plan.holders, scores);
+            if (!plan.holders.isEmpty()) record(server, change, plan, scores);
         };
     }
 

@@ -521,10 +521,15 @@ public final class GmUndoGameTests {
                 } catch (Exception e) {
                     throw new GameTestAssertException("place template" + turned + ": " + e);
                 }
+                check(spilled(level, lo, hi) == 0, "a chest under the template spills nothing the undo gives back" + turned);
                 check(r.get("positions").getAsInt() == 4, "its own writes are recorded" + turned + ": " + r);
-            }).thenWaitUntil(() -> check(look(level, lo, hi).equals(before), "as before" + turned));
+            }).thenWaitUntil(() -> check(look(level, lo, hi).equals(before) && spilled(level, lo, hi) == 0, "as before" + turned));
         }
         steps.thenExecute(() -> Mc.templates(level.getServer()).remove(id)).thenSucceed();
+    }
+
+    private static int spilled(net.minecraft.server.level.ServerLevel level, BlockPos lo, BlockPos hi) {
+        return level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ()).inflate(2)).size();
     }
 
     /** Every block of a box with its block entity's data. */
@@ -539,7 +544,7 @@ public final class GmUndoGameTests {
 
     /**
      * Scores (#576): what a command does to them comes back, whoever they are of and however it names them, each only while it
-     * is as the change left it; a score written many times takes two records. An objective's removal is not recorded.
+     * is as the change left it; a score counts once, however many steps it took. An objective's removal is not recorded.
      */
     @UndoCase(kind = "world.rules", command = "scoreboard players set #u576 u576 0")
     @GameTest(template = "floor", batch = "gm_undo_scores", timeoutTicks = 100)
@@ -567,20 +572,51 @@ public final class GmUndoGameTests {
             }
             long many = commandAs(gm, Caller.INTERNAL, java.util.Collections.nCopies(40, "scoreboard players add u576bob u576 1").toArray(String[]::new));
             JsonObject r = undoAs(gm, Caller.INTERNAL, many);
-            check(now.apply("u576bob").equals("50") && r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 2, "forty steps are two records: " + r);
+            check(now.apply("u576bob").equals("50") && r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 1, "forty steps of one score count once: " + r);
             long since = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 0", "scoreboard players set #u576bank u576 0");
             console.accept("scoreboard players set u576bob u576 3");
             r = undoAs(gm, Caller.INTERNAL, since);
             check(now.apply("u576bob").equals("3") && now.apply("#u576bank").equals("900"), "what was earned since stays: " + r);
             check(r.getAsJsonObject("report").getAsJsonObject("kept").get("globals").getAsInt() == 1, "and is said: " + r);
-            // The bound: a change records the first thousand scores and says it left some out; the undo's cost is logged.
-            for (int k = 0; k < 1001; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
-            long all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1");
-            check(gm.journal().describe(all).has("unrecorded"), "more than a change records: " + gm.journal().describe(all));
+            // Steps with somebody else's between: the later step conflicts, so the older one is left too, though it would fit.
+            long steps = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard players set u576bob u576 2");
+            console.accept("scoreboard players set u576bob u576 1");
+            r = undoAs(gm, Caller.INTERNAL, steps);
+            check(now.apply("u576bob").equals("1") && r.getAsJsonObject("report").getAsJsonObject("kept").get("globals").getAsInt() == 1, "one score, kept: " + r);
+            // An objective and its scores made by one function in one go go together, and nothing is called changed.
+            long mark = mark(gm);
+            gm.dispatch().invoke(Caller.INTERNAL, "function", params("{\"lines\":[\"scoreboard objectives add u576new dummy\",\"scoreboard players set #x u576new 5\"]}")).join();
+            long made = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark && e.get("method").getAsString().equals("function"))
+                    .get(0).getAsJsonObject().get("id").getAsLong();
+            r = undoAs(gm, Caller.INTERNAL, made);
+            check(server.getScoreboard().getObjective("u576new") == null && !r.getAsJsonObject("globals").has("conflicts"), "both gone, no conflict: " + r);
+            // A trigger open to a player is open again; a score's own name is lost with it, and that is said.
+            console.accept("scoreboard objectives add u576quiz trigger");
+            console.accept("scoreboard players enable u576bob u576quiz");
+            var quiz = server.getScoreboard().getObjective("u576quiz");
+            long reset = commandAs(gm, Caller.INTERNAL, "scoreboard players add u576bob u576quiz 3", "scoreboard players reset u576bob u576quiz");
+            check(!gm.journal().describe(reset).has("undo"), "whole: " + gm.journal().describe(reset));
+            r = undoAs(gm, Caller.INTERNAL, reset);
+            var info = server.getScoreboard().getPlayerScoreInfo(bob, quiz);
+            check(info != null && info.value() == 0 && !info.isLocked() && !r.getAsJsonObject("globals").has("conflicts"), "the trigger is open again: " + r);
+            console.accept("scoreboard players display name u576bob u576 \"Bobby\"");
+            reset = commandAs(gm, Caller.INTERNAL, "scoreboard players reset u576bob");
+            check(gm.journal().describe(reset).has("undo"), "the name does not come back: " + gm.journal().describe(reset));
+            undoAs(gm, Caller.INTERNAL, reset);
+            check(now.apply("u576bob").equals("1"), "the score does");
+            // The bound: more scores than one change records are left alone, and the change says so. The costs are logged.
+            for (int k = 0; k < 990; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
             long start = System.nanoTime();
+            long all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1");
+            double ran = (System.nanoTime() - start) / 1_000_000.0;
+            check(!gm.journal().describe(all).has("undo"), "whole: " + gm.journal().describe(all));
+            start = System.nanoTime();
             r = undoAs(gm, Caller.INTERNAL, all);
-            com.mojang.logging.LogUtils.getLogger().info("undo of 1000 scores: {} ms", (System.nanoTime() - start) / 1_000_000.0);
-            check(r.getAsJsonObject("globals").getAsJsonArray("restored").size() == 1000, "a thousand come back");
+            com.mojang.logging.LogUtils.getLogger().info("undo of about 1000 scores: {} ms, the command with its record: {} ms", (System.nanoTime() - start) / 1_000_000.0, ran);
+            check(!r.getAsJsonObject("globals").has("conflicts") && now.apply("#u576n0").equals("1"), "all come back");
+            for (int k = 990; k < 1010; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
+            all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1", "scoreboard players set u576bob u576 9");
+            check(gm.journal().describe(all).has("unrecorded"), "more than a change records: " + gm.journal().describe(all));
             long gone = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard objectives modify u576 displayname \"Money\"");
             check(gm.journal().describe(gone).has("undo"), "what no record holds is said: " + gm.journal().describe(gone));
             // Each player's own, read from the parse: named where the command is asked about and in the audit.
@@ -589,7 +625,7 @@ public final class GmUndoGameTests {
             read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set #u576bank u576 0"), UUID.randomUUID()).get(0);
             check(read.others().isEmpty(), "nobody's: " + read.plain());
         } finally {
-            console.accept("scoreboard objectives remove u576");
+            for (String o : List.of("u576", "u576new", "u576quiz")) console.accept("scoreboard objectives remove " + o);
             leave(h, bob);
         }
         h.succeed();

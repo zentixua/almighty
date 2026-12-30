@@ -8,6 +8,7 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.ScoreHolder;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.platform.Mc;
@@ -129,6 +130,7 @@ public final class Globals {
             for (String c : g.restore()) if (!c.equals(center) && !c.equals(size)) out.add(c);
             return out;
         }
+        if (g.kind().startsWith("score ") && g.restore().size() > 1 && open(server, g.kind().substring("score ".length()))) return g.restore().subList(0, 1);
         if (!g.kind().equals("time")) return g.restore();
         long[] a = time(g.after()), n = time(fingerprint(server, "time"));
         long before = Long.parseLong(g.restore().get(0).substring("time set ".length()));
@@ -188,21 +190,38 @@ public final class Globals {
         return score == null ? "absent" : String.valueOf(score.value());
     }
 
-    /** Every score {@code holder} has now, by kind, each with the command that sets it back (#576). */
-    public static Map<String, Recorded> scores(MinecraftServer server, String holder) {
-        Map<String, Recorded> out = new java.util.HashMap<>();
-        for (var e : server.getScoreboard().listPlayerScores(ScoreHolder.forNameOnly(holder)).object2IntEntrySet()) {
-            String objective = e.getKey().getName(), value = String.valueOf(e.getIntValue());
-            out.put("score " + objective + " " + holder, new Recorded("score " + objective + " " + holder, value,
-                    List.of("scoreboard players set " + holder + " " + objective + " " + value)));
-        }
-        return out;
+    /** A holder's score as it stands: what sets it back, and whether that is not all of it (a name or number format of its own). */
+    public record Score(Recorded back, boolean more) {}
+
+    /**
+     * One score as it stands, null when there is none (#576). A score of a read-only criterion (health) is the game's to
+     * write: nothing sets it back.
+     */
+    public static Score score(MinecraftServer server, ScoreHolder holder, Objective objective) {
+        var board = server.getScoreboard();
+        var info = board.getPlayerScoreInfo(holder, objective);
+        if (info == null) return null;
+        String name = holder.getScoreboardName(), kind = "score " + objective.getName() + " " + name, on = name + " " + objective.getName();
+        if (objective.getCriteria().isReadOnly()) return new Score(new Recorded(kind, String.valueOf(info.value()), List.of()), true);
+        List<String> back = new ArrayList<>(List.of("scoreboard players set " + on + " " + info.value()));
+        // Only a trigger a player may still use is unlocked; a score set anew is not.
+        if (!info.isLocked()) back.add("scoreboard players enable " + on);
+        boolean more = info.numberFormat() != null || board.getOrCreatePlayerScore(holder, objective).display() != null;
+        return new Score(new Recorded(kind, String.valueOf(info.value()), List.copyOf(back)), more);
     }
 
-    /** A score that was not there: undone by taking it away again. */
-    public static Recorded noScore(String kind) {
-        String[] of = kind.split(" ", 3);
-        return new Recorded(kind, "absent", List.of("scoreboard players reset " + of[2] + " " + of[1]));
+    /** No score: undone by taking the one that is there away. */
+    public static Recorded noScore(ScoreHolder holder, Objective objective) {
+        String name = holder.getScoreboardName();
+        return new Recorded("score " + objective.getName() + " " + name, "absent", List.of("scoreboard players reset " + name + " " + objective.getName()));
+    }
+
+    /** Whether a trigger is open to the holder of a score now: vanilla fails to open it twice. */
+    private static boolean open(MinecraftServer server, String of) {
+        int space = of.indexOf(' ');
+        var objective = server.getScoreboard().getObjective(of.substring(0, space));
+        var score = objective == null ? null : server.getScoreboard().getPlayerScoreInfo(ScoreHolder.forNameOnly(of.substring(space + 1)), objective);
+        return score != null && !score.isLocked();
     }
 
     /** What a line may add, by its registry: names now (G17: objectives, teams, boss bars). */

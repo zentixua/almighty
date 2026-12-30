@@ -47,7 +47,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `CommandRunner.run`, which parses it once and asks `audit/CommandRecord` before running that parse; the effect
   tables say how (`EffectTable.recorded`): `BOX` copies the box the entry names (`"box": [corner, corner,
   destination?]`: `fill`, `setblock`, `clone` with its destination and, in move mode, its source, `place template` by the
-  template's size, turned and mirrored as the command says (#563), `data|item … block`,
+  template's size, turned and mirrored as the command says (#563;
+  `mixin/StructureTemplateMixin` empties a chest it overwrites, as `setblock` does, so nothing spills that the undo gives back), `data|item … block`,
   `loot insert|replace block`; argument names that differ by game version as `"targetPos|target"`) before it runs,
   states and block entity data from loaded chunks only (`getChunkNow`), and compares after: a changed state is a write
   (types 2/3, and type 8 for a container it left full), an unchanged state with changed block entity data an edit
@@ -55,9 +56,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   new ones after (type 7; nothing ticks between); `ITEMS` (`give`, `clear`, `item … entity`, `loot give|replace
   entity`, `enchant`) copies the slots of the online non-bot players its selectors match (all online players for a
   random selector) before and after (type 5); `SETTINGS` are the lane's (below) and, where a score holder argument names
-  someone, their scores (#576, a map lookup each; also those an `execute store … score` writes), as type 9 records
-  (`Change.score`: a score's first step at once, all after it as one record at the end, so a rule's count stays small; over
-  1000 scores the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
+  someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
+  (`Change.score`: a score's first step at once, all after it as one record at the end, so a rule's count stays small; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
+  before the objectives they are in; over 1000 scores (`Journal.SCORES_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
   partial) and `UNRECORDED` (journal with nothing named to record it, a mod's entry without a box) record nothing and
   mark the change partial. Where it runs is read as vanilla runs it: the parse's `execute` modifiers are applied to the
   source one by one (as brigadier's `ContextChain.runModifier`), a source a condition drops kept (a superset costs a

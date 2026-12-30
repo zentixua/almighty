@@ -15,7 +15,8 @@
     "StoredUserEntryAccess",
     "StructureCheckMixin",
     "StructureManagerMixin",
-    "StructureTemplateAccess"
+    "StructureTemplateAccess",
+    "StructureTemplateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

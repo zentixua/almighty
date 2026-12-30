@@ -2,15 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js';
 import { mindSettings, readable, unreadableNote } from '../src/claude-code.js';
 import { clock, deliveryText, noteMessage, onlyChanges, readHead } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
+import { tempDir } from './fakes.js';
 
 const tmp = (name: string, text: string) => {
-  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'gm-host-cfg-')), name);
+  const f = path.join(tempDir('gm-host-cfg-'), name);
   fs.writeFileSync(f, text);
   return f;
 };

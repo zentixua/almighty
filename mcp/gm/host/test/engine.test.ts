@@ -4,7 +4,6 @@ import { after, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
@@ -17,7 +16,7 @@ import type { Delivery } from '../src/protocol.js';
 import { modelAuth } from '../src/relay.js';
 import { Store } from '../src/state.js';
 import { FakeModel, results, said, type Answer, type ModelRequest } from './fake-model.js';
-import { FakeBridge, waitFor } from './fakes.js';
+import { FakeBridge, waitFor, tempDir } from './fakes.js';
 
 /** Claude Code starts in well under a second; a loaded CI machine gets much longer. */
 const SLOW = 30_000;
@@ -37,7 +36,7 @@ beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CL
 async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
   cfg: Partial<Config> = {}, powers: string[] = [], { claude = query, boxes }: { claude?: QueryFn; boxes?: (model: FakeModel) => Boxes } = {}) {
   const model = await new FakeModel(answer).start();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
+  const dir = tempDir('gm-engine-');
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   Object.assign(process.env, { ANTHROPIC_BASE_URL: model.url, ANTHROPIC_API_KEY: 'fake', CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
@@ -293,7 +292,7 @@ test('with the stand-in turned off no other model answers', async () => {
 });
 
 test('one unreadable key of the owner\'s is left out alone: the others and the host\'s own still hold', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
+  const dir = tempDir('gm-engine-');
   const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
   const owner = { cleanupPeriodDays: 0, model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
   const read = await readable(query, owner, defaults().claude_code, { env });

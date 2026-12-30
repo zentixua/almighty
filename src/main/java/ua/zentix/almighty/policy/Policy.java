@@ -734,7 +734,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     private static boolean isMethod(String k) {
         try {
-            return MethodNodes.node(k, new com.google.gson.JsonObject(), n -> false) != null;
+            return Methods.node(k, new com.google.gson.JsonObject(), n -> false) != null;
         } catch (ua.zentix.almighty.bridge.RpcException | RuntimeException e) {
             return false;
         }

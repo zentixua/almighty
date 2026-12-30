@@ -44,7 +44,7 @@ The levers that act on the server as a whole.
   a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
   `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
   known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
-  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  `People.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
   low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any

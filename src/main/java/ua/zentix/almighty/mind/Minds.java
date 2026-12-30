@@ -760,7 +760,7 @@ public final class Minds {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
     }
 
-    /** Where a person stands and what they look at ({@code GmServer#place}): on their line's event and the host's item. */
+    /** Where a person stands and what they look at ({@code PersonLines#place}): on their line's event and the host's item. */
     static final String[] PLACE = {"dimension", "x", "y", "z", "looking_at"};
 
     /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */

@@ -84,8 +84,9 @@ public final class GmGateGameTests {
     }
 
     @GameTest(template = "floor", batch = "gm_gate")
-    public static void everyLiveMethodHasANode(GameTestHelper h) throws RpcException {
-        for (String m : gm(h).dispatch().names()) check(ua.zentix.almighty.policy.MethodNodes.node(m, new JsonObject(), n -> false) != null, "no node for " + m);
+    public static void everyMethodHasItsRow(GameTestHelper h) throws RpcException {
+        java.util.Set<String> live = new java.util.TreeSet<>(gm(h).dispatch().names()), rows = new java.util.TreeSet<>(ua.zentix.almighty.policy.Methods.names());
+        check(live.equals(rows), "methods served " + live + ", rows " + rows);
         h.succeed();
     }
 

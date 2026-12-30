@@ -49,14 +49,6 @@ public final class Api {
 
     private static final Logger LOG = LogUtils.getLogger();
     /**
-     * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the streams, the GM host
-     * waiting for its minds' items) apart from the methods that may wait for a job or a player's answer, both
-     * apart from ordinary calls.
-     */
-    public static final ua.zentix.almighty.bridge.Lanes LANES = new ua.zentix.almighty.bridge.Lanes(java.util.Set.of("events", "host.poll"),
-            java.util.Set.of("command", "job", "build", "undo", "area.prepare", "map", "look", "see", "history", "bot.act", "bot.spawn", "pending", "client", "client.run"));
-
-    /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
      * until the feed moves. Not counted against the call rate (VISION V21: a standing poll returns whenever the feed
      * moves, and counted polls alone used up a token's minute); it holds a poll thread, never the server thread, and
@@ -75,23 +67,6 @@ public final class Api {
             return false;
         }
     }
-
-    /** Whether a call has no effects: idempotency keys are ignored for it. {@code file} changes only by write, append, undo and purge. */
-    public static boolean readOnly(String method, JsonObject params) {
-        return READ_ONLY.contains(method)
-                || (method.equals("file") && !java.util.Set.of("write", "append", "undo", "purge").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
-                || (method.equals("client") && java.util.Set.of("list", "read", "history").contains(ua.zentix.almighty.platform.JsonFields.string(params, "action", "list")))
-                || (method.equals("pack") && ("list".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))
-                || "read".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))));
-    }
-
-    /** Methods without effects on the world, whatever their parameters. */
-    public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
-            "status", "players", "player", "entities", "blocks", "map", "look", "see", "history", "jobs", "job", "areas",
-            "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes",
-            // The host protocol moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
-            "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
-            "scopes", "minds");
 
     private Api() {}
 

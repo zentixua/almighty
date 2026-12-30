@@ -177,7 +177,7 @@ public final class RuleActions implements Guard {
         ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
         String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
         Actor maker = c.player() != null ? new Actor(c.player(), c.name()) : Actor.FLOOR;
-        // As a note the mind or agent that made the rule writes itself (GmServer#actors).
+        // As a note the mind or agent that made the rule writes itself (PersonLines#actors).
         return java.util.List.of(maker.through(via, caps == null ? java.util.Set.of() : caps.drop()));
     }
 

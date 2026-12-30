@@ -28,9 +28,13 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   callback for (advancements, player commands).
 
 - `Almighty`: the mod id, version and lifecycle hooks; `GmServer`: state of one server run (`ServerStartedEvent` … `ServerStoppedEvent`):
-  feed, jobs, chunks, bridge. The bridge runs only on a dedicated server (`isDedicatedServer`), not in singleplayer or GameTest.
+  it makes the parts, joins them and runs their tick. What has a job of its own is a class beside its subject: who a name
+  means (`policy/People`), what a player missed (`feed/KeptLines`), receipts of calls (`feed/CallReceipts`), the change
+  around a call (`audit/CallChanges`), rules' open changes (`rules/RuleChanges`), a new world's profile
+  (`policy/WorldSetup`), the minds' hooks (`mind/MindWiring`, `mind/PersonLines`), the bridge's start (`BridgeStart`). The bridge runs only on a dedicated server (`isDedicatedServer`), not in singleplayer or GameTest.
 
-- `Api`: method table. Parse parameters on the bridge thread; access the world only on the server thread:
+- `Api`: the methods' handlers; `policy/Methods`: one row each (the right it needs, whether it only reads, its pool). A new
+  method is its handler and its row (`GmGateGameTests.everyMethodHasItsRow`). Parse parameters on the bridge thread; access the world only on the server thread:
   `GmServer.onMain` (`server.execute`, between ticks) or a job (`work/`) within the tick budget.
 
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
@@ -103,7 +107,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Api.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
+  different call → 409; read-only calls (`Methods.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`

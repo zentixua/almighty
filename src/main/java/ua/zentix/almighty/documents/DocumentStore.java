@@ -1,14 +1,13 @@
 package ua.zentix.almighty.documents;
 
+import com.google.common.hash.Hashing;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -22,9 +21,8 @@ import java.util.function.Supplier;
  * swapped (a base hash, when the writer gives one), written atomically, and followed by the document's reloader; the
  * text it replaced is kept beside the document, in {@code <name>.history/} (the document's name without its
  * extension: {@code policy.history/}, {@code norms.history/}, the folders these files always used, so older history
- * stays readable), {@value #KEEP} entries by count. Each entry {@code <stamp>.<ext>} has a {@code <stamp>.sha} beside it
- * (the hash of the text that replaced it), and {@code last.<ext>.sha} holds the hash of the text the store itself put last,
- * so an undo tells a hand edit still pending and refuses it (409) instead of losing it; once the store writes again
+ * stays readable), {@value #KEEP} entries {@code <stamp>.<ext>} by count. {@code last.<ext>.sha} there holds the hash of the text
+ * the store itself put last, so an undo tells a hand edit still pending and refuses it (409) instead of losing it; once the store writes again
  * (or an undo puts an earlier text back), walking back goes on. An undo writes the newest entry's text back, moves the
  * text it replaces to {@code <name>.history/undone/}, and drops the entry. A document that says something about another
  * (the metadata of a game master's file, {@link #folder}) is kept with each entry of it, in {@code <name>.history/beside/},
@@ -272,7 +270,7 @@ public final class DocumentStore {
         return Files.isRegularFile(f) && Files.size(f) > 0;
     }
 
-    /** The entries of its earlier texts, oldest first (the {@code .sha} beside each is not one); {@link #text} reads one. */
+    /** The entries of its earlier texts, oldest first ({@code last.<ext>.sha} is not one); {@link #text} reads one. */
     public List<Path> history(String path) throws IOException {
         List<Path> out = new ArrayList<>();
         for (Path h : List.of(historyDir(path), historyDir(path).resolve(STARTS))) {
@@ -351,9 +349,10 @@ public final class DocumentStore {
             // The owner's documents keep every text whole: people read them there.
             long start = !now.isEmpty() && !kinds.containsKey(path) && kind != null && text.startsWith(now) ? Files.size(file(path)) : -1;
             // A document whose empty text means "none" (norms) keeps "none" as an entry too, so its first write undoes.
-            Path saved = exists || emptyDeletes ? save(path, now, before, after, start) : null;
+            Path saved = exists || emptyDeletes ? save(path, now, before, start, newest) : null;
             put(path, text, after, kind);
-            prune(path);
+            // With the entry just saved, never more than are kept.
+            for (int i = 0; saved != null && i <= h.size() - KEEP; i++) drop(h.get(i));
             told(path, new Changed(now, text, before, after, start));
             return new Result(path, true, saved, before, after, reload ? reload(kind) : null, false);
         }
@@ -361,8 +360,7 @@ public final class DocumentStore {
 
     /**
      * Puts the newest saved text back. Refused ({@link Conflict}) when the document was edited by hand after the
-     * write that replaced that text (its {@code .sha} no longer matches); entries from before the store have no
-     * {@code .sha} and are restored as they are.
+     * write that replaced that text.
      */
     public Result undo(String path) throws IOException, Invalid, Conflict {
         synchronized (lock) {
@@ -381,11 +379,8 @@ public final class DocumentStore {
     }
 
     private Result undoLocked(String path, Kind kind, Path entry, String back, String now) throws IOException, Conflict {
-        Path mark = sidecar(entry);
-        // The store's own last text if it knows it, else the entry's own mark (written before last.sha existed).
         Path last = last(path);
-        Path check = Files.isRegularFile(last) ? last : mark;
-        if (Files.isRegularFile(check) && !Files.readString(check, StandardCharsets.UTF_8).strip().equals(sha(now))) {
+        if (Files.isRegularFile(last) && !Files.readString(last, StandardCharsets.UTF_8).strip().equals(sha(now))) {
             throw new Conflict(path + " was edited by hand after its last change: undo would lose that edit; read it and write what you want");
         }
         String before = sha(now), after = sha(back);
@@ -400,7 +395,7 @@ public final class DocumentStore {
 
     /**
      * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
-     * forgotten): the file, its history entries and their marks, its undone and kept texts and its last mark; the history
+     * forgotten): the file, its history entries, its undone and kept texts and its last mark; the history
      * folder goes when nothing else (a same-named document of another extension) is left in it. No other copy exists:
      * the journal of every world names texts by hash and reads them here ({@link #kept}). False when there was nothing to remove.
      */
@@ -425,7 +420,7 @@ public final class DocumentStore {
                 }
                 deleteIfEmpty(dir);
             }
-            Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
+            Files.deleteIfExists(last(path));
             Files.deleteIfExists(f);
             ua.zentix.almighty.platform.AtomicFiles.removeLeftovers(f);
             deleteIfEmpty(historyDir(path));
@@ -435,7 +430,7 @@ public final class DocumentStore {
 
     /** Whether the document is there, or anything the store kept of a removed one (all of it goes with {@link #purge}). */
     boolean knows(String path) throws IOException {
-        return Files.exists(file(path)) || Files.exists(historyDir(path).resolve("last." + ext(path) + ".sha")) || !history(path).isEmpty();
+        return Files.exists(file(path)) || Files.exists(last(path)) || !history(path).isEmpty();
     }
 
     /** The removed documents under {@code folder} (a path ending in {@code /}, or empty) of which the store still keeps texts. */
@@ -495,10 +490,10 @@ public final class DocumentStore {
         });
     }
 
-    /** Keeps {@code text} by its hash for the journal's changes, which name texts by hash, from now on ({@link #forget}). */
-    void keep(String path, String text) throws IOException {
+    /** Keeps {@code text} by its hash {@code sha} for the journal's changes, which name texts by hash, from now on ({@link #forget}). */
+    void keep(String path, String text, String sha) throws IOException {
         if (text.isEmpty()) return;
-        Path f = text(path, sha(text));
+        Path f = text(path, sha);
         if (Files.exists(f)) Files.setLastModifiedTime(f, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis()));
         else ua.zentix.almighty.platform.AtomicFiles.write(f, text);
     }
@@ -545,31 +540,24 @@ public final class DocumentStore {
         return kind == null || kind.reload == null ? null : kind.reload.get();
     }
 
-    private static Path sidecar(Path entry) {
-        String n = entry.getFileName().toString();
-        int dot = n.lastIndexOf('.');
-        return home(entry).resolve((dot > 0 ? n.substring(0, dot) : n) + ".sha");
-    }
-
-    /** Keeps {@code old} as the newest history entry, with the hash of the text replacing it; {@code start}: its bytes when that text begins with it, else -1. */
-    private Path save(String path, String old, String sha, String afterSha, long start) throws IOException {
+    /**
+     * Keeps {@code old} (its hash {@code sha}) as the newest history entry, after {@code newest} (null: none yet); {@code start}:
+     * its bytes when the text replacing it begins with it, else -1.
+     */
+    private Path save(String path, String old, String sha, long start, Path newest) throws IOException {
         Path h = historyDir(path);
         Files.createDirectories(h);
         String ext = ext(path);
         // One order for every entry of the store, also within a millisecond.
         long t = Math.max(System.currentTimeMillis(), stamp + 1);
         // Never before the newest entry (a clock that went back would misorder the walk), never two in one name.
-        for (Path q : history(path)) {
-            String n = q.getFileName().toString();
-            n = n.substring(0, n.length() - ext.length() - 1);
-            if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
-        }
+        String last = newest == null ? "" : newest.getFileName().toString().replaceFirst("\\..*", "");
+        if (last.matches("\\d{15}")) t = Math.max(t, Long.parseLong(last) + 1);
         while (Files.exists(h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext)))) t++;
         stamp = t;
         String name = String.format(Locale.ROOT, "%015d.%s", t, ext);
         Path entry = start < 0 ? h.resolve(name) : Files.createDirectories(h.resolve(STARTS)).resolve(name);
         Files.writeString(entry, start < 0 ? old : new Start((int) start, old.length(), sha).toString(), StandardCharsets.UTF_8);
-        Files.writeString(sidecar(entry), afterSha + "\n", StandardCharsets.UTF_8);
         String beside = beside(path);
         if (beside != null) {
             Files.createDirectories(besideFile(entry).getParent());
@@ -580,31 +568,17 @@ public final class DocumentStore {
 
     private static void drop(Path entry) throws IOException {
         Files.deleteIfExists(entry);
-        Files.deleteIfExists(sidecar(entry));
         Files.deleteIfExists(besideFile(entry));
     }
 
-    private void prune(String path) throws IOException {
-        List<Path> all = history(path);
-        for (int i = 0; i + KEEP < all.size(); i++) {
-            drop(all.get(i));
-        }
-    }
-
-    /**
-     * The store's own last text's hash, per document: {@code last.<ext>.sha} (a script and a JSON file of the same
-     * name share one history folder, never this mark). Before E4.2 it was {@code last.sha}, still read.
-     */
+    /** Where the hash of the store's own last text is: per document, since a script and a JSON file of one name share a history folder. */
     private Path last(String path) {
-        Path own = historyDir(path).resolve("last." + ext(path) + ".sha");
-        Path old = historyDir(path).resolve("last.sha");
-        return !Files.exists(own) && Files.exists(old) ? old : own;
+        return historyDir(path).resolve("last." + ext(path) + ".sha");
     }
 
     private void put(String path, String text, String sha, Kind kind) throws IOException {
         Files.createDirectories(historyDir(path));
-        Files.writeString(historyDir(path).resolve("last." + ext(path) + ".sha"), sha + "\n", StandardCharsets.UTF_8);
-        Files.deleteIfExists(historyDir(path).resolve("last.sha"));
+        Files.writeString(last(path), sha + "\n", StandardCharsets.UTF_8);
         Path f = file(path);
         if (text.isEmpty() && kind != null && kind.emptyDeletes) {
             Files.deleteIfExists(f);
@@ -615,10 +589,6 @@ public final class DocumentStore {
 
     /** SHA-256 of a text, in hex (the empty text's hash stands for a missing document). */
     public static String sha(String text) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return Hashing.sha256().hashString(text, StandardCharsets.UTF_8).toString();
     }
 }

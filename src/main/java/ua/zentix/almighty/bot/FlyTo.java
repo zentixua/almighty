@@ -6,7 +6,6 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import ua.zentix.almighty.world.Observe;
 
 import java.util.EnumSet;
 import java.util.Set;
@@ -32,9 +31,6 @@ final class FlyTo implements Steps.Walking {
     private static final int STUCK = 60, COAST = 100, COAST_MOST = 600;
     /** How far ahead on the line (blocks across) the height is taken, so that on a steep way it leads and the bot follows. */
     private static final double LEAD = 0.5;
-    private static final Set<Controls.Key> KEYS = EnumSet.of(Controls.Key.FORWARD, Controls.Key.BACK, Controls.Key.LEFT, Controls.Key.RIGHT,
-            Controls.Key.JUMP, Controls.Key.SNEAK, Controls.Key.SPRINT);
-
     /** To someone: this much nearer than {@code within}, for the half presses it comes to rest off. */
     private static final double INSIDE = 0.4;
     /** How much of what they moved in the last tick goes into {@link #pace}: a client's packets do not come evenly. */
@@ -42,21 +38,15 @@ final class FlyTo implements Steps.Walking {
     /** Further than this in one tick is a teleport, blocks. */
     private static final double LEAP = 4;
 
+    private final WalkTo.Order order;
     /** The point; to someone, the place beside them, on the bot's side. */
     private double x, z;
-    private final double within;
     /** NaN: the height it has when the step starts. */
     private double y;
-    private final boolean sprint;
-    private final int maxTicks;
     private int ticks, sinceBetter, coasted, coastedReady;
     /** The way as it was at the start: across, and up (negative: down); the line the bot keeps to. */
     private double across, up;
     private Vec3 last;
-    /** Null: the goal is a point. */
-    private final Steps.Target whom;
-    /** Stay with them until {@code maxTicks}. */
-    private final boolean follow;
     /** Where they are, what they move in a tick, and where they were when the line was drawn and the bot when it last got on. */
     private Vec3 them, pace = Vec3.ZERO, drawn, from;
     private double best = Double.MAX_VALUE;
@@ -64,48 +54,15 @@ final class FlyTo implements Steps.Walking {
     /** Why it gave up, empty once it is with them; the keys are up and it waits for the glide to end. */
     private String gaveUp;
 
-    /** {@code to}: [x, z] or [x, y, z]; whole x and z name a block, its middle is meant, as in the other steps. */
-    FlyTo(double[] to, boolean sprint, double within, int maxTicks) {
-        double tx = to[0], tz = to[to.length - 1];
-        boolean block = tx == Math.rint(tx) && tz == Math.rint(tz) && (to.length == 2 || to[1] == Math.rint(to[1]));
-        this.x = block ? tx + 0.5 : tx;
-        this.y = to.length == 3 ? to[1] : Double.NaN;
-        this.z = block ? tz + 0.5 : tz;
-        this.sprint = sprint;
-        this.within = within;
-        this.maxTicks = maxTicks;
-        this.whom = null;
-        this.follow = false;
+    FlyTo(WalkTo.Order order) {
+        this.order = order;
+        if (order.point() == null) return;
+        x = order.point().x;
+        y = order.point().y;
+        z = order.point().z;
     }
 
-    /** To a player or an entity, wherever they go meanwhile. */
-    FlyTo(Steps.Target whom, boolean follow, boolean sprint, double within, int maxTicks) {
-        this.whom = whom;
-        this.follow = follow;
-        this.sprint = sprint;
-        this.within = within;
-        this.maxTicks = maxTicks;
-    }
-
-    /** {@code walk_to}: this in flight, {@code walk} otherwise, chosen when the step starts. */
-    Steps.Step orWalk(Steps.Step walk) {
-        return new Steps.Walking() {
-            private Steps.Step chosen;
-
-            @Override
-            public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-                if (chosen == null) chosen = flying(p) ? FlyTo.this : walk;
-                return chosen.tick(bot, p, out);
-            }
-
-            @Override
-            public void cancel(Bot bot, ServerPlayer p) {
-                if (chosen != null) chosen.cancel(bot, p);
-            }
-        };
-    }
-
-    private static boolean flying(ServerPlayer p) {
+    static boolean flying(ServerPlayer p) {
         return p.getAbilities().flying && !p.isPassenger();
     }
 
@@ -116,14 +73,14 @@ final class FlyTo implements Steps.Walking {
             if (Double.isNaN(y)) y = p.getY();
         }
         Entity target = null;
-        if (whom != null && gaveUp == null) {
+        if (order.whom() != null && gaveUp == null) {
             try {
-                target = whom.find(p);
+                target = order.whom().find(p);
                 if (target == p) throw new Steps.Failed("that is the bot itself");
                 beside(p, target);
             } catch (Steps.Failed gone) {
                 // The place they are in may not be loaded yet.
-                if (bot.loading() && ++ticks <= maxTicks) return false;
+                if (bot.loading() && ++ticks <= order.maxTicks()) return false;
                 if (them == null) return end(bot, p, out, 0, gone.getMessage());
                 gaveUp = gone.getMessage();
             }
@@ -147,14 +104,14 @@ final class FlyTo implements Steps.Walking {
         if (p.level() != level) return end(bot, p, out, left, "the bot is in another dimension");
         if (!flying(p)) return end(bot, p, out, left, "the bot no longer flies");
         boolean rest = v.horizontalDistance() < STILL && Math.abs(v.y) < STILL;
-        if (gaveUp == null && ticks >= maxTicks) gaveUp = follow && left <= within + Walk.SLACK ? "" : "did not arrive within " + maxTicks + " ticks";
-        if (gaveUp == null && whom != null && !follow && left <= within) gaveUp = "";
+        if (gaveUp == null && ticks >= order.maxTicks()) gaveUp = order.follow() && left <= order.within() + Walk.SLACK ? "" : "did not arrive within " + order.maxTicks() + " ticks";
+        if (gaveUp == null && order.whom() != null && !order.follow() && left <= order.within()) gaveUp = "";
         ticks++;
         if (gaveUp != null) {
             cancel(bot, p);
             // A bot waiting for chunks keeps its speed: it is not at rest yet.
             if (Controls.ready(p)) coastedReady++;
-            return (rest || coastedReady > COAST || ++coasted > COAST_MOST) && end(bot, p, out, left, gaveUp.isEmpty() || whom == null && left <= within ? null : gaveUp);
+            return (rest || coastedReady > COAST || ++coasted > COAST_MOST) && end(bot, p, out, left, gaveUp.isEmpty() || order.whom() == null && left <= order.within() ? null : gaveUp);
         }
         // What is left of the way once the glide is over: speeds v, v*k, v*k*k... add up to v / (1 - k). Their pace is no glide.
         double dx = x - p.getX() - (v.x - pace.x) / (1 - KEPT_FLAT), dz = z - p.getZ() - (v.z - pace.z) / (1 - KEPT_FLAT);
@@ -162,8 +119,8 @@ final class FlyTo implements Steps.Walking {
         // What one tick of a key adds to the speed (0.98: vanilla's damping of a key's impulse) and how far that carries it, glide included.
         double push = p.getAbilities().getFlyingSpeed() * 0.98, tap = push / (1 - KEPT_FLAT), tapUp = p.getAbilities().getFlyingSpeed() * 3 / (1 - KEPT_UP);
         boolean there = flat <= tap / 2;
-        if (whom == null && rest && there && Math.abs(y - restY) <= tapUp / 2) {
-            return end(bot, p, out, left, left <= within ? null : "this is as near as flight stops: name a larger within");
+        if (order.whom() == null && rest && there && Math.abs(y - restY) <= tapUp / 2) {
+            return end(bot, p, out, left, left <= order.within() ? null : "this is as near as flight stops: name a larger within");
         }
         Set<Controls.Key> want = EnumSet.noneOf(Controls.Key.class);
         boolean slope = across > tap && Math.abs(up) > tapUp / 2;
@@ -178,7 +135,7 @@ final class FlyTo implements Steps.Walking {
             // Sprinting doubles the push: near the end it would carry the bot past. After someone about as fast as flight
             // without it (tap is that speed too), the bot would only fall behind: there it sprints from six presses off. Not nearer: a late
             // packet of theirs counts elevenfold in what seems left of the way.
-            if (sprint && (flat > tap * 10 || flat > tap * 6 && pace.horizontalDistance() > 0.9 * tap) && speed + 2 * push <= most) want.add(Controls.Key.SPRINT);
+            if (order.sprint() && (flat > tap * 10 || flat > tap * 6 && pace.horizontalDistance() > 0.9 * tap) && speed + 2 * push <= most) want.add(Controls.Key.SPRINT);
         }
         if (target != null && !want.contains(Controls.Key.FORWARD)) Steps.lookAt(p, target.getEyePosition());
         double part = slope ? Math.clamp((Math.hypot(x - p.getX(), z - p.getZ()) - LEAD) / across, 0, 1) : 0;
@@ -187,16 +144,13 @@ final class FlyTo implements Steps.Walking {
         else if (dy < -tapUp / 2) want.add(Controls.Key.SNEAK);
         // Chunks ahead not ready: the bot waits for them (Controls.move), which is not being stuck.
         // After someone it is the bot that has to get on, however far off they are by then.
-        boolean better = whom == null ? left < best - 0.1 : left <= within + Walk.SLACK || from == null || from.distanceTo(p.position()) > 0.5;
+        boolean better = order.whom() == null ? left < best - 0.1 : left <= order.within() + Walk.SLACK || from == null || from.distanceTo(p.position()) > 0.5;
         if (better) {
             best = left;
             from = p.position();
             sinceBetter = 0;
         } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck";
-        for (Controls.Key key : KEYS) {
-            if (want.contains(key)) bot.controls.press(p, key, new JsonObject());
-            else bot.controls.release(p, key);
-        }
+        bot.controls.steer(p, want);
         return false;
     }
 
@@ -207,25 +161,18 @@ final class FlyTo implements Steps.Walking {
         them = at;
         double ax = p.getX() - at.x, az = p.getZ() - at.z, off = Math.hypot(ax, az);
         double yaw = Math.toRadians(p.getYRot());
-        x = at.x + (within - INSIDE) * (off > 0.01 ? ax / off : Math.sin(yaw));
+        x = at.x + (order.within() - INSIDE) * (off > 0.01 ? ax / off : Math.sin(yaw));
         y = at.y;
-        z = at.z + (within - INSIDE) * (off > 0.01 ? az / off : -Math.cos(yaw));
+        z = at.z + (order.within() - INSIDE) * (off > 0.01 ? az / off : -Math.cos(yaw));
     }
 
     private boolean end(Bot bot, ServerPlayer p, JsonObject out, double left, String reason) {
         cancel(bot, p);
-        out.addProperty("do", "walk_to");
-        out.addProperty("reached", reason == null);
-        if (reason != null) out.addProperty("reason", reason);
-        // Nobody found from the start: no distance to speak of.
-        if (whom == null || them != null) out.addProperty("distance_left", Math.round(left * 100) / 100.0);
-        out.add("pos", Observe.vec(p.position()));
-        out.addProperty("ticks", ticks);
-        return true;
+        return WalkTo.end(p, out, reason, order.whom() != null && them == null ? Double.NaN : left, ticks);
     }
 
     @Override
     public void cancel(Bot bot, ServerPlayer p) {
-        for (Controls.Key key : KEYS) bot.controls.release(p, key);
+        bot.controls.steer(p, Set.of());
     }
 }

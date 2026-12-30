@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.nio.charset.StandardCharsets;
@@ -238,8 +239,8 @@ public final class McpProtocol {
         }
         if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
         ResultBudget.Fitted fitted = ResultBudget.fit(method, rest);
-        // The summary of what is shown: after a cut, its cursor and counts are the kept ones.
-        String brief = rest.isJsonNull() ? null : Brief.of(method, fitted.result());
+        // After a cut a page's summary names the kept cursor and counts; a list's counts the whole list.
+        String brief = rest.isJsonNull() ? null : Brief.of(method, rest.isJsonArray() ? rest : fitted.result());
         if (brief != null) content.add(text(brief));
         content.add(text(fitted.json()));
         if (fitted.note() != null) content.add(text(fitted.note()));
@@ -254,7 +255,7 @@ public final class McpProtocol {
      */
     static String errorText(RpcException e) {
         String out = e.code() + ": " + e.getMessage();
-        if (e.details() != null && !e.details().isEmpty()) out += "\n" + ResultBudget.GSON.toJson(e.details());
+        if (e.details() != null && !e.details().isEmpty()) out += "\n" + Bridge.GSON.toJson(e.details());
         return out;
     }
 
@@ -267,7 +268,7 @@ public final class McpProtocol {
         state.addProperty("state", "pending");
         JsonArray content = new JsonArray();
         content.add(text(e.getMessage() + " Not done yet: it runs if they allow it; do not repeat the call or ask them again in chat."));
-        content.add(text(ResultBudget.GSON.toJson(state)));
+        content.add(text(Bridge.GSON.toJson(state)));
         JsonObject r = new JsonObject();
         r.add("content", content);
         r.addProperty("isError", false);

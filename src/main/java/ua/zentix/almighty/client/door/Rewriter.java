@@ -49,9 +49,15 @@ public final class Rewriter implements Opcodes {
             TASK_CLASS = Pattern.compile("java/lang/Thread|java/util/TimerTask|java/util/concurrent/(ForkJoinTask|Recursive.*|FutureTask|CountedCompleter)|kotlin/jvm/internal/Lambda"),
             TASK_RUNS = Pattern.compile("run|call|get(As.*)?|accept|apply(As.*)?|test|invoke|compute|exec");
     private static final Pattern INPUT = Pattern.compile("net/minecraft/client/(MouseHandler\\.(onPress|onButton|onScroll|onMove|handleAccumulatedMovement)"
-            + "|KeyboardHandler\\.(keyPress|charTyped)|Minecraft\\.resizeDisplay)");
-    /** Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). */
-    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))");
+            + "|KeyboardHandler\\.(keyPress|charTyped|textEditing|preedit\\w*)|Minecraft\\.(resizeDisplay|framebufferSizeChanged|resizeGui))");
+    /**
+     * Whole works of the game that a program may start and that start threads or read files of their own ({@link Guard#own}). A
+     * Fabric event makes the one function that calls all its listeners anew at each new listener: made held, it would hold every mod's.
+     */
+    private static final Pattern OWN = Pattern.compile("net/minecraft/client/(Minecraft\\.reloadResourcePacks|sounds/SoundEngine\\.(stopAll|reload))"
+            + "|net/fabricmc/fabric/impl/base/event/ArrayBackedEvent\\.update");
+    /** Whose field is the window on the screen: the latter from 26.3 on. */
+    private static final Pattern WINDOW = Pattern.compile("net/minecraft/client/(Minecraft|gui/Gui)");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
     private static final int DEEPER = 6;
     private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
@@ -100,10 +106,7 @@ public final class Rewriter implements Opcodes {
     public static boolean rewrite(ClassNode node) {
         // The door asks before it acts, and is no door to itself. A library one loader hands over and another does not is
         // judged by Exits on both.
-        return !node.name.startsWith(OURS) && !Exits.library.test(node.name) && rewriteAny(node);
-    }
-
-    static boolean rewriteAny(ClassNode node) {
+        if (node.name.startsWith(OURS) || Exits.library.test(node.name)) return false;
         long start = System.nanoTime();
         Addresses.note(node);
         boolean changed = new Rewriter(node).all();
@@ -124,15 +127,11 @@ public final class Rewriter implements Opcodes {
             m.maxStack += DEEPER;
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
-            // Made while held, it is the program that speaks, whoever sends it and when.
             if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
-                atStart(m, new LdcInsnNode("speech"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+                made(m, "said");
             }
             if (task && constructor) {
-                for (AbstractInsnNode i : m.instructions.toArray()) {
-                    if (i.getOpcode() == RETURN) m.instructions.insertBefore(i, list(new VarInsnNode(ALOAD, 0), ask("mark", OBJECT)));
-                }
-                changed = true;
+                made(m, "mark");
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
@@ -147,8 +146,27 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/Connection" -> {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
-            case "net/minecraft/client/Minecraft", "net/minecraft/client/gui/Gui" -> { // the latter from 26.3 on
-                if (m.name.equals("setScreen") || m.name.equals("setScreenAndShow")) atStart(m, new VarInsnNode(ALOAD, 1), ask("mark", OBJECT));
+            case "net/minecraft/client/gui/screens/Screen" -> {
+                if (m.name.equals("<init>")) made(m, "mark");
+            }
+            case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
+                if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
+            }
+            case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
+                if (m.name.equals("insertText")) atEnd(m, ask("typed"));
+            }
+            case "net/minecraft/client/gui/components/EditBox", "net/minecraft/client/gui/components/MultilineTextField" -> {
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("value") || m.name.equals("<init>")) continue;
+                    m.instructions.insert(i, ask("typed"));
+                    changed = true;
+                }
+            }
+            case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
+                if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
+            }
+            case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
+                if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
@@ -172,6 +190,33 @@ public final class Rewriter implements Opcodes {
         changed = true;
     }
 
+    /**
+     * Hands the object a constructor makes to the guard, right after the call of {@code super(...)} or {@code this(...)}. Not at the
+     * end: in the game as Mojang ships it the last frames leave {@code this} out, or its place holds another value by then. A
+     * development run compiles the game anew and would not show it.
+     */
+    private void made(MethodNode m, String question) {
+        int open = 0;
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i.getOpcode() == NEW) open++;
+            else if (i instanceof MethodInsnNode c && c.getOpcode() == INVOKESPECIAL && c.name.equals("<init>") && open-- == 0) {
+                m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), ask(question, OBJECT)));
+                changed = true;
+                return;
+            }
+        }
+    }
+
+    private void atEnd(MethodNode m, AbstractInsnNode... last) {
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i.getOpcode() != RETURN) continue;
+            InsnList l = new InsnList();
+            for (AbstractInsnNode x : last) l.add(x.clone(null));
+            m.instructions.insertBefore(i, l);
+        }
+        changed = true;
+    }
+
     // ---- calls ----
 
     private void calls(MethodNode m) {
@@ -184,6 +229,12 @@ public final class Rewriter implements Opcodes {
                             new TypeInsnNode(CHECKCAST, Type.getReturnType(made.desc).getInternalName())));
                     changed = true;
                 }
+                continue;
+            }
+            if (i instanceof FieldInsnNode f && f.getOpcode() == PUTFIELD && f.desc.equals("Lnet/minecraft/client/gui/screens/Screen;") && WINDOW.matcher(f.owner).matches()) {
+                // However a window comes to stand there: the loader has ways of its own past setScreen.
+                m.instructions.insertBefore(i, list(new InsnNode(DUP), ask("mark", OBJECT)));
+                changed = true;
                 continue;
             }
             if (!(i instanceof MethodInsnNode call) || call.owner.startsWith("[") || call.owner.startsWith(OURS)) continue;
@@ -235,10 +286,12 @@ public final class Rewriter implements Opcodes {
             l.add(new LdcInsnNode(at.length));
             l.add(new TypeInsnNode(ANEWARRAY, OBJECT));
             for (int k = 0; k < at.length; k++) {
-                if (on.get(k).getSort() < Type.ARRAY) continue;
+                boolean number = on.get(k).getSort() == Type.INT; // a port, say
+                if (on.get(k).getSort() < Type.ARRAY && !number) continue;
                 l.add(new InsnNode(DUP));
                 l.add(new LdcInsnNode(k));
-                l.add(new VarInsnNode(ALOAD, at[k]));
+                l.add(new VarInsnNode(on.get(k).getOpcode(ILOAD), at[k]));
+                if (number) l.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false));
                 l.add(new InsnNode(AASTORE));
             }
             l.add(new MethodInsnNode(INVOKESTATIC, GUARD, "out", "(L" + STRING + ";L" + STRING + ";[L" + OBJECT + ";)V", false));
@@ -316,6 +369,18 @@ public final class Rewriter implements Opcodes {
         outer.visitVarInsn(ALOAD, about);
         outer.visitMethodInsn(INVOKESTATIC, GUARD, before, "(L" + OBJECT + ";)I", false);
         outer.visitVarInsn(ISTORE, entered);
+        List<Object> locals = new ArrayList<>(List.of(node.name));
+        for (Type t : args) locals.add(frame(t));
+        locals.add(INTEGER);
+        if (before.equals("packet") || before.equals("line")) {
+            Label go = new Label();
+            outer.visitVarInsn(ILOAD, entered);
+            outer.visitIntInsn(BIPUSH, Guard.DROP);
+            outer.visitJumpInsn(IF_ICMPNE, go);
+            outer.visitInsn(RETURN);
+            outer.visitLabel(go);
+            outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 0, new Object[0]);
+        }
         outer.visitLabel(from);
         outer.visitVarInsn(ALOAD, 0);
         int at = 1;
@@ -329,13 +394,15 @@ public final class Rewriter implements Opcodes {
         outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
         outer.visitInsn(returns.getOpcode(IRETURN));
         outer.visitLabel(thrown);
-        List<Object> locals = new ArrayList<>(List.of(node.name));
-        for (Type t : args) locals.add(frame(t));
-        locals.add(INTEGER);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
-        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
-        outer.visitInsn(ATHROW);
+        if (before.equals("screen")) { // a key or a click: nobody above it would handle a refusal, and the game would end
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, "refused", "(Ljava/lang/Throwable;I)V", false);
+            outer.visitInsn(RETURN);
+        } else {
+            outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
+            outer.visitInsn(ATHROW);
+        }
         outer.visitMaxs(entered + 3, entered + 1);
         outer.visitEnd();
         node.methods.add(outer);

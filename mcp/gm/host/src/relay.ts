@@ -1,5 +1,5 @@
-// A mind's relay: the box's only door (FINAL §3.1, §6.2). One HTTP listener per mind on 127.0.0.1, so the port is the
-// mind's identity (a shared listener could not tell boxes apart: V7). `/mcp` and `/rpc` go to the bridge with the
+// A mind's relay: the box's only door. One HTTP listener per mind on 127.0.0.1, so the port is the
+// mind's identity (a shared listener could not tell boxes apart). `/mcp` and `/rpc` go to the bridge with the
 // mind's own token added; the model API's paths go there with the host's credential added; nothing else passes. Neither secret
 // enters the box: whatever runs there (Claude Code, its shell, a script) holds only dummy values, and the relay
 // replaces them. This is the credential proxy the Agent SDK documents for hosted agents ("run a proxy outside the

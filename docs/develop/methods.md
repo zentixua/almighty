@@ -38,12 +38,14 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
-| `function` | `lines`, `args?` (macro values), `pos?`, `override?` | As `command`, per line | `command {lines}` | `command` |
+| `function` | `lines`, `args?` (macro values), `pos?`, `override?` | `ok`, `results` as `command`'s, per line; `stopped` for a line that ended it (`ran_lines`, `line`, `error`); the job when it still runs after 30 s | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded; it waits until that mod has written its rows, 409 after 30 s), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
 | `say` | `deliveries`: 1 to 32 of `{to, text \| component, style?, as?, buttons?}` | The outcome of each delivery | `say` | `speak.all` (`speak.reply` for a private reply to the requester) |
 | `script` | `code` \| `path` and `version` \| `name`, `args?`, `wait?`, `timeout_s?`, `sync_ms?` | `ok`, `value` or `error` and `line`, `output`, `ms`, `calls`, `change`; or the running job | `script` | `engine` (`scripts.run` with `name`) |
 | `pack` | `action`: `add` (`name`, `files`: path to text or `{base64}` \| `zip_base64`, `keep?`: add to the pack of that name, a null file taken out, `players?`, `required?`, `prompt?`), `remove` (`name`), `read` (`name`), `list` | The packs; `add` with `problems` when clients could not show something; `read` with the text files, others by size | `file {path: "packs/<name>"}` | `packs` (`packs.required`; `observe.world` to list) |
+| `client` | `action`: `write` (`name`, and any of `players`: `"all"` \| names, `code`, `data`: merged into the live data, with `code` it replaces it; a new program without `players` is the requester's), `read`, `history`, `undo`, `remove`, `purge` (`name`), `list` | `write` and `undo`: `running`, `failed` (`player`, `reason`), `without` (players with no client part), `held` when it is on no client now | `file {path: "client/<name>"}` | `client` (`client.self` for the requester's own client alone; for a program made for someone else `undo.any` to change, `client` to read; `knowledge` to list) |
+| `client.run` | `player`, `code` | `value` or `error`, within 35 s, with `log` for its console lines | `script {on, code}` | `client` (`client.self` for the requester's own) |
 
 `override` is for the owner's own work only: write in a box another request holds. Scripts:
 [Scripts and rules](scripts.md).
@@ -75,7 +77,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?`, `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read | `events` | `knowledge` |
+| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
 | `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |

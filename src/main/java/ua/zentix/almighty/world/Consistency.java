@@ -2,6 +2,7 @@ package ua.zentix.almighty.world;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.brigadier.ParseResults;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
@@ -34,7 +35,7 @@ public final class Consistency {
     public Consistency(GmServer gm) {
         this.gm = gm;
         this.holds = new Holds(System::currentTimeMillis, () -> GmConfig.HOLD_SECONDS.get() * 1000L,
-                id -> gm.journal().describe(id) instanceof JsonObject m && m.has("open"));
+                gm.journal()::running);
         gm.journal().onEnd(this::ended);
     }
 
@@ -53,17 +54,21 @@ public final class Consistency {
      * call's claim reads it), or null. A command whose box is unknown before it runs (a moving {@code execute}) passes
      * here; its writes are held after its change ends, as any undeclared write. Server thread.
      */
-    public String heldAgainst(String owner, CommandSourceStack source, String command) {
+    public String heldAgainst(String owner, ParseResults<CommandSourceStack> command) {
         if (holds.empty()) return null;
-        CommandZones.Shape s;
+        CommandZones.Shape s = shape(gm, command);
+        if (s == null || !s.boxKnown()) return null;
+        Holds.Hold h = holds.conflict(owner, s.dim(), s.holdLo(), s.holdHi());
+        return h == null ? null : "Busy: " + h.where() + "; /" + command.getReader().getString() + " did not run";
+    }
+
+    /** What a parsed command holds or shares; null when it does not parse, or its shape cannot be read. */
+    static CommandZones.Shape shape(GmServer gm, ParseResults<CommandSourceStack> command) {
         try {
-            s = CommandZones.shape(CommandTree.of(gm.server()), source, command, gm.effects().table());
+            return CommandZones.shape(CommandTree.of(gm.server()), command, gm.effects().table());
         } catch (RuntimeException e) {
             return null;
         }
-        if (s == null || !s.boxKnown()) return null;
-        Holds.Hold h = holds.conflict(owner, s.dim(), s.holdLo(), s.holdHi());
-        return h == null ? null : "Busy: " + h.where() + "; /" + command + " did not run";
     }
 
     public Holds holds() {
@@ -131,28 +136,19 @@ public final class Consistency {
     }
 
     /**
-     * The commands of a {@code command} or {@code function} call, parsed with the source they will run with:
-     * their shapes (null for a line that does not parse or a macro line), boxes claimed for those whose edit box is
-     * known before they run (no {@code execute} that moves them).
+     * The commands of a {@code command} or {@code function} call: the shape of each of its {@code lines} (null for one that
+     * does not parse, a macro line, or one that runs nothing), and boxes claimed for those whose edit box is known before
+     * they run (no {@code execute} that moves them). {@code parsed}: its lines that run something, in order, as
+     * {@code Effects.parse} read them.
      */
-    public List<CommandZones.Shape> commands(Caller caller, JsonObject params, CommandSourceStack source, List<String> lines,
-                                             boolean owner) throws RpcException {
-        var dispatcher = CommandTree.of(gm.server());
-        var table = gm.effects().table();
+    public List<CommandZones.Shape> commands(Caller caller, JsonObject params, List<String> lines,
+                                             List<ParseResults<CommandSourceStack>> parsed, boolean owner) throws RpcException {
         List<CommandZones.Shape> shapes = new ArrayList<>();
         List<Box> boxes = new ArrayList<>();
+        var next = parsed.iterator();
         for (String line : lines) {
-            String t = line.strip();
-            if (FunctionLines.command(t) == null || CommandZones.unchecked(t) != null) {
-                shapes.add(null);
-                continue;
-            }
-            CommandZones.Shape s;
-            try {
-                s = CommandZones.shape(dispatcher, source, t, table);
-            } catch (RuntimeException e) {
-                s = null;
-            }
+            ParseResults<CommandSourceStack> command = FunctionLines.command(line) == null ? null : next.next();
+            CommandZones.Shape s = command == null || CommandZones.unchecked(line) != null ? null : shape(gm, command);
             shapes.add(s);
             if (s != null && s.boxKnown()) boxes.add(new Box("command " + words(s).getFirst(), s.dim(), s.holdLo(), s.holdHi()));
         }

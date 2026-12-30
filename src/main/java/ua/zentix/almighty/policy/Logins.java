@@ -84,7 +84,7 @@ public final class Logins {
         return mod != null;
     }
 
-    /** What checks who this server's players are, and with it what a name says ({@code GmServer#person}). */
+    /** What checks who this server's players are, and with it what a name says ({@code People#person}). */
     public static Check check() {
         return check;
     }

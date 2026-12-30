@@ -1,5 +1,6 @@
 package ua.zentix.almighty.mind;
 
+import com.google.common.hash.Hashing;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -17,7 +18,6 @@ import ua.zentix.almighty.stream.Words;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -230,11 +230,7 @@ public final class Minds {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     static String hash(String token) {
-        try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return Hashing.sha256().hashString(token, StandardCharsets.UTF_8).toString();
     }
 
     /** A fresh token for {@code m} (the old one stops working at once). Under the lock. */
@@ -680,7 +676,7 @@ public final class Minds {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
     }
 
-    /** Where a person stands and what they look at ({@code GmServer#place}): on their line's event and the host's item. */
+    /** Where a person stands and what they look at ({@code PersonLines#place}): on their line's event and the host's item. */
     static final String[] PLACE = {"dimension", "x", "y", "z", "looking_at"};
 
     /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */

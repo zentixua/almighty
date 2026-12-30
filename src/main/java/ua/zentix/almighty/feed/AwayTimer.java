@@ -27,11 +27,6 @@ final class AwayTimer {
         waiting.removeIf(w -> w.player.equals(player) && w.agent.equals(agent));
     }
 
-    boolean has(UUID player) {
-        for (Waiting w : waiting) if (w.player.equals(player)) return true;
-        return false;
-    }
-
     boolean isEmpty() {
         return waiting.isEmpty();
     }

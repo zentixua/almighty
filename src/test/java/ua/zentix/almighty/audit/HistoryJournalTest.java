@@ -33,7 +33,6 @@ class HistoryJournalTest {
         Journal j = new Journal(dir);
         for (String state : new String[] {"taking", "taken", "done"}) {
             Journal.Change c = j.begin("gm", "undo", null);
-            c.keepNow();
             j.history(c.id, history(state), true);
         }
         // Not stopped: the process died here.
@@ -50,7 +49,6 @@ class HistoryJournalTest {
         Journal j = new Journal(dir);
         Journal.Change running = j.begin("gm", "undo", null), ended = j.begin("gm", "undo", null), other = j.begin("gm", "undo", null);
         for (Journal.Change c : new Journal.Change[] {running, ended, other}) {
-            c.keepNow();
             j.history(c.id, history("taking"), true);
         }
         ended.release();
@@ -59,7 +57,7 @@ class HistoryJournalTest {
         j.history(running.id, null, false);
         running.release();
         other.release();
-        j.saveIndex();
+        j.written();
         Journal after = new Journal(dir);
         assertNull(after.describe(ended.id));
         assertNull(after.describe(running.id));
@@ -72,9 +70,8 @@ class HistoryJournalTest {
     void aSlowDiskHoldsOnlyWhoWaits() throws Exception {
         Journal j = new Journal(dir);
         Journal.Change c = j.begin("gm", "undo", null);
-        c.keepNow();
         CountDownLatch disk = new CountDownLatch(1);
-        var writer = Journal.class.getDeclaredField("WRITER");
+        var writer = JournalStore.class.getDeclaredField("WRITER");
         writer.setAccessible(true);
         ((java.util.concurrent.ExecutorService) writer.get(null)).execute(() -> {
             try {

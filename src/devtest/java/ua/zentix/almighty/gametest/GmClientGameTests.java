@@ -32,6 +32,7 @@ import java.util.concurrent.CompletionException;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Programs on players' clients from the server's side ({@code clients/Clients}): what each client is sent, what the answer
@@ -46,10 +47,6 @@ public final class GmClientGameTests {
 
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "cl-other", "o".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test"), OTHER = new Caller(AGENTS.get("cl-other"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static JsonObject json(String s) {
         return JsonParser.parseString(s.replace('\'', '"')).getAsJsonObject();
@@ -608,7 +605,7 @@ public final class GmClientGameTests {
                     } catch (java.io.IOException e) {
                         throw new java.io.UncheckedIOException(e);
                     }
-                    gm.closeRuleChanges();
+                    gm.ruleChanges().close();
                     done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "rule cl-till") + "}"));
                     check(w.one(ann, "program.data").get("patch").toString().equals("{\"to\":null,\"sold\":0}"), "as it was before the rule");
                     gm.policies().set(low);

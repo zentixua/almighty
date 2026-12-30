@@ -2,11 +2,16 @@ package ua.zentix.almighty.feed;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Locale;
 
 /** Server-selected fallbacks let unmodified clients read the mod's translations. */
@@ -20,20 +25,30 @@ public final class GmMessages {
         return get("almighty.gm.unavailable", language);
     }
 
-    /** Where a line names the game master: replaced by its display name ({@link ua.zentix.almighty.GmConfig#name()}). */
+    /** Where a line names the game master: replaced by its display name ({@link GmConfig#name()}). */
     public static final String NAME = "{name}";
 
     /**
      * A translated line: the client's own translation if it has the mod, else English or Russian by its language. A
      * line that names the game master is the server's text with the display name filled in, under a key no client
      * translates ({@code <key>#}), so a renamed game master is never shown by its default name. A string argument (a
-     * command, a name, an error) is cut to what a packet can carry ({@link ua.zentix.almighty.platform.PlainText#fit}).
+     * command, a name, an error) is cut to what a packet can carry ({@link PlainText#fit}).
      */
     public static Component get(String key, String language, Object... values) {
-        Object[] args = java.util.Arrays.stream(values).map(v -> v instanceof String s ? ua.zentix.almighty.platform.PlainText.fit(s) : v).toArray();
+        Object[] args = Arrays.stream(values).map(v -> v instanceof String s ? PlainText.fit(s) : v).toArray();
         String text = text(key, language);
-        if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, ua.zentix.almighty.GmConfig.name()), args);
+        if (text.contains(NAME)) return Component.translatableWithFallback(key + "#", text.replace(NAME, GmConfig.name()), args);
         return Component.translatableWithFallback(key, text, args);
+    }
+
+    /** As {@link #get(String, String, Object...)}, in {@code reader}'s language. */
+    public static Component get(String key, ServerPlayer reader, Object... values) {
+        return get(key, language(reader), values);
+    }
+
+    /** The server's own word to a player, about the game master and not from it: a gray chat line in their language. */
+    public static void tell(ServerPlayer player, String key, Object... values) {
+        player.sendSystemMessage(get(key, player, values).copy().withStyle(ChatFormatting.GRAY));
     }
 
     /** Whether the server's own tables have a line for {@code key} (the English one has every key). */
@@ -43,7 +58,7 @@ public final class GmMessages {
 
     /** The server's own text for a key (English or Russian by {@code language}), the display name filled in, arguments not. */
     public static String raw(String key, String language) {
-        return text(key, language).replace(NAME, ua.zentix.almighty.GmConfig.name());
+        return text(key, language).replace(NAME, GmConfig.name());
     }
 
     /**
@@ -65,33 +80,19 @@ public final class GmMessages {
      */
     public static String plural(String base, String language, long n) {
         String form;
-        if (language.toLowerCase(Locale.ROOT).startsWith("ru_")) {
+        if (russian(language)) {
             long ten = n % 10, hundred = n % 100;
             form = ten == 1 && hundred != 11 ? "one" : ten >= 2 && ten <= 4 && (hundred < 12 || hundred > 14) ? "few" : "many";
         } else {
             form = n == 1 ? "one" : "many";
         }
-        JsonObject table = language.toLowerCase(Locale.ROOT).startsWith("ru_") ? RUSSIAN : ENGLISH;
         String key = base + "." + form;
-        return table.has(key) || ENGLISH.has(key) ? key : base + ".many";
+        return (russian(language) ? RUSSIAN : ENGLISH).has(key) || ENGLISH.has(key) ? key : base + ".many";
     }
 
     /** A player's client language ({@code en_us} when unknown). */
-    public static String language(net.minecraft.server.level.ServerPlayer player) {
+    public static String language(ServerPlayer player) {
         return player == null ? "en_us" : player.clientInformation().language();
-    }
-
-    /**
-     * The language of a player's game, in English ("Russian"), from the client's locale ({@code ru_ru}); null when
-     * unknown or not a language code. The reply language is the model's to read from the player's own words; this is
-     * the hint beside them.
-     */
-    public static String languageName(String locale) {
-        if (locale == null || locale.isBlank()) return null;
-        Locale l = Locale.forLanguageTag(locale.strip().replace('_', '-'));
-        if (l.getLanguage().isEmpty()) return null;
-        String name = l.getDisplayLanguage(Locale.ENGLISH);
-        return name.isEmpty() || name.equalsIgnoreCase(l.getLanguage()) ? null : name;
     }
 
     private static JsonObject load(String language) {

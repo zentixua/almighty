@@ -20,6 +20,8 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         // 26.4's own ticket tracker keeps the record on the server thread.
         all.add("PlayerTicketTrackerMixin");
         //?}
+        //? if <26.1
+        all.add("ChunkMapMixin");
         //? if >=26.3
         /*if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) all.add("client.PageWorldMixin");*/
         return all;
@@ -28,9 +30,11 @@ public final class MixinPlugin implements IMixinConfigPlugin {
     /** Runs before the first class of the game is loaded: the only moment to put the client's guard in ({@code client/door}). */
     @Override
     public void onLoad(String mixinPackage) {
-        // On 26.x the guard stands too, but its tests on a client are not all green yet: until they are, the door stays shut there.
-        //? if <26.1
+        // 26.1 and 26.3 stay shut until their client tests are green on the commit that opens them (scripts/check_dev_runs.sh).
+        //? if neoforge && (<26.1 || >=26.4)
         ua.zentix.almighty.neoforge.NeoForgeGuard.install();
+        //? if fabric && >=26.4
+        /*ua.zentix.almighty.fabric.FabricGuard.install();*/
     }
 
     @Override

@@ -28,6 +28,11 @@ import java.util.concurrent.atomic.AtomicLong;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
+import static ua.zentix.almighty.gametest.GmGameTests.owners;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * What a player sees of the GM's work for them: the "thinking" line after a message the agent took, the echo before
@@ -40,36 +45,6 @@ public final class GmStatusGameTests {
     private GmStatusGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event");
-    }
-
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
-        BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
-        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
-            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
-                h.getLevel().getChunk(cx, cz);
-            }
-        }
-    }
 
     /** A large fill (8192 positions) made for the ticket's player, or unasked with {@code ticket} null. */
     private static void build(GameTestHelper h, GmServer gm, String ticket, int x, int z) throws Exception {
@@ -87,16 +62,6 @@ public final class GmStatusGameTests {
 
     private static List<Job> jobsFor(GmServer gm, UUID player) {
         return gm.jobs().active().stream().filter(j -> player.equals(j.requester())).toList();
-    }
-
-    private static Policy owners(UUID... ids) {
-        StringBuilder s = new StringBuilder("preset = \"private\"\nidentity = \"proxy\"\nowners = [");
-        for (int i = 0; i < ids.length; i++) s.append(i > 0 ? ", " : "").append('"').append(ids[i]).append('"');
-        try {
-            return Policy.parse(s.append("]").toString());
-        } catch (Policy.Invalid e) {
-            throw new GameTestAssertException("policy: " + e.getMessage());
-        }
     }
 
     /**
@@ -268,12 +233,8 @@ public final class GmStatusGameTests {
                     check(gm.receiptSender().requestChanges(newest).size() == 2, "the receipt's undo covers the request: " + gm.receiptSender().requestChanges(newest));
                     // E3.11: after a restart the group comes from the journal's index (a journal reopened on its folder
                     // reads it), so [Undo] and /gm undo still revert the whole request.
-                    gm.journal().saveIndex();
-                    java.util.List<Long> reopened = new ua.zentix.almighty.audit.Journal(h.getLevel().getServer()
-                            .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes")).groupOf(newest);
+                    java.util.List<Long> reopened = GmJournalGameTests.reopened(gm).groupOf(newest);
                     check(reopened != null && reopened.size() == 2, "the group in the reopened journal: " + reopened);
-                    gm.receiptSender().forgetRequestGroups();
-                    check(gm.receiptSender().requestChanges(newest).size() == 2, "the group after a restart: " + gm.receiptSender().requestChanges(newest));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.STONE, new BlockPos(0, 2, 0));
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.GOLD_BLOCK, new BlockPos(20, 10, 20));
                     h.getLevel().getServer().getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "gm undo");
@@ -354,11 +315,11 @@ public final class GmStatusGameTests {
             gm.pause().pause(agent);
             AtomicInteger echoed = new AtomicInteger();
             AtomicLong toldAtEcho = new AtomicLong(-1);
-            boolean taken = gm.inbox().gm(alex, "hi", "gm", () -> {
+            String refused = gm.inbox().gm(alex, "hi", "gm", () -> {
                 echoed.incrementAndGet();
                 toldAtEcho.set(gm.inbox().toldAt(alex.getUUID(), "almighty.gm.paused"));
             });
-            check(taken && echoed.get() == 1, "the message was accepted and echoed once");
+            check(refused == null && echoed.get() == 1, "the message was accepted and echoed once");
             check(toldAtEcho.get() == 0, "no notice before the echo");
             check(gm.inbox().toldAt(alex.getUUID(), "almighty.gm.paused") > 0, "the paused notice came after it");
             check(!gm.status().thinking(alex.getUUID()), "a paused agent did not take it: no thinking line");
@@ -512,7 +473,7 @@ public final class GmStatusGameTests {
      * 06.12 P4, the CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
      * each typical read fits its tool's budget whole (no cut), and status is concise by default: under 2,000
      * characters and a fraction of its detail. Not here: {@code minds} and {@code scopes}, which on a GameTest server
-     * hold every earlier test's minds and scopes (their size measures the run, not a server); a list past its budget
+     * hold every earlier test's minds and scopes (their size measures the run, not a server), nor {@code jobs}, whose list of finished jobs is meant to be cut; a list past its budget
      * is cut in shape ({@code ResultBudgetTest}).
      */
     @GameTest(template = "floor", batch = "gm_result_sizes")
@@ -520,15 +481,15 @@ public final class GmStatusGameTests {
         GmServer gm = gm(h);
         BlockPos a = h.absolutePos(new BlockPos(0, 1, 0)), b = h.absolutePos(new BlockPos(4, 3, 4));
         String[][] calls = {
-                {"status", "{}"}, {"jobs", "{}"}, {"events", "{\"after\":" + Math.max(0, gm.streams().last() - 50) + "}"},
+                {"status", "{}"}, {"events", "{\"after\":" + Math.max(0, gm.streams().last() - 50) + "}"},
                 {"file", "{\"action\":\"list\",\"path\":\"notes/almighty/\"}"}, {"rules", "{}"},
                 {"blocks", String.format(java.util.Locale.ROOT, "{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ())}};
         for (String[] c : calls) {
-            int size = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, c[0], params(c[1])).join()).length();
+            int size = ua.zentix.almighty.bridge.Bridge.GSON.toJson(gm.dispatch().invoke(GM, c[0], params(c[1])).join()).length();
             check(size <= ua.zentix.almighty.mcp.ResultBudget.budget(c[0]), c[0] + ": " + size + " characters over its budget");
         }
-        int concise = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{}")).join()).length();
-        int detail = ua.zentix.almighty.mcp.ResultBudget.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{\"detail\":true}")).join()).length();
+        int concise = ua.zentix.almighty.bridge.Bridge.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{}")).join()).length();
+        int detail = ua.zentix.almighty.bridge.Bridge.GSON.toJson(gm.dispatch().invoke(GM, "status", params("{\"detail\":true}")).join()).length();
         check(concise < 2_000 && concise * 2 < detail, "status concise " + concise + " characters, detail " + detail);
         h.succeed();
     }

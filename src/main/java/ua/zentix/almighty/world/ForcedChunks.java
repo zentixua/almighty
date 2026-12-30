@@ -2,7 +2,7 @@ package ua.zentix.almighty.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
@@ -70,12 +70,10 @@ public final class ForcedChunks {
     private final Map<String, Long2ObjectOpenHashMap<String>> forced = new HashMap<>();
 
     /**
-     * The box a command asks to force when it is {@code forceload add <from> [<to>]} itself (read from vanilla's parse
-     * with its source, never behind {@code execute}); null for any other command.
+     * The box a parsed command asks to force when it is {@code forceload add <from> [<to>]} itself (never behind
+     * {@code execute}), read with the source it was parsed for; null for any other command.
      */
-    public static Box asked(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        String text = CommandWalk.unslash(command);
-        var parsed = dispatcher.parse(text, source);
+    public static Box asked(ParseResults<CommandSourceStack> parsed) {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
         if (c.getChild() != null || c.getCommand() == null) return null;
@@ -84,11 +82,11 @@ public final class ForcedChunks {
             if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) literals.add(l.getLiteral());
         }
         if (!literals.equals(List.of("forceload", "add")) || !c.getArguments().containsKey("from")) return null;
-        var context = c.build(text);
+        var context = c.build(parsed.getReader().getString());
         ColumnPos from = ColumnPosArgument.getColumnPos(context, "from");
         ColumnPos to = c.getArguments().containsKey("to") ? ColumnPosArgument.getColumnPos(context, "to") : from;
         int x1 = Math.min(from.x(), to.x()), z1 = Math.min(from.z(), to.z()), x2 = Math.max(from.x(), to.x()), z2 = Math.max(from.z(), to.z());
-        return new Box(source.getLevel(), x1 >> 4, z1 >> 4, x2 >> 4, z2 >> 4, new int[]{x1, z1, x2, z2});
+        return new Box(c.getSource().getLevel(), x1 >> 4, z1 >> 4, x2 >> 4, z2 >> 4, new int[]{x1, z1, x2, z2});
     }
 
     /**

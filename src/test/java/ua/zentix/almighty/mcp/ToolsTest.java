@@ -123,8 +123,8 @@ class ToolsTest {
             call("file", "{\"action\":\"" + action + "\",\"path\":\"client/shop\"}", "client", "{\"action\":\"" + action + "\",\"name\":\"shop\"}");
         }
         call("script", "{\"on\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}", "client.run", "{\"player\":\"Alex\",\"code\":\"return 1\",\"for\":\"Alex\"}");
-        assertTrue(ua.zentix.almighty.Api.readOnly("client", route("file", "{\"action\":\"read\",\"path\":\"client/shop\"}").params()));
-        assertFalse(ua.zentix.almighty.Api.readOnly("client", route("file", "{\"action\":\"undo\",\"path\":\"client/shop\"}").params()));
+        assertTrue(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"read\",\"path\":\"client/shop\"}").params()));
+        assertFalse(ua.zentix.almighty.policy.Methods.readOnly("client", route("file", "{\"action\":\"undo\",\"path\":\"client/shop\"}").params()));
         for (String bad : List.of("{\"action\":\"append\",\"path\":\"client/shop\",\"text\":\"x\"}", "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":[1]}",
                 "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":{\"script\":\"x\"}}", "{\"action\":\"read\",\"path\":\"client/\"}",
                 "{\"action\":\"write\",\"path\":\"client/shop\",\"text\":{},\"readers\":[\"all\"]}", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":{}}")) {
@@ -215,7 +215,7 @@ class ToolsTest {
 
     /**
      * Design 6.2: every tool's annotations are honest. readOnlyHint is true exactly when every bridge call the tool can
-     * make is read-only by {@code Api.readOnly} (Codex approves those without asking; Claude Code runs them in
+     * make is read-only by {@code ua.zentix.almighty.policy.Methods.readOnly} (Codex approves those without asking; Claude Code runs them in
      * parallel); say is not destructive (a chat line changes nothing in the world); every hint is stated.
      */
     @Test
@@ -250,7 +250,7 @@ class ToolsTest {
             boolean allRead = true;
             for (String args : samples.get(name)) {
                 Tools.Call c = route(name, args);
-                allRead &= ua.zentix.almighty.Api.readOnly(c.method(), c.params());
+                allRead &= ua.zentix.almighty.policy.Methods.readOnly(c.method(), c.params());
             }
             assertEquals(allRead, a.get("readOnlyHint").getAsBoolean(), name + " readOnlyHint");
             if (allRead) assertFalse(a.get("destructiveHint").getAsBoolean(), name + " reads only, so it destroys nothing");
@@ -324,8 +324,8 @@ class ToolsTest {
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));
-        assertTrue(ua.zentix.almighty.Api.readOnly("scopes", new com.google.gson.JsonObject()));
-        assertFalse(ua.zentix.almighty.Api.readOnly("scope.use", new com.google.gson.JsonObject()));
+        assertTrue(ua.zentix.almighty.policy.Methods.readOnly("scopes", new com.google.gson.JsonObject()));
+        assertFalse(ua.zentix.almighty.policy.Methods.readOnly("scope.use", new com.google.gson.JsonObject()));
     }
 
     /** Every parameter a tool's schema offers is one its route takes: an offered parameter is never refused as unknown. */

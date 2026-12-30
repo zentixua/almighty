@@ -14,9 +14,9 @@ Every player and every agent has one of five roles. Each includes everything bel
 | Role | Who has it without a permission plugin | What it allows by default |
 |---|---|---|
 | owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
-| admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
+| admin | Operators of level 3 or 4 | Look at other players, run programs on their clients, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
 | builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
-| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the game master's files (memory, games, skills, notes) |
+| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, programs on their own client, bots in survival, speak to everyone, write the game master's files (memory, games, skills, notes) |
 | guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
 
 Commands always go through vanilla's own permission checks: a request runs its commands at the requester's own
@@ -66,8 +66,9 @@ A login mod lets players without a licence in with a password on a server with `
   that name then.
 - MixAuth lets the same account in from the same IP address without a password for 24 hours. If all players reach the
   server from one address (a tunnel, a proxy, Docker's NAT), set `trusted_login_window_hours = 0` in its settings.
-- Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word for
-  word, and goes to its model's provider. What players type does not ([Privacy](privacy.md#what-the-game-master-reads)).
+- Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word
+  for word, and goes to its model's provider. The server does neither with what players type
+  ([Privacy](privacy.md#what-the-game-master-reads)).
 
 With a MixAuth version that Almighty does not support ([which one it
 does](../features/compatibility.md#supported-mods)), it cannot tell who has typed their password. Then it hears only
@@ -117,9 +118,10 @@ and its command level. So acting on what it reads never gives anyone more than t
 - On `friends` verified players (members and up) reach it; unverified players do not.
 - On `public` everyone reaches it.
 
-Below that, `/gm` is answered by the server: "Almighty takes requests here only from trusted players. An admin can
-give you access." Their chat lines, typed commands and whispers to its bots stay out of what that agent reads. A GM
-bot's own chat is always heard.
+Below that, `/gm` is answered by the server: "Almighty takes requests here only from trusted players. An admin can give
+you access." The server keeps their chat lines, typed commands and whispers to its bots out of what that agent reads; a
+[program on a player's client](../features/client-programs.md) can still read what that player's chat shows. A GM bot's
+own chat is always heard.
 
 ## Agents: ceiling and floor
 
@@ -147,7 +149,8 @@ floor = "builder"
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
 - **deny**, **grant** and **deny_in** give one game master its own rights, beside the others':
   `deny = ["world.explosive"]` refuses explosives through this agent for everyone below you; `[agents.<name>.grant]`
-  with `member = ["self.creative"]` lets members do that through this agent only; `[agents.<name>.deny_in]` with
+  with `member = ["self.creative"]` lets members do that through this agent only (a "no" your permission plugin itself
+  sets for a player on the whole server stands above it); `[agents.<name>.deny_in]` with
   `spawn = ["blocks"]` refuses building through it in the zone `spawn`. If the agent edits its own policy to refuse less
   or give more, the change waits for your approval.
 - **minds** give rights through one mind of this game master only, for example for an event: the minds a game master

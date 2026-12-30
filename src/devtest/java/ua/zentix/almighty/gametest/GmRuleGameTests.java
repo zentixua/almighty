@@ -28,6 +28,7 @@ import java.util.concurrent.TimeUnit;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Declarative rules bound to their creator (plan 4.12, step 11): a builder's rule cancels only where they may
@@ -59,10 +60,6 @@ public final class GmRuleGameTests {
             //?}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p) throws InterruptedException {
         long after = gm.streams().last();
@@ -369,6 +366,10 @@ public final class GmRuleGameTests {
         // A function runs as whoever calls it: @s may be a player (review of #542); an item kill stays the runner's own.
         files.addProperty("data/e64/function/each.mcfunction", "kill @s\n");
         files.addProperty("data/e64/function/tidy.mcfunction", "kill @e[type=minecraft:item]\n");
+        // #890: what a command may name by its id holds the tick as the same written in the command would.
+        files.addProperty("data/e64/predicate/big.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":2147483647,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/predicate/small.json", "{\"condition\":\"minecraft:value_check\",\"value\":{\"type\":\"minecraft:binomial\",\"n\":10,\"p\":0.5},\"range\":{\"min\":0}}");
+        files.addProperty("data/e64/item_modifier/far.json", "{\"function\":\"minecraft:exploration_map\",\"search_radius\":2147483647}");
         JsonObject pack = new JsonObject();
         pack.add("files", files);
         JsonObject write = new JsonObject();
@@ -399,6 +400,10 @@ public final class GmRuleGameTests {
             var tidy = c.getAsJsonObject("files").get("data/e64/function/tidy.mcfunction");
             check(tidy != null && tidy.toString().contains("undoable.none"), "an item kill in a pack is not undoable either: " + c);
             check(c.getAsJsonObject("files").get("data/e64/item_modifier/god.json").toString().contains("items.custom"), "an item modifier: " + c);
+            for (String big : java.util.List.of("predicate/big", "item_modifier/far")) {
+                check(String.valueOf(c.getAsJsonObject("files").get("data/e64/" + big + ".json")).contains("content.unchecked"), "a loop without end, " + big + ": " + c);
+            }
+            check(!c.getAsJsonObject("files").has("data/e64/predicate/small.json"), "ten rolls are nothing: " + c);
             String adv = c.getAsJsonObject("files").get("data/e64/advancement/free.json").toString();
             check(adv.contains("loot.table") && adv.contains("others.give"), "an advancement's rewards: " + c);
             JsonObject read = new JsonObject();
@@ -454,7 +459,7 @@ public final class GmRuleGameTests {
                     + "\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()));
             breaks(h, at, p);
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "the rule's command ran");
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(1).get(0).getAsJsonObject();
             check(newest.get("method").getAsString().equals("rule journal-rule") && newest.get("agent").getAsString().equals("gm")
                     && newest.get("positions").getAsLong() == 1, "the rule's write is a change of its creator: " + newest);
@@ -503,7 +508,7 @@ public final class GmRuleGameTests {
             for (int i = 0; i < n; i++) ua.zentix.almighty.audit.Journal.with(bench, () -> null);
             System.out.println("E3.5 recording cost per fire: " + (System.nanoTime() - t0) / n + " ns (Journal.with around an empty fire)");
             bench.release();
-            gm.closeRuleChanges();
+            gm.ruleChanges().close();
             JsonObject newest = gm.journal().list(5).asList().stream().map(e -> e.getAsJsonObject())
                     .filter(o -> o.get("method").getAsString().startsWith("rule ")).findFirst().orElseThrow();
             check(newest.get("method").getAsString().equals("rule script-journal") && newest.get("positions").getAsLong() == 1,

@@ -44,8 +44,17 @@ The levers that act on the server as a whole.
   a rule's command is that rule's error. A script's line on the server thread (`gm.command` in a rule's script or
   `gm.sync`) is in the middle of its work: it answers with a job of kind `command` that runs it once its names are
   known, unless the rule or the script may no longer act. Our own lookups on the server thread (`Mc.cachedProfile`,
-  `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
+  `People.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
   low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
+
+- Teleports (`act/Landings`): on NeoForge an entity moved into a chunk that is not loaded loads it there and then
+  (`Entity.setPosRaw`): 1.1-3.5 s of the server thread measured where nobody had been. A `command` call that was allowed
+  such a `teleport` waits for the place as it does for names, after the decision (`Dispatch` starts it over, at most once
+  for names and once for places), held with its ring as a counted lease until 10 s after it loaded; 503 past 20 s. A place
+  that moved on meanwhile, or that the areas have no room for, is run as vanilla runs it. The place comes from the decided `Effect`.
+  Not covered: an `execute`'s other forks, a function, a rule's or script's teleport, a call in-process, and
+  `spreadplayers`, which picks its places as it runs (1.8-2.5 s measured where nothing is generated)
+  (`GmSearchGameTests.aTeleportWaitsForItsPlaceOffTheTick`).
 
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
@@ -82,7 +91,7 @@ The levers that act on the server as a whole.
   What a pack defines is classified from its document (E6.4, ADR-8, `packs/PackKinds`; on the server thread through
   `DataPacks.classifier`), so the kinds exist before anyone lifts the pack row: recipe results and loot item entries
   decoded by `ItemStack.CODEC` and read by `ContentLimits.item` (a loot function writing components or data is
-  `items.custom`), each function line read by the effect reader and by `ContentLimits.check` at the owner's level
+  `items.custom`), each function line read by the effect reader (content limits included) at the owner's level
   with every content kind named (one collect pass finds every kind), a macro line `content.unchecked`,
   and the `#minecraft:tick`/`#minecraft:load` tags it joins and advancement reward functions (`runs`: `tick`, `load`,
   `reward`). A function runs as whoever calls it, so `@s` in a function line may be a player. Independent of who is online: a function line takes every

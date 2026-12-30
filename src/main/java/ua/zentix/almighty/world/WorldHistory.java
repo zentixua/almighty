@@ -107,6 +107,11 @@ public final class WorldHistory {
     public interface Source {
         String name();
 
+        /** The longest one call waits for its answer. */
+        default int seconds() {
+            return 10;
+        }
+
         CompletableFuture<Page> read(Query query, int page);
 
         /**
@@ -142,6 +147,12 @@ public final class WorldHistory {
     public String name() {
         Source s = source;
         return s == null ? null : s.name();
+    }
+
+    /** The longest a call waits for the logging mod. */
+    public int seconds() {
+        Source s = source;
+        return s == null ? 0 : s.seconds();
     }
 
     /** One page of what the logging mod recorded; fails when there is none. */

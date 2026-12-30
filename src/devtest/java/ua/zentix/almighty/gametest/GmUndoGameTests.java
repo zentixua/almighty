@@ -31,6 +31,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.count;
 
 /**
  * Undo made true (feedback F6): a change records what its call did to players (slots, effects, experience, game
@@ -43,10 +45,6 @@ public final class GmUndoGameTests {
     private GmUndoGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** The newest change id now (0: none); a call's own change comes after it. */
     private static long mark(GmServer gm) {
@@ -92,14 +90,6 @@ public final class GmUndoGameTests {
 
     private static JsonObject undoAs(GmServer gm, Caller by, long id) throws Exception {
         return gm.dispatch().invoke(by, "undo", params("{\"change\":%d,\"wait\":0}", id)).join().getAsJsonObject();
-    }
-
-    private static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
-        int n = 0;
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
-        }
-        return n;
     }
 
     private static void leave(GameTestHelper h, ServerPlayer... players) {
@@ -794,7 +784,7 @@ public final class GmUndoGameTests {
         try {
             long mark = mark(gm);
             undoAs(gm, Caller.INTERNAL, change);
-            return gm.journal().entries().stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
+            return gm.journal().entries(e -> true).stream().mapToLong(e -> e.get("id").getAsLong()).filter(i -> i > mark).max().orElseThrow();
         } catch (Exception e) {
             throw new GameTestAssertException("undo of " + change + ": " + e);
         }

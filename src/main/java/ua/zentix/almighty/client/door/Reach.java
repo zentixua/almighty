@@ -50,6 +50,8 @@ final class Reach {
             "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager",
             // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
+            "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",
+            "net\\.fabricmc\\.fabric\\.api\\.command\\.v2\\.CommandRegistrationCallback",
             // Where the player connects is the player's to choose.
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));

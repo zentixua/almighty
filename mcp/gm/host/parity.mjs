@@ -10,30 +10,30 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse } from 'smol-toml';
-import ts from 'typescript';
+import { API, isStringLiteralType, isUnionType, ModuleKind, ScriptTarget, SymbolFlags } from 'typescript/sync';
 
 const SDK = '@anthropic-ai/claude-agent-sdk';
 
 /** The names of each kind that the SDK's declarations hold, by the section of parity.toml that judges them. */
 export function names(file) {
-  const program = ts.createProgram([file], { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, types: [], skipLibCheck: true });
-  const checker = program.getTypeChecker();
-  const module = checker.getSymbolAtLocation(program.getSourceFile(file));
-  const exported = new Map(checker.getExportsOfModule(module).map(s => [s.name, s]));
+  const api = new API();   // its process ends with this one
+  const program = api.createProgram([file], { target: ScriptTarget.ESNext, module: ModuleKind.NodeNext, types: [], skipLibCheck: true });
+  const { checker } = program.getProject();
+  const exported = new Map(checker.getExportsOfModule(checker.getSymbolOfSourceFile(file)).map(s => [s.name, s]));
   const symbol = name => exported.get(name) ?? (() => { throw new Error(`parity: the SDK no longer exports ${name}; look where it went, then change parity.mjs`); })();
   const type = name => checker.getDeclaredTypeOfSymbol(symbol(name));
-  const members = name => checker.getPropertiesOfType(type(name)).map(s => s.name);
+  const members = name => type(name).getProperties().map(s => s.name);
   // A readonly tuple of literals, as the SDK declares its lists.
   const list = name => checker.getTypeArguments(checker.getTypeOfSymbol(symbol(name))).map(t => t.value);
-  const parts = t => (t.isUnion() ? t.types : [t]);
+  const parts = t => (isUnionType(t) ? t.getTypes() : [t]);
   const literals = (t, field) => {
-    const p = checker.getPropertyOfType(t, field);
-    return p ? parts(checker.getTypeOfSymbol(p)).filter(v => v.isStringLiteral()).map(v => v.value) : [];
+    const p = t.getProperty(field);
+    return p ? parts(checker.getTypeOfSymbol(p)).filter(isStringLiteralType).map(v => v.value) : [];
   };
   return {
     setting: members('Settings'),
     option: members('Options'),
-    query: [...type('Query').symbol.members.keys()].map(String),
+    query: [...symbol('Query').getMembers().values()].map(s => s.name),
     message: parts(type('SDKMessage')).flatMap(t => literals(t, 'type').flatMap(kind => {
       const subtypes = literals(t, 'subtype');
       return subtypes.length ? subtypes.map(s => `${kind}/${s}`) : [kind];
@@ -43,7 +43,7 @@ export function names(file) {
     tool: list('BUILTIN_TOOL_NAMES'),
     agent_field: members('AgentDefinition'),
     mcp_field: members('McpHttpServerConfig'),
-    function: [...exported.values()].filter(s => s.flags & ts.SymbolFlags.Function).map(s => s.name),
+    function: [...exported.values()].filter(s => s.flags & SymbolFlags.Function).map(s => s.name),
   };
 }
 

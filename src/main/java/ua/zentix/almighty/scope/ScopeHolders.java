@@ -19,7 +19,7 @@ public final class ScopeHolders {
         scopes.hold(Scopes.Kind.RULE, holder(() -> gm.rules().scoped(), (in, why) -> {
             // Its open minute-change closes too, so scope undo reverts the rule's writes at once.
             List<String> removed = gm.rules().removeIn(in, why);
-            gm.closeRuleChanges(in);
+            gm.ruleChanges().close(in);
             return removed;
         }));
         scopes.hold(Scopes.Kind.JOB, holder(() -> gm.jobs().scoped(), (in, why) -> gm.jobs().cancelIn(in)));

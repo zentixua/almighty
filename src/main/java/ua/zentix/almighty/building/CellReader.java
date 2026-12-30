@@ -18,7 +18,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.policy.effect.Effect;
-import ua.zentix.almighty.policy.effect.EffectReader;
+import ua.zentix.almighty.policy.effect.Hazards;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -81,10 +81,10 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         // row grants these rights (blocks.data, blocks.never_build) is built; what the data holds is still checked by its
         // own kinds, and what it carries is charged per placed block.
         ContentLimits.Amounts carried = limited ? ContentLimits.block(level.getServer(), text, shown, contents(nbt)) : ContentLimits.Amounts.NONE;
-        Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(EffectReader.EXPLOSIVE_BLOCK),
-                EffectReader.kills(shown, level, BlockPos.ZERO), EffectReader.spreads(shown));
+        Cell c = new Cell(block, state, nbt, dataLeft, null, carried, shown.is(Hazards.EXPLOSIVE_BLOCK),
+                Hazards.kills(shown, level, BlockPos.ZERO), Hazards.spreads(shown));
         all.add(c);
-        EffectReader.unusual(shown, nbt, unusual);
+        Hazards.unusual(shown, nbt, unusual);
         return c;
     }
 

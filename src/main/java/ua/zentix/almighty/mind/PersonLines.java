@@ -1,0 +1,145 @@
+package ua.zentix.almighty.mind;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.mojang.logging.LogUtils;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bot.Bot;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.feed.GmMessages;
+import ua.zentix.almighty.platform.JsonFields;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Grants;
+import ua.zentix.almighty.policy.Logins;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.rules.LineClaims;
+import ua.zentix.almighty.world.Observe;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/**
+ * What lies between a person and the minds: who takes their line, what a mind is told of them with it, and whose authority a
+ * mind's own words carry.
+ */
+public final class PersonLines {
+    private static final org.slf4j.Logger LOG = LogUtils.getLogger();
+    private final GmServer gm;
+
+    public PersonLines(GmServer gm) {
+        this.gm = gm;
+    }
+
+    /**
+     * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
+     * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
+     * whose turn then acts as them). Nobody: the person is told, in their
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
+     * once unless the rule that claims it first waits for a player's name.
+     */
+    public void heard(ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
+                      Consumer<LineClaims.Taken> then) {
+        String text = d.get("text") instanceof JsonPrimitive t ? t.getAsString() : "";
+        String name = Mc.name(player.getGameProfile());
+        JsonObject event = gm.streams().get(lineSeq);
+        LineClaims.Line line = new LineClaims.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
+        Consumer<LineClaims.Taken> told = taken -> {
+            if (taken.rule() == null) {
+                gm.status().end(player.getUUID(), true);
+                GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
+                LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+            } else if (taken.delivery() == null) {
+                gm.status().end(player.getUUID(), true);
+            }
+            then.accept(taken);
+        };
+        if (event == null) told.accept(new LineClaims.Taken(null, null, null, "error", "the line is gone"));
+        else gm.rules().claims().take("player/" + name, event, line, told);
+    }
+
+    /**
+     * What touches {@code person} now, carried on each of their lines handed to mind {@code to} ({@link
+     * Touching}): the claiming rules on their lines (not the owner's default route), the
+     * live scopes serving them and those their live grants reach. Server thread.
+     */
+    public JsonArray touching(UUID person, String name, String to) {
+        List<Touching.Claim> claims = new ArrayList<>();
+        for (String[] c : gm.rules().claims().claiming(person, name)) {
+            if (c[4].isEmpty()) claims.add(new Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
+        }
+        List<Touching.ScopeAt> at = new ArrayList<>();
+        Consumer<String> add = path -> {
+            String p = gm.scopes().opened(path);
+            at.add(new Touching.ScopeAt(p, gm.scopes().paused(p)));
+        };
+        gm.scopes().serving(person).forEach(add);
+        if (gm.grants() != null) {
+            for (Grants.Grant g : gm.grants().of(person)) {
+                if (gm.scopes().exists(g.grantee()) && !gm.scopes().isStopped(g.grantee())) add.accept(g.grantee());
+            }
+        }
+        return Touching.of(claims, at, to);
+    }
+
+    /**
+     * Where the person of a line stands and what is under their crosshair as it goes to mind {@code to} ({@code dimension},
+     * {@code x}, {@code y}, {@code z}, {@code looking_at} as {@code status {player}} shows it, an entity with the
+     * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
+     * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
+     */
+    public JsonObject place(LineClaims.Line line, String to) {
+        if (!gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_SELF, to)) return null;
+        JsonObject out = new JsonObject();
+        for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
+        ServerPlayer p = Logins.player(gm.server(), line.person());
+        HitResult hit = p == null ? null : Observe.crosshair(p,
+                gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_PLAYERS, to));
+        if (hit == null) return out;
+        JsonObject look = Observe.lookingAt(p, hit);
+        // Whose work it is is a look at the world (changes, scope list), a right of its own.
+        if (hit instanceof EntityHitResult e
+                && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_WORLD, to)) {
+            String scope = scopeOf(e.getEntity());
+            if (scope != null) look.addProperty("scope", scope);
+        }
+        out.add("looking_at", look);
+        return out;
+    }
+
+    /** The scope whose work made this entity (a bot's own, or that of the change that summoned it), or null: none, or gone. */
+    private String scopeOf(Entity e) {
+        Bot bot = e instanceof ServerPlayer p ? gm.bots().of(p) : null;
+        JsonObject change = bot != null ? null : gm.journal().describe(Journal.changeOf(e));
+        String path = bot != null ? bot.scope : change == null ? null : JsonFields.string(change, "scope");
+        return path != null && gm.scopes().exists(path) ? gm.scopes().opened(path) : null;
+    }
+
+    /**
+     * Whose authority a call carries, for a note it writes to a mind: a mind's call, whose request it serves and the mind's owner; an
+     * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
+     * owner).
+     */
+    public List<Gate.Actor> actors(Caller c) {
+        // A writer's limits travel with its words: its opener agent and drops for a mind, its own agent otherwise.
+        if (c.mind() != null) {
+            Minds.Caps caps = gm.minds().caps(c.mind());
+            List<Gate.Actor> out = new ArrayList<>();
+            List<Gate.Actor> by = new ArrayList<>(c.acts() != null ? c.acts() : gm.minds().acting(c.mind()));
+            if (caps != null && (by.isEmpty() || caps.owner().person() != null && !by.contains(caps.owner()))) by.addFirst(caps.owner());
+            for (Gate.Actor a : by) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            return out;
+        }
+        if (c.agent() == null) return List.of();
+        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), gm.people().nameOf(c.requester()));
+        return List.of(a.through(c.name(), null));
+    }
+}

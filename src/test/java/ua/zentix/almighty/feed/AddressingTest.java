@@ -88,30 +88,30 @@ class AddressingTest {
 
     @Test
     void perPlayerLimitBeforeMinting() {
-        for (int i = 0; i < 20; i++) assertTrue(a.allow(sam, 20));
-        assertFalse(a.allow(sam, 20), "21st message in an hour is refused");
-        assertTrue(a.allow(UUID.randomUUID(), 20), "per player");
+        for (int i = 0; i < 20; i++) assertTrue(a.asked.allow(sam, 20));
+        assertFalse(a.asked.allow(sam, 20), "21st message in an hour is refused");
+        assertTrue(a.asked.allow(UUID.randomUUID(), 20), "per player");
         now.addAndGet(Addressing.HOUR_MS);
-        assertTrue(a.allow(sam, 20), "the window slides");
+        assertTrue(a.asked.allow(sam, 20), "the window slides");
     }
 
     /** G37: a conversation line over its own, larger limit tells the player when to try again, from its own counter. */
     @Test
     void implicitLimitSaysWhenItFrees() {
-        for (int i = 0; i < 5; i++) assertTrue(a.allowImplicit(sam, 5));
-        assertEquals(0, a.retryIn(sam, 1), "the addressed counter is apart");
-        assertFalse(a.allowImplicit(sam, 5));
-        assertEquals(Addressing.HOUR_MS, a.retryInImplicit(sam, 5), "the oldest line leaves the window in an hour");
+        for (int i = 0; i < 5; i++) assertTrue(a.implicit.allow(sam, 5));
+        assertEquals(0, a.asked.retryIn(sam, 1), "the addressed counter is apart");
+        assertFalse(a.implicit.allow(sam, 5));
+        assertEquals(Addressing.HOUR_MS, a.implicit.retryIn(sam, 5), "the oldest line leaves the window in an hour");
         now.addAndGet(60_000);
-        assertEquals(Addressing.HOUR_MS - 60_000, a.retryInImplicit(sam, 5));
+        assertEquals(Addressing.HOUR_MS - 60_000, a.implicit.retryIn(sam, 5));
     }
 
     @Test
     void blankNamesIgnoredAndCountersPruned() {
         Addressing x = new Addressing(List.of("", " "), List.of(""), now::get);
         assertNull(x.chat(sam, "hello", false), "a blank name neither matches nor throws");
-        x.allow(sam, 20);
-        x.allowImplicit(UUID.randomUUID(), 100);
+        x.asked.allow(sam, 20);
+        x.implicit.allow(UUID.randomUUID(), 100);
         now.addAndGet(Addressing.HOUR_MS);
         x.prune();
         assertEquals(0, x.tracked(), "counters of an hour ago are dropped: no growth over uptime");

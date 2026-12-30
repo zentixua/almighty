@@ -3,14 +3,19 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.commands.arguments.selector.EntitySelectorParser;
+import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.JsonFields;
 
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * The forgery guard on parsed text components (plan 4.8, E2.10: "parse, do not pattern-match"). A command's text
+ * The forgery guard on parsed text components ("parse, do not pattern-match"). A command's text
  * reaches here only after vanilla parsed it (a {@code Component} argument, an item's components, NBT whose strings
  * hold component JSON), re-encoded by {@code ComponentSerialization} into its canonical form, so escapes, quoting,
  * SNBT and splits are already undone by the game's own reader. What is read, below the owner:
@@ -25,7 +30,7 @@ import java.util.Set;
  * </ul>
  * Shown text is every {@code text}, {@code translate}, {@code fallback} and their arguments, in order, hover text
  * included; a string value that is itself component JSON (a sign's lines, a name stored as text) is read the same
- * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@code ContentLimits.check} feeds it.
+ * way. Pure over JSON: unit-tested ({@code ComponentCheckTest}); {@link CommandContent} feeds it.
  */
 public final class ComponentCheck {
     /** Click actions that never act as whoever clicks. */
@@ -49,7 +54,7 @@ public final class ComponentCheck {
         }
         if (Forgery.speakerAny(folded)) {
             throw RpcException.hard("Below owner, text may not write the game master's name as a speaker ("
-                    + ua.zentix.almighty.GmConfig.name() + ": …): that is the shape of its own lines");
+                    + GmConfig.name() + ": …): that is the shape of its own lines");
         }
     }
 
@@ -63,7 +68,7 @@ public final class ComponentCheck {
         if (e.isJsonPrimitive()) {
             if (!e.getAsJsonPrimitive().isString()) return;
             // Component JSON stored as a string (1.21.1 names and sign lines, book pages): read as a component too, with
-            // the same lenient reader the game uses (comments and a ")]}'" prefix before the JSON; review of E2.10).
+            // the same lenient reader the game uses (comments and a ")]}'" prefix before the JSON).
             String s = e.getAsString().strip();
             if (!s.isEmpty()) {
                 JsonElement inner = null;
@@ -85,7 +90,7 @@ public final class ComponentCheck {
         JsonObject o = e.getAsJsonObject();
         for (String k : CLICK_KEYS) {
             if (o.get(k) instanceof JsonObject click) {
-                String action = ua.zentix.almighty.platform.JsonFields.string(click, "action", "").toLowerCase(Locale.ROOT);
+                String action = JsonFields.string(click, "action", "").toLowerCase(Locale.ROOT);
                 if (action.startsWith("minecraft:")) action = action.substring("minecraft:".length());
                 if (!SAFE_CLICKS.contains(action)) {
                     ContentLimits.refuse(ContentLimits.CLICKS, "Below owner, commands may not carry clicks that act as whoever clicks ("
@@ -124,10 +129,10 @@ public final class ComponentCheck {
      */
     static boolean playersOnly(String sel) {
         try {
-            var reader = new com.mojang.brigadier.StringReader(sel.strip());
-            var parsed = new net.minecraft.commands.arguments.selector.EntitySelectorParser(reader, true).parse();
+            var reader = new StringReader(sel.strip());
+            var parsed = new EntitySelectorParser(reader, true).parse();
             return !reader.canRead() && !parsed.includesEntities();
-        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException e) {
+        } catch (CommandSyntaxException | RuntimeException e) {
             return false;
         }
     }

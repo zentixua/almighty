@@ -2,6 +2,7 @@ package ua.zentix.almighty.policy.effect;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.ContentLimits;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -10,17 +11,17 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Rights by effect, one pure function (feedback F4, F5; design 3.1): the layers in order, each named in
+ * Rights by effect, one pure function: the layers in order, each named in
  * the trace, the first that stops the call deciding it:
  * <ol>
- * <li><b>content limits</b>: what no one below the owner gets ({@link ua.zentix.almighty.policy.ContentLimits});</li>
+ * <li><b>content limits</b>: what no one below the owner gets ({@link ContentLimits});</li>
  * <li><b>allowance</b>: every kind of the call's effects is one the requester's role holds in the profile (the owner
  * holds all; {@code mods} is never refused here: it runs at the player's own level, layer 3);</li>
  * <li><b>command level</b>: the lowest level at which the command parses is within the power the call runs at, the
  * role's {@code max_level} (never below the player's own op level) capped by the agent's ceiling; an unclassified mod
- * command runs only at the player's own op level (design 2.5);</li>
- * <li><b>owner limits</b>: the profile's cumulative limits (F9; passes until then);</li>
- * <li><b>undo cannot restore</b> (principle 5, E3.9, ADR-2): below the owner, an effect undo cannot bring back that lands on
+ * command runs only at the player's own op level;</li>
+ * <li><b>owner limits</b>: the profile's cumulative limits (passes until then);</li>
+ * <li><b>undo cannot restore</b> (principle 5): below the owner, an effect undo cannot bring back that lands on
  * another player or the world ({@link Effect#unrestorable()}) asks an owner first, unless the profile lifts that row
  * ({@code owner_decides_unrestorable = false}: minigames); never the owner's own request (the owner asking is the
  * permission);</li>
@@ -52,7 +53,7 @@ public final class Decide {
             return Math.min(Math.max(maxLevel, opLevel), ceilingLevel);
         }
 
-        /** The level an unclassified mod command runs at: what the player could type themself (design 2.5). */
+        /** The level an unclassified mod command runs at: what the player could type themself. */
         public int ownPower() {
             return Math.min(opLevel, ceilingLevel);
         }
@@ -106,18 +107,17 @@ public final class Decide {
 
     /**
      * {@code levels}: each effect's command's own lowest level ({@link Effects#levelsNeeded}, aligned with
-     * {@code effects}; null: unknown), so a refusal of a call of several commands names the ones refused (06.12 session
-     * B4: ten scoreboard reads were refused whole for one mod command in their batch, and the refusal named none).
+     * {@code effects}; null: unknown), so a refusal of a call of several commands names the ones refused:
+     * one mod command refuses its whole batch.
      */
     public static Decision decide(List<Effect> effects, Allowance a, List<Integer> levels) {
         List<String> trace = new ArrayList<>();
         trace.add("profile " + a.profile() + ", role " + a.role() + (a.owner() ? " (owner: every kind)" : ""));
         for (Effect e : effects) {
             if (a.owner()) break;
-            // A content kind the effect names refuses unless the subject holds it (a row lifts it, E2.6); then a hard bound.
-            String why = null;
+            // A hard bound refuses; then a content kind the effect names, unless the subject holds it (a row lifts it).
+            String why = e.refusal();
             for (var c : e.content().entrySet()) if (why == null && !a.kinds().contains(c.getKey())) why = c.getValue();
-            if (why == null) why = e.refusal();
             if (why != null) {
                 trace.add(CONTENT + ": refused: " + why);
                 return new Decision(Outcome.REFUSE, CONTENT, why, Set.of(), 0, trace);
@@ -150,7 +150,7 @@ public final class Decide {
             return new Decision(Outcome.REFUSE, ALLOWANCE, why, Set.copyOf(missing), 0, trace);
         }
         trace.add(ALLOWANCE + ": pass");
-        // An unclassified mod command runs at what the player could type themself, the owner included (F5).
+        // An unclassified mod command runs at what the player could type themself, the owner included.
         int level = mods ? a.ownPower() : a.power();
         if (a.levelNeeded() > level) {
             String why = "needs permission level " + a.levelNeeded() + ", the call runs at " + level

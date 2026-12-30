@@ -152,6 +152,13 @@ final class ScriptMetaClasses extends MetaClassRegistry.MetaClassCreationHandle 
             }
         }
 
+        /** The class it was made for: a call site asks which class its receivers have, and would look for another without end. */
+        @Override
+        @SuppressWarnings("rawtypes")
+        public Class getTheClass() {
+            return type;
+        }
+
         /** Whether the class itself is asked while Groovy could only start above it: then only what every class has is known. */
         private boolean bare(Object object) {
             return theClass != type && object instanceof Class;

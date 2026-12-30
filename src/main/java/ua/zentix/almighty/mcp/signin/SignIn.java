@@ -1,13 +1,16 @@
 package ua.zentix.almighty.mcp.signin;
 
+import com.google.common.hash.Hashing;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.annotations.SerializedName;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.bridge.Bridge;
+import ua.zentix.almighty.platform.AtomicFiles;
 
 import java.io.IOException;
 import java.net.URI;
@@ -15,8 +18,6 @@ import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -84,7 +85,12 @@ public final class SignIn {
     }
 
     /** A registered client: DCR id or CIMD URL, display name, allowed redirects. */
-    public record Client(String id, String name, List<String> redirects, boolean metadataDocument) {}
+    public record Client(String id, String name, @SerializedName("redirect_uris") List<String> redirects) {
+        /** Known by a Client ID Metadata Document (its id is the document's URL), not registered here. */
+        boolean metadataDocument() {
+            return ClientMetadata.isUrl(id);
+        }
+    }
 
     /** A login waiting for the owner: shown in the browser with its code, approved by that code. */
     public static final class Pending {
@@ -164,7 +170,7 @@ public final class SignIn {
     private record Code(Pending pending, long expires) {}
 
     /** A refresh token's grant: valid only while the agent still holds the access token issued with it. */
-    private record Refresh(String agent, String client, long issued, String tokenHash) {}
+    private record Refresh(String agent, String client, long issued, @SerializedName("token") String tokenHash) {}
 
     private final Path dir;
     private final Issuer issuer;
@@ -208,7 +214,7 @@ public final class SignIn {
             // get a public registration, which RFC 7591 allows the server to choose.
             LOG.debug("Almighty sign-in: {} asked for {}; registered as a public client", name, method);
         }
-        Client client = new Client("almighty-" + randomHex(16), name, redirects, false);
+        Client client = new Client("almighty-" + randomHex(16), name, redirects);
         clients.put(client.id(), client);
         save();
         JsonObject out = new JsonObject();
@@ -238,7 +244,7 @@ public final class SignIn {
         if (redirects.isEmpty()) throw new OAuthError(400, "invalid_client", "The client metadata document lists no redirect_uris");
         for (String r : redirects) checkRedirect(r);
         String name = displayName(string(doc, "client_name"), URI.create(url).getHost());
-        Client c = new Client(url, name, redirects, true);
+        Client c = new Client(url, name, redirects);
         // Remembered for this run only, and bounded: unique URLs cannot grow memory.
         if (clients.values().stream().filter(Client::metadataDocument).count() >= MAX_METADATA_CLIENTS) {
             clients.values().stream().filter(Client::metadataDocument).map(Client::id).findFirst().ifPresent(clients::remove);
@@ -269,7 +275,7 @@ public final class SignIn {
         String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
         if (uri.getFragment() != null) throw new OAuthError(400, "invalid_redirect_uri", "A redirect URI has no fragment: " + redirect);
         if (scheme.equals("http")) {
-            if (!loopback(uri.getHost())) throw new OAuthError(400, "invalid_redirect_uri", "Plain http redirects only to loopback: " + redirect);
+            if (!Bridge.loopback(uri.getHost())) throw new OAuthError(400, "invalid_redirect_uri", "Plain http redirects only to loopback: " + redirect);
             return;
         }
         if (scheme.equals("https")) {
@@ -279,22 +285,12 @@ public final class SignIn {
         if (scheme.isEmpty() || BAD_SCHEMES.contains(scheme)) throw new OAuthError(400, "invalid_redirect_uri", "Not allowed: " + redirect);
     }
 
-    /** {@code localhost} or a loopback IP literal; a name such as {@code 127.evil.example} is not. */
-    public static boolean loopback(String host) {
-        if (host == null) return false;
-        String h = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
-        if (h.equalsIgnoreCase("localhost")) return true;
-        if (h.equals("::1") || h.equals("0:0:0:0:0:0:0:1")) return true;
-        return h.matches("127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})")
-                && java.util.Arrays.stream(h.split("\\.")).allMatch(x -> Integer.parseInt(x) <= 255);
-    }
-
     /** Exact match, except that a loopback redirect may use any port (RFC 8252 section 7.3). */
     static boolean redirectMatches(String registered, String given) {
         if (registered.equals(given)) return true;
         try {
             URI r = new URI(registered), g = new URI(given);
-            return "http".equalsIgnoreCase(r.getScheme()) && "http".equalsIgnoreCase(g.getScheme()) && loopback(r.getHost())
+            return "http".equalsIgnoreCase(r.getScheme()) && "http".equalsIgnoreCase(g.getScheme()) && Bridge.loopback(r.getHost())
                     && r.getHost().equalsIgnoreCase(g.getHost()) && java.util.Objects.equals(r.getRawPath(), g.getRawPath())
                     && java.util.Objects.equals(r.getRawQuery(), g.getRawQuery());
         } catch (URISyntaxException e) {
@@ -526,88 +522,46 @@ public final class SignIn {
 
     // ---- persistence ----
 
+    /** {@code clients.json}: a list of clients. {@code refresh.json}: this. */
+    private record Signed(Map<String, String> agents, Map<String, Refresh> tokens) {}
+
     private void load() {
         if (dir == null) return;
         try {
-            Path c = dir.resolve("clients.json");
-            if (Files.isRegularFile(c)) {
-                for (JsonElement e : JsonParser.parseString(Files.readString(c)).getAsJsonArray()) {
-                    JsonObject o = e.getAsJsonObject();
-                    clients.put(o.get("id").getAsString(), new Client(o.get("id").getAsString(), o.get("name").getAsString(),
-                            strings(o.get("redirect_uris")), false));
-                }
+            Path c = dir.resolve("clients.json"), r = dir.resolve("refresh.json");
+            if (Files.isRegularFile(c)) for (Client client : GSON.fromJson(Files.readString(c), Client[].class)) {
+                if (client.id() == null || client.redirects() == null) LOG.warn("Almighty sign-in: {} holds a client without an id or redirects; left out", c);
+                else clients.put(client.id(), client);
             }
-            Path r = dir.resolve("refresh.json");
             if (Files.isRegularFile(r)) {
-                JsonObject o = JsonParser.parseString(Files.readString(r)).getAsJsonObject();
-                for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("agents").entrySet()) agents.put(e.getKey(), e.getValue().getAsString());
-                for (Map.Entry<String, JsonElement> e : o.getAsJsonObject("tokens").entrySet()) {
-                    JsonObject t = e.getValue().getAsJsonObject();
-                    refresh.put(e.getKey(), new Refresh(t.get("agent").getAsString(), t.get("client").getAsString(), t.get("issued").getAsLong(),
-                            t.get("token").getAsString()));
-                }
+                Signed signed = GSON.fromJson(Files.readString(r), Signed.class);
+                agents.putAll(signed.agents);
+                refresh.putAll(signed.tokens);
             }
         } catch (IOException | RuntimeException e) {
             LOG.warn("Almighty sign-in: could not read {} ({}); signed-in clients will have to sign in again", dir, e.toString());
         }
     }
 
+    /** Owner-only, atomic: refresh hashes are not secrets, but the file says who may sign in. */
     private void save() {
         if (dir == null) return;
         try {
-            JsonArray cs = new JsonArray();
-            for (Client c : clients.values()) {
-                if (c.metadataDocument()) continue;
-                JsonObject o = new JsonObject();
-                o.addProperty("id", c.id());
-                o.addProperty("name", c.name());
-                JsonArray uris = new JsonArray();
-                c.redirects().forEach(uris::add);
-                o.add("redirect_uris", uris);
-                cs.add(o);
-            }
-            JsonObject rs = new JsonObject();
-            JsonObject as = new JsonObject();
-            agents.forEach(as::addProperty);
-            rs.add("agents", as);
-            JsonObject ts = new JsonObject();
-            refresh.forEach((h, r) -> {
-                JsonObject t = new JsonObject();
-                t.addProperty("agent", r.agent);
-                t.addProperty("client", r.client);
-                t.addProperty("issued", r.issued);
-                t.addProperty("token", r.tokenHash);
-                ts.add(h, t);
-            });
-            rs.add("tokens", ts);
-            write(dir.resolve("clients.json"), GSON.toJson(cs));
-            write(dir.resolve("refresh.json"), GSON.toJson(rs));
+            AtomicFiles.writeSecret(dir.resolve("clients.json"), GSON.toJson(clients.values().stream().filter(c -> !c.metadataDocument()).toList()));
+            AtomicFiles.writeSecret(dir.resolve("refresh.json"), GSON.toJson(new Signed(agents, refresh)));
         } catch (IOException e) {
             LOG.warn("Almighty sign-in: could not save {}: {}", dir, e.toString());
         }
     }
 
-    /** Owner-only, atomic: refresh hashes are not secrets, but the file says who may sign in. */
-    private static void write(Path file, String text) throws IOException {
-        ua.zentix.almighty.platform.AtomicFiles.writeSecret(file, text);
-    }
-
     // ---- helpers ----
 
     static String s256(String verifier) {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(verifier.getBytes(StandardCharsets.US_ASCII)));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Hashing.sha256().hashString(verifier, StandardCharsets.US_ASCII).asBytes());
     }
 
     static String hash(String token) {
-        return HexFormat.of().formatHex(sha256(token.getBytes(StandardCharsets.UTF_8)));
-    }
-
-    private static byte[] sha256(byte[] in) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(in);
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
+        return Hashing.sha256().hashString(token, StandardCharsets.UTF_8).toString();
     }
 
     private String randomHex(int bytes) {
@@ -625,7 +579,7 @@ public final class SignIn {
         return stripSlash(q < 0 ? value : value.substring(0, q));
     }
 
-    static String stripSlash(String s) {
+    public static String stripSlash(String s) {
         return s.endsWith("/") ? s.substring(0, s.length() - 1) : s;
     }
 

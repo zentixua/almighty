@@ -4,7 +4,7 @@ The card frame and text use a system UI font on purpose: that is how a store sho
 """
 from PIL import Image, ImageDraw, ImageFont
 from pix import Layer, hexc
-from art import c, finish
+from art import c
 
 F = '/usr/share/fonts/truetype/dejavu/'
 BG, CARD, TXT, SUB, TAG = (22, 24, 28), (38, 41, 47), (236, 239, 244), (170, 176, 188), (60, 64, 72)
@@ -77,19 +77,3 @@ FILLERS = [
     ('Leafy Trees', 'Fuller, bushier leaves and falling-leaf particles for every tree.', ['Decoration', 'Worldgen'], '2.1M downloads', 'leaf'),
 ]
 ALMIGHTY_TAGS = ['Server', 'Utility']
-
-
-def feed(icon_im, summary, slot=2, n=4):
-    """A list of n cards; Almighty sits at position slot among ordinary mods."""
-    cards = []
-    fillers = list(FILLERS)
-    for i in range(n):
-        if i == slot:
-            cards.append(card(icon_im, 'Almighty', summary, ALMIGHTY_TAGS, 'new'))
-        else:
-            t, s, tg, dl, k = fillers.pop(0)
-            cards.append(card(filler_icon(k), t, s, tg, dl))
-    im = Image.new('RGB', (W + 40, n * (H + 12) + 28), BG)
-    for i, cd in enumerate(cards):
-        im.paste(cd, (20, 20 + i * (H + 12)))
-    return im

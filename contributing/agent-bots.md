@@ -66,7 +66,7 @@ again (a new click for `attack`/`use`).
     paths 8 blocks apart does not add up to being stuck. Beside a swimmer jump stays held: a body without a key sinks
     and drowns. Within 1.5 blocks of them it steps back, up a block if need be: a body where they must land from a jump
     pushed the leader back down until it gave up.
-  - Riding keeps the straight walk (`Steps.WalkTo`): the engine knows a body on foot.
+  - Riding goes straight (`Ride`): the engine knows a body on foot.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides
   `v / 0.09` and `v / 0.4` further; a key goes up when that covers the rest. One tick of a key carries it 0.54 blocks
@@ -142,7 +142,7 @@ again (a new click for `attack`/`use`).
   0.2 s each), since nobody answers. Fabric: `ServerLoginConnectionEvents.QUERY_START` with a real login listener (`fabric/BotLogin`), its
   `waitFor` futures awaited. Fabric's `ServerConfigurationConnectionEvents` are deliberately not fired: a bot negotiates
   no channels, so registry sync and mods that require a client would refuse it as a vanilla client. No server-thread
-  wait; 30 s at most (`Bots.LOGIN_WAIT`). `BotConnection.ended` carries the reason when a mod disconnects the bot,
+  wait; 30 s at most (`BotLogin.LOGIN_WAIT`). `BotConnection.ended` carries the reason when a mod disconnects the bot,
   there or in a join event; one login per name runs at a time; the spawn then fails with it and nothing stays in the player list.
 - Just before `placeNewPlayer` the server vouches for the bot's connection (`Logins.vouch`), for a login mod that lets in
   only whom its own check saw. A login packet instead would not do: MixAuth would give the bot the UUID of
@@ -152,18 +152,18 @@ again (a new click for `attack`/`use`).
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.
 - Bot connections are not in `ServerConnectionListener`, so nothing ticks them; `Bots.tick` (start of the mod's
-  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` in turns (`Turns`, #654: 100 moving bots, each `chunkSource.move` scanning every tracked
-  entity, held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
+  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` in turns (`Turns`,
+  #654: 100 moving bots held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
   budget lasts, round robin, so a bot left out goes first next tick, like a player on a slow connection. Bots skip `ServerGamePacketListenerImpl.tick` (keepalive,
   idle kick, position reset to client coordinates with `absMoveTo`); vanilla `disconnect` still calls
   `handleDisconnection` via `executeBlocking`. That tick also reduces spam counters (chat and commands +20 per
   message, kick above 200; creative dropping). Bots decrement them by one per tick themselves (reflection), or the
   11th message over their entire lifetime would disconnect them.
-- After movement, reproduce the movement handler: `chunkSource.move` only when a client would send a movement
-  packet (`MovePackets`, like `LocalPlayer.sendPosition`: displacement over 2·10⁻⁴ from the last packet's position,
-  rotation, on-ground change, every 20 ticks when stationary; every tick when riding). `ChunkMap.move` scans all
-  tracked entities in the world; calling it every tick for stationary bots cost 37% of the server thread on a
-  Zearth copy. Also `doCheckFallDamage`, player movement (`setKnownMovement`, added to projectiles: bow, trident,
+- After movement, reproduce the movement handler: `chunkSource.move` (`Controls.track`), only when the bot comes into
+  another section or turns to or from a spectator. `ChunkMap.move` goes over every tracked entity of the world: called at
+  each step, as a client's packets do, it was 87 % of what walking bots cost (10 bots, 2,400 entities). Tickets change
+  only at section borders, and vanilla works out who sees a mob there too. A bot waiting for chunks calls it once a second.
+  Also `doCheckFallDamage`, player movement (`setKnownMovement`, added to projectiles: bow, trident,
   pearl), statistics and hunger (`checkMovementStatistics`). `ServerPlayer.checkFallDamage` is empty; fall damage
   requires this path.
 - The vehicle, not physics, positions the rider. The world's vehicle tick seats riders (`rideTick` →
@@ -179,7 +179,7 @@ again (a new click for `attack`/`use`).
   tick the bot, as with a client loading the world (player physics reads blocks and fluids underfoot; unready
   chunks would load synchronously in the tick). NeoForge teleports load destination chunks synchronously (patch
   in `Entity.setPosRaw`, also used by `/tp`). Login with `pos` or another dimension first holds the location with
-  a GM ticket (`Areas`, chunk plus ring), waits in the background up to 30 s (`Bots.PLACE_WAIT`), then teleports and
+  a GM ticket (`Areas`, chunk plus ring), waits in the background up to 30 s (`BotLogin.PLACE_WAIT`), then teleports and
   releases the lease. Player tickets retain the chunks (`chunkSource.move` immediately after teleport; keep the
   lease 100 more ticks, as player tickets enter through a queue). Create `ServerPlayer` in the Overworld, like
   vanilla login (`getPlayerForLogin`): its constructor searches around spawn, which would load chunks in a mod

@@ -3,6 +3,7 @@ package ua.zentix.almighty.audit;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -20,7 +21,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.IntStream;
 
 /**
  * The last job of a rollback ({@link HistoryUndo}): what went into containers and out of them, newest first, after the
@@ -44,7 +44,7 @@ final class HistoryItems extends LeasedRows {
     private int rows, moved, conflicts, noContainer, notLoaded, refused;
 
     HistoryItems(GmServer gm, ServerLevel level, String logger, Journal.Change change, List<BuildJob> blocks, WorldHistory.Taken taken,
-                 HistoryPlan plan, List<List<Integer>> pieces) {
+                 HistoryPlan plan, List<IntList> pieces) {
         super("history", gm, level, blocks, pieces);
         this.logger = logger;
         this.change = change;
@@ -54,9 +54,9 @@ final class HistoryItems extends LeasedRows {
     }
 
     /** The container rows cut into pieces. */
-    static List<List<Integer>> pieces(HistoryPlan plan) {
+    static List<IntList> pieces(HistoryPlan plan) {
         List<WorldHistory.ItemStep> items = plan.items();
-        return RevertPieces.of(IntStream.range(0, items.size()).boxed().toList(), i -> 0, i -> items.get(i).pos().asLong());
+        return RevertPieces.of(items.size(), i -> items.get(i).pos().asLong());
     }
 
     /** Whether the rollback changed nothing: its pieces that still wait are stopped first. */

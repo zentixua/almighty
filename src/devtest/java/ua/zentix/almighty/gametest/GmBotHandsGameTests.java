@@ -39,6 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.json;
 
 /**
  * A bot's hands: where {@code click} with {@code at} lands (#689), measured over faces, distances, points, shapes, modes
@@ -79,10 +80,6 @@ public final class GmBotHandsGameTests {
         return String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", v.x, v.y, v.z);
     }
 
-    private static String ints(BlockPos p) {
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
     /** One click asked for: what may be hit, and whether an exact ray from the bot's eyes gets there. */
     private record Ask(String row, String at, List<BlockPos> blocks, List<Direction> faces, boolean possible) {}
 
@@ -101,7 +98,7 @@ public final class GmBotHandsGameTests {
         boolean said = r.has("ignored") || r.has("missed");
         JsonObject target = r.get("target") instanceof JsonObject o ? o : null;
         boolean made = !r.has("ignored") && target != null;
-        boolean right = made && target.has("pos") && ask.blocks.stream().anyMatch(b -> target.get("pos").toString().equals(ints(b)))
+        boolean right = made && target.has("pos") && ask.blocks.stream().anyMatch(b -> target.get("pos").toString().equals(json(b)))
                 && ask.faces.stream().anyMatch(f -> f.getSerializedName().equals(target.get("face").getAsString()));
         if (ask.possible) {
             t.possible++;
@@ -287,7 +284,7 @@ public final class GmBotHandsGameTests {
                 Vec3 at = on(box, f, 0.5, 0.5);
                 if (!facesAt(box, at, eye).isEmpty()) seen |= possible(h, p, abs, box, facesAt(box, at, eye), at);
             }
-            asked.add(new Ask(s.shape + ", whole numbers, " + s.reach, ints(abs), List.of(abs), List.of(Direction.values()), seen));
+            asked.add(new Ask(s.shape + ", whole numbers, " + s.reach, json(abs), List.of(abs), List.of(Direction.values()), seen));
             for (Ask a : asked) steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(a.at).append("}");
             running[0] = act(h, "GmTestAim", steps.append("]").toString());
         });
@@ -427,7 +424,7 @@ public final class GmBotHandsGameTests {
             for (BlockPos c : all) {
                 order.add(c);
                 rows.add((whole ? "whole numbers" : "middle") + " of a cell " + where);
-                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(whole ? ints(c) : vec(Vec3.atCenterOf(c).add(0.01, 0, 0))).append("}");
+                steps.append(steps.length() == 1 ? "" : ",").append("{\"click\":\"use\",\"at\":").append(whole ? json(c) : vec(Vec3.atCenterOf(c).add(0.01, 0, 0))).append("}");
             }
             programs.add(act(h, "GmTestCells", steps.append("]").toString()));
         });
@@ -479,7 +476,7 @@ public final class GmBotHandsGameTests {
         Bot bot = spawn(h, "GmTestPick", 10.5, 10.5, "creative");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
-        String at = ints(h.absolutePos(wall));
+        String at = json(h.absolutePos(wall));
         String[] steps = {"{\"pick\":\"minecraft:oak_planks\",\"count\":16}", "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"oak_planks\"}",
                 "{\"pick\":\"block\",\"at\":" + at + "}", "{\"pick\":\"ender_pearl\",\"count\":17}", "{\"pick\":\"stone nonsense\"}", "{\"pick\":\"block\",\"at\":[%d,%d,%d]}"};
         BlockPos far = h.absolutePos(wall).east(20);
@@ -526,7 +523,7 @@ public final class GmBotHandsGameTests {
                     f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + vec(h.absoluteVec(new Vec3(12.5, GROUND + 0.51, 10.5))) + "}]"));
                     f.add(act(h, "GmTestThings", "[{\"click\":\"attack\",\"at\":\"" + mobs.get(0).getUUID() + "\"}]"));
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BUCKET));
-                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + ints(h.absolutePos(water)) + "}]"));
+                    f.add(act(h, "GmTestThings", "[{\"click\":\"use\",\"at\":" + json(h.absolutePos(water)) + "}]"));
                 })
                 .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::results))
                 .thenExecute(() -> {
@@ -559,7 +556,7 @@ public final class GmBotHandsGameTests {
         Bot bot = spawn(h, "GmTestPickS", 10.5, 10.5, "survival");
         BlockPos wall = new BlockPos(12, GROUND + 1, 10);
         h.setBlock(wall, Blocks.BRICKS);
-        String block = "[{\"pick\":\"block\",\"at\":" + ints(h.absolutePos(wall)) + "}]";
+        String block = "[{\"pick\":\"block\",\"at\":" + json(h.absolutePos(wall)) + "}]";
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
         f.add(act(h, "GmTestPickS", block));
         f.add(act(h, "GmTestPickS", "[{\"pick\":\"minecraft:diamond\"}]"));
@@ -630,10 +627,10 @@ public final class GmBotHandsGameTests {
                         if (viaCommand[0]) {
                             // The same quota again for the other way.
                             viaCommand[0] = false;
-                            gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                            gm.charges().forget();
                         } else {
                             i[0] = -1;
-                            calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", ints(h.absolutePos(wall)))));
+                            calls.add(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestPickR\",\"actions\":[{\"pick\":\"block\",\"at\":%s}],\"wait\":50}", json(h.absolutePos(wall)))));
                             return;
                         }
                     }
@@ -651,7 +648,7 @@ public final class GmBotHandsGameTests {
                 .thenExecute(() -> {
                     offWorld.add(calls.getLast());
                     // Of a fresh 100: a middle click on a stack takes 64, so the middle-button drag of another 64 is over.
-                    gm.gate().usage(new ua.zentix.almighty.policy.rights.Usage(System::currentTimeMillis));
+                    gm.charges().forget();
                     bot.player().getInventory().clearContent();
                     bot.player().getInventory().setItem(0, new ItemStack(Items.COMMAND_BLOCK));
                     bot.player().getInventory().setItem(1, new ItemStack(Items.DIRT));

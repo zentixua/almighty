@@ -70,7 +70,7 @@ public final class Affected {
         UUID me = player.getUUID();
         String mine = me.toString();
         long since = System.currentTimeMillis() - WINDOW_MS;
-        List<JsonObject> all = gm.journal().entries();
+        List<JsonObject> all = gm.journal().entries(e -> requester(e).equals(mine) || e.get("time").getAsLong() >= since);
         // Chunks the player's own requests built in (chunk lists only), with those changes (newest 16 per chunk).
         Map<String, List<Long>> ownChunks = new HashMap<>();
         for (JsonObject e : all) {
@@ -90,7 +90,7 @@ public final class Affected {
             if (out.size() >= limit) break;
             long id = e.get("id").getAsLong();
             if (only != null && id != only) continue;
-            if (!e.has("time") || e.get("time").getAsLong() < since) continue;
+            if (e.get("time").getAsLong() < since) continue;
             // Their own requests are theirs to undo (/gm undo); undos, running and undone changes are not listed.
             if (requester(e).equals(mine) || method(e).equals("undo") || e.has("open") || e.has("undone_by")) continue;
             if (gm.journal().restored(id, me)) continue;

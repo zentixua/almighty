@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.ints.IntList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -98,7 +99,7 @@ public final class HistoryUndo {
         return main.run(() -> {
             saving();
             if (limited) {
-                String claimed = gm.claimRefusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
+                String claimed = gm.claimRights().refusal(Gate.subject(rights), caller.requester(), level, lo[0], lo[2], hi[0], hi[2]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not rolled back: " + claimed);
             }
             gm.consistency().claim(caller, params, !limited, List.of(new Consistency.Box("undo", q.dim(), lo, hi)));
@@ -116,10 +117,7 @@ public final class HistoryUndo {
                 return CompletableFuture.failedFuture(RpcException.conflict(logger + " has " + n + " rows there, more than one rollback takes ("
                         + most + ", build_max_blocks): take a smaller box, a shorter time or one player (by). Nothing was changed"));
             }
-            return main.run(() -> {
-                change.keepNow();
-                return null;
-            });
+            return CompletableFuture.<Void>completedFuture(null);
         }).thenCompose(v -> take(logger, change.id, q)).thenCompose(t -> CompletableFuture.supplyAsync(() -> Ready.of(t, limited))
                 .thenCompose(r -> main.run(() -> start(level, logger, change, q, r)))
                 .handle((job, e) -> {
@@ -168,7 +166,7 @@ public final class HistoryUndo {
 
     /** Whether a rollback of ours explains rows in {@code q} that are rolled back already. */
     private boolean ours(long id, WorldHistory.Query q) {
-        for (JsonObject e : gm.journal().entries()) {
+        for (JsonObject e : gm.journal().entries(e -> e.has("history"))) {
             if (e.get("id").getAsLong() != id && e.get("history") instanceof JsonObject h && WorldHistory.Query.of(h).overlaps(q)
                     && (stands(e, h) || h.has("kept") || h.has("beside"))) return true;
         }
@@ -250,7 +248,7 @@ public final class HistoryUndo {
         // What holds its rows marked, anywhere; and of that, what this unmarked too.
         List<WorldHistory.Query> holders = new ArrayList<>(), standing = new ArrayList<>();
         Map<WorldHistory.Query, Set<Long>> left = new IdentityHashMap<>();
-        for (JsonObject e : gm.journal().entries()) {
+        for (JsonObject e : gm.journal().entries(e -> e.has("history"))) {
             if (!(e.get("history") instanceof JsonObject h)) continue;
             WorldHistory.Query other = WorldHistory.Query.of(h);
             List<WorldHistory.Query> holds = new ArrayList<>();
@@ -295,7 +293,7 @@ public final class HistoryUndo {
         JsonObject h = entry(id, q);
         if (state.equals("taking")) {
             JsonArray beside = new JsonArray();
-            for (JsonObject e : gm.journal().entries()) {
+            for (JsonObject e : gm.journal().entries(e -> e.has("history"))) {
                 if (e.get("id").getAsLong() == id || !(e.get("history") instanceof JsonObject o) || !stands(e, o)) continue;
                 WorldHistory.Query other = WorldHistory.Query.of(o);
                 if (!other.overlaps(q)) continue;
@@ -328,21 +326,21 @@ public final class HistoryUndo {
     }
 
     /** Everything the jobs need, worked out off the server thread: a rollback may hold millions of rows. */
-    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<RevertPlan> blocks, List<List<Integer>> items, boolean spreads) {
+    private record Ready(WorldHistory.Taken taken, HistoryPlan plan, List<RevertPlan> blocks, List<IntList> items, boolean spreads) {
         static Ready of(WorldHistory.Taken t, boolean limited) {
             HistoryPlan plan = HistoryPlan.of(t, limited);
             List<RevertPlan> blocks = new ArrayList<>();
-            for (List<Integer> piece : plan.blockPieces()) blocks.add(piece(plan.blocks(), piece));
+            for (IntList piece : plan.blockPieces()) blocks.add(piece(plan.blocks(), piece));
             return new Ready(t, plan, blocks, HistoryItems.pieces(plan), plan.blocks().stream().anyMatch(s -> HistoryPlan.spreads(s.before())));
         }
 
-        private static RevertPlan piece(List<WorldHistory.BlockStep> steps, List<Integer> piece) {
+        private static RevertPlan piece(List<WorldHistory.BlockStep> steps, IntList piece) {
             int n = piece.size();
             long[] pos = new long[n];
             BlockState[] before = new BlockState[n], after = new BlockState[n];
             CompoundTag[] data = new CompoundTag[n];
             for (int k = 0; k < n; k++) {
-                WorldHistory.BlockStep s = steps.get(piece.get(k));
+                WorldHistory.BlockStep s = steps.get(piece.getInt(k));
                 pos[k] = s.pos().asLong();
                 before[k] = s.before();
                 after[k] = s.after();

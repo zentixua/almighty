@@ -4,10 +4,10 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Whether a player's identity is verified (plan 4.6). Mojang accounts have version-4 UUIDs, including behind a proxy
+ * Whether a player's identity is verified. Mojang accounts have version-4 UUIDs, including behind a proxy
  * with modern forwarding; Floodgate (Geyser) players have UUIDs starting with sixteen zero digits and are
  * Xbox-authenticated. Offline-mode UUIDs are version 3, derived from the name, so anyone can claim one: such
- * players are never more than guests (step 5) unless the owner chooses otherwise.
+ * players are never more than guests unless the owner chooses otherwise.
  */
 public final class Identity {
     public enum Mode {

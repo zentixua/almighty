@@ -21,6 +21,7 @@ MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
     "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
+MODIFIED_SINCE["pathing/path/PathExecutor.java"] = "2026-12-30"
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -51,8 +52,24 @@ READS = [("ctx.world().getFluidState(ctx.playerFeet())", BSI + ".get(ctx, ctx.pl
 RAW_READ = re.compile(r"(world\(\)|level\(\)|\bworld|\blevel)\s*\.\s*(getBlockState|getFluidState|getChunk|getChunkAt|getBlockEntity)\(")
 
 SELECTED = "getInventory().getSelectedSlot()"
-# Changes of one file: (old, new, how many times it is there).
+# Changes of one file: (old, new, how many times it is there). "…" in old stands for whatever is between its two ends.
 FILES = {
+    "pathing/path/PathExecutor.java": [
+        # Each tick upstream measured the distance to every step of the path: only a body off its present step can be off the path.
+        ("= closestPathPos(path);", "= movement.getValidPositions().contains(whereAmI) ? new Pair<>(0.0, whereAmI) : closestPathPos(path);", 1),
+        # What is to be broken and placed was worked out twice a tick for twenty steps, for a client to draw: a bot draws
+        # nothing, and only these steps are asked about (sprint jumps look further: widen this if sprintJumping is ever turned on).
+        ("        for (int i = pathPosition - 10; …Recalculating break and place took …}*/\n",
+         """        for (int i = pathPosition; i < Math.min(pathPosition + 3, path.movements().size()); i++) {
+            Movement m = (Movement) path.movements().get(i);
+            m.resetBlockCache();
+            m.toBreak(bsi);
+            m.toPlace(bsi);
+        }
+""", 1),
+        ("    private boolean recalcBP = true;…toWalkInto = new HashSet<>();\n", "", 1),
+        ("    public Set<BlockPos> toBreak() {…(toWalkInto);\n    }\n\n", "", 1),
+    ],
     "pathing/movement/MovementHelper.java": [
         # Fluids: 26.4 has one object for a fluid where 1.21.1 to 26.3 have a source and a flowing one.
         ("return f == Fluids.WATER || f == Fluids.FLOWING_WATER;", "//? if >=26.4 {\n        /*return f == Fluids.WATER;\n        *///?} else\n        return f.isSame(Fluids.WATER);", 1),
@@ -187,9 +204,11 @@ def convert(rel: str, s: str) -> str:
     for old, new in READS:
         s = everywhere(s, old, new)
     for old, new, times in FILES.get(rel, []):
-        if s.count(old) != times:
-            raise SystemExit(f"{rel}: expected {times} of {old!r}, found {s.count(old)}")
-        s = s.replace(old, new)
+        pattern = re.compile(".*?".join(map(re.escape, old.split("…"))), re.S)
+        found = len(pattern.findall(s))
+        if found != times:
+            raise SystemExit(f"{rel}: expected {times} of {old!r}, found {found}")
+        s = pattern.sub(lambda _: new, s)
     s = SELECT.sub(r"ua.zentix.almighty.platform.Mc.selectSlot(ctx.player().getInventory(), \1);", s)
     if rel == "utils/ToolSet.java":
         s = re.sub(r"materialTagsPriorityList = List\.of\(.*?\);", "materialTagsPriorityList = List.of();", s, count=1, flags=re.S)

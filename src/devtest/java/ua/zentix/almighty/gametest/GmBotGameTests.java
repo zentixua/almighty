@@ -55,12 +55,9 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
-import ua.zentix.almighty.Api;
-import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.bot.Bots;
-import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.script.ScriptApi;
@@ -76,9 +73,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
@@ -86,6 +81,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.settled;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * GM bots in the world: login, walking, mining and building, chest, chat and whisper, death and respawn,
@@ -100,11 +97,6 @@ public final class GmBotGameTests {
     private static String vec(GameTestHelper h, double x, double y, double z) {
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         return String.format(Locale.ROOT, "[%.3f,%.3f,%.3f]", v.x, v.y, v.z);
-    }
-
-    private static String block(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
     }
 
     /**
@@ -289,7 +281,7 @@ public final class GmBotGameTests {
         Bot bot = spawn(h, "GmTestMiner", 10.5, 10.5, ",\"gamemode\":\"survival\"");
         bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
         CompletableFuture<JsonElement> mine = act(h, "GmTestMiner",
-                "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
+                "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
         AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(mine))
@@ -303,7 +295,7 @@ public final class GmBotGameTests {
                             .equals("[" + abs.getX() + "," + abs.getY() + "," + abs.getZ() + "]"), "broken_at: " + r);
                     check(bot.player().getMainHandItem().getDamageValue() == 1, "pickaxe did not wear: " + bot.player().getMainHandItem());
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
-                    place.set(act(h, "GmTestMiner", "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                    place.set(act(h, "GmTestMiner", "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
@@ -347,7 +339,7 @@ public final class GmBotGameTests {
                 throw new GameTestAssertException("bot.act: " + e.getMessage());
             }
         };
-        String dig = "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]";
+        String dig = "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]";
         AtomicReference<CompletableFuture<JsonElement>> step = new AtomicReference<>();
         Bot[] bot = new Bot[1];
         h.setBlock(stone, Blocks.STONE);
@@ -399,7 +391,7 @@ public final class GmBotGameTests {
                     }
                     int n = 20_000;
                     long t0 = System.nanoTime();
-                    for (int i = 0; i < n; i++) gm.bots().refusal(bot[0].player(), ua.zentix.almighty.bot.Bots.Act.BREAK, h.getLevel(), abs.offset(1000, 0, 0), null);
+                    for (int i = 0; i < n; i++) gm.bots().acts().refusal(bot[0].player(), ua.zentix.almighty.bot.BotActs.Act.BREAK, h.getLevel(), abs.offset(1000, 0, 0), null);
                     LogUtils.getLogger().info("Almighty E2.12: bot world-event decision {} µs per event", String.format(java.util.Locale.ROOT, "%.2f", (System.nanoTime() - t0) / 1000.0 / n));
                     ua.zentix.almighty.world.Claims.testSource(null);
                     gm.policies().set(before);
@@ -429,12 +421,12 @@ public final class GmBotGameTests {
             // A hit always comes from a program the agent gave (its agent and requester drive the decision).
             gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestG5\",\"actions\":[{\"wait\":150}],\"wait\":0}"));
             BlockPos at = victim.blockPosition();
-            String why = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), at, victim);
+            String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim);
             check(why != null && why.contains("owner decides first"), "an admin's bot hitting a player waits for the owner: " + why);
             JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestG5\"}"))).getAsJsonObject();
             check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("cannot be undone"), "the inbox says why: " + state);
             GmGameTests.useProfile(h, gm, "minigames");
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), at, victim) == null, "minigames lifts the row");
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim) == null, "minigames lifts the row");
         } finally {
             GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
@@ -466,23 +458,23 @@ public final class GmBotGameTests {
             var named = h.spawn(Gt.PIG, new Vec3(12.5, GROUND, 10.5));
             named.setCustomName(net.minecraft.network.chat.Component.literal("Babe"));
             var plain = h.spawn(Gt.PIG, new Vec3(8.5, GROUND, 10.5));
-            String hit = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), named.blockPosition(), named);
+            String hit = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), named.blockPosition(), named);
             check(hit != null && hit.contains("others.harm"), "hitting a named mob is harm to its keeper: " + hit);
-            String use = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
+            String use = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
             check(use != null && use.contains("others.move"), "using it is what ride does to others: " + use);
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.ATTACK, h.getLevel(), plain.blockPosition(), plain) == null,
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), plain.blockPosition(), plain) == null,
                     "an unnamed mob is play");
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), plain.blockPosition(), plain) == null,
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, h.getLevel(), plain.blockPosition(), plain) == null,
                     "riding an unnamed mob is play");
             // With others.move held: mounting someone's mob empty-handed is a visit, but a lead (or a bucket, shears, a
             // name tag) may take or change it for good, which undo cannot bring back: below the owner, the owner decides.
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\n"
                     + "floor = \"builder\"\n"));
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named) == null,
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named) == null,
                     "mounting someone's mob empty-handed is a visit");
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.LEAD));
-            String lead = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
+            String lead = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_ENTITY, h.getLevel(), named.blockPosition(), named);
             check(lead != null && lead.toLowerCase(java.util.Locale.ROOT).contains("owner"), "a lead on someone's mob asks the owner: " + lead);
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, net.minecraft.world.item.ItemStack.EMPTY);
         } finally {
@@ -514,21 +506,21 @@ public final class GmBotGameTests {
             net.minecraft.core.BlockPos tnt = h.absolutePos(new net.minecraft.core.BlockPos(11, 2, 11));
             h.getLevel().setBlockAndUpdate(tnt, net.minecraft.world.level.block.Blocks.TNT.defaultBlockState());
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.FLINT_AND_STEEL));
-            String lit = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt, null);
+            String lit = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_BLOCK, h.getLevel(), tnt, null);
             check(lit != null && lit.contains("world.explosive"), "lighting TNT is an explosion this agent is denied: " + lit);
             check(bot.describe(0).toString().contains("can allow it"), "the inbox says who can allow it: " + bot.describe(0));
-            // Fire set on stone spreads on its own, which undo cannot take back: an owner decides first (Bots.useSpreads).
-            String fire = gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt.below(), null);
+            // Fire set on stone spreads on its own, which undo cannot take back: an owner decides first (BotActs.useSpreads).
+            String fire = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_BLOCK, h.getLevel(), tnt.below(), null);
             check(fire != null && fire.contains("an owner decides first"), "flint and steel on stone asks the owner: " + fire);
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_AXE));
-            check(gm.bots().refusal(bot.player(), ua.zentix.almighty.bot.Bots.Act.USE_BLOCK, h.getLevel(), tnt.below(), null) == null,
+            check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.USE_BLOCK, h.getLevel(), tnt.below(), null) == null,
                     "an axe on stone is a block change the builder holds");
             var named = h.spawn(Gt.PIG, new Vec3(12.5, GROUND, 10.5));
             named.setCustomName(net.minecraft.network.chat.Component.literal("Babe"));
-            String shot = gm.bots().damageRefusal(named, h.getLevel().damageSources().playerAttack(bot.player()));
+            String shot = gm.bots().acts().damageRefusal(named, h.getLevel().damageSources().playerAttack(bot.player()));
             check(shot != null && shot.contains("others.harm"), "damage the bot deals to someone's mob is harm: " + shot);
             var plain = h.spawn(Gt.PIG, new Vec3(8.5, GROUND, 10.5));
-            check(gm.bots().damageRefusal(plain, h.getLevel().damageSources().playerAttack(bot.player())) == null, "an unnamed mob is play");
+            check(gm.bots().acts().damageRefusal(plain, h.getLevel().damageSources().playerAttack(bot.player())) == null, "an unnamed mob is play");
         } finally {
             gm.policies().set(before);
             leave(h, "GmTestG62");
@@ -551,19 +543,19 @@ public final class GmBotGameTests {
         bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
         ua.zentix.almighty.GmServer gm = gm(h);
         CompletableFuture<JsonElement> mine = act(h, name,
-                "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
+                "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
         AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(mine))
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.AIR, stone);
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
-                    place.set(act(h, name, "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                    place.set(act(h, name, "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.DIRT, dirt);
-                    gm.closeRuleChanges();
+                    gm.ruleChanges().close();
                     var botChanges = gm.journal().list(1000, c -> c.get("method").getAsString().startsWith("bot "));
                     check(botChanges.isEmpty(), "a bot's work opens no change: " + botChanges);
                     // Nothing in the journal covers the mined or placed block: no undo can put the stone back or take
@@ -605,7 +597,7 @@ public final class GmBotGameTests {
             check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
             gm.bots().find("GmTestQuota").player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 1));
             place.set(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestQuota\",\"actions\":%s,\"wait\":50}",
-                    "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]")));
+                    "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]")));
         } catch (Exception e) {
             gm.policies().set(before);
             throw new GameTestAssertException("setup: " + e);
@@ -721,7 +713,7 @@ public final class GmBotGameTests {
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
         be.setItem(0, new ItemStack(Items.DIAMOND, 3));
         Bot bot = spawn(h, "GmTestLooter", 10.5, 10.5, ",\"gamemode\":\"survival\"");
-        CompletableFuture<JsonElement> open = act(h, "GmTestLooter", "[{\"click\":\"use\",\"at\":" + block(h, 12, GROUND, 10) + "}]");
+        CompletableFuture<JsonElement> open = act(h, "GmTestLooter", "[{\"click\":\"use\",\"at\":" + at(h, 12, GROUND, 10) + "}]");
         AtomicReference<CompletableFuture<JsonElement>> take = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(open))
@@ -746,14 +738,14 @@ public final class GmBotGameTests {
 
     /**
      * Chat as the bot (player chat in the feed), {@code /gm}, whisper to the bot in its inbox and as a GM event.
-     * Cyrillic chat fixtures check Unicode delivery. One message per second does not accumulate spam: 14 messages leave the bot online (vanilla disconnects at 11 consecutive messages).
+     * Cyrillic chat fixtures check Unicode delivery. One line a second does not add up to spam: 14 messages and 12 commands leave the bot online (vanilla disconnects at 11 at once).
      */
-    @GameTest(template = "floor", batch = "gm_bot_chat", timeoutTicks = 500, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_bot_chat", timeoutTicks = 900, skyAccess = true)
     public static void botChatsAndHearsWhispers(GameTestHelper h) {
         long after = feedEnd(h);
         Bot bot = spawn(h, "GmTestTalker", 10.5, 10.5, "");
         StringBuilder steps = new StringBuilder("[{\"chat\":\"привет всем\"},{\"chat\":\"/gm вижу пещеру\"}");
-        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"}");
+        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"},{\"wait\":20},{\"chat\":\"/list\"}");
         CompletableFuture<JsonElement> talk = act(h, "GmTestTalker", steps.append("]").toString());
         h.startSequence()
                 .thenWaitUntil(() -> finished(talk))
@@ -780,6 +772,16 @@ public final class GmBotGameTests {
                     }
                     check(whisper, "bot inbox: " + bot.describe(0).get("inbox"));
                     check(bot.online() && hasEvent(h, after, "chat", "text", "раз 12"), "bot disconnected for spam: " + bot.describe(0).get("inbox"));
+                    //? if >=26.3 {
+                    /*// This server has no command limit: read what a dedicated one would compare with its own.
+                    try {
+                        Object counter = ua.zentix.almighty.platform.Reflect.field(net.minecraft.server.network.ServerGamePacketListenerImpl.class, "commandSpamThrottler").get(bot.player().connection);
+                        int count = ua.zentix.almighty.platform.Reflect.field(net.minecraft.util.TickThrottler.class, "count").getInt(counter);
+                        check(count <= 20, "commands a second apart add up: " + count);
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    *///?}
                     leave(h, "GmTestTalker");
                 })
                 .thenSucceed();
@@ -1336,20 +1338,6 @@ public final class GmBotGameTests {
             return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
         } catch (IOException e) {
             throw new GameTestAssertException("cannot read PNG: " + e);
-        }
-    }
-
-    /** Snapshot response tail is appended off the server thread (PNG): await it here by wall-clock time. */
-    private static JsonObject settled(CompletableFuture<JsonElement> f) {
-        try {
-            return f.get(30, TimeUnit.SECONDS).getAsJsonObject();
-        } catch (TimeoutException e) {
-            throw new GameTestAssertException("no response 30 s after job completion");
-        } catch (ExecutionException e) {
-            throw new GameTestAssertException("call failed: " + e.getCause());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new GameTestAssertException("response wait interrupted");
         }
     }
 

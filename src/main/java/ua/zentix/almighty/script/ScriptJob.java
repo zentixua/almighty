@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * A {@code script} call as a job (P2, 06.12 review): the script runs on its own thread ({@link ScriptWorkers}), and this
+ * A {@code script} call as a job: the script runs on its own thread ({@link ScriptWorkers}), and this
  * job is its handle on the server thread. It waits for a free slot, shows progress ({@code calls}, {@code output} so
  * far) in {@code job}, holds its change open while the script runs (so the calls the script makes join it and one
  * undo reverts them all), and ends with the script's result. Cancel, a scope stop and its {@code timeout_s} stop the
@@ -69,7 +69,7 @@ public final class ScriptJob extends Job {
             JsonObject d = new JsonObject();
             d.addProperty("script", true);
             d.addProperty("job", id());
-            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.actors(calls))));
+            gm.streams().append("game/emit", ua.zentix.almighty.stream.Streams.Source.of(calls), GmServer.typed("emit", Words.emitted(d, data, gm.lines().actors(calls))));
         });
     }
 
@@ -201,7 +201,7 @@ public final class ScriptJob extends Job {
 
     /**
      * A {@code gm.sync} block took {@code nanos} on the server thread. Past its cap by more than 50 ms it held the tick
-     * in a Java call the deadline cannot stop (06.12 session B2): said on the {@code server} stream, naming who ran it.
+     * in a Java call the deadline cannot stop: said on the {@code server} stream, naming who ran it.
      */
     void synced(long nanos) {
         syncMaxNanos = Math.max(syncMaxNanos, nanos);
@@ -258,7 +258,7 @@ public final class ScriptJob extends Job {
         if (c != null && c.busiestTickNanos() > 0) out.addProperty("tick_ms_max", Math.round(c.busiestTickNanos() / 1e4) / 100.0);
         if (c != null && c.longestCallNanos() > 0) out.addProperty("call_ms_max", Math.round(c.longestCallNanos() / 1e4) / 100.0);
         if (c != null && c.heldOff() != null) {
-            // G13: a command inside another request's hold did not run: said busy, naming the holder.
+            // A command inside another request's hold did not run: said busy, naming the holder.
             out.addProperty("busy", c.heldOff() + ". Tell your player whose work is there and choose another place, or ask"
                     + " again after it is free; what the script did elsewhere stays (undo {change: " + c.id + "}).");
         }

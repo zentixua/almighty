@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import net.minecraft.ChatFormatting;
@@ -27,21 +28,32 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
+import org.slf4j.event.Level;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Args;
-import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.CommandTree;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Reflect;
+import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.DenyList;
+import ua.zentix.almighty.world.Consistency;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.ForcedChunks;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Commands and functions as the game master: a source with permission level 4, no entity, at world spawn
@@ -62,7 +74,6 @@ public final class CommandRunner {
     public static final int MAX_LINES = 10_000;
     private static final TextColor RED = TextColor.fromLegacyFormat(ChatFormatting.RED);
 
-    private CommandRunner() {}
 
     /** Output of one command or function. */
     static final class Capture implements CommandSource {
@@ -103,19 +114,14 @@ public final class CommandRunner {
             return describe(key, what, false);
         }
 
-        /** {@code mayRunNothing}: the parse is an {@code execute} whose branch is not a function (see the call site). */
-        JsonObject describe(String key, String what, boolean mayRunNothing) {
+        /** {@code ranNothing}: an {@code execute} whose condition matched nothing. */
+        JsonObject describe(String key, String what, boolean ranNothing) {
             JsonObject out = new JsonObject();
             out.addProperty(key, what);
             // A function without return reports no result: success means execution without errors.
             out.addProperty("ok", !Boolean.FALSE.equals(success) && errors.isEmpty());
             out.addProperty("result", result);
-            // No result came back and nothing failed in an execute (read on its parse, #591): its condition matched nothing
-            // and no branch ran (the global lane skips it). A function or return reports no result although it ran
-            // (FunctionCommand calls the callback only on a return), so a branch into one never says "ran: false".
-            if (success == null && errors.isEmpty() && mayRunNothing) {
-                out.addProperty("ran", false);
-            }
+            if (ranNothing) out.addProperty("ran", false);
             if (!output.isEmpty()) out.add("output", strings(output));
             if (!errors.isEmpty()) out.add("errors", strings(errors));
             return out;
@@ -128,10 +134,10 @@ public final class CommandRunner {
      * permission checks and any permission mod decide exactly as if the player had typed it. {@code away}: that player
      * left, and what they asked for goes on without their entity ({@link Absent}).
      */
-    public record As(int level, net.minecraft.server.level.ServerPlayer player, Absent.Player away) {
+    public record As(int level, ServerPlayer player, Absent.Player away) {
         public static final As GM = new As(4, null);
 
-        public As(int level, net.minecraft.server.level.ServerPlayer player) {
+        public As(int level, ServerPlayer player) {
             this(level, player, null);
         }
 
@@ -141,261 +147,214 @@ public final class CommandRunner {
         }
     }
 
-    /** As the GM at level 4: scripts, rules, in-process calls. */
-    public static JsonElement commands(MinecraftServer server, Args args) throws RpcException {
-        return commands(server, args, As.GM);
-    }
-
-    /** {@code commands}: a string or list (with or without {@code /}); {@code dimension}, {@code pos}: the source location. */
-    public static JsonElement commands(MinecraftServer server, Args args, As as) throws RpcException {
-        return commands(server, args, as, null);
-    }
-
-    /** {@code searches}: takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
-    public static JsonElement commands(MinecraftServer server, Args args, As as, Searches.Call searches) throws RpcException {
-        List<String> commands = args.strings("commands");
-        if (commands.isEmpty() || commands.size() > MAX_COMMANDS) {
-            throw RpcException.badRequest("commands: 1 to " + MAX_COMMANDS + " commands");
-        }
-        ServerLevel level = Dims.level(server, args);
-        // The caller records each line's global setting (GlobalChanges.runRecorded): not marked here.
-        return run(server, level, origin(level, args), null, commands, false, as, true, true, searches, null);
-    }
-
+    private final GmServer gm;
+    private final MinecraftServer server;
+    private final ServerLevel level;
+    private final Vec3 pos;
+    /** Runs the lines as this entity ({@code @s}, its place and rotation), at the GM's level; null: as {@link #who}. */
+    private final Entity as;
+    private final As who;
+    /** Logged at DEBUG instead of INFO: a rule may run a command every tick. */
+    private final boolean quiet;
     /**
-     * Commands in order, with output for each. The source is the game master at {@code level}/{@code pos}, or, if
-     * {@code as} is set, the entity: {@code @s}, its position, rotation and dimension (permission level remains 4).
-     * {@code quiet} logs at DEBUG instead of INFO: a rule may call a command every tick.
+     * Whether the caller records each line's global setting into its change (an agent's {@code command} call, the
+     * journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change is not
+     * recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
      */
+    private final boolean laneRecords;
+    /** Whether the open change records what the lines do ({@code audit/CommandRecord}). */
+    private final boolean records;
+    /** Takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
+    private final Searches.Call searches;
+    /** Why a script may do no more, asked before a line that had to wait ({@link ProfileNames#later}) runs; null: nothing stops it. */
+    private final Supplier<String> rests;
+
+    private CommandRunner(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, As who, boolean quiet, boolean laneRecords, boolean records,
+                          Searches.Call searches, Supplier<String> rests) {
+        this.gm = GmServer.of(server);
+        if (gm == null) throw new IllegalStateException("the game master is not running");
+        this.server = server;
+        this.level = level;
+        this.pos = pos;
+        this.as = as;
+        this.who = who;
+        this.quiet = quiet;
+        this.laneRecords = laneRecords;
+        this.records = records;
+        this.searches = searches;
+        this.rests = rests;
+    }
+
+    /** The lines of an agent's call, {@code dimension} and {@code pos} its source location; the caller records each line's global setting. */
+    public static CommandRunner call(MinecraftServer server, Args args, As who, Searches.Call searches) throws RpcException {
+        ServerLevel level = Dims.level(server, args);
+        return new CommandRunner(server, level, origin(level, args), null, who, false, true, true, searches, null);
+    }
+
+    /** Commands in order as the game master at {@code level} and {@code pos} or, if {@code as} is set, as that entity. */
     public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet) {
         return run(server, level, pos, as, commands, quiet, null);
     }
 
-    /** As above for a script: {@code rests} says, before a line that had to wait ({@link ProfileNames#later}) runs, why the script may do no more. */
-    public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet,
-                                java.util.function.Supplier<String> rests) {
-        return run(server, level, pos, as, commands, quiet, As.GM, false, true, null, rests);
+    /** As above for a script ({@link #rests}). */
+    public static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, Supplier<String> rests) {
+        return new CommandRunner(server, level, pos, as, As.GM, quiet, false, true, null, rests).run(commands);
     }
 
-    /** The lowest permission level above {@code at} at which the command parses completely; 0 if none does (a real typo). */
-    static int levelNeeded(MinecraftServer server, CommandSourceStack source, String command, int at) {
-        var dispatcher = ua.zentix.almighty.platform.CommandTree.of(server);
-        if (complete(dispatcher.parse(command, source))) return 0;
-        for (int l = at + 1; l <= 4; l++) {
-            if (complete(dispatcher.parse(command, Mc.withLevel(source, l)))) return l;
-        }
-        return 0;
+    /** Commands as {@code who} at a place (declarative rules: as the rule's creator). */
+    public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
+        return new CommandRunner(server, level, pos, null, who, true, false, true, null, null).run(commands);
     }
 
     /**
-     * The permission level {@code command} needs beyond what {@code who} runs at (0 if it parses at their level), as
-     * the command would run (lead's F1: a request is not sent for confirmation when it would fail anyway).
+     * The journal's and the lane's own commands as the GM (restores, reads): never marked (G51) nor recorded (the undo's
+     * own record of a setting is the lane's).
      */
-    public static int levelNeeded(MinecraftServer server, Args args, As who, String command) throws RpcException {
-        String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
-        return levelNeeded(server, sourceFor(server, args, who), text, who.level());
+    public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
+        return new CommandRunner(server, level, pos, null, As.GM, true, true, false, null, null).run(commands);
+    }
+
+    private JsonArray run(List<String> commands) {
+        JsonArray results = new JsonArray();
+        for (String command : commands) results.add(run(command));
+        return results;
     }
 
     /** An {@code execute} whose last command is not {@code function}/{@code return}: no result back means no branch ran. */
-    public static boolean mayRunNothing(MinecraftServer server, com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
-        java.util.List<String> roots = ua.zentix.almighty.policy.CommandWalk.roots(ua.zentix.almighty.platform.CommandTree.of(server), parsed);
+    public static boolean mayRunNothing(MinecraftServer server, ParseResults<CommandSourceStack> parsed) {
+        List<String> roots = CommandWalk.roots(CommandTree.of(server), parsed);
         if (roots.isEmpty() || !roots.get(0).equals("execute")) return false;
         String last = roots.get(roots.size() - 1);
         return !last.equals("function") && !last.equals("return");
     }
 
-    private static boolean complete(com.mojang.brigadier.ParseResults<CommandSourceStack> parse) {
-        return !parse.getReader().canRead() && parse.getExceptions().isEmpty() && parse.getContext().getCommand() != null;
-    }
-
-    /** G13: whose hold a guarded change's command (its parsed box) meets, as a refusal line, or null; set by the server. */
-    public interface HoldCheck {
-        String apply(ua.zentix.almighty.audit.Journal.Change change, CommandSourceStack source, String command);
-    }
-
-    private static volatile HoldCheck holdCheck;
-
-    public static void holdCheck(HoldCheck check) {
-        holdCheck = check;
-    }
-
     /**
-     * G51: whether a command changes what only the global lane records (time, weather, a game rule, difficulty, the world
-     * border, objectives, teams, boss bars: {@code GlobalChanges.unrecordedGlobal}); set by the server.
-     */
-    public interface GlobalCheck {
-        boolean changesGlobal(CommandSourceStack source, String command);
-    }
-
-    private static volatile GlobalCheck globalCheck;
-
-    /**
-     * The journal's record of one command (undo reverts what the GM's own operations recorded, {@code audit/CommandRecord}):
-     * asked with the parse that then runs, before it runs, while a change records on this thread; set by the server.
-     */
-    public interface Recorder {
-        /** What to record of this command once it ran; null: nothing. */
-        Recording before(com.mojang.brigadier.ParseResults<CommandSourceStack> parsed);
-    }
-
-    /**
-     * One command's recording: {@code ran} whether it ran without an error, {@code answered} whether any branch of it gave a
-     * result, a failure too ({@code execute store} writes with it).
+     * The journal's record of one command, begun with the parse that then runs ({@code audit/CommandRecord}): {@code ran}
+     * whether it ran without an error, {@code answered} whether any branch of it gave a result, a failure too ({@code
+     * execute store} writes with it).
      */
     public interface Recording {
         void after(boolean ran, boolean answered);
     }
 
-    private static volatile Recorder recorder;
-
-    public static void recorder(Recorder r) {
-        recorder = r;
-    }
-
-    public static void globalCheck(GlobalCheck check) {
-        globalCheck = check;
-    }
-
-    /**
-     * {@code laneRecords}: the caller records each line's global setting into its change (an agent's {@code command}
-     * call, the journal's own restores). Otherwise (scripts, rules) a global setting a command changes inside a change
-     * is not recorded, so that change's undo is partial (G51: never a receipt claiming a full undo).
-     */
-    private static JsonArray run(MinecraftServer server, ServerLevel level, Vec3 pos, Entity as, List<String> commands, boolean quiet, As who,
-                                 boolean laneRecords, boolean records, Searches.Call searches, java.util.function.Supplier<String> rests) {
-        JsonArray results = new JsonArray();
-        for (String command : commands) {
-            // E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla stop, the supervisor's exit
-            // code. A rule's command was decided as kind server.restart before it got here (decideRule below the owner);
-            // a rule script's gm.command comes straight from ScriptApi, whose only gate is engine (code in the server).
-            if (DenyList.plainStop(command) && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                LOG.info("GM: /stop (through the restart wrapper)");
-                JsonObject stopping;
-                try {
-                    stopping = gm.stopServer();
-                } catch (RpcException e) {
-                    throw new IllegalArgumentException(e.getMessage());
-                }
-                stopping.addProperty("command", "stop");
-                stopping.addProperty("ok", true);
-                results.add(stopping);
-                continue;
-            }
-            // E6.2: reload and datapack enable|disable run off the server thread (Reloads), never vanilla's blocking way.
-            CommandSourceStack asking = source(server, level, pos, new Capture(), who);
-            Reloads.Change change = Reloads.asked(server, asking, command);
-            if (change != null && !(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer)) {
-                throw new IllegalArgumentException("denied: reload and datapack enable|disable run only through the game master's own reload");
-            }
-            if (change != null && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                LOG.info("GM: /{} (off the tick)", ua.zentix.almighty.policy.CommandWalk.unslash(command));
-                gm.reloads().request(change);
-                JsonObject started = new JsonObject();
-                started.addProperty("command", ua.zentix.almighty.policy.CommandWalk.unslash(command));
-                started.addProperty("ok", true);
-                started.addProperty("reload", "started");
-                JsonArray out = new JsonArray();
-                out.add("Reloading off the tick; the reload event in the feed says when it applied and in how many ms.");
-                started.add("output", out);
-                results.add(started);
-                continue;
-            }
-            // Hard-limits proposal: forceload add loads its chunks in the background first, never vanilla's synchronous way.
-            ua.zentix.almighty.world.ForcedChunks.Box box = ua.zentix.almighty.world.ForcedChunks.asked(ua.zentix.almighty.platform.CommandTree.of(server), asking, command);
-            if (box != null) {
-                if (!(ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm)) {
-                    throw new IllegalArgumentException("denied: forceload add runs only through the game master's own forceload");
-                }
-                results.add(gm.forced().add(gm, box, command));
-                continue;
-            }
-            Capture capture = new Capture();
-            String text = ua.zentix.almighty.policy.CommandWalk.unslash(command);
-            CommandSourceStack source = source(server, level, pos, capture, who);
-            if (as != null && as.level() instanceof ServerLevel own) {
-                source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
-            }
-            // Scripts and rules reach here without the bridge's per-call check: the deny list applies to every GM command,
-            // read on its parse with the source it runs with.
-            boolean search = searches != null && Searches.asked(ua.zentix.almighty.platform.CommandTree.of(server), source, text);
-            String denied = search ? null : DenyList.command(ua.zentix.almighty.platform.CommandTree.of(server), source, command);
-            if (denied != null) {
-                LOG.warn("GM: refused /{}: {}", text, denied);
-                throw new IllegalArgumentException("denied: " + denied);
-            }
-            // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
-            // decided from its parse before it writes anything (never a write cut halfway: drops, cleared chests).
-            ua.zentix.almighty.audit.Journal.Change guarded = ua.zentix.almighty.audit.Journal.current();
-            if (guarded != null && guarded.guarded && holdCheck != null) {
-                String held = holdCheck.apply(guarded, source, text);
-                if (held != null) {
-                    guarded.heldOff(held);
-                    JsonObject busy = new JsonObject();
-                    busy.addProperty("command", command);
-                    busy.addProperty("ok", false);
-                    busy.addProperty("busy", held);
-                    results.add(busy);
-                    continue;
-                }
-            }
-            CommandSourceStack from = source.withCallback(capture.callback());
-            // Parsed once: the journal's recorder reads this parse before it runs (where it writes, whom it gives to).
-            var parsed = ua.zentix.almighty.platform.CommandTree.of(server).parse(text, from);
-            // A player name the server would have to ask Mojang for: a call or a rule's command has it by now, a script on the server thread may not.
-            java.util.Set<String> names = ProfileNames.unknown(server, parsed);
-            if (!names.isEmpty() && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) {
-                LOG.info("GM: /{} (looking up {} first)", text, names);
-                results.add(ProfileNames.later(gm, command, names, rests,
-                        () -> run(server, level, pos, as, List.of(command), quiet, who, false, records, null, rests).get(0)));
-                continue;
-            }
-            if (quiet) LOG.debug("GM: /{}", text);
-            else LOG.info("GM: /{}", text);
-            Recorder rec = recorder;
-            Recording recording = records && rec != null && ua.zentix.almighty.audit.Journal.current() != null ? rec.before(parsed) : null;
-            JsonObject result;
-            Searches.Line line = search ? new Searches.Line(command, capture) : null;
-            try {
-                outsideCurrentExecution(() -> ua.zentix.almighty.platform.CommandTree.run(server, from, parsed, text, line == null ? null : line::instead));
-            } finally {
-                result = capture.describe("command", command, mayRunNothing(server, parsed));
-                if (recording != null) recording.after(result.get("ok").getAsBoolean() && !result.has("ran"), capture.success != null);
-            }
-            if (line != null && line.reached()) {
-                results.add(searches.add(line));
-                continue;
-            }
-            if (!laneRecords && guarded != null && globalCheck != null && result.get("ok").getAsBoolean() && !result.has("ran")
-                    && globalCheck.changesGlobal(source, text)) {
-                guarded.unrecorded();
-            }
-            if (who.away() != null && (!result.get("ok").getAsBoolean() || result.has("ran"))) {
-                result.addProperty("hint", who.away().name() + " is offline: @s and a target left out are nobody. If this meant them, name the target or wait until they are back.");
-            }
-            if (!result.get("ok").getAsBoolean() && who.level() < 4) {
-                // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a
-                // permission level, not a typo, so the agent asks the right person instead of retrying the syntax.
-                int needs = levelNeeded(server, source, text, who.level());
-                if (needs > 0) {
-                    result.addProperty("needs_level", needs);
-                    result.addProperty("hint", "This command needs permission level " + needs + "; this call runs at level "
-                            + who.level() + ". Unasked, the agent acts at its trust floor (policy.toml); a player's request"
-                            + " runs at that player's level.");
-                }
-            }
-            results.add(result);
+    /** One command line (with or without {@code /}) and its result. {@link IllegalArgumentException}: it is refused, as the deny list says. */
+    public JsonObject run(String command) {
+        if (DenyList.plainStop(command)) return stop();
+        String text = CommandWalk.unslash(command);
+        Capture capture = new Capture();
+        CommandSourceStack source = source(server, level, pos, capture, who).withCallback(capture.callback());
+        if (as != null && as.level() instanceof ServerLevel own) {
+            source = source.withEntity(as).withLevel(own).withPosition(as.position()).withRotation(as.getRotationVector());
         }
-        return results;
+        // Parsed once: what is asked of the line here is read from the very parse that runs.
+        var parsed = CommandTree.of(server).parse(text, source);
+        Reloads.Change reload = Reloads.asked(parsed);
+        if (reload != null) return reload(reload, text);
+        // forceload add loads its chunks in the background first, never vanilla's synchronous way.
+        ForcedChunks.Box box = ForcedChunks.asked(parsed);
+        if (box != null) return gm.forced().add(gm, box, command);
+        // Scripts and rules reach here without the bridge's per-call check: the deny list holds for every GM command.
+        Searches.Line search = searches != null && Searches.asked(CommandTree.of(server), parsed) ? new Searches.Line(command, capture) : null;
+        String denied = search != null ? null : DenyList.command(CommandTree.of(server), command, parsed);
+        if (denied != null) {
+            LOG.warn("GM: refused /{}: {}", text, denied);
+            throw new IllegalArgumentException("denied: " + denied);
+        }
+        Journal.Change change = Journal.current();
+        // G13: a script's or rule's command below the owner whose box meets another request's hold does not run,
+        // decided before it writes anything (never a write cut halfway: drops, cleared chests).
+        String held = change != null && change.guarded ? gm.consistency().heldAgainst(Consistency.owner(change), parsed) : null;
+        if (held != null) {
+            change.heldOff(held);
+            JsonObject busy = new JsonObject();
+            busy.addProperty("command", command);
+            busy.addProperty("ok", false);
+            busy.addProperty("busy", held);
+            return busy;
+        }
+        // A player name the server would have to ask Mojang for: a call or a rule's command has it by now, a script on the server thread may not.
+        Set<String> names = ProfileNames.unknown(server, parsed);
+        if (!names.isEmpty()) {
+            LOG.info("GM: /{} (looking up {} first)", text, names);
+            var then = new CommandRunner(server, level, pos, as, who, quiet, false, records, null, rests);
+            return ProfileNames.later(gm, command, names, rests, () -> then.run(command));
+        }
+        LOG.atLevel(quiet ? Level.DEBUG : Level.INFO).log("GM: /{}", text);
+        Recording recording = records ? gm.commandRecord().before(parsed) : null;
+        CommandSourceStack from = source;
+        JsonObject result;
+        try {
+            outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
+        } finally {
+            result = capture.describe("command", command, capture.success == null && capture.errors.isEmpty() && mayRunNothing(server, parsed));
+            if (recording != null) recording.after(ran(result), capture.success != null);
+        }
+        if (search != null && search.reached()) return searches.add(search);
+        if (!ran(result)) hint(result, source, text);
+        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
+        return result;
+    }
+
+    /** Whether a result says its command ran: no error, and no {@code execute} that matched nothing. */
+    private static boolean ran(JsonObject result) {
+        return result.get("ok").getAsBoolean() && !result.has("ran");
+    }
+
+    /** E6.1: a stop line of its own runs through the restart wrapper: countdown, vanilla's stop, the supervisor's exit code. */
+    private JsonObject stop() {
+        LOG.info("GM: /stop (through the restart wrapper)");
+        JsonObject out;
+        try {
+            out = gm.stopServer();
+        } catch (RpcException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
+        out.addProperty("command", "stop");
+        out.addProperty("ok", true);
+        return out;
+    }
+
+    /** E6.2: reload and datapack enable|disable run off the server thread ({@link Reloads}), never vanilla's blocking way. */
+    private JsonObject reload(Reloads.Change change, String text) {
+        LOG.info("GM: /{} (off the tick)", text);
+        gm.reloads().request(change);
+        JsonObject out = new JsonObject();
+        out.addProperty("command", text);
+        out.addProperty("ok", true);
+        out.addProperty("reload", "started");
+        out.add("output", strings(List.of("Reloading off the tick; the reload event in the feed says when it applied and in how many ms.")));
+        return out;
+    }
+
+    /** Why a command that did not run may have failed, where vanilla's own words do not say it. */
+    private void hint(JsonObject result, CommandSourceStack source, String text) {
+        if (who.away() != null) {
+            result.addProperty("hint", who.away().name() + " is offline: @s and a target left out are nobody. If this meant them, name the target or wait until they are back.");
+        }
+        if (result.get("ok").getAsBoolean() || who.level() >= 4) return;
+        // Vanilla hides a command the source may not use ("Unknown or incomplete command"): say that it is a
+        // permission level, not a typo, so the agent asks the right person instead of retrying the syntax.
+        int needs = levelNeeded(source, text);
+        if (needs == 0) return;
+        result.addProperty("needs_level", needs);
+        result.addProperty("hint", "This command needs permission level " + needs + "; this call runs at level "
+                + who.level() + ". Unasked, the agent acts at its trust floor (policy.toml); a player's request"
+                + " runs at that player's level.");
+    }
+
+    /** The lowest permission level above this run's at which the command parses completely; 0 if it does at its own, or at none (a real typo). */
+    private int levelNeeded(CommandSourceStack source, String command) {
+        var tree = CommandTree.of(server);
+        for (int l = who.level(); l <= 4; l++) {
+            if (CommandWalk.complete(tree.parse(command, Mc.withLevel(source, l)))) return l == who.level() ? 0 : l;
+        }
+        return 0;
     }
 
     /**
      * {@code lines}: function lines; {@code args}: an object (numbers without a fractional part are integers)
      * or an SNBT string for {@code $(...)} macros.
      */
-    public static JsonElement function(MinecraftServer server, Args args) throws RpcException {
-        return function(server, args, As.GM);
-    }
-
     public static JsonElement function(MinecraftServer server, Args args, As who) throws RpcException {
         List<String> lines = args.strings("lines");
         if (lines.size() > MAX_LINES) throw RpcException.badRequest("lines: at most " + MAX_LINES + " lines");
@@ -406,11 +365,11 @@ public final class CommandRunner {
         CommandSourceStack source = source(server, level, pos, capture, who);
         // Vanilla runs the whole function: the deny list reads each line first (continued lines joined, macros filled),
         // whoever calls (the bridge's check before anyone is asked may have timed out).
-        DenyList.commands(ua.zentix.almighty.platform.CommandTree.of(server), source, "function", args.raw());
+        DenyList.commands(CommandTree.of(server), source, "function", args.raw());
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath(Almighty.ID, "inline");
         InstantiatedFunction<CommandSourceStack> instance;
         try {
-            instance = ua.zentix.almighty.platform.CommandTree.function(server, source, id, lines, macro);
+            instance = CommandTree.function(server, source, id, lines, macro);
         } catch (IllegalArgumentException e) {
             throw RpcException.badRequest("Function failed to parse: " + e.getMessage());
         } catch (FunctionInstantiationException e) {
@@ -439,7 +398,7 @@ public final class CommandRunner {
     @SuppressWarnings("unchecked")
     private static ThreadLocal<Object> currentExecution() {
         try {
-            return (ThreadLocal<Object>) ua.zentix.almighty.platform.Reflect.field(Commands.class, "CURRENT_EXECUTION_CONTEXT").get(null);
+            return (ThreadLocal<Object>) Reflect.field(Commands.class, "CURRENT_EXECUTION_CONTEXT").get(null);
         } catch (RuntimeException | IllegalAccessException e) {
             LOG.error("GM: Commands.CURRENT_EXECUTION_CONTEXT not found; commands of a rule that runs inside another command will join that command's queue", e);
             return null;
@@ -457,19 +416,6 @@ public final class CommandRunner {
         }
         String name = GmConfig.name();
         return Mc.source(capture, pos, Vec2.ZERO, level, who.level(), name, Component.literal(name), server, null);
-    }
-
-    /** Commands as {@code who} at a place (declarative rules: as the rule's creator), logged at DEBUG. */
-    public static JsonArray runAs(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands, As who) {
-        return run(server, level, pos, null, commands, true, who, false, true, null, null);
-    }
-
-    /**
-     * The journal's and the lane's own commands as the GM (restores, reads), logged at DEBUG: never marked (G51) nor
-     * recorded (the undo's own record of a setting is the lane's).
-     */
-    public static JsonArray runInternal(MinecraftServer server, ServerLevel level, Vec3 pos, List<String> commands) {
-        return run(server, level, pos, null, commands, true, As.GM, true, false, null, null);
     }
 
     /** The source {@link #runAs} uses (zone checks before running). */

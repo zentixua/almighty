@@ -28,6 +28,8 @@ import java.util.concurrent.CompletionException;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * Consent as rights on a real server (gm-sessions WP8; JUDGMENT X4, X12; the {@code file} and {@code say} tool
@@ -47,10 +49,6 @@ public final class GmConsentGameTests {
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32)));
     private static final Caller GM = new Caller(AGENTS.get("gm"), "test");
     private static final String JUDGE = "cg-judge";
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller c, String method, JsonObject p) {
         try {
@@ -76,10 +74,6 @@ public final class GmConsentGameTests {
         for (String l : lines) c.add(l);
         p.add("commands", c);
         return p;
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /**
@@ -267,7 +261,7 @@ public final class GmConsentGameTests {
     }
 
     private static void say(GmServer gm, ServerPlayer p, String text) {
-        check(gm.inbox().gm(p, text, "gm", () -> {}), ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
+        check(gm.inbox().gm(p, text, "gm", () -> {}) == null, ua.zentix.almighty.platform.Mc.name(p.getGameProfile()) + "'s line accepted");
     }
 
     /**
@@ -358,7 +352,7 @@ public final class GmConsentGameTests {
             check(received(gm, host).size() == 5, "jn_b's lines still go to the game: " + received(gm, host));
 
             // jn_b takes their lines back from the game's claim but stays joined: renewing the join does not override that.
-            check(gm.rules().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
+            check(gm.rules().claims().release("jn-b", b.getUUID(), "jn_b"), "jn_b took their lines back (/gm who release)");
             turn(gm, host, boss, "offer jn_b the join again");
             GmGameTests.now(as(gm, game, "say", params(join)));
             server.getCommands().performPrefixedCommand(b.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());

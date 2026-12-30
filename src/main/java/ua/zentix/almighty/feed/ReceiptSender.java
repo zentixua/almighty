@@ -2,16 +2,22 @@ package ua.zentix.almighty.feed;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import net.minecraft.ChatFormatting;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.Confirmations;
+import ua.zentix.almighty.policy.Facts;
+import ua.zentix.almighty.policy.Logins;
+import ua.zentix.almighty.policy.Prompts;
+import ua.zentix.almighty.policy.Summary;
+import ua.zentix.almighty.work.Job;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Each request's one receipt ("Done for you: … [Undo]", or the agent's closing reply in its place), sent on the server
@@ -33,10 +39,10 @@ public final class ReceiptSender {
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
+        for (var done : receipts.due(this::jobState, gm.journal()::running, this::acted)) {
             if (done.calls().isEmpty()) {
-                if (ua.zentix.almighty.policy.Logins.player(gm.server(), done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
-                    p.sendSystemMessage(GmMessages.get("almighty.markup.failed", GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.RED));
+                if (Logins.player(gm.server(), done.player()) instanceof ServerPlayer p) {
+                    p.sendSystemMessage(GmMessages.get("almighty.markup.failed", p).copy().withStyle(ChatFormatting.RED));
                 }
                 continue;
             }
@@ -47,14 +53,14 @@ public final class ReceiptSender {
 
     /** Whether change {@code id} holds anything to undo, or a call under it did what the journal does not record. */
     private boolean acted(long id) {
-        return gm.journal().describe(id) != null || gm.effectDecisions().decided().acted(id);
+        return gm.journal().has(id) || gm.effectDecisions().decided().acted(id);
     }
 
     private Receipts.JobState jobState(long id) {
-        ua.zentix.almighty.work.Job j = gm.jobs().get(id);
+        Job j = gm.jobs().get(id);
         if (j == null) return Receipts.JobState.GONE;
         if (!j.state().finished()) return Receipts.JobState.GOING;
-        return j.state() == ua.zentix.almighty.work.Job.State.DONE ? Receipts.JobState.DONE
+        return j.state() == Job.State.DONE ? Receipts.JobState.DONE
                 : Receipts.JobState.ENDED;
     }
 
@@ -71,21 +77,15 @@ public final class ReceiptSender {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
             // redo the target (a redo is the owner's).
-            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)
-                    && done.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(meta, "requester"))) {
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !Journal.isUndo(meta)
+                    && done.player().toString().equals(JsonFields.string(meta, "requester"))) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }
         }
         // [Undo] (and /gm undo) reverts the whole request, newest change first, not just the last call's change.
-        List<Long> group = List.copyOf(changes);
-        for (long id : group) requestChanges.put(id, group);
-        // Kept in the journal's index too: [Undo] after a restart still reverts the whole request (E3.11).
-        journal.group(group);
-        for (var it = requestChanges.keySet().iterator(); requestChanges.size() > 4000 && it.hasNext(); ) {
-            it.next();
-            it.remove();
-        }
+        // In the journal's index, so after a restart too (E3.11).
+        journal.group(changes);
         return undoable;
     }
 
@@ -119,20 +119,20 @@ public final class ReceiptSender {
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
     private void receipt(Receipts.Done done) {
         Journal journal = gm.journal();
-        net.minecraft.server.level.ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), done.player());
+        ServerPlayer p = Logins.player(gm.server(), done.player());
         if (p == null) {
             // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
             // and the receipt waits for their next join.
             group(done);
             String summary = null;
-            for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
+            for (var c : done.calls()) if (summary == null) summary = Summary.of(c.params());
             if (summary == null) summary = shown(done.calls().getLast());
             JsonObject o = new JsonObject();
             o.addProperty("key", "almighty.receipt.done");
             JsonArray args = new JsonArray();
             args.add(summary);
             o.add("args", args);
-            gm.keep(done.player(), o);
+            gm.kept().keep(done.player(), o);
             return;
         }
         Receipts.Call lead = null;
@@ -142,10 +142,10 @@ public final class ReceiptSender {
         }
         Long undoable = group(done);
         if (lead == null) lead = done.calls().getLast();
-        String summary = ua.zentix.almighty.policy.Summary.of(lead.params());
-        for (var c : done.calls()) if (summary == null) summary = ua.zentix.almighty.policy.Summary.of(c.params());
+        String summary = Summary.of(lead.params());
+        for (var c : done.calls()) if (summary == null) summary = Summary.of(c.params());
         // A command call's facts were described from the effects it was decided on (read with the requester's own source).
-        var facts = ua.zentix.almighty.policy.Facts.of(lead.method(), lead.params(), gm.effectDecisions().decided().facts(lead.change()));
+        var facts = Facts.of(lead.method(), lead.params(), gm.effectDecisions().decided().facts(lead.change()));
         // A change of it that is not fully undoable (truncated, failed: E0.11) is said beside [Undo].
         boolean partial = false;
         for (var c : done.calls()) {
@@ -153,8 +153,8 @@ public final class ReceiptSender {
             if (meta != null && meta.has("undo")) partial = true;
         }
         String lang = GmMessages.language(p);
-        p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact(done.calls(), lang), undoable, partial, lang));
-        ua.zentix.almighty.feed.Status.chime(p, false);
+        p.sendSystemMessage(Prompts.receipt(summary, facts, exact(done.calls(), lang), undoable, partial, lang));
+        Status.chime(p, false);
         // The receipt is a real answer: a line still showing ends with it. A click's answers the click alone: the line
         // may be for something they said meanwhile.
         if (!done.click()) gm.status().end(p.getUUID(), true);
@@ -163,21 +163,12 @@ public final class ReceiptSender {
         gm.globalChanges().answered(done.ticket());
     }
 
-    /** Each change of a receipt's request → all of that request's undoable changes, newest first (bounded). */
-    private final Map<Long, List<Long>> requestChanges = new LinkedHashMap<>();
-
-    /** Tests: forget the request groups held in memory, as a restart does (the journal's index keeps them). */
-    public void forgetRequestGroups() {
-        requestChanges.clear();
-    }
-
     /**
      * The changes one undo of change {@code id} reverts, newest first: every undoable change of the request whose
      * receipt it was on, or the change alone. Server thread.
      */
     public List<Long> requestChanges(long id) {
-        List<Long> group = requestChanges.get(id);
-        if (group == null) group = gm.journal().groupOf(id);
+        List<Long> group = gm.journal().groupOf(id);
         return group == null || group.isEmpty() ? List.of(id) : group;
     }
 

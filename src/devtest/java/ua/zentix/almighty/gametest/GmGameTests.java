@@ -37,6 +37,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.view.Png;
 import ua.zentix.almighty.world.Areas;
+import ua.zentix.almighty.policy.Policy;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -52,7 +53,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.LongSupplier;
 
 /**
  * GM mod in the world: bridge methods as the bridge calls them (JSON parameters), but on the server thread
@@ -136,9 +136,13 @@ public final class GmGameTests {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
 
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+    /** A place as calls and answers write it. */
+    static String json(BlockPos p) {
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
+    }
+
+    static String at(GameTestHelper h, int x, int y, int z) {
+        return json(h.absolutePos(new BlockPos(x, y, z)));
     }
 
     private static void ready(CompletableFuture<JsonElement> f) {
@@ -174,7 +178,7 @@ public final class GmGameTests {
      * runs ticks without pauses, so the test tick timeout would expire before that thread finishes. Await the job
      * by ticks ({@link #viewsEnded}), then this tail here with a generous wall-clock timeout: it does not await the server thread.
      */
-    private static JsonObject settled(CompletableFuture<JsonElement> f) {
+    static JsonObject settled(CompletableFuture<JsonElement> f) {
         try {
             return f.get(30, TimeUnit.SECONDS).getAsJsonObject();
         } catch (TimeoutException e) {
@@ -194,6 +198,33 @@ public final class GmGameTests {
             String kind = job.get("kind").getAsString(), state = job.get("state").getAsString();
             boolean view = kind.equals("map") || kind.equals("look");
             check(!view || !(state.equals("waiting") || state.equals("running")), "snapshot is still running: " + job);
+        }
+    }
+
+    /** The newest change: each test runs in its own batch, so no other test's change is newer. */
+    static long newest(GmServer gm) {
+        return gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+    }
+
+    static int count(ServerPlayer p, net.minecraft.world.item.Item item) {
+        int n = 0;
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            if (p.getInventory().getItem(i).is(item)) n += p.getInventory().getItem(i).getCount();
+        }
+        return n;
+    }
+
+    static String xyz(BlockPos p) {
+        return p.getX() + " " + p.getY() + " " + p.getZ();
+    }
+
+    static Policy owners(UUID... ids) {
+        StringBuilder s = new StringBuilder("preset = \"private\"\nidentity = \"proxy\"\nowners = [");
+        for (int i = 0; i < ids.length; i++) s.append(i > 0 ? ", " : "").append('"').append(ids[i]).append('"');
+        try {
+            return Policy.parse(s.append("]").toString());
+        } catch (Policy.Invalid e) {
+            throw new GameTestAssertException("policy: " + e.getMessage());
         }
     }
 
@@ -233,7 +264,7 @@ public final class GmGameTests {
     }
 
     /** Make the box chunks and neighbor ring full immediately: background loading cannot keep up with GameTest ticks. */
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
+    static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
         BlockPos a = h.absolutePos(new BlockPos(x1, 0, z1)), b = h.absolutePos(new BlockPos(x2, 0, z2));
         for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
             for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {

@@ -2,11 +2,15 @@
 // matters (minds, cursor, deliveries, acks, session ids); this file only survives what the mod cannot know: the last
 // cursor seen (crash safety), each mind's live background tasks (to tell it which ones a restart ended), each
 // session's cost total so far (spend is reported as differences) and the hourly spend window.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { mindDirs, type MindDirs } from './box-spec.js';
 import type { Stop, Task } from './protocol.js';
 
 export interface MindState {
+  /** The mind's folder under `minds/`: its own, never one of an earlier or later mind of its name. */
+  folder: string;
   session_id?: string;
   /** {@link MindInfo.opened} of the mind this state is about. */
   opened?: number;
@@ -49,11 +53,17 @@ export class Store {
     this.s.minds ??= {};
     this.s.spend ??= [];
     this.s.stops ??= {};
+    // A mind whose record names no folder has one with its name alone, and its conversation there.
+    for (const [name, m] of Object.entries(this.s.minds)) m.folder ??= name;
     this.log = fs.createWriteStream(path.join(dir, 'host.jsonl'), { flags: 'a' });
   }
 
   mind(name: string): MindState {
-    return (this.s.minds[name] ??= { tasks: [], lost: [], cost_total: 0, unreported_usd: 0 });
+    return (this.s.minds[name] ??= { folder: `${name}.${randomUUID().slice(0, 8)}`, tasks: [], lost: [], cost_total: 0, unreported_usd: 0 });
+  }
+
+  dirs(name: string): MindDirs {
+    return mindDirs(this.dir, this.mind(name).folder);
   }
 
   forget(name: string) {

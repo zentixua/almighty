@@ -8,10 +8,20 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Affected;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.Uuids;
 
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 /**
  * "What was done to me" for the player it was done to (feedback F7, technical design §4.6): {@code /gm restore} (and
@@ -24,7 +34,7 @@ public final class Restore {
     private Restore() {}
 
     /** When each player last asked for the list: one lookup per {@link #EVERY_MS}. Server thread. */
-    private static final java.util.Map<java.util.UUID, Long> asked = new java.util.HashMap<>();
+    private static final Map<UUID, Long> asked = new HashMap<>();
     static final long EVERY_MS = 3_000;
 
     /**
@@ -37,23 +47,23 @@ public final class Restore {
         long now = System.currentTimeMillis();
         Long last = asked.get(player.getUUID());
         if (last != null && now - last < EVERY_MS) {
-            player.sendSystemMessage(GmMessages.get("almighty.restore.wait", lang).copy().withStyle(ChatFormatting.GRAY));
+            GmMessages.tell(player, "almighty.restore.wait");
             return 0;
         }
         if (asked.size() > 4096) asked.clear();
         asked.put(player.getUUID(), now);
         List<Affected.Entry> candidates = Affected.of(gm, player, Affected.MAX);
         var server = gm.server();
-        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
-            List<Affected.Entry> out = new java.util.ArrayList<>();
+        CompletableFuture.supplyAsync(() -> {
+            List<Affected.Entry> out = new ArrayList<>();
             for (Affected.Entry e : candidates) {
-                boolean onlyBuild = e.why().equals(java.util.EnumSet.of(Affected.Why.BUILD));
+                boolean onlyBuild = e.why().equals(EnumSet.of(Affected.Why.BUILD));
                 if (!onlyBuild || gm.undo().overwroteOwn(e.id(), e.part())) out.add(e);
             }
             return out;
         }).whenComplete((entries, error) -> server.execute(() -> {
             if (error != null || entries.isEmpty()) {
-                player.sendSystemMessage(GmMessages.get("almighty.restore.none", lang).copy().withStyle(ChatFormatting.GRAY));
+                GmMessages.tell(player, "almighty.restore.none");
                 return;
             }
             MutableComponent out = GmMessages.get("almighty.restore.header", lang).copy().withStyle(ChatFormatting.GRAY);
@@ -71,7 +81,7 @@ public final class Restore {
                 : GmMessages.get("almighty.restore.hours", lang, String.valueOf(minutes / 60));
         String who = null;
         // Not a UUID: shown as the agent's own.
-        java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(m, "requester"));
+        UUID u = Uuids.parse(JsonFields.string(m, "requester"));
         if (u != null) {
             ServerPlayer online = gm.server().getPlayerList().getPlayer(u);
             who = online != null ? Mc.name(online.getGameProfile()) : Mc.cachedName(gm.server(), u);
@@ -115,14 +125,14 @@ public final class Restore {
             return 0;
         }
         var server = source.getServer();
-        java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+        CompletableFuture.supplyAsync(() -> {
             try {
                 return gm.undo().revert(id, null, new JsonObject(), 0, entry.part());
-            } catch (ua.zentix.almighty.bridge.RpcException e) {
-                throw new java.util.concurrent.CompletionException(e);
+            } catch (RpcException e) {
+                throw new CompletionException(e);
             }
         }).thenCompose(f -> f).whenComplete((started, e) -> server.execute(() -> {
-            Throwable cause = e instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : e;
+            Throwable cause = e instanceof CompletionException c && c.getCause() != null ? c.getCause() : e;
             if (cause != null) {
                 source.sendFailure(GmMessages.get("almighty.restore.failed", lang));
                 return;

@@ -1,6 +1,6 @@
 ---
 name: gametest
-description: Run Almighty's GameTests on one node or all, read failures from the report, and add a new GameTest class or test structure.
+description: Run Almighty's GameTests on one node or all, read failures from the log, and add a new GameTest class or test structure.
 ---
 
 # GameTest
@@ -11,8 +11,8 @@ Conventions for writing tests are in `.claude/rules/tests.md`; what each suite c
 ## Run
 
 - All nodes: `./gradlew runGameTestServer`; one node: `./gradlew :<node>:runGameTestServer` (nodes: `ls versions`).
-- Each run writes `run/<node>/gametest/logs/latest.log` and `report.xml` and exits with the number of failed tests
-  (NeoForge and Fabric alike). Read failures from `report.xml`, details from the log.
+- Each run writes `run/<node>/gametest/logs/latest.log` and exits with the number of failed tests. A failure is a
+  `LogTestReporter` line there, a green run ends with `All N required tests passed`; Fabric writes `report.xml` as well.
 - Unit tests: `./gradlew :<node>:test` (26.x NeoForge nodes run them under moddev's `unitTest`, Fabric nodes under Loom's `test`; Fabric unit tests bootstrap the
   game first through `fabric/GameBootstrap`).
 - CI runs build, unit tests and GameTest for every node in parallel, on a draft PR for two, unless a PR changes only files

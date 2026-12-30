@@ -4,7 +4,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - Common core and loaders: everything is vanilla Minecraft and plain Java except `neoforge/` (later `fabric/`), which
   holds the loader: `AlmightyNeoForge` (`@Mod` entry: sets the `Platform`, routes NeoForge events to the core's plain
-  methods `FeedListeners.on*`, `Bots.tabName|displayName|onLogin`, the commands' `register(dispatcher)` and the
+  methods `FeedListeners.on*`, `Bots.onLogin`, `BotLabels.tabName`, the commands' `register(dispatcher)` and the
   lifecycle hooks in `Almighty`), `NeoForgeConfig` (binds `GmConfig`'s declared `Setting`s to a `ModConfigSpec`),
   `NeoForgePlatform` (paths, mod list, mod config values, permission nodes, the bot connection hooks, a bot's pre-login step `preLogin`) and
   `NeoForgeEvents` + `EventTypes` (the rules' bus and FML scan data; a player event's place is its block, interaction
@@ -15,7 +15,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (lenient JSON field reads), `AtomicFiles` (every saved file, replaced whole), `PlainText` (code-point-safe clips,
   formatting and control characters out), `PacketText` (a string too long to send does not disconnect its readers: a
   packet of the game that fails in its codec for it alone is encoded again with vanilla's own `StringFallbackDataOutput`,
-  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
+  the string empty, and dropped where the client could not read that; other mods' packets are left alone), `Uuids` (a UUID or null), `DataFiles` (one folder in every pack and
+  the owner's beside it: effects, rights defaults, profiles, rules, notes; read again when they change). Only `neoforge/`, `fabric/` and `compat/` import a loader or another mod.
   `fabric/` is the same seam on Fabric: `AlmightyFabric` (Fabric API callbacks to the core; `SERVER_STOPPING` in an
   early phase, so GM tickets go first), `FabricConfig` (the same `almighty-common.toml` through NightConfig, bundled
   with Groovy as jar-in-jar; reloaded when the file changes, checked every 40 ticks), `FabricPlatform` (permission
@@ -28,9 +29,13 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   callback for (advancements, player commands).
 
 - `Almighty`: the mod id, version and lifecycle hooks; `GmServer`: state of one server run (`ServerStartedEvent` … `ServerStoppedEvent`):
-  feed, jobs, chunks, bridge. The bridge runs only on a dedicated server (`isDedicatedServer`), not in singleplayer or GameTest.
+  it makes the parts, joins them and runs their tick. What has a job of its own is a class beside its subject: who a name
+  means (`policy/People`), what a player missed (`feed/KeptLines`), receipts of calls (`feed/CallReceipts`), the change
+  around a call (`audit/CallChanges`), rules' open changes (`rules/RuleChanges`), a new world's profile
+  (`policy/WorldSetup`), the minds' hooks (`mind/MindWiring`, `mind/PersonLines`), the bridge's start (`BridgeStart`). The bridge runs only on a dedicated server (`isDedicatedServer`), not in singleplayer or GameTest.
 
-- `Api`: method table. Parse parameters on the bridge thread; access the world only on the server thread:
+- `Api`: the methods' handlers; `policy/Methods`: one row each (the right it needs, whether it only reads, its pool). A new
+  method is its handler and its row (`GmGateGameTests.everyMethodHasItsRow`). Parse parameters on the bridge thread; access the world only on the server thread:
   `GmServer.onMain` (`server.execute`, between ticks) or a job (`work/`) within the tick budget.
 
 - `work/`: job queue, processed in order at tick end (`ServerTickEvent.Post`) while time remains (`work.ms_per_tick`,
@@ -64,6 +69,11 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
   may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player
   game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
+- Stopping: `GmServer.stop` lets go of every chunk ticket while some of those chunks are still being generated. On 1.21.1
+  vanilla's unload queue could then hold the server thread for ever (an unload still queued for a chunk that came back and
+  that a neighbour's generation needs goes back at once, a stopping server always has time for the next one, and the generation waits for that very thread), so
+  each queued unload has one turn a tick (`mixin/ChunkMapMixin`; `GmIdleGameTests.anUnloadThatWaitsDoesNotHoldTheServer`).
+  26.1 waits for the chunk itself.
 - An empty 26.x server pauses itself: vanilla then neither ticks, unloads nor saves chunks. While the game master works
   (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks, chunks are held or still to be let go) the server does not count as empty,
   so it ticks, and pauses again `pause-when-empty-seconds` after the last work, saving the world as it does. A call that
@@ -86,7 +96,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   in turns (`bot/Turns`, #654): at most that budget plus one bot's tick per server tick (`TurnsTest`,
   `GmBotGameTests.botTicksStayWithinTheirBudget`). Owner limits (F9, design 3.5-3.6): the profile's `[limits]` per player (the
   agent's own: per agent) over a sliding 10 minutes, summed, below owner, charged with the hourly quotas in
-  `Gate.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
+  `Charges.charge` (all or nothing, a `Usage.Need` per rate row with its window): `explosives` (`Effect.explosions`: summoned
   `#almighty:explosive`, or one per fork of a table's `world.explosive` command), `explosive_size` (the argument an
   effect table names, `{"kind": …, "size": "<argument>"}`), `blocks`, `summons`; over → 429 `limit` with `limit`,
   `used`, `needs`, `window_minutes`, `who_can_allow` (the owners) and `plain`, never a question; so does every 429 of an
@@ -94,21 +104,21 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
   (`EffectDecisions.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
-  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonTags`) and `live_mobs_area` per 4×4
+  attributes, armor stands aside): `live_mobs` per requester (`Journal.summonedBy`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
   with `try`. Rules' filled commands are read into effects at each fire on a world with limits.
   One `how_much` column (E2.5): `[quotas]` (hourly, `bot_minutes` too), a plugin's per-player quotas and `max_level`,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
-  `live`), the most specific `who` per counter; `Gate.amounts` reads them for one subject, `Gate.chargeCounters`
+  `live`), a plugin's value above the rows of its counter; `Charges.amounts` reads them for one subject, `Charges.chargeCounters`
   charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Api.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
+  different call → 409; read-only calls (`Methods.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
   forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
   of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by
-  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `ContentLimits.check`), so a write repeated per entity counts once per entity it runs for; checked in `EffectDecisions.decide` for
+  its own table; `Amounts.volume`, set by `EffectReader`; the same box charges the blocks quota in `CommandContent`), so a write repeated per entity counts once per entity it runs for; checked in `EffectDecisions.decide` for
   the owner too, a function's lines cumulatively as they are decided, and a rule's command at each fire
   (`GmLimitsGameTests.fillVolumeCountsEveryFork`).

@@ -7,6 +7,7 @@ import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mcp.ResultBudget;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
 
@@ -49,6 +50,9 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> events(GmServer gm, Args a) throws RpcException {
+        // Without a cursor the caller asks what happened lately: the newest events, not the log's first ones.
+        // It walks the whole log (160 ms for a full one of 50,000, on this bridge thread) to say what it leaves out.
+        boolean latest = !a.has("after");
         long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
         int wait = a.integer("wait", 0, 0, Api.MAX_WAIT);
         int limit = a.integer("limit", 100, 1, 1000);
@@ -61,12 +65,16 @@ final class ApiStreams {
         Streams.Reader reader = reader(gm, a, moved);
         JsonObject page;
         try {
-            page = gm.streams().read(streams, after, limit, wait * 1000L, reader);
+            page = gm.streams().read(streams, after, latest ? Integer.MAX_VALUE : limit, wait * 1000L, reader);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw RpcException.unavailable("The bridge is stopping");
         }
         JsonArray events = page.getAsJsonArray("events");
+        if (latest) {
+            page.addProperty("earlier", 0);
+            ResultBudget.leaveOutEarlier(page, events, Math.max(0, events.size() - limit));
+        }
         // A kept message shows the agent it belongs to now; kept_for names the agent it first went to.
         for (int i = 0; i < events.size(); i++) {
             JsonObject e = events.get(i).getAsJsonObject();
@@ -79,13 +87,15 @@ final class ApiStreams {
         }
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
-        // up to here for the away notice; the agent reads on from the kept cursor.
-        if (a.caller().agent() != null && Streams.matches(streams, "player/*")) a.caller().agent().read(page.get("next").getAsLong());
+        // up to here for the away notice; the agent reads on from the kept cursor, or is told where a left-out line is.
+        if (a.caller().agent() != null && Streams.matches(streams, "player/*")) {
+            a.caller().agent().read(page.get(page.has(ResultBudget.LINES_AFTER) ? ResultBudget.LINES_AFTER : "next").getAsLong());
+        }
         // The per-request digest: the house norms beside every message addressed to an agent.
         if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
             page.add("norms", gm.norms().digest());
             // Setup by conversation still open: the hint goes with every request until the owner answers.
-            JsonObject setup = gm.setup();
+            JsonObject setup = gm.setup().pending();
             if (setup != null) page.add("setup", setup);
         }
         return CompletableFuture.completedFuture(page);
@@ -104,12 +114,12 @@ final class ApiStreams {
         UUID self = a.caller().requester();
         java.util.function.Predicate<UUID> heard = heardBy(gm, a.caller());
         java.util.function.Predicate<JsonObject> mine = holders(gm, me, moved);
-        boolean lines = holds(gm, a, Node.OBSERVE_LINES);
+        boolean lines = gm.gate().holds(a.caller(), a.raw(), Node.OBSERVE_LINES);
         // Asked once, before the read.
         boolean players = Api.seesPlayers(gm, a, "where other players are in the streams");
         // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
-        ua.zentix.almighty.documents.FileAccess.Who files = gm.who(a);
+        ua.zentix.almighty.documents.FileAccess.Who files = gm.asker().of(a);
         return e -> {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
@@ -221,15 +231,5 @@ final class ApiStreams {
         // Once per author per read, never waiting on a permission plugin: this runs for every event a stream read examines.
         Map<UUID, Boolean> seen = new java.util.HashMap<>();
         return id -> seen.computeIfAbsent(id, x -> ua.zentix.almighty.policy.Nodes.covers(x, floor));
-    }
-
-    /** Whether this call's rights hold {@code node} (no refusal: a read leaves out what it may not see). */
-    private static boolean holds(GmServer gm, Args a, Node node) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), node, "read");
-            return true;
-        } catch (RpcException e) {
-            return false;
-        }
     }
 }

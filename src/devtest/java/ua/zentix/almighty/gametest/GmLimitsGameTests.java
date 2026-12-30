@@ -25,6 +25,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
 
 /**
  * Content limits (plan step 7): below owner a build takes block states only and never a command, structure or jigsaw
@@ -37,8 +40,9 @@ public final class GmLimitsGameTests {
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
+    /** What {@code command} takes from the quotas, asked by nobody. */
+    private static ua.zentix.almighty.policy.ContentLimits.Amounts takes(GameTestHelper h, String command) {
+        return GmGameTests.gm(h).effects().read(h.getLevel().getServer().createCommandSourceStack(), java.util.List.of(command), null).get(0).amounts();
     }
 
     /** A refusal (at once, or a future already failed): never joins a call that would need another tick. */
@@ -291,16 +295,6 @@ public final class GmLimitsGameTests {
     // Feedback F2: the same content limits and quotas on the command path (commands, function lines), read from
     // vanilla's own parse; a request is refused before anyone is asked to allow it.
 
-    /** A ticket from the player's own /gm message (friends, identity proxy: a verified member). */
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
-        }
-        throw new GameTestAssertException("no ticket for " + text);
-    }
-
     private static JsonObject commands(String ticket, String... commands) {
         JsonObject p = new JsonObject();
         com.google.gson.JsonArray list = new com.google.gson.JsonArray();
@@ -328,10 +322,6 @@ public final class GmLimitsGameTests {
         *///?} else {
         return "enchantments={levels:{" + levels + "}}";
         //?}
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     /** Runs a call to its answer (refusals throw), with the server-thread path a GameTest takes. */
@@ -423,6 +413,16 @@ public final class GmLimitsGameTests {
             for (String c : held) {
                 RpcException e = refused(gm, "command", commands(t, c));
                 check(e.status() == 403 && e.getMessage().contains("may roll 1000000 times"), c + ": " + e.getMessage());
+            }
+            // #890: an explorer map searches ring by ring until it finds its structure, however far it is told to.
+            String map = "item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:exploration_map\","
+                    //? if >=26.3 {
+                    /*+ "destination:\"#minecraft:on_treasure_maps\","
+                    *///?}
+                    + "search_radius:";
+            for (String radius : new String[] {"2147483647}", "50}"}) {
+                RpcException far = refused(gm, "command", commands(t, map + radius));
+                check(far.status() == 403 && far.getMessage().contains("locate structure"), "a search on the tick: " + far.getMessage());
             }
             for (String c : fine) run(GM, gm, "command", commands(t, c));
         } finally {
@@ -888,31 +888,25 @@ public final class GmLimitsGameTests {
             // Two armor stands, so "as every armor stand here" summons two more: 4 > 3.
             String fan = "execute as @e[type=minecraft:armor_stand,x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ()
                     + ",distance=..2] run summon minecraft:armor_stand " + xyz(at);
-            var takes = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), fan, gm.effects().table()).value();
+            var takes = takes(h, fan);
             check(takes.summons() == 2, "the fan-out counts each armor stand: " + takes);
             // Each fork's own @s and position (the agent's source has no entity): at @s, then relative coordinates.
-            var relative = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
-                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~", gm.effects().table()).value();
+            var relative = takes(h, "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run summon minecraft:armor_stand ~ ~ ~");
             check(relative.summons() == 2, "at @s per fork: " + relative);
             // Passengers are summons too, and an item entity carries its count.
-            var riders = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:armor_stand " + xyz(at)
-                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}", gm.effects().table()).value();
+            var riders = takes(h, "summon minecraft:armor_stand " + xyz(at)
+                            + " {Passengers:[{id:\"minecraft:armor_stand\"},{id:\"minecraft:armor_stand\",Passengers:[{id:\"minecraft:pig\"}]}]}");
             check(riders.summons() == 4, "three passengers and the stand: " + riders);
-            var diamonds = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "summon minecraft:item " + xyz(at)
-                            + " {Item:{id:\"minecraft:diamond\",count:99}}", gm.effects().table()).value();
+            var diamonds = takes(h, "summon minecraft:item " + xyz(at)
+                            + " {Item:{id:\"minecraft:diamond\",count:99}}");
             check(diamonds.items() == 99 && diamonds.summons() == 1, "99 diamonds on the ground are 99 items: " + diamonds);
             // The box each command writes is the effect table's: fillbiome's 3x3x3 is 27 blocks, a setblock per fork 1.
-            var biome = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "fillbiome " + xyz(at) + " "
-                            + xyz(at.offset(2, 2, 2)) + " minecraft:plains", gm.effects().table()).value();
+            var biome = takes(h, "fillbiome " + xyz(at) + " "
+                            + xyz(at.offset(2, 2, 2)) + " minecraft:plains");
             check(biome.blocks() == 27, "fillbiome charges its box: " + biome);
-            var placed = ua.zentix.almighty.policy.ContentLimits.check(ua.zentix.almighty.platform.CommandTree.of(h.getLevel().getServer()),
-                    h.getLevel().getServer(), h.getLevel().getServer().createCommandSourceStack(), "execute as @e[type=minecraft:armor_stand,x="
-                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone", gm.effects().table()).value();
+            var placed = takes(h, "execute as @e[type=minecraft:armor_stand,x="
+                            + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",distance=..2] at @s run setblock ~ ~3 ~ minecraft:stone");
             check(placed.blocks() == 2, "a setblock per fork: " + placed);
             // Through the call (Fabric's claim guard refuses execute as/at for the agent's own calls): a stand with two
             // passengers is 3 summons, 2 + 3 > 3.

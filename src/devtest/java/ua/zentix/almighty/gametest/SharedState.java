@@ -57,6 +57,10 @@ final class SharedState implements GameTestBatchListener {
             Gt.quietWorld(server);
             runner.addListener(owner);
             GmConfig.HOLD_SECONDS.set(0);
+            // The runner's bar of all tests, every 20 ticks: tens of thousands of lines while a test waits in real time.
+            ((org.apache.logging.log4j.core.Logger) org.apache.logging.log4j.LogManager.getLogger(net.minecraft.gametest.framework.GameTestServer.class))
+                    .addFilter(org.apache.logging.log4j.core.filter.RegexFilter.createFilter("\\[[ +_xX]*\\]", null, false,
+                            org.apache.logging.log4j.core.Filter.Result.DENY, org.apache.logging.log4j.core.Filter.Result.NEUTRAL));
         } catch (java.io.IOException | IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
@@ -94,6 +98,8 @@ final class SharedState implements GameTestBatchListener {
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");
         gm.decisions().confirmations().forgetHourForTests();
+        // An owner is told of every open request soon after they join, whichever test they join in.
+        for (var asked : gm.decisions().confirmations().expire(Long.MAX_VALUE)) left.add("request " + asked.id);
         // Stand-ins, each back to the mod's own.
         Claims.testSource(null);
         gm.undo().queuingForTests(null);
@@ -104,7 +110,7 @@ final class SharedState implements GameTestBatchListener {
         gm.globalChanges().testUnsettled = false;
         gm.grants().clock(null);
         gm.bots().testCost(null);
-        ua.zentix.almighty.bot.Bots.testLoginWait(0);
+        ua.zentix.almighty.bot.BotLogin.testLoginWait(0);
         if (server.getWorldData().getDifficulty() != DIFFICULTY) left.add("difficulty " + server.getWorldData().getDifficulty());
         server.setDifficulty(DIFFICULTY, true);
         Gt.quietWorld(server);

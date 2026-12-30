@@ -1,0 +1,430 @@
+package ua.zentix.almighty.audit;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.ints.IntList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.ContainerEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import org.slf4j.Logger;
+import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.building.BuildJob;
+import ua.zentix.almighty.building.RevertPlan;
+import ua.zentix.almighty.documents.DocumentChanges;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.rules.RuleUndo;
+import ua.zentix.almighty.work.Job;
+import ua.zentix.almighty.world.Globals;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+/**
+ * One revert of one change, or of one player's part of it ({@code only}): {@link #read} takes the change's records and cuts its
+ * blocks into pieces off the server thread, so a change of millions of blocks holds no tick; {@link #start} queues the pieces
+ * there and puts back at once what needs no job (entities, players, global settings, documents, rules, edited block entities).
+ * Who may revert what is {@link Undo}'s.
+ */
+final class Revert {
+    private static final Logger LOG = LogUtils.getLogger();
+
+    private final GmServer gm;
+    private final MinecraftServer server;
+    private final Journal journal;
+    private final DocumentChanges documents;
+    private final long id;
+    /** Of a rollback of a logging mod's rows ({@link HistoryUndo}) that is undone whole: what the journal keeps of it, else null. */
+    private final JsonObject history;
+    private final Journal.Part only;
+    private JournalFiles.Records rec;
+    private final List<Piece> pieces = new ArrayList<>();
+    /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
+    private int skipped;
+    /** Block entities it edited whose block it did not write too (E3.3): a write there holds the data from before the edit itself. */
+    private List<JournalFiles.Edited> edits;
+    private final List<Job> jobs = new ArrayList<>();
+    /** Whether all of the change was put back, the pieces' blocks aside. */
+    private boolean whole;
+
+    /** One piece, ready to run: its dimension, its blocks and how many positions they are. */
+    private record Piece(String dim, RevertPlan blocks, int positions) {}
+
+    Revert(GmServer gm, DocumentChanges documents, long id, JsonObject meta, Journal.Part only) {
+        this.gm = gm;
+        this.server = gm.server();
+        this.journal = gm.journal();
+        this.documents = documents;
+        this.id = id;
+        this.only = only;
+        this.history = only == null ? meta.getAsJsonObject("history") : null;
+    }
+
+    JsonObject history() {
+        return history;
+    }
+
+    /** What it did to rules. */
+    List<JsonObject> rules() {
+        return rec.rules();
+    }
+
+    /**
+     * Reads what the change recorded. Off the server thread. {@code force}: the owner's, for positions whose new block's mod is
+     * gone (what stands there now is unknown to the world), never for one whose old block is gone (it cannot be written).
+     */
+    void read(boolean force) throws RpcException {
+        try {
+            rec = journal.read(id, Undo.states(server));
+        } catch (IOException e) {
+            throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
+        }
+        // A change that wrote only documents (E4.3) has those to put back and no record.
+        if (rec.empty() && (only != null || !documents.has(id) && history == null)) {
+            throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
+        }
+        edits = new ArrayList<>(rec.blockEntities());
+        if (!edits.isEmpty()) {
+            Map<String, LongOpenHashSet> alone = new HashMap<>();
+            for (JournalFiles.Edited e : edits) alone.computeIfAbsent(e.dim(), k -> new LongOpenHashSet()).add(e.pos());
+            for (int i = 0; i < rec.size(); i++) if (alone.get(dim(i)) instanceof LongOpenHashSet at) at.remove(rec.pos()[i]);
+            edits.removeIf(e -> !alone.get(e.dim()).contains(e.pos()));
+        }
+        if (only != null && !only.own().isEmpty()) Undo.built(journal, server, rec, only);
+        IntList kept = new IntArrayList();
+        for (int i = 0; i < rec.size(); i++) {
+            // Hole 8 (E0.10): a block whose mod is gone is skipped and named (missing_mod), the rest reverts.
+            if (rec.before()[i] == null || rec.after()[i] == null && !force) skipped++;
+            else if (only == null || only.block(dim(i), rec.pos()[i])) kept.add(i);
+        }
+        if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
+                && rec.rules().isEmpty()) {
+            throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
+        }
+        for (IntList piece : RevertPieces.of(kept, i -> rec.dim()[i], i -> rec.pos()[i])) pieces.add(piece(piece));
+    }
+
+    private String dim(int i) {
+        return rec.dims().get(rec.dim()[i]);
+    }
+
+    private Piece piece(IntList at) {
+        int n = at.size();
+        long[] pos = new long[n];
+        BlockState[] before = new BlockState[n], after = new BlockState[n];
+        CompoundTag[] tags = new CompoundTag[n];
+        for (int k = 0; k < n; k++) {
+            int i = at.getInt(k);
+            pos[k] = rec.pos()[i];
+            before[k] = rec.before()[i];
+            after[k] = rec.after()[i];
+            tags[k] = rec.tag()[i];
+        }
+        String dim = dim(at.getInt(0));
+        return new Piece(dim, new RevertPlan(pos, before, after, tags, n, rec.contents().get(dim)), n);
+    }
+
+    /** Queues the pieces and puts the rest back; the answer, without its report. Server thread. */
+    JsonObject start() throws RpcException {
+        if (history != null) {
+            // Undoing it marks the logging mod's rows again, which waits while saving is off.
+            gm.historyUndo().saving();
+            HistoryUndo.ownCall(Journal.current());
+            // Its own entry says what became of the rows, even where nothing was left to write.
+            if (Journal.current() != null) Journal.current().keep();
+        }
+        try {
+            queue();
+        } catch (RpcException | RuntimeException e) {
+            // All or nothing: a piece that cannot start (no chunk budget) cancels the pieces already queued.
+            for (Job j : jobs) gm.jobs().cancel(j.id());
+            throw e;
+        }
+        // Entities and players at once, once the block pieces are queued (newest record first).
+        JsonObject others = only == null ? others() : part();
+        boolean reached = !others.has("incomplete");
+        if (only == null) {
+            if (!rec.globals().isEmpty()) others.add("globals", globals());
+            put(others, "files", () -> documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null);
+            put(others, "rules", () -> rec.rules().isEmpty() ? null : RuleUndo.revert(rec.rules(), gm.rules()));
+            // One in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
+            if (history == null && !edits.isEmpty()) reached &= edits(others);
+        }
+        whole = only == null && reached && skipped == 0;
+        JsonObject out = new JsonObject();
+        out.addProperty("change", id);
+        JsonArray ids = new JsonArray();
+        for (Job j : jobs) ids.add(j.id());
+        out.add("jobs", ids);
+        out.addProperty("positions", pieces.stream().mapToInt(Piece::positions).sum());
+        if (only != null) out.addProperty("part_of", only.player().toString());
+        if (skipped > 0) {
+            JsonObject missing = new JsonObject();
+            rec.missing().forEach(missing::addProperty);
+            out.add("missing_mod", missing);
+            out.addProperty("skipped", skipped);
+        }
+        for (String k : others.keySet()) out.add(k, others.get(k));
+        out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
+                + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
+                + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
+        return out;
+    }
+
+    /** Its jobs, in the order they run. */
+    List<Job> jobs() {
+        return jobs;
+    }
+
+    /** Whether all of the change is put back, once its jobs have ended. */
+    boolean reached() {
+        return whole && jobs.stream().allMatch(j -> j.state() == Job.State.DONE);
+    }
+
+    boolean whole() {
+        return whole;
+    }
+
+    private ServerLevel level(String dim) throws RpcException {
+        ServerLevel level = PlayerSnapshot.level(server, dim);
+        if (level == null) throw RpcException.notFound("Change " + id + " touched dimension " + dim + ", which is not loaded");
+        return level;
+    }
+
+    private void queue() throws RpcException {
+        List<BuildJob> blocks = new ArrayList<>();
+        for (Piece piece : pieces) {
+            BuildJob job = BuildJob.revert(level(piece.dim()), gm.areas(), id, piece.blocks());
+            if (history != null) job.strict();
+            if (!blocks.isEmpty()) job.after(blocks.getLast());
+            blocks.add(gm.jobs().submit(job));
+            jobs.add(job);
+        }
+        if (history == null || edits.isEmpty()) return;
+        // A rollback is of one dimension.
+        String dim = edits.getFirst().dim();
+        jobs.add(gm.jobs().submit(new HistoryEdits(gm, level(dim), Journal.current(), blocks, edits, rec.contents().get(dim))));
+    }
+
+    /** What puts one kind of thing back; null: there was none. */
+    private interface Back {
+        JsonObject put() throws IOException;
+    }
+
+    private static void put(JsonObject out, String key, Back back) {
+        JsonObject done;
+        try {
+            done = back.put();
+        } catch (IOException | RuntimeException e) {
+            done = new JsonObject();
+            done.addProperty("error", e.getMessage());
+        }
+        if (done != null) out.add(key, done);
+    }
+
+    /**
+     * Put back the global settings the change set (E3.2), newest first: each through vanilla's own commands, only while the
+     * setting still holds what the change left; the rest are conflicts.
+     */
+    private JsonObject globals() {
+        JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
+        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        Map<String, Globals.Found> scores = new LinkedHashMap<>();
+        List<JournalFiles.Global> others = new ArrayList<>();
+        java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
+            switch (found) {
+                case RESTORED -> restored.add(kind);
+                case KEPT -> conflicts.add(kind);
+                case MISSED -> missing.add(kind);
+                case NOTHING -> { }
+            }
+        };
+        // Scores before the objectives they are in, which an undo may take away.
+        for (JournalFiles.Global g : rec.globals().reversed()) {
+            if (!g.kind().startsWith("score ")) {
+                others.add(g);
+                continue;
+            }
+            Globals.Found last = scores.get(g.kind());
+            // Gone though its objective is there: somebody took it away since, so what it was before the change stays away too.
+            if (last == Globals.Found.NOTHING && Globals.hasObjective(server, g.kind())) scores.put(g.kind(), last = Globals.Found.KEPT);
+            if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), global(g));
+        }
+        scores.forEach(say);
+        for (JournalFiles.Global g : others) say.accept(g.kind(), global(g));
+        JsonObject out = new JsonObject();
+        out.add("restored", restored);
+        if (!conflicts.isEmpty()) out.add("conflicts", conflicts);
+        if (!missing.isEmpty()) out.add("missing", missing);
+        return out;
+    }
+
+    private Globals.Found global(JournalFiles.Global g) {
+        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+    }
+
+    /**
+     * Put the edited block entities back (E3.3), each by replacing it with its data before, only while it still holds exactly
+     * what the change left there (its after-record): items taken out or put in since are neither duplicated nor lost, as a
+     * block write's revert never empties a container filled since. False: the chunk of one is not loaded.
+     */
+    private boolean edits(JsonObject out) {
+        int restored = 0, conflicts = 0, unloaded = 0;
+        for (JournalFiles.Edited e : edits) {
+            ServerLevel level = PlayerSnapshot.level(server, e.dim());
+            BlockPos pos = BlockPos.of(e.pos());
+            if (level == null || level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
+                unloaded++;
+                continue;
+            }
+            BlockEntity be = level.getBlockEntity(pos);
+            if (be != null && e.after() != null && be.saveWithFullMetadata(level.registryAccess()).equals(e.after())
+                    && Mc.replaceBlockEntity(level, pos, e.before())) restored++;
+            else conflicts++;
+        }
+        JsonObject be = new JsonObject();
+        be.addProperty("restored", restored);
+        if (conflicts > 0) be.addProperty("conflicts", conflicts);
+        if (unloaded > 0) be.addProperty("unloaded", unloaded);
+        out.add("block_entities", be);
+        return unloaded == 0;
+    }
+
+    /** What became of the entities a change summoned. */
+    private static final class Summons {
+        /** {@code missing}: killed since, or in a chunk that is not loaded now; {@code kept}: changed by people since. */
+        int removed, missing, kept;
+    }
+
+    /**
+     * Discards the entities the change summoned at {@code player} (null: all of them) that are loaded, still carry its tag and
+     * were not changed by people since (a horse a player tamed or named, an armour stand they dressed stays: {@link
+     * Fingerprints#changed}).
+     */
+    private Summons takeSummoned(UUID player) {
+        Summons out = new Summons();
+        String tag = Journal.summonTag(id);
+        for (JournalFiles.Summoned s : rec.entities().reversed()) {
+            if (player != null && !player.equals(s.at())) continue;
+            ServerLevel level = PlayerSnapshot.level(server, s.dim());
+            Entity e = level == null ? null : level.getEntity(s.id());
+            if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
+                out.missing++;
+            } else if (Fingerprints.changed(e, s.held())) {
+                out.kept++;
+            } else {
+                // What it was summoned with goes with it: vanilla lets a chest minecart or boat spill it however it is removed.
+                if (e instanceof ContainerEntity box) box.clearContent();
+                e.discard();
+                out.removed++;
+            }
+        }
+        return out;
+    }
+
+    /** The change's player deltas that {@code which} players' parts are still to put back. */
+    private List<PlayerSnapshot.Delta> deltas(Predicate<UUID> which) {
+        List<PlayerSnapshot.Delta> out = new ArrayList<>();
+        for (CompoundTag t : rec.players()) {
+            try {
+                var d = PlayerSnapshot.read(server, t);
+                if (which.test(d.player())) out.add(d);
+            } catch (RuntimeException e) {
+                LOG.warn("Almighty journal: change {} has a player record that cannot be read: {}", id, e.toString());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Undoes what the change did to entities and players: the player deltas are restored as one plan ({@link
+     * PlayerSnapshot#restore}), each player once. The {@code entities} and {@code players} fields of the answer, and
+     * {@code incomplete} when a player was offline (the change then stays revertible for them).
+     */
+    private JsonObject others() {
+        JsonObject out = new JsonObject();
+        if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
+            Summons s = takeSummoned(null);
+            JsonObject en = new JsonObject();
+            en.addProperty("removed", s.removed);
+            if (s.missing > 0) en.addProperty("missing", s.missing);
+            if (s.kept > 0) en.addProperty("kept", s.kept);
+            // Each that stays keeps its tag.
+            if (s.missing + s.kept > 0) en.addProperty("tag", Journal.summonTag(id));
+            out.add("entities", en);
+            journal.markRestored(id, null);
+        }
+        List<PlayerSnapshot.Delta> deltas = deltas(p -> !journal.restored(id, p));
+        if (deltas.isEmpty()) return out;
+        JsonArray players = new JsonArray(), offline = new JsonArray();
+        // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
+        Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
+        for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
+        var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
+                () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)));
+        for (var r : outcome.players()) {
+            players.add(r.json());
+            if (r.online()) journal.markRestored(id, r.player());
+            else offline.add(r.name());
+        }
+        out.add("players", players);
+        if (!offline.isEmpty()) out.add("incomplete", offline);
+        return out;
+    }
+
+    /**
+     * A victim's part: the entities summoned at them, their own player delta, and (when the change took items from them) the items
+     * it gave others, taken back as one plan. Their part is marked put back at once, so a second restore is refused while the
+     * block pieces still run.
+     */
+    private JsonObject part() {
+        UUID player = only.player();
+        JsonObject out = new JsonObject();
+        if (!rec.entities().isEmpty()) {
+            JsonObject en = new JsonObject();
+            en.addProperty("removed", takeSummoned(player).removed);
+            out.add("entities", en);
+        }
+        // Another player's part already put back whole stays as it is.
+        List<PlayerSnapshot.Delta> deltas = deltas(p -> p.equals(player) || !journal.restored(id, p));
+        if (!deltas.isEmpty()) {
+            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id));
+            journal.markTaken(id, outcome.taken());
+            for (var r : outcome.players()) {
+                if (!r.player().equals(player)) continue;
+                out.add("player", r.json());
+                // Offline, or items held back because what the change gave cannot be taken back: their part waits.
+                if (r.online() && r.held() == 0) continue;
+                out.addProperty("incomplete", true);
+                return out;
+            }
+        }
+        journal.markRestored(id, player);
+        return out;
+    }
+
+    /** The containers a rollback left something in, or moved something out of. */
+    Set<Long> boxes() {
+        Set<Long> boxes = new HashSet<>();
+        for (var byPos : rec.contents().values()) boxes.addAll(byPos.keySet());
+        for (JournalFiles.Edited e : edits) boxes.add(e.pos());
+        return boxes;
+    }
+}

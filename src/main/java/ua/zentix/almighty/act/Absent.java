@@ -123,16 +123,17 @@ public final class Absent {
         CommandSourceStack source = CommandRunner.sourceFor(server, who.level(), who.pos(), new CommandRunner.As(4, null, who));
         for (String c : commands) {
             String[] wrong = {null};
-            var walked = CommandWalk.walk(CommandTree.of(server), source, c, new CommandWalk.Visitor() {
+            var parsed = CommandWalk.parse(CommandTree.of(server), source, c);
+            var walked = CommandWalk.walk(CommandTree.of(server), parsed, new CommandWalk.Visitor() {
                 @Override
                 public void argument(String argument, Object value, StringRange range, CommandWalk.Step at) {
-                    if (wrong[0] == null) wrong[0] = elsewhere(who, value, range.get(CommandWalk.unslash(c)), at);
+                    if (wrong[0] == null) wrong[0] = elsewhere(who, value, range.get(parsed.getReader()), at);
                 }
             });
             // Not a whole command: refused where every command is, as for a player who is here.
             if (walked == null) continue;
             if (wrong[0] != null) throw away(name, "/" + CommandWalk.unslash(c) + ": " + wrong[0]);
-            allowed(id, name, walked.parsed().getContext());
+            allowed(id, name, parsed.getContext());
         }
         return who;
     }

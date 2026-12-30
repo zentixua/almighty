@@ -144,7 +144,7 @@ public final class GmConfig {
                         "before). Older changes are dropped, and the server log says how many.");
         JOURNAL_MAX_MB = b.integer("max_mb", 256, 8, 65536, "Megabytes of changes kept undoable on disk. Beyond it the oldest changes are dropped first, and the server log says",
                         "how many; one change records at most half of it (the rest of a larger one is not undoable, and its undo says so).",
-                        "4 million changed blocks take about 73 MB.");
+                        "4 million changed blocks take about 48 MB.");
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");
@@ -172,7 +172,7 @@ public final class GmConfig {
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");
-        BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.Bots.visibleMarker(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
+        BOTS_MARKER = b.string("marker", "[bot]", v -> v instanceof String m && (m.isBlank() || ua.zentix.almighty.bot.BotLabels.visible(m)), "Marker shown before a bot's name in the tab list and in chat. Empty means the default \"[bot]\": an unmarked bot",
                         "is the bots.disguise row in the rights table, shown to the players it concerns.");
         BOTS_MS_PER_TICK = b.real("ms_per_tick", 10.0, 1.0, 40.0, "Time per server tick for all bots together, in ms. Past it,",
                         "the bots take turns: some skip a tick, as players on a slow connection do, so all bots hold a tick at most that long plus one bot's tick.");

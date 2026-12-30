@@ -72,7 +72,7 @@ async function main() {
   // (buildSpec denies the state_dir it is given, which here is the temp one).
   const stateDir = path.join(tmp, 'state');
   const mind = `hostcheck-${process.pid}`;
-  const dirs = box.prepareDirs(stateDir, mind);
+  const dirs = box.prepareDirs(spec.mindDirs(stateDir, mind));
 
   // The same secret list the host gives its probe (main.ts), the same deny and read-only lists a mind's box gets.
   const secrets = [cfg.token_file, configFile, path.join(realState, 'host-state.json'),

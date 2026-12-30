@@ -33,7 +33,8 @@ import java.util.regex.Pattern;
  * of the JDK is changed.
  */
 public final class Guard {
-    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[1]);
+    /** Of the thread: how many holds, and at how many it was let through again. A hold after that counts anew. */
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[2]);
     /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
@@ -71,7 +72,9 @@ public final class Guard {
     }
 
     static boolean held() {
-        return ACTIVE.getPlain() != 0 && HELD.get()[0] > 0;
+        if (ACTIVE.getPlain() == 0) return false;
+        int[] held = HELD.get();
+        return held[0] > held[1];
     }
 
     static void hold() {
@@ -87,12 +90,12 @@ public final class Guard {
     /** Runs the box's own work, which is no doing of the program's, on a thread that may be held. */
     static <T> T free(Supplier<T> work) {
         int[] held = HELD.get();
-        int was = held[0];
-        held[0] = 0;
+        int was = held[1];
+        held[1] = held[0];
         try {
             return work.get();
         } finally {
-            held[0] = was;
+            held[1] = was;
         }
     }
 
@@ -157,19 +160,19 @@ public final class Guard {
     }
 
     /** Around the body of a task; {@link #leave} ends it. */
-    public static boolean enter(Object task) {
-        if (!marked(task)) return false;
+    public static int enter(Object task) {
+        if (!marked(task)) return 0;
         hold();
-        return true;
+        return 1;
     }
 
     /** Around the player's keys and clicks: in a window a program opened they do what the program may. */
-    public static boolean screen(Object ignored) {
-        return !MARKED.isEmpty() && enter(window.get());
+    public static int screen(Object ignored) {
+        return MARKED.isEmpty() ? 0 : enter(window.get());
     }
 
-    public static void leave(boolean entered) {
-        if (entered) release();
+    public static void leave(int entered) {
+        if (entered > 0) release();
     }
 
     // ---- ways out: called by rewritten code ----
@@ -214,11 +217,22 @@ public final class Guard {
     private static final Pattern SPEECH = Pattern.compile("net\\.minecraft\\.network\\.protocol\\..*\\.Serverbound"
             + "(Chat|SignedChat|UnsignedChat|ChatCommand|CustomPayload|SetCommand|SetStructure|SetJigsaw|JigsawGenerate|CustomClickAction|EditBook|SignUpdate).*");
 
-    /** What the client says to the server in the player's name and with the player's rights is the player's own. */
-    public static void packet(Object packet) {
-        if (held() && packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) {
-            refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
-        }
+    /**
+     * Around the sending of a packet. What the client says to the server in the player's name and with the player's rights
+     * is the player's own; any other packet is written by the game as ever: a refusal inside its encoder would only drop
+     * the connection. {@link #sent} ends it.
+     */
+    public static int packet(Object packet) {
+        if (!held()) return -1;
+        if (packet != null && SPEECH.matcher(packet.getClass().getName()).matches()) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
+        int[] held = HELD.get();
+        int was = held[1];
+        held[1] = held[0];
+        return was;
+    }
+
+    public static void sent(int was) {
+        if (was >= 0) HELD.get()[1] = was;
     }
 
     /** The account token, which {@code User} hands to a held thread as nothing. */

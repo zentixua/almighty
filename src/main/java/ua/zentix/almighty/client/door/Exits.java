@@ -27,31 +27,36 @@ final class Exits {
             "java/io/(?!Object(In|Out)putStream|FileDescriptor).*",
             "java/nio/(charset/.*|[^/]+)", "java/nio/file/[^/]+", "java/nio/file/attribute/.*",
             "java/nio/channels/(Channels|Channel|(Readable|Writable|Seekable)?ByteChannel|FileChannel(\\$.*)?)",
-            "java/net/(URI|URL|URLEncoder|URLDecoder|InetAddress|Inet[46]Address|InetSocketAddress|SocketAddress|[A-Za-z]+Exception)",
+            "java/net/(IDN|URI|URL|URLEncoder|URLDecoder|InetAddress|Inet[46]Address|InetSocketAddress|SocketAddress|[A-Za-z]+Exception)",
             "java/security/(MessageDigest|SecureRandom|[A-Za-z]*Key[A-Za-z]*(?<!Store)|Signature|[A-Za-z]+Exception|spec/.*)",
             "javax/(crypto|annotation)/.*",
             "java/awt/(geom/.*|Color|image/.*|Rectangle|Point|Dimension)",
-            "sun/misc/Unsafe",
-            // Libraries the launcher or a loader brings.
+            "sun/misc/Unsafe", "java/security/AccessController", "jdk/jfr/(Event.*|[A-Za-z]*Control|Category|Label|Name)",
+            // Libraries the launcher or a loader brings. What their own code does with files was walked through once, class by class.
             "com/google/gson/.*",
             "com/google/common/(base|collect|cache|primitives|math|hash|graph|escape|io|util/concurrent)/.*",
-            "com/google/common/reflect/Type.*",
-            "com/mojang/(brigadier|serialization|datafixers|logging|math|text2speech|jtracy)/.*",
-            "com/mojang/authlib/(GameProfile|SignatureState|properties/.*|minecraft/MinecraftProfileTexture.*)",
-            "it/unimi/dsi/fastutil/(?!io/(Bin|Text)IO).*", "org/joml/.*", "org/slf4j/.*",
+            "com/google/common/reflect/Type.*", "com/google/common/net/(HostAndPort|InetAddresses|InternetDomainName)",
+            "com/mojang/(brigadier|serialization|datafixers|logging(?!/plugins)|math|text2speech|jtracy)/.*",
+            "com/mojang/authlib/(GameProfile|SignatureState|properties/.*|minecraft/(MinecraftProfileTexture.*|UserApiService\\$User.*))",
+            "it/unimi/dsi/fastutil/(?!io/(Bin|Text|Inspectable)).*", "org/joml/.*", "org/slf4j/.*",
             "org/apache/logging/log4j/(message/.*|[^/]+)",
             "org/apache/commons/lang3/(?!reflect/|concurrent/|Serialization|ThreadUtils).*",
-            "org/apache/commons/(codec|compress|io)/.*",
-            "io/netty/(buffer|util|channel|handler)/.*", "com/ibm/icu/.*",
+            "org/apache/commons/codec/(?!cli/).*",
+            "org/apache/commons/io/(IOUtils|FilenameUtils|Charsets|EndianUtils|input/(BOM|Bounded|Tee|Counting|Null|CloseShield|CharSequence)[A-Za-z]*"
+                    + "|output/(ByteArray|StringBuilder|Null|Tee|Counting|CloseShield)[A-Za-z]*)",
+            "io/netty/(buffer|util|channel(?!/(epoll|kqueue|unix|socket/|DefaultFileRegion|local))|handler/(codec|flow|flush|timeout|logging))/.*",
+            "io/netty/channel/socket/(Socket|Server|Duplex)[A-Za-z]*",
+            "com/ibm/icu/(text|util|lang|math|number)/.*", "com/jcraft/(?!jorbis/VorbisFile).*",
             "org/lwjgl/(?!.*(TinyFile|/nfd/|/libc/|/linux/|/windows/|/macosx/|SharedLibrary|/JNI|/Library"
                     + "|/SDL(Clipboard|Misc|Process|IOStream|Filesystem|Storage|AsyncIO|Dialog|SharedObject|LoadSO|Camera|Tray))).*",
             "net/neoforged/bus/.*", "net/neoforged/api/.*",
-            "net/neoforged/fml/(ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*|util/.*"
-                    + "|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/.*)",
+            "net/neoforged/neoforgespi/(language|locating)/.*",
+            "net/neoforged/fml/(ModLoader|ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*"
+                    + "|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/[^/]+)(\\$.*)?",
             "com/electronwill/nightconfig/core/(?!conversion/).*",
             "net/fabricmc/(api|loader/api)/.*",
-            "org/spongepowered/asm/(mixin|synthetic)/.*", "com/llamalad7/mixinextras/.*",
-            "kotlin/(?!io/|system/|concurrent/|script).*", "org/jetbrains/annotations/.*", "org/jspecify/.*"));
+            "org/spongepowered/asm/(mixin/injection/(callback|invoke/arg)|synthetic)/.*", "com/llamalad7/mixinextras/.*",
+            "kotlin/(?!io/|system/|concurrent/|script).*", "org/jetbrains/annotations/.*", "org/jspecify/.*", "org/apache/maven/artifact/versioning/.*"));
 
     /** A way out inside an inert class: a pattern of "owner.name(descriptor)" and what kind it is. */
     private record Out(Pattern call, String kind) {
@@ -87,16 +92,19 @@ final class Exits {
             new Out("org/lwjgl/glfw/GLFW\\.n?glfw[SG]etClipboardString", "clipboard"),
             new Out("org/lwjgl/openal/ALC11\\.n?alcCapture.*|org/lwjgl/sdl/SDLAudio\\.n?SDL_Open.*", "microphone"),
             new Out("org/lwjgl/stb/STBImageWrite\\.n?stbi_write_(?!.*to_func).*|org/lwjgl/.*\\.(.*_filename|.*_from_file|n?FT_New_Face|n?FT_Open_Face|n?stbi_load|n?stbi_info)"
-                    + "|org/lwjgl/system/(Configuration|FunctionProvider|APIUtil\\.apiCreate).*", "native"),
-            new Out("com/google/common/io/(Files|MoreFiles|Resources).*|com/google/common/util/concurrent/(SimpleTimeLimiter|ServiceManager|Uninterruptibles).*", "file"),
-            new Out("org/apache/commons/lang3/SystemUtils\\.get.*|org/apache/commons/io/(FileUtils|FileSystemUtils|FileCleaningTracker|monitor/|file/).*", "file"),
+                    + "|org/lwjgl/system/(Configuration|FunctionProvider|APIUtil).*|org/lwjgl/(openal/ALC|opengl/GL)\\.create", "native"),
+            new Out("com/google/common/io/(File|MoreFiles|Resources).*|com/google/common/util/concurrent/(SimpleTimeLimiter.*|ServiceManager.*|MoreExecutors\\.(add|getExiting).*)", "file"),
+            new Out("org/apache/commons/lang3/SystemUtils\\.get.*", "file"),
             // They read and write the private fields of any object they are given.
             new Out("org/apache/commons/lang3/builder/(Reflection.*|\\w+\\.reflection\\w+)", "reflection"),
             new Out("com/google/gson/(Gson\\.(toJson|toJsonTree)|TypeAdapter\\.(toJson|toJsonTree|write))", "serialize"),
-            new Out("net/neoforged/fml/config/.*\\.(save|load|open|sync|unload|accept).*", "write"),
+            new Out("net/neoforged/fml/(config/.*\\.(save|load|open|sync|unload|accept|register).*|(ModContainer|ModLoadingContext)\\.registerConfig"
+                    + "|loading/FMLPaths\\.(getOrCreate|setup|load).*|loading/FMLLoader\\.(begin|complete|onInitial|setup|launch).*)", "write"),
+            new Out("java/nio/file/(SecureDirectoryStream\\.(delete|move|new).*|attribute/.*View\\.set.*)", "write"),
+            new Out("com/electronwill/nightconfig/core/Config\\.setInsertion.*", "system"),
             new Out("com/electronwill/nightconfig/core/(file|io/(Writing|Parsing)Mode).*", "write"));
 
-    private static final Pattern PLACES = Pattern.compile("Ljava/(io/File|nio/file/(Path|File)[A-Za-z]*|net/UR[LI]);");
+    private static final Pattern PLACES = Pattern.compile("Ljava/(io/File|nio/file/(Path|File)[A-Za-z]*|net/UR(L|I|LConnection|LClassLoader));");
     /** JDK constructors where a text is a file's name, or that open the file they are given. */
     private static final Pattern NAMED = Pattern.compile("java/(io/(PrintStream|PrintWriter)|util/Formatter)\\.<init>\\(Ljava/lang/String;.*"
             + "|java/(io/(PrintStream|PrintWriter|InputStreamReader|OutputStreamWriter)|util/(Formatter|Scanner))\\.<init>\\(Ljava/(io/File|nio/file/Path);.*");

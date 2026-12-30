@@ -122,8 +122,8 @@ public final class Rewriter implements Opcodes {
                 }
                 changed = true;
             }
-            if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter");
-            if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen");
+            if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
+            if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
         }
         return changed;
     }
@@ -132,7 +132,7 @@ public final class Rewriter implements Opcodes {
     private void vanilla(MethodNode m) {
         switch (node.name) {
             case "net/minecraft/network/Connection" -> {
-                if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) atStart(m, new VarInsnNode(ALOAD, 1), ask("packet", OBJECT));
+                if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
             case "net/minecraft/client/Minecraft", "net/minecraft/client/gui/Gui" -> { // the latter from 26.3 on
                 if (m.name.equals("setScreen") || m.name.equals("setScreenAndShow")) atStart(m, new VarInsnNode(ALOAD, 1), ask("mark", OBJECT));
@@ -242,7 +242,7 @@ public final class Rewriter implements Opcodes {
     }
 
     private static boolean task(Type t) {
-        return t.getSort() == Type.OBJECT && (TASK.matcher(t.getInternalName()).matches() || TASK_CLASS.matcher(t.getInternalName()).matches());
+        return t.getSort() == Type.OBJECT && !t.getInternalName().equals("java/lang/Thread") && (TASK.matcher(t.getInternalName()).matches() || TASK_CLASS.matcher(t.getInternalName()).matches());
     }
 
     /** A reference straight to a way out (Files::delete) becomes a small method of the class, whose call is then guarded like any. */
@@ -283,8 +283,8 @@ public final class Rewriter implements Opcodes {
         return b;
     }
 
-    /** The method moves aside, and a small one in its place holds the thread around it. */
-    private void around(MethodNode m, String how) {
+    /** The method moves aside, and a small one in its place asks the guard before it, about one of its values, and tells it after. */
+    private void around(MethodNode m, String before, String after, int about) {
         MethodNode outer = new MethodNode(m.access & ~ACC_SYNCHRONIZED, m.name, m.desc, m.signature, m.exceptions.toArray(String[]::new));
         outer.visibleAnnotations = m.visibleAnnotations;
         m.visibleAnnotations = null;
@@ -298,8 +298,8 @@ public final class Rewriter implements Opcodes {
         Label from = new Label(), to = new Label(), thrown = new Label();
         outer.visitCode();
         outer.visitTryCatchBlock(from, to, thrown, null);
-        outer.visitVarInsn(ALOAD, 0);
-        outer.visitMethodInsn(INVOKESTATIC, GUARD, how, "(L" + OBJECT + ";)Z", false);
+        outer.visitVarInsn(ALOAD, about);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, before, "(L" + OBJECT + ";)I", false);
         outer.visitVarInsn(ISTORE, entered);
         outer.visitLabel(from);
         outer.visitVarInsn(ALOAD, 0);
@@ -311,7 +311,7 @@ public final class Rewriter implements Opcodes {
         outer.visitMethodInsn(INVOKESPECIAL, node.name, m.name, m.desc, (node.access & ACC_INTERFACE) != 0);
         outer.visitLabel(to);
         outer.visitVarInsn(ILOAD, entered);
-        outer.visitMethodInsn(INVOKESTATIC, GUARD, "leave", "(Z)V", false);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
         outer.visitInsn(returns.getOpcode(IRETURN));
         outer.visitLabel(thrown);
         List<Object> locals = new ArrayList<>(List.of(node.name));
@@ -319,7 +319,7 @@ public final class Rewriter implements Opcodes {
         locals.add(INTEGER);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
-        outer.visitMethodInsn(INVOKESTATIC, GUARD, "leave", "(Z)V", false);
+        outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
         outer.visitInsn(ATHROW);
         outer.visitMaxs(entered + 3, entered + 1);
         outer.visitEnd();

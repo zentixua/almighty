@@ -24,15 +24,17 @@ import java.util.function.BooleanSupplier;
  * runs, {@link Guard} holds the thread. What the program changed is put back when it ends.
  */
 final class Door {
-    private static final int MAX_LIST = 100_000;
+    /** "That name is a method's." No other answer is a map. */
+    private static final Map<String, Object> METHOD = Map.of("method", true);
+    private static final int MAX_LIST = 10_000;
 
     private final Values values;
     private final BooleanSupplier clientThread;
     private final Deque<Change> changes = new ArrayDeque<>();
     private int sweepAt = 1000;
 
-    Door(Values.Program program, BooleanSupplier clientThread, Set<String> secrets) {
-        this.values = new Values(program, clientThread, secrets);
+    Door(BooleanSupplier clientThread, Set<String> secrets) {
+        this.values = new Values(clientThread, secrets);
         this.clientThread = clientThread;
     }
 
@@ -42,11 +44,6 @@ final class Door {
         Guard.hold();
         try {
             return switch (op) {
-                case "free" -> {
-                    values.free((List<?>) args.getFirst());
-                    yield null;
-                }
-                case "forgotten" -> values.forgotten((List<?>) args.getFirst());
                 case "class" -> values.out(new Values.Static(find((String) args.getFirst())));
                 case "new" -> create(args);
                 case "call" -> {
@@ -58,14 +55,19 @@ final class Door {
                     Call c = method(args);
                     yield values.handle(((Method) c.what).invoke(c.on, c.with));
                 }
-                case "as" -> values.out(stand(values.thing(args.get(0)), args.get(1)));
-                case "get" -> get(values.thing(args.get(0)), (String) args.get(1));
+                case "like" -> {
+                    Object made = values.like(Values.thing(args.get(0)), args.get(1));
+                    if (made == Values.NO) throw new IllegalArgumentException("takes " + Values.thing(args.get(0)).getClass().getName());
+                    yield values.handle(made);
+                }
+                case "as" -> values.out(stand(Values.thing(args.get(0)), args.get(1)));
+                case "get" -> get(Values.thing(args.get(0)), (String) args.get(1));
                 case "set" -> {
-                    set(values.thing(args.get(0)), (String) args.get(1), args.get(2));
+                    set(Values.thing(args.get(0)), (String) args.get(1), args.get(2));
                     yield null;
                 }
-                case "list" -> list(values.thing(args.getFirst()));
-                case "look" -> Reach.describe(classOf(values.thing(args.getFirst())));
+                case "list" -> list(Values.thing(args.getFirst()));
+                case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
                 case "keep" -> {
                     keep(args);
                     yield null;
@@ -78,15 +80,17 @@ final class Door {
             };
         } catch (InvocationTargetException e) {
             throw refusal(e.getCause());
-        } catch (ReflectiveOperationException | LinkageError e) {
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             throw refusal(e);
         } finally {
             Guard.release();
         }
     }
 
-    private static RuntimeException refusal(Throwable t) {
-        return new IllegalStateException(t instanceof ClassNotFoundException ? "no class " + t.getMessage() : t.getClass().getSimpleName() + ": " + t.getMessage(), t);
+    /** The game's own words about what went wrong; they may quote a text the program is not to see. */
+    private RuntimeException refusal(Throwable t) {
+        String said = values.hide(t.getMessage());
+        return new IllegalStateException(t instanceof ClassNotFoundException ? "no class " + said : t.getClass().getSimpleName() + ": " + said, t);
     }
 
     private static Class<?> find(String name) throws ClassNotFoundException {
@@ -107,12 +111,12 @@ final class Door {
 
     // ---- fields and elements ----
 
-    /** A field's value, an inner class, an element of an array; {@code {m: true}} when the name is a method's. */
+    /** A field's value, an inner class, an element of an array; {@link #METHOD} when the name is a method's. */
     private Object get(Object o, String name) throws ReflectiveOperationException {
         boolean isStatic = o instanceof Values.Static, field = name.startsWith("#"); // #name: the field where a method has the same name
         Class<?> c = classOf(o);
         if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
-        if (!field && !Reach.methods(c, isStatic, name).isEmpty()) return Map.of("m", true);
+        if (!field && !Reach.methods(c, isStatic, name).isEmpty()) return METHOD;
         if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
         return values.out(field(c, isStatic, name).get(isStatic ? null : o));
     }
@@ -153,7 +157,7 @@ final class Door {
      * value it has now is the player's own: it comes back when the last program that changed it ends ({@link Kept}).
      */
     private void keep(List<Object> args) throws ReflectiveOperationException {
-        Object o = values.thing(args.get(0));
+        Object o = Values.thing(args.get(0));
         String read = (String) args.get(1), write = (String) args.get(2);
         Object own = ((Method) pick(Reach.methods(o.getClass(), false, read), o, List.of(), read).what).invoke(o);
         Method back = Reach.methods(o.getClass(), false, write).stream().filter(m -> m.getParameterCount() == 1 && Reach.open(m)).findFirst()
@@ -180,7 +184,7 @@ final class Door {
     }
 
     private static void add(List<Object> all, Object x) {
-        if (all.size() >= MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements");
+        if (all.size() >= MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: walk its iterator(), or filter its stream() first");
         all.add(x);
     }
 
@@ -194,7 +198,7 @@ final class Door {
     private record Call(Object on, Executable what, Object[] with) {}
 
     private Object create(List<Object> args) throws ReflectiveOperationException {
-        if (!(values.thing(args.get(0)) instanceof Values.Static s)) throw new IllegalArgumentException("new needs a class: game('...')");
+        if (!(Values.thing(args.get(0)) instanceof Values.Static s)) throw new IllegalArgumentException("new needs a class: game('...')");
         Reach.check(s.of());
         Constructor<?>[] all = s.of().getDeclaredConstructors();
         AccessibleObject.setAccessible(all, true);
@@ -203,7 +207,7 @@ final class Door {
     }
 
     private Call method(List<Object> args) throws NoSuchMethodException {
-        Object o = values.thing(args.get(0));
+        Object o = Values.thing(args.get(0));
         boolean isStatic = o instanceof Values.Static;
         String name = (String) args.get(1);
         return pick(Reach.methods(classOf(o), isStatic, name), isStatic ? null : o, (List<?>) args.get(2), classOf(o).getSimpleName() + "." + name);

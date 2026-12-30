@@ -39,6 +39,8 @@ final class Reach {
             "org\\.lwjgl\\..*", "(jdk|sun)\\..*",
             // The server inside a single-player game has a door of its own, with rights.
             "net\\.minecraft\\.client\\.server\\..*",
+            // Where the player connects is the player's to choose.
+            "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
 
     /** Fields closed by name: the player's account. */

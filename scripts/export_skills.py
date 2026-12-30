@@ -56,15 +56,14 @@ def render():
         description = fields.get("description", "")
         if not description or len(description) > 1024:
             raise ValueError(f"{note.name}: description must be 1-1024 characters")
-        source = note.relative_to(ROOT).as_posix()
         # A JSON string is a valid YAML double-quoted scalar: no description can break the frontmatter.
         out[name] = (f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n"
-                     f"<!-- Generated from {source} by scripts/export_skills.py; edit the note, not this file. -->\n\n"
+                     f"<!-- The same text as the file notes/almighty/{note.name} on the server. Generated: scripts/export_skills.py. -->\n\n"
                      f"{body}\n")
     base = (GM / "base.md").read_text(encoding="utf-8").strip() + "\n\n" + ROLE_POINTER
     out["game-master"] = (f"---\nname: game-master\ndescription: {json.dumps(BASE_DESCRIPTION, ensure_ascii=False)}\n---\n\n"
-                          f"<!-- Generated from src/main/resources/data/almighty/almighty/gm/base.md by "
-                          f"scripts/export_skills.py; edit that, not this file. -->\n\n{base}\n")
+                          f"<!-- The same text as the file notes/almighty/base.md on the server, then a word on briefs. "
+                          f"Generated: scripts/export_skills.py. -->\n\n{base}\n")
     return out
 
 

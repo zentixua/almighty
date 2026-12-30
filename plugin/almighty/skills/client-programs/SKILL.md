@@ -3,7 +3,7 @@ name: client-programs
 description: "Programs on players' own clients in Almighty - file on client/<name> keeps one running, script with on runs one once; who has the client part, answering a program's events with a rule, live data, settings a player wants kept, and how one ends."
 ---
 
-<!-- Generated from src/main/resources/data/almighty/almighty/notes/client_programs.md by scripts/export_skills.py; edit the note, not this file. -->
+<!-- The same text as the file notes/almighty/client_programs.md on the server. Generated: scripts/export_skills.py. -->
 
 # Programs on players' clients
 

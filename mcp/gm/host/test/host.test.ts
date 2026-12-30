@@ -539,9 +539,8 @@ test('spend is reported as differences of the session total, across a park and r
     bridge.push(line(m, d, 'x'));
     await waitFor(() => bridge.of('host.ack').some(x => x.delivery === d), d);
   }
-  await new Promise(r => setTimeout(r, 50));
-  const spent = bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
-  assert.ok(Math.abs(spent - 0.04) < 1e-9, `4 turns at 0.01, reported ${spent}`);
+  const spent = () => bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0);
+  await waitFor(() => Math.abs(spent() - 0.04) < 1e-9, '4 turns at 0.01');
   await stopAll();
 });
 
@@ -1385,6 +1384,38 @@ test('a closed mind\'s folder waits for its box to end, also when the minds are 
     runner.kill('SIGKILL');
   }
   await waitFor(() => fs.readdirSync(minds).length === 0, 'removed once it ended', 6000);
+  await stopAll();
+});
+
+test('a line costs one report when the mind starts and one when it rests, with the spend; a report the bridge was too busy for goes once more, one the mod refused does not', async () => {
+  const { bridge, stopAll } = await setup();
+  await waitFor(() => bridge.of('host.report').length === 1, 'the start');
+  const reports = () => bridge.of('host.report').slice(1);
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => reports().at(-1)?.busy === false, 'rest');
+  assert.deepEqual(reports().map(r => [r.busy, r.spend_usd > 0]), [[true, false], [false, true]]);
+  for (const [status, sent] of [[503, 1], [404, 0]] as const) {
+    bridge.refuse.add('host.report');
+    bridge.refusal = status;
+    bridge.push(line('alex', `d${status}`, 'hi'));
+    const before = reports().length;
+    await waitFor(() => reports().length === before + 1 + (sent ? 0 : 1), 'refused');
+    await new Promise(r => setTimeout(r, 1000));   // the rest has come and gone
+    const refused = reports().length;
+    bridge.refuse.delete('host.report');
+    await new Promise(r => setTimeout(r, 1500));
+    assert.equal(reports().length - refused, sent, String(status));
+    if (sent) assert.equal(reports().at(-1)!.busy, false, 'as it is when it goes');
+  }
+  await stopAll();
+});
+
+test('a host that stops right after a turn still reports what it cost', async () => {
+  const { bridge, halt, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await halt();
+  assert.equal(bridge.of('host.report').reduce((s, r) => s + r.spend_usd, 0), 0.01);
   await stopAll();
 });
 

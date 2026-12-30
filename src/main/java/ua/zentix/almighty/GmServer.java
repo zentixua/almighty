@@ -272,28 +272,11 @@ public final class GmServer {
         this.policies = new Policies(configDir.resolve("policy.toml"));
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
-        this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
+        this.gate = new Gate(policies, tickets, bots::isBotName);
         this.charges = new ua.zentix.almighty.policy.Charges(gate, usage);
         // Every world decides by effect, one path, from its profile.
         // A kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(effectDecisions::profileHolds);
-        // A request's command beyond the content limits is refused before anyone is asked to allow it.
-        gate.contentCheck((caller, method, params, rights) -> {
-            CompletableFuture<Object> checked = onMain(() -> {
-                effectDecisions.commandContent(caller, rights, method, params, effectDecisions.commandAs(rights));
-                return null;
-            });
-            try {
-                checked.get(10, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (java.util.concurrent.ExecutionException e) {
-                // A refusal is the answer; anything else (the requester went offline) is reported when the call runs.
-                if (e.getCause() instanceof RpcException r && r.status() == 403) throw r;
-            } catch (java.util.concurrent.TimeoutException e) {
-                // The call itself checks again on the server thread before it runs.
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        });
         this.decisions = new Decisions(server, new Confirmations(System::currentTimeMillis), tickets, streams);
         decisions.grants(roles, () -> policies.current().timezone() != null ? policies.current().timezone() : java.time.ZoneId.systemDefault());
         decisions.minds(minds);
@@ -307,11 +290,16 @@ public final class GmServer {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
                     // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
                     // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
-                    // under the ceiling, never in its own window, so a looping worker can be cancelled.
+                    // under the ceiling, never in its own window, so a looping worker can be cancelled. So does the
+                    // host's protocol: one GM host speaks for every mind, a few calls a line, and its poll refused for
+                    // the rest of a minute left 50 talking players unheard for 25 s (the load gate). A mind that names
+                    // no scope acts in its own, so one busy mind never uses up the others' minute.
                     if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
-                        long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
-                        callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
+                        boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
+                        long own = host || PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
+                        String scope = caller.scope() == null && caller.mind() != null ? "mind:" + caller.mind() : caller.scope();
+                        callRate.charge(caller.name(), caller.worker(), scope, own, limits.agentCallsPerMinute());
                     }
                 }),
                 (caller, method, params) -> {
@@ -362,7 +350,7 @@ public final class GmServer {
         // One rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
         // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
-                Nodes.live(Nodes::holds));
+                Nodes.live());
         gate.table(rights);
         // The places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
@@ -1053,7 +1041,7 @@ public final class GmServer {
     }
 
     static boolean loopback(String host) {
-        return ua.zentix.almighty.mcp.signin.SignIn.loopback(host);
+        return Bridge.loopback(host);
     }
 
     /**
@@ -1404,8 +1392,7 @@ public final class GmServer {
         String agent = meta.get("agent").getAsString();
         if (ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return null;
         java.util.UUID requester = meta.has("requester") ? java.util.UUID.fromString(meta.get("requester").getAsString()) : null;
-        if (ua.zentix.almighty.policy.effect.EffectReader.whose(victim, requester, bots::isBotName)
-                != ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS) return null;
+        if (!ua.zentix.almighty.policy.effect.Whose.of(victim, requester, bots::isBotName).others()) return null;
         String dim = ua.zentix.almighty.world.Dims.id((net.minecraft.server.level.ServerLevel) victim.level());
         net.minecraft.core.BlockPos p = victim.blockPosition();
         String why = gate.actorRefusal(agent, requester, "others.harm", ua.zentix.almighty.policy.Node.COMMAND, dim, new int[]{p.getX(), p.getY(), p.getZ()});

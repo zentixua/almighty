@@ -1,28 +1,43 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.world.UnsafeRegions;
-
+import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.world.phys.Vec3;
+import ua.zentix.almighty.act.CommandRunner;
+import ua.zentix.almighty.act.Reloads;
+import ua.zentix.almighty.act.Searches;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.PlainText;
+import ua.zentix.almighty.script.ScriptGuard;
+import ua.zentix.almighty.world.ForcedChunks;
+import ua.zentix.almighty.world.UnsafeRegions;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import static ua.zentix.almighty.platform.JsonFields.string;
 import static ua.zentix.almighty.platform.JsonFields.strings;
 
 /**
  * Built-in deny list: calls and commands known to crash, freeze or stop the server, refused for every agent and every
  * harness (formerly the Claude-only {@code mcp/gm/crash_guard.py}). An accident guard, not security: a determined
- * script can always reach the JVM, which is why the engine is owner-only (plan 4.12). Commands are read on vanilla's
+ * script can always reach the JVM, which is why the engine is owner-only. Commands are read on vanilla's
  * parse ({@link CommandWalk#read}): the command that finally runs ({@code execute … run} and {@code return run}
  * followed, aliases named by their target), its numbers and coordinates as parsed, so no spelling, case or alias passes
  * and no text that only mentions a command is refused. Checked for every bridge call before anyone is asked
@@ -31,10 +46,10 @@ import static ua.zentix.almighty.platform.JsonFields.strings;
  */
 public final class DenyList {
     /** The methods whose commands are read on the parse ({@link #commands}, server thread). */
-    public static final java.util.Set<String> COMMAND_METHODS = java.util.Set.of("command", "function", "bot.act");
+    public static final Set<String> COMMAND_METHODS = Set.of("command", "function", "bot.act");
 
     /**
-     * E6.2: vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
+     * Vanilla's reload and datapack enable|disable hold the server thread for the whole reload. On their own as a
      * command line the server runs them off the tick ({@code act/Reloads}); inside a function or behind {@code execute
      * … run} they would run vanilla's way, so there they are refused.
      */
@@ -51,8 +66,8 @@ public final class DenyList {
      * #806: the game cannot send such a string, nor save it but for a name. Its readers stay connected ({@code platform/PacketText}) but
      * would not see it, so the caller hears it here, with the way that works.
      */
-    private static final String TEXT_WHY = "a string of more than " + ua.zentix.almighty.platform.PlainText.MAX_UTF + " bytes of UTF-8 (a name or"
-            + " id: " + ua.zentix.almighty.platform.PlainText.MAX_NAME + " characters) cannot be sent to players, nor such a text saved with the world: split it"
+    private static final String TEXT_WHY = "a string of more than " + PlainText.MAX_UTF + " bytes of UTF-8 (a name or"
+            + " id: " + PlainText.MAX_NAME + " characters) cannot be sent to players, nor such a text saved with the world: split it"
             + " into several strings, the parts of one text component or several lines, or use a shorter name";
     private static final String GM_WHY = "/gm is a player's own message to the game master; the GM never speaks in a player's name";
 
@@ -61,8 +76,8 @@ public final class DenyList {
      * data: the deny list holds for every caller, the owner included, so nothing a datapack or the owner's effect tables
      * load may lift it, and each reason names the mod's own way around (the restart wrapper, the forceload safe path, Reloads, Searches).
      */
-    private static final Map<List<String>, String> DENIED = new java.util.HashMap<>(Map.of(
-            // E6.1: stop runs through the restart wrapper (countdown, vanilla stop, exit code) as a line of its own: a command
+    private static final Map<List<String>, String> DENIED = new HashMap<>(Map.of(
+            // Stop runs through the restart wrapper (countdown, vanilla stop, exit code) as a line of its own: a command
             // call of its own, a script's gm.command('stop'), a rule's command; in a function, under execute or from a bot
             // vanilla would halt at once, without the countdown.
             List.of("stop"), "stop here would halt the server at once, without the countdown: send it as its own line (commands: [\"stop\"],"
@@ -75,12 +90,12 @@ public final class DenyList {
             List.of("datapack", "disable"), RELOAD_WHY));
 
     static {
-        for (List<String> search : ua.zentix.almighty.act.Searches.COMMANDS) DENIED.put(search, SEARCH_WHY);
+        for (List<String> search : Searches.COMMANDS) DENIED.put(search, SEARCH_WHY);
     }
 
     /**
-     * Game rules saved in the world whose value past a point would make a tick never end at every start (G98; hard-limits
-     * rule 3: a number stands only at the failure or saturation point, below it the value is the owner's {@code
+     * Game rules saved in the world whose value past a point would make a tick never end at every start (a
+     * number stands only at the failure or saturation point, below it the value is the owner's {@code
      * world.rules}). Keyed by the game rule's name folded ({@link #rule}), so 1.21.1's randomTickSpeed and 26.x's
      * minecraft:random_tick_speed are one entry. Java, not data: limits of the game's own code, for every caller.
      *
@@ -108,10 +123,10 @@ public final class DenyList {
             "maxcommandforkcount", new Cap(1_048_576, "maxCommandForkCount", CHAIN_WHY),
             "maxcommandforks", new Cap(1_048_576, "maxCommandForkCount", CHAIN_WHY));
     /**
-     * Commands whose coordinates place, load or move something there: refused in a mod's unsafe region (E2.9). Java, not
+     * Commands whose coordinates place, load or move something there: refused in a mod's unsafe region. Java, not
      * data: a crash guard for every caller as the lists above, and the coordinates it reads are these commands' own.
      */
-    private static final java.util.Set<String> FAR = java.util.Set.of("teleport", "spreadplayers", "fill", "clone", "setblock",
+    private static final Set<String> FAR = Set.of("teleport", "spreadplayers", "fill", "clone", "setblock",
             "place", "forceload");
     /** A number in a JSON string a build or area call carries ("20000000 64 0"): a plain token. */
     private static final Pattern NUMBER = Pattern.compile("(?<![\\w.~^])-?\\d+(?:\\.\\d+)?");
@@ -122,11 +137,11 @@ public final class DenyList {
     /** Refuse a bridge call before it runs: 403 {@code denied} with the reason (bridge thread; commands: {@link #commands}). */
     public static void check(String method, JsonObject params) throws RpcException {
         // The parse below runs on the server thread: the call's size is bounded here first, on the bridge thread.
-        if (params != null && method.equals("command") && strings(params.get("commands")).size() > ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS) {
-            throw RpcException.badRequest("commands: 1 to " + ua.zentix.almighty.act.CommandRunner.MAX_COMMANDS + " commands");
+        if (params != null && method.equals("command") && strings(params.get("commands")).size() > CommandRunner.MAX_COMMANDS) {
+            throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
-        if (params != null && method.equals("function") && Confirmations.commands("function", params).size() > ua.zentix.almighty.act.CommandRunner.MAX_LINES) {
-            throw RpcException.badRequest("lines: at most " + ua.zentix.almighty.act.CommandRunner.MAX_LINES + " lines");
+        if (params != null && method.equals("function") && Confirmations.commands("function", params).size() > CommandRunner.MAX_LINES) {
+            throw RpcException.badRequest("lines: at most " + CommandRunner.MAX_LINES + " lines");
         }
         String why = reason(method, params == null ? new JsonObject() : params);
         if (why != null) throw new RpcException(403, "denied", why);
@@ -136,14 +151,14 @@ public final class DenyList {
     public static String reason(String method, JsonObject p) {
         switch (method) {
             case "script" -> {
-                // A script call's code runs on its own thread: game objects only inside gm.sync (P2, 06.12 review).
-                return ua.zentix.almighty.script.ScriptGuard.check(string(p.get("code")), true);
+                // A script call's code runs on its own thread: game objects only inside gm.sync.
+                return ScriptGuard.check(string(p.get("code")), true);
             }
             case "rule.add" -> {
                 return script(string(p.get("script")));
             }
             case "build", "area.prepare" -> {
-                // A compat module's unsafe region (E2.9: Sable's plots); none without such a mod.
+                // A compat module's unsafe region (Sable's plots); none without such a mod.
                 UnsafeRegions.Region r = unsafe(p.get("ops"));
                 if (r == null) r = unsafe(p.get("from"));
                 if (r == null) r = unsafe(p.get("to"));
@@ -175,34 +190,34 @@ public final class DenyList {
         switch (method) {
             case "command" -> {
                 List<String> cs = strings(p.get("commands"));
-                // The one stop that passes: a command call whose only line is stop (E6.1, the restart wrapper).
+                // The one stop that passes: a command call whose only line is stop (the restart wrapper).
                 if (cs.size() == 1 && plainStop(cs.get(0))) return null;
                 for (String c : cs) {
-                    ParseResults<CommandSourceStack> parsed = dispatcher.parse(CommandWalk.unslash(c), CommandWalk.full(source));
-                    // E6.2: a reload or datapack enable|disable line runs off the tick (act/Reloads); any other shape is
-                    // checked here and runs as vanilla would.
-                    if (ua.zentix.almighty.act.Reloads.asked(parsed) != null) continue;
+                    // A reload or datapack enable|disable line runs off the tick (act/Reloads), read on the same
+                    // parse the wrapper reads; any other shape is checked here and runs as vanilla would.
+                    var parsed = CommandWalk.parse(dispatcher, source, c);
+                    if (Reloads.asked(parsed) != null) continue;
                     // A forceload add line loads its box in the background first (world/ForcedChunks).
-                    if (ua.zentix.almighty.world.ForcedChunks.asked(parsed) != null) continue;
+                    if (ForcedChunks.asked(parsed) != null) continue;
                     // A search line leaves the tick (act/Searches).
-                    if (ua.zentix.almighty.act.Searches.asked(dispatcher, parsed)) continue;
+                    if (Searches.asked(dispatcher, parsed)) continue;
                     String why = command(dispatcher, c, parsed);
                     if (why != null) return why;
                 }
             }
             case "function" -> {
                 for (String line : Confirmations.commands("function", p)) {
-                    String why = command(dispatcher, source, line, false);
+                    String why = command(dispatcher, source, line);
                     if (why != null) return why;
                 }
             }
             case "bot.act" -> {
-                if (p.get("actions") instanceof com.google.gson.JsonArray actions) {
+                if (p.get("actions") instanceof JsonArray actions) {
                     for (JsonElement a : actions) {
-                        if (a instanceof JsonObject o && o.get("chat") instanceof com.google.gson.JsonPrimitive chat && chat.getAsString().startsWith("/")) {
-                            // A bot's command runs vanilla's way (its own player): a reload would hold the tick (E6.2). A
+                        if (a instanceof JsonObject o && o.get("chat") instanceof JsonPrimitive chat && chat.getAsString().startsWith("/")) {
+                            // A bot's command runs vanilla's way (its own player): a reload would hold the tick. A
                             // bot's own /gm is its own message (rehearsals), not a player's: allowed.
-                            String why = command(dispatcher, source, chat.getAsString(), true);
+                            String why = botCommand(dispatcher, source, chat.getAsString());
                             if (why != null) return why;
                         }
                     }
@@ -236,7 +251,7 @@ public final class DenyList {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
         // characters too, so "\u0001stop" runs stop). Every reading is checked.
-        java.util.Set<String> readings = new java.util.LinkedHashSet<>();
+        Set<String> readings = new LinkedHashSet<>();
         for (String r : new String[]{command, Forgery.trim(command)}) {
             readings.add(r);
             if (r.startsWith("/")) readings.add(r.substring(1));
@@ -251,7 +266,7 @@ public final class DenyList {
     }
 
     /**
-     * E6.1: the restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which an agent
+     * The restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which an agent
      * may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
      */
     private static String spelledStop(String command) {
@@ -260,7 +275,7 @@ public final class DenyList {
     }
 
     /** The reason a block a build writes ({@code text}, parsed) is refused, or null. */
-    public static String block(net.minecraft.core.RegistryAccess registries, String text, net.minecraft.commands.arguments.blocks.BlockInput block) {
+    public static String block(RegistryAccess registries, String text, BlockInput block) {
         return ContentLimits.sendable(registries, text, block) ? null : "block \"" + clip(text) + "\": " + TEXT_WHY;
     }
 
@@ -282,7 +297,7 @@ public final class DenyList {
             if (c != null && r.number("value") > c.max) return c.what + " above " + (long) c.max + ": " + c.why;
         }
         if (FAR.contains(root)) {
-            for (net.minecraft.world.phys.Vec3 at : r.places) {
+            for (Vec3 at : r.places) {
                 UnsafeRegions.Region region = UnsafeRegions.at(at.x);
                 if (region == null) region = UnsafeRegions.at(at.z);
                 if (region != null) return region.command();
@@ -293,7 +308,7 @@ public final class DenyList {
 
     /** A game rule's literal folded: 1.21.1's randomTickSpeed and 26.x's minecraft:random_tick_speed read alike. */
     private static String rule(String literal) {
-        String r = literal.toLowerCase(java.util.Locale.ROOT);
+        String r = literal.toLowerCase(Locale.ROOT);
         if (r.startsWith("minecraft:")) r = r.substring("minecraft:".length());
         return r.replace("_", "").replace("-", "");
     }
@@ -304,8 +319,8 @@ public final class DenyList {
      */
     private static final class Reading implements CommandWalk.Reader {
         final List<String> path = new ArrayList<>();
-        final Map<String, Double> numbers = new java.util.HashMap<>();
-        final List<net.minecraft.world.phys.Vec3> places = new ArrayList<>();
+        final Map<String, Double> numbers = new HashMap<>();
+        final List<Vec3> places = new ArrayList<>();
         final String text;
         CommandSourceStack at;
         boolean tooLong;
@@ -330,7 +345,7 @@ public final class DenyList {
             tooLong |= !ContentLimits.sendable(at.getServer().registryAccess(), range.get(text), value);
             // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
             if (value instanceof Coordinates co && !name.equals("rotation") && !name.equals("rot")) {
-                net.minecraft.world.phys.Vec3 v = co.getPosition(at);
+                Vec3 v = co.getPosition(at);
                 if (inExecute && !path.isEmpty() && path.get(path.size() - 1).equals("positioned")) at = at.withPosition(v);
                 else places.add(v);
             } else if (value instanceof Number n) {
@@ -345,17 +360,17 @@ public final class DenyList {
     }
 
     /**
-     * Whether a command line is exactly vanilla's {@code stop} (or {@code /stop}): the restart wrapper's line (E6.1).
+     * Whether a command line is exactly vanilla's {@code stop} (or {@code /stop}): the restart wrapper's line.
      * Strict on purpose: the call is decided by the effect read from this very text, and a spelling vanilla's parser
-     * does not read as {@code stop} ("STOP", " stop") would be decided as an unparsed line (review of E6.1).
+     * does not read as {@code stop} ("STOP", " stop") would be decided as an unparsed line.
      */
     public static boolean plainStop(String command) {
         return command != null && (command.equals("stop") || command.equals("/stop"));
     }
 
-    /** The reason script source is refused by the accident guard, or null: read from its Groovy parse (E2.9). */
+    /** The reason script source is refused by the accident guard, or null: read from its Groovy parse. */
     public static String script(String code) {
-        return ua.zentix.almighty.script.ScriptGuard.check(code);
+        return ScriptGuard.check(code);
     }
 
     /** A function line with its {@code $(name)} macro arguments filled in. */
@@ -396,6 +411,6 @@ public final class DenyList {
     }
 
     private static String clip(String s) {
-        return ua.zentix.almighty.platform.PlainText.clip(s, 80);
+        return PlainText.clip(s, 80);
     }
 }

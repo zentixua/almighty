@@ -5,15 +5,20 @@ import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.MessageArgument;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.platform.PlainText;
 
 import java.text.Normalizer;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The letters half of the forgery guard (plan 4.8): text that passes for the server's own {@code [Almighty]}
+ * The letters half of the forgery guard: text that passes for the server's own {@code [Almighty]}
  * prompts, or writes the game master's name as a speaker. A forged "[Almighty] … [Allow]" in tellraw, a sign, a book
  * or a dialog would talk an admin into clicking or typing an approval. These stay hard and are read on the letters of
  * each piece of text (a command's arguments as vanilla parses them, {@link #refusal}; a bot's chat or sign
@@ -21,7 +26,7 @@ import java.util.regex.Pattern;
  * case, accents and look-alike letters: no spelling, split or quoting inside a piece hides the name.
  * Everything that depends on a component's structure (clicks that act as whoever clicks, now the liftable kind
  * {@code speak.clicks}; parts that show the world's own text; translation format codes; what the parts show once
- * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck} (E2.10). Pure but for
+ * keys are taken out) is read on vanilla's parse of the command, {@link ComponentCheck}. Pure but for
  * {@link #refusal}, which parses on the server thread.
  */
 public final class Forgery {
@@ -36,26 +41,24 @@ public final class Forgery {
             "аa еe оo рp сc уy хx іi јj һh ԁd ӏl мm тt гr үy ӯy ԛq ԝw ѕs ꙇi "
             + "αa οo ιi τt νv κk ρp εe ηn υu χx "
             + "ɑa ɡg ıi ℓl ɩi ʜh ɢg ʟl ʀr ʏy ɴn ɪi ᴀa ʙb ᴄc ᴅd ᴇe ғf ᴊj ᴋk ᴍm ᴏo ᴘp ǫq ꜱs ᴛt ᴜu ᴠv ᴡw ᴢz ցg "
-            // Cherokee, Coptic and Lisu capitals that read as Latin (final audit m1).
+            // Cherokee, Coptic and Lisu capitals that read as Latin.
             + "Ꭺa Ꮪs Ꭹy Ꮋh Ꮇm Ꮐg Ꭵi Ꮃw Ꮮl Ꭲt Ꭼe Ꮤw Ꮯc Ꮲp Ꮩv Ꮶk Ꭻj Ꭱr Ᏼb ⲁa ⲅr ⲉe ⲓi ⲕk ⲙm ⲛn ⲟo ⲣp ⲥc ⲧt ⲩy ⲭx ⲏh ⲗl "
-            // Review of B12: capitals that lower-case to unlisted or other-looking letters, and ħ (no decomposition).
+            // Capitals that lower-case to unlisted or other-looking letters, and ħ (no decomposition).
             + "Нh нh Μm μm Ӏi ħh "
             + "ꓮa ꓐb ꓚc ꓓd ꓰe ꓝf ꓖg ꓧh ꓲi ꓙj ꓗk ꓡl ꓟm ꓠn ꓳo ꓑp ꓣr ꓢs ꓔt ꓴu ꓦv ꓪw ꓫx ꓬy ꓜz");
 
-    /** Capitals read before lower-casing (review of B12): their small letters look like other Latin ones. */
+    /** Capitals read before lower-casing: their small letters look like other Latin ones. */
     private static final Map<Character, Character> CAPITALS = Map.of('\u0397', 'h', '\u03a5', 'y');
 
     private Forgery() {}
 
     /**
-     * Why {@code command} may not run below owner, or null; read on vanilla's parse (server thread): {@link #text} on
+     * Why a line ({@link CommandWalk#parse}) may not run below owner, or null; read on vanilla's parse (server thread): {@link #text} on
      * what each argument says as written (messages, components, NBT, items, names), never on literals or resource ids
      * ({@code function almighty_test:god} names no one), and no {@code say}/{@code me} under a name that prints as the
      * marker. A text vanilla does not parse as a whole command never runs, so it is not refused here.
      */
-    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        String text = CommandWalk.unslash(command);
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(text, CommandWalk.full(source));
+    public static String refusal(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
         if (!CommandWalk.complete(parsed)) return null;
         String input = parsed.getReader().getString();
         String[] why = {null};
@@ -71,7 +74,7 @@ public final class Forgery {
         // prints "[Almighty] …", the server's own marker (review of the UI pass); me prints "* Almighty …". Named here,
         // not in data: how these two vanilla commands print their source's name is the game's code, not a classification.
         List<String> path = CommandWalk.path(dispatcher, parsed);
-        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(ua.zentix.almighty.GmConfig.name()))) {
+        if (!path.isEmpty() && (path.get(0).equals("say") || path.get(0).equals("me")) && spellsMarker(fold(GmConfig.name()))) {
             return "Below owner, say and me print the game master's name in brackets, as the server's own [Almighty] lines read:"
                     + " use the say method instead";
         }
@@ -96,7 +99,7 @@ public final class Forgery {
      * (any case), standing between whole words with a space, or inside a path ("feedback/almighty-bugs.md"): never
      * opening a line, after a bracket, quote, lone comma or one-letter word, glued to a look-alike letter, or before a
      * colon, arrow or closing bracket. Neighbours are read on the raw characters, ASCII and Cyrillic letters and digits
-     * only, since folding turns bracket-shaped letters (Г, Ꞁ, Ӏ, Ⅰ) into words (06.12 session B12 and its review: the
+     * only, since folding turns bracket-shaped letters (Г, Ꞁ, Ӏ, Ⅰ) into words (the
      * word inside a sentence or a path is no prompt).
      */
     static boolean marker(String raw, String folded) {
@@ -184,7 +187,7 @@ public final class Forgery {
      * As {@link #text}; {@code strict}: the marker's letters anywhere refuse ({@link #spellsMarker}), for text that is
      * never running prose: a command's arguments (a tellraw, a sign, a book), a bot's marker label. Text with a {@code §}
      * is read strictly too: the client hides a {@code §} with the raw character after it, which folding has already
-     * changed, so the neighbours the shape check reads are not the ones shown (review of B12).
+     * changed, so the neighbours the shape check reads are not the ones shown.
      */
     public static String text(String shown, boolean strict) {
         String decoded = decode(shown);
@@ -192,8 +195,8 @@ public final class Forgery {
         String flat = text.replace("\\", "");
         if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
-            return "Below owner, text may not write the game master's name as a speaker (" + ua.zentix.almighty.GmConfig.name()
-                    + ": or " + ua.zentix.almighty.GmConfig.name() + " →): that is the shape of its own lines";
+            return "Below owner, text may not write the game master's name as a speaker (" + GmConfig.name()
+                    + ": or " + GmConfig.name() + " →): that is the shape of its own lines";
         }
         return null;
     }
@@ -209,14 +212,24 @@ public final class Forgery {
         return speakerAny(fold(decode(shown)));
     }
 
-    /** Whether folded text writes any game master's display name as a speaker (E7.3: every agent's own name too). */
+    /** Whether folded text writes any game master's display name as a speaker (every agent's own name too). */
     static boolean speakerAny(String folded) {
-        for (String name : ua.zentix.almighty.GmConfig.displayNames()) if (speaker(folded, name)) return true;
+        for (String name : GmConfig.displayNames()) if (speaker(folded, name)) return true;
         return false;
     }
 
     /** {@code folded}: text already folded; {@code name}: the display name as configured. */
     static boolean speaker(String folded, String name) {
+        String text = PlainText.noFormatting(folded);
+        // Its shape needs a colon or an arrow: most text has none.
+        return NAMED.matcher(text).find() && SPEAKERS.computeIfAbsent(name, Forgery::speaks).map(p -> p.matcher(text).find()).orElse(false);
+    }
+
+    private static final Pattern NAMED = Pattern.compile("[:→⇒➜]|->");
+    /** Each display name's pattern (one a configured name): empty for a name without a letter or digit. */
+    private static final Map<String, Optional<Pattern>> SPEAKERS = new ConcurrentHashMap<>();
+
+    private static Optional<Pattern> speaks(String name) {
         String[] words = fold(name).split("[^\\p{L}\\p{N}]+");
         StringBuilder key = new StringBuilder();
         for (String w : words) {
@@ -224,9 +237,7 @@ public final class Forgery {
             if (!key.isEmpty()) key.append("[\\s_'-]+");
             key.append(Pattern.quote(w));
         }
-        if (key.isEmpty()) return false;
-        Pattern p = Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)");
-        return p.matcher(ua.zentix.almighty.platform.PlainText.noFormatting(folded)).find();
+        return key.isEmpty() ? Optional.empty() : Optional.of(Pattern.compile("(?<![\\p{L}\\p{N}_])" + key + "\\s*(?::(?=\\s|$)|→|->|⇒|➜)"));
     }
 
     /** Whether shown text (a say line, a rule's say) passes for the server's prefix, folded as {@link #text} does. */
@@ -235,7 +246,7 @@ public final class Forgery {
     }
 
     private static Map<Character, Character> lookalikes(String pairs) {
-        Map<Character, Character> m = new java.util.HashMap<>();
+        Map<Character, Character> m = new HashMap<>();
         for (String p : pairs.trim().split("\\s+")) {
             for (int i = 0; i + 1 < p.length(); i += 2) m.put(p.charAt(i), p.charAt(i + 1));
         }
@@ -248,6 +259,11 @@ public final class Forgery {
         StringBuilder out = new StringBuilder(plain.length());
         for (int i = 0; i < plain.length(); i++) {
             char c = Character.toLowerCase(plain.charAt(i));
+            // Every look-alike and every dropped character is beyond ASCII.
+            if (plain.charAt(i) < 128) {
+                out.append(c);
+                continue;
+            }
             int type = Character.getType(c);
             if (type == Character.FORMAT || type == Character.NON_SPACING_MARK || type == Character.ENCLOSING_MARK) continue;
             // Greek capitals whose small letters look like other Latin ones (Η is H, η is n; Υ is Y, υ is u).
@@ -262,6 +278,7 @@ public final class Forgery {
 
     /** Every escape undone, however many backslashes quote it (text inside SNBT inside JSON). */
     static String decode(String s) {
+        if (s.indexOf('\\') < 0) return s;
         String out = s;
         for (int pass = 0; pass < 6; pass++) {
             Matcher m = ESCAPE.matcher(out);

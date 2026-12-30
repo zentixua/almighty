@@ -136,9 +136,13 @@ public final class GmGameTests {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
 
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
+    /** A place as calls and answers write it. */
+    static String json(BlockPos p) {
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
+    }
+
+    static String at(GameTestHelper h, int x, int y, int z) {
+        return json(h.absolutePos(new BlockPos(x, y, z)));
     }
 
     private static void ready(CompletableFuture<JsonElement> f) {

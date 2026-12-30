@@ -32,6 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * The ownership tree (the scope tool's description): a stop removes the subtree's rule, job, bot and
@@ -58,11 +59,6 @@ public final class GmScopeGameTests {
 
     private static JsonObject now(CompletableFuture<JsonElement> f) {
         return GmGameTests.now(f).getAsJsonObject();
-    }
-
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
     }
 
     /** The newest build job of {@code agent}. */

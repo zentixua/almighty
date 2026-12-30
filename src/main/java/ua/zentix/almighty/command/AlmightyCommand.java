@@ -293,14 +293,14 @@ public final class AlmightyCommand {
         int runLevel = role == Role.OWNER ? 4 : Math.min(Math.max(op, role.commandLevel()), ceiling.commandLevel());
         CommandSourceStack as = Mc.withLevel(player.createCommandSourceStack(), runLevel);
         var effects = gm.effects();
-        List<String> commands = List.of(command);
+        var lines = effects.parse(as, List.of(command));
         // E2.6: content kinds are decided by the allowance (a row lifts them), as the call would be.
-        List<Effect> list = effects.read(as, commands, player.getUUID());
-        int needed = effects.levelNeeded(as, commands);
+        List<Effect> list = effects.read(lines, player.getUUID());
+        int needed = effects.levelNeeded(lines);
         gm.profile();
         var profile = gm.profiles().active();
-        var decision = Decide.decide(list,
-                gm.effectDecisions().allowance(profile, role, op, ceiling, needed, player.getUUID(), agent));
+        var subject = new RightsTable.Subject(role, player.getUUID(), Identity.verified(player.getUUID()), agent, ceiling, op);
+        var decision = Decide.decide(list, gm.effectDecisions().allowance(profile, subject, list, needed));
         String name = Mc.name(player.getGameProfile());
         for (var e : list) source.sendSuccess(() -> Component.literal("Check " + name + ": " + e.plain()), false);
         source.sendSuccess(() -> Component.literal("Decided (" + profile.name() + ", " + role.id() + "): " + decision.outcome().id()
@@ -309,8 +309,6 @@ public final class AlmightyCommand {
         // The rights table's row behind each kind (E2.2): the requester's and the ceiling's deciding row by its source.
         Set<String> kinds = new java.util.LinkedHashSet<>();
         for (var e : list) if (e.parsed()) kinds.addAll(e.kinds());
-        var subject = new RightsTable.Subject(role, player.getUUID(),
-                Identity.verified(player.getUUID()), agent, ceiling, op);
         for (String t : gm.rights().table(profile).trace(subject, kinds, null, gm.rights().now())) {
             source.sendSuccess(() -> Component.literal("  rights: " + t), false);
         }

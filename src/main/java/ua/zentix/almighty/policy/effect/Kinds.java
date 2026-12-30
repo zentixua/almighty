@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The effect kinds (design 2.2), the whole vocabulary of what a request does, in one place: each kind's id, its plain
+ * The effect kinds, the whole vocabulary of what a request does, in one place: each kind's id, its plain
  * words in a refusal ({@link Effect#words}) and in the owner's setup summary ({@code Setup}), and what the code does
  * with it ({@link Trait}).
  *
@@ -64,9 +64,9 @@ public final class Kinds {
             kind("server.admin", "server administration", "op, ban, kick, whitelist", Trait.NEVER_GRANTED),
             kind("code", "code in the server", "run code", Trait.NEVER_GRANTED),
             kind(Effect.MODS, "a mod's command", "run unknown mod commands", Trait.NEVER_GRANTED),
-            // E6.1: stopping the server; no template gives it (the owner's by default), an owner's copy may lift it.
+            // Stopping the server; no template gives it (the owner's by default), an owner's copy may lift it.
             kind(Effect.RESTART, "stop or restart the server", null, Trait.NEVER_GRANTED),
-            // G100: making someone a vanilla operator gives rights beyond every role and outlives the ladder; no
+            // Making someone a vanilla operator gives rights beyond every role and outlives the ladder; no
             // template gives it, an owner's copy may lift it.
             kind(Effect.OP, "make someone a server operator", null, Trait.NEVER_GRANTED),
             kind(Effect.RESET, "a map reset", null, Trait.NEVER_GRANTED, Trait.TABLE_ONLY));

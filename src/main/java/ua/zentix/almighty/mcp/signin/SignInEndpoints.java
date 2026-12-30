@@ -1,7 +1,5 @@
 package ua.zentix.almighty.mcp.signin;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -37,7 +35,6 @@ import java.util.function.Consumer;
  */
 public final class SignInEndpoints implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_BODY = 64 * 1024;
 
     private final SignIn signIn;
@@ -139,12 +136,12 @@ public final class SignInEndpoints implements HttpHandler {
         if (publicUrl != null) {
             String host = exchange.getRequestHeaders().getFirst("Host");
             // Behind the owner's reverse proxy or tunnel the public URL is the issuer; local clients may still use loopback.
-            if (host == null || !SignIn.loopback(hostName(host))) return publicUrl;
+            if (host == null || !Bridge.loopback(hostName(host))) return publicUrl;
         }
         String host = exchange.getRequestHeaders().getFirst("Host");
         if (host == null) return scheme + "127.0.0.1:" + port;
         String name = hostName(host);
-        if (!SignIn.loopback(name) && !name.equalsIgnoreCase(bridgeHost)) return null;
+        if (!Bridge.loopback(name) && !name.equalsIgnoreCase(bridgeHost)) return null;
         return scheme + host;
     }
 
@@ -246,7 +243,7 @@ public final class SignInEndpoints implements HttpHandler {
     }
 
     private static String page(String title, String body, String pendingId) {
-        String script = pendingId == null ? "" : "<script>const id=" + GSON.toJson(pendingId) + ";"
+        String script = pendingId == null ? "" : "<script>const id=" + Bridge.GSON.toJson(pendingId) + ";"
                 + "async function poll(){try{const r=await fetch('/oauth/status?id='+encodeURIComponent(id),{cache:'no-store'});"
                 + "const s=await r.json();if(s.redirect){document.getElementById('state').textContent=s.state==='denied'?'Refused.':'Approved — returning to your app…';"
                 + "location.replace(s.redirect);return;}if(s.state==='expired'){document.getElementById('state').textContent='This sign-in expired. Start again from your app.';return;}}"

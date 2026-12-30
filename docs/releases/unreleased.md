@@ -56,7 +56,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   A large undo no longer drops such blocks as items either.
 - An undo no longer loses vines, rails on a slope and other blocks held by one beside them: they came off when they were
   put back before what holds them.
-- A chest nobody has opened keeps its loot unrolled when an undo or a saved place brings it back.
 - Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
   most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
   on disk shrink with the log.
@@ -86,8 +85,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
 - Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
 - A chest nobody has opened yet spills no loot when the game master's build, `fill`, `setblock` or `/place template`
-  replaces it, so after an undo its loot is there once, not twice. It comes back unopened, and a loot chest the game
-  master sets out stays unopened too: the loot is rolled for whoever opens it.
+  replaces it, so after an undo its loot is there once, not twice. It comes back unopened, from a saved place too, and a
+  loot chest the game master sets out stays unopened: the loot is rolled for whoever opens it.
 - Undoing a summoned chest minecart or chest boat takes what it was summoned with along, instead of dropping it.
 - **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
   that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's

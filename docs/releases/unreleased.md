@@ -212,3 +212,43 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   everyone's (`almighty.client`).
 - **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
   version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.
+- **The game master takes much less of the server's tick.** Walking bots, commands run for players, rules, scripts,
+  pictures and undos cost from a fifth less to several times less, and the streams take an eighth of the memory
+  (about 33 MB for 50,000 events instead of 270).
+- **The game master answers at once with 50 and more players talking:** its host no longer runs into the limit on calls
+  a minute ([Limits](../admin/limits.md)). On Minecraft 1.21.1 every call is answered about 40 ms sooner.
+- The game master hands big work to a background copy of itself that knows the whole conversation, so it can answer your
+  next message meanwhile.
+- **The undo history from before this version is not carried over.** The first start deletes the old undo records of a
+  world: what was done earlier can no longer be undone with `undo`. If you may want something back, undo it before you
+  update. The new records are smaller, and the server no longer waits for the disk while they are written.
+- **An agent's own grants work for players.** A right given in `policy.toml` through one game master or mind
+  (`[agents.gm.grant] member = ["bots.admin"]`) now reaches the players who ask through it, beside LuckPerms on NeoForge
+  too. There, a right given to a role with [Tonight] or [Always] and a player's consent to a game work as well. A "no"
+  that the permission plugin itself sets for a player still stands above all of them.
+- A teleport to a place nobody has been to no longer makes the whole server stand still while the place is generated: the
+  player goes there once it is ready.
+- A long function that the game master runs for a player goes on over several ticks instead of stopping the server until
+  its last line.
+- On Minecraft 1.21.1 a server stopped while the game master was working in new terrain could hang and not finish saving.
+  It now stops.
+- On Minecraft 26.3 and 26.4.1 a bot is no longer kicked for spamming after a few commands sent far apart.
+- `execute summon … run …` counts as acting on the new creature, not on the player who asked. A command or datapack that
+  makes an explorer map needs the owner, since the server stands still while it searches, and a datapack's own numbers and
+  predicates are held to the same number of random rolls as a command's.
+- `[minds] open_guest`, `open_member` and `open_builder` hold at once, also when lowered. While your copy of the world
+  profile in use is broken or cannot be read, only the owner can act; the shipped profile no longer stands in for it.
+- `/almighty owner` and `/almighty role` name the UUID they chose, so another player under the same name is noticed.
+- `/almighty minds` also shows a mind as paused when the scope it was opened in is paused, and opening a scope no longer
+  fails on a server that already has 1,000 of them.
+- The game master finds or counts blocks in a place of up to 1,024 × 1,024 blocks in one look ("is anything still
+  burning?") instead of writing a script. A picture from under water no longer paints the air above it blue.
+- A rule's script gets the whole numbers of a stream event and of its files whole (`5`, not `5.0`), and the first
+  `gm.sync` after a server start is no longer cut short.
+- For agents: tools describe themselves shorter; `events` without a cursor shows the latest events, not the oldest, at
+  most 12,000 characters a page; long job lists show the running and the newest jobs; `view blocks` and `build` write
+  repeated layers once, with `times`; `view map` no longer takes `marks`, players and bots are still marked; `status` and
+  `/almighty friction` no longer show `ask_backs`, which was always 0.
+- The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
+  longer italic.
+- The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.

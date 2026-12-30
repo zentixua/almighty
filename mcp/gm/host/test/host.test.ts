@@ -541,6 +541,25 @@ test('a mind parked by the end of its turn rests, for the mod too', async () => 
   await stopAll();
 });
 
+test('a restart waits for the turn that a finished background task wakes', async () => {
+  const { bridge, claude, host, stopAll } = await setup();
+  claude.manual = true;
+  bridge.push(line('alex', 'd1', 'start a worker'));
+  await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
+  const q = claude.last('alex');
+  q.setTasks([{ task_id: 't1', description: 'worker' }]);
+  q.finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the first turn');
+  bridge.push({ kind: 'set', mind: 'alex', brief: 'You are a bard.' });
+  await waitFor(() => host.minds.get('alex')!.needsRestart, 'the new brief');
+  q.wakes();
+  await new Promise(r => setTimeout(r, 100));
+  assert.ok(!q.closed, 'the woken turn tells of the finished work');
+  q.finish();
+  await waitFor(() => q.closed, 'then it restarts');
+  await stopAll();
+});
+
 test('between turns a background subagent is not a turn: nothing is moved for a line nobody blocks, and no later cut passes for a stop', async () => {
   const { bridge, claude, host, stopAll } = await setup();
   claude.manual = true;

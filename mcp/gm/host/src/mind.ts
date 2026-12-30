@@ -289,7 +289,8 @@ export class Mind {
   /** Whether the mind's work goes on (P1: the mod keeps acting for whom the work carries until the host says it is not):
    * a turn runs or a background task lives, or the rest after them has not lasted yet. */
   get busy() { return this.working || this.resting !== undefined; }
-  private get working() { return this.atWork || this.inTurn || this.tasks.length > 0; }
+  /** A turn runs, a background task lives, or the session says it works. */
+  get working() { return this.atWork || this.inTurn || this.tasks.length > 0; }
 
   private busyChanged() {
     clearTimeout(this.resting);
@@ -350,7 +351,8 @@ export class Mind {
     if (!q) return Promise.resolve(true);
     return this.reconnecting ??= (async () => {
       while (this.query === q && this.calling()) await new Promise(r => setTimeout(r, 50));
-      return this.query !== q || this.live('reconnect', () => q.reconnectMcpServer('almighty'));
+      if (this.query !== q || await this.live('reconnect', () => q.reconnectMcpServer('almighty'))) return true;
+      return this.query !== q;   // its process ended meanwhile: the next one connects by itself
     })().finally(() => { this.reconnecting = undefined; });
   }
 
@@ -664,7 +666,7 @@ export class Mind {
       return;
     }
     // The list holds at most 64; what is past it stays outstanding.
-    if (!this.frames) this.done = (r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? []);
+    if (!this.frames) this.done = [...new Set([...this.done, ...(r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? [])])];
     // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
     // for the turn that follows. Only a control command (`/compact`, which runs no turn) is done by it.
     if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control')) {

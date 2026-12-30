@@ -243,6 +243,14 @@ export class StubQuery {
     if (gone.length && !tasks.length && !this.turn) this.works(false);
   }
 
+  /** The last background task ends and wakes a turn, which no message starts; the session never rests between. */
+  wakes() {
+    this.turn = true;
+    this.turnNo++;
+    this.setTasks([]);
+    this.emit({ type: 'assistant', session_id: this.sessionId, message: { content: [] }, parent_tool_use_id: null });
+  }
+
   rateLimited(resetsAt?: number) {
     this.emit({ type: 'rate_limit_event', session_id: this.sessionId, rate_limit_info: { status: 'rejected', resetsAt } });
   }

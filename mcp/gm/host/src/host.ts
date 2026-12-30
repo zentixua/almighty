@@ -690,7 +690,7 @@ export class Host implements MindEvents {
     if (this.cfg.max_live <= 0) return true;
     const live = [...this.minds.values()].filter(x => x !== m && x.state !== 'down');
     if (live.length < this.cfg.max_live) return true;
-    const idle = live.filter(x => x.state === 'live' && x.idle && !x.tasks.length && !x.backlog.length)
+    const idle = live.filter(x => x.state === 'live' && x.idle && !x.working && !x.backlog.length)
       .sort((a, b) => a.lastUsed - b.lastUsed);
     if (!idle.length) return false;
     idle[0].park();
@@ -716,7 +716,7 @@ export class Host implements MindEvents {
 
   /** A mind with no turn and no task: restart it if its options changed, hand over what waits, make room. */
   private afterIdle(m: Mind) {
-    if (m.state === 'live' && m.idle && !m.tasks.length && m.needsRestart) m.park();
+    if (m.state === 'live' && m.idle && !m.working && m.needsRestart) m.park();
     this.pump(m);
     this.drain();
   }
@@ -781,12 +781,13 @@ export class Host implements MindEvents {
   tasks(m: Mind, tasks: Task[]) {
     this.store.ev('tasks', { mind: m.name, tasks });
     this.report(m);
-    if (!tasks.length) this.afterIdle(m);
   }
 
   busy(m: Mind, busy: boolean) {
     this.store.ev('busy', { mind: m.name, busy });
     this.report(m);
+    // Not when its last task ends: that wakes a turn a few milliseconds later, which has no message of its own.
+    if (!busy) this.afterIdle(m);
   }
 
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {

@@ -41,7 +41,7 @@ public final class Logins {
     public enum Check { NONE, WORKS, UNSUPPORTED }
 
     /**
-     * A login mod in a version its module does not fit: who has typed a password cannot be known, so only an account's UUID
+     * A login mod in a version its module does not know: who has typed a password cannot be known, so only an account's UUID
      * (version 4), which a login mod gives after asking Mojang, is somebody here.
      */
     public static final Mod UNSUPPORTED = new Mod() {
@@ -135,6 +135,16 @@ public final class Logins {
     /** Runs {@code act} once this player is here, or never. Server thread. */
     public static void whenHere(ServerPlayer player, Runnable act) {
         LATER.computeIfAbsent(player.connection, c -> new ArrayList<>()).add(act);
+    }
+
+    /** A player left: nothing waits for them any longer (what waits holds the player, so it would never let go by itself). Server thread. */
+    public static void left(ServerPlayer player) {
+        LATER.remove(player.connection);
+    }
+
+    /** Tests: whether something waits for this player. */
+    public static boolean awaited(ServerPlayer player) {
+        return LATER.containsKey(player.connection);
     }
 
     /** Each tick: login mods have no event for a finished login, so whoever is not here yet is looked at. */

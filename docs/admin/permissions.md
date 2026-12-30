@@ -62,7 +62,8 @@ A login mod lets players without a licence in with a password on a server with `
   Rules do not hear them either: a rule on `PlayerLoggedInEvent` runs once they have logged in. Only a command the
   game master runs on that name, such as `tellraw`, still reaches them.
 - **Set the password of every owner who logs in with one before you open the server.** MixAuth gives a name to whoever
-  registers it first.
+  registers it first, also to somebody who waits at its prompt while you set the password: nobody may be online under
+  that name then.
 - MixAuth lets the same account in from the same IP address without a password for 24 hours. If all players reach the
   server from one address (a tunnel, a proxy, Docker's NAT), set `trusted_login_window_hours = 0` in its settings.
 - Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word for

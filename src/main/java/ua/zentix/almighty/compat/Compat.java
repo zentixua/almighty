@@ -82,13 +82,12 @@ public final class Compat {
     /** The installed mod that checks who players are, or null. */
     public static ua.zentix.almighty.policy.Logins.Mod loginMod() {
         //? if mixauth {
-        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID)) {
-            try {
-                return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
-            } catch (ReflectiveOperationException | LinkageError e) {
-                com.mojang.logging.LogUtils.getLogger().error("Almighty: this version of MixAuth is not supported: bots may not get in, and nobody who logs in with a password is heard", e);
-                return ua.zentix.almighty.policy.Logins.UNSUPPORTED;
-            }
+        var installed = net.neoforged.fml.ModList.get().getModContainerById(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID);
+        if (installed.isPresent()) {
+            String version = installed.get().getModInfo().getVersion().toString();
+            if (ua.zentix.almighty.compat.mixauth.MixAuthLogin.fits(version)) return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
+            com.mojang.logging.LogUtils.getLogger().error("Almighty: MixAuth {} is not supported: bots may not get in, and nobody who logs in with a password is heard", version);
+            return ua.zentix.almighty.policy.Logins.UNSUPPORTED;
         }
         //?}
         return null;

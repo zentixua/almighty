@@ -167,7 +167,10 @@ final class Rule {
      */
     private Fired early(Object event, net.minecraft.server.level.ServerPlayer p) {
         if (rules.bus.joins(event)) {
-            ua.zentix.almighty.policy.Logins.whenHere(p, () -> fire(event, null, null, null));
+            ua.zentix.almighty.policy.Logins.whenHere(p, () -> {
+                // It may have been removed meanwhile.
+                if (rules.has(id)) fire(event, null, null, null);
+            });
         } else if (spec.decl().cancels() && rules.bus.cancellable(event)) {
             try {
                 if (Declarative.matches(spec.decl().when(), Json.fields(event)) && rules.guard.cancel(spec.creator(), event) == null) rules.bus.cancel(event);

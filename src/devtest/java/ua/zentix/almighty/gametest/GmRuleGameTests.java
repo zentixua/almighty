@@ -863,11 +863,15 @@ public final class GmRuleGameTests {
             acts(server, stranger);
             check(!breaks(h, at, stranger), "a cancel holds for whoever breaks");
             check(!gm.ruleActions().toldCanceled(id, "early-keep"), "nobody is told of the rule");
+            check(ua.zentix.almighty.policy.Logins.awaited(stranger), "the join's event waits for them");
             server.getPlayerList().remove(stranger);
+            check(!ua.zentix.almighty.policy.Logins.awaited(stranger), "it is dropped with them, or every stranger would stay in memory");
             check(texts(gm, out, after).isEmpty() && !gm.streams().read(after, 1000, 0).toString().contains("a stranger's words"),
                     "rules heard a stranger: " + texts(gm, out, after));
 
+            callOwner(gm, "rule.add", "{\"on\":\"PlayerEvent.PlayerLoggedInEvent\",\"name\":\"early-gone\",\"then\":[{\"say\":[{\"to\":\"" + out + "\",\"text\":\"gone\"}]}]}");
             ServerPlayer again = player(h, name, id);
+            callOwner(gm, "rule.remove", "{\"name\":\"early-gone\"}");
             check(texts(gm, out, after).isEmpty(), "the join is told before the login: " + texts(gm, out, after));
             Gt.LOGIN_PENDING.remove(id);
             h.startSequence().thenIdle(2).thenExecute(() -> {

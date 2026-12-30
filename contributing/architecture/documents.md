@@ -157,7 +157,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   keeps its binding when it is written again, since a writer repeats what it read (`Name.over`); only an ended mind's gives way to the live one of the
   name. While somebody else has the subject's name, a changed text is refused (409) to all but the subject, so what is learned of
   the later player never becomes the earlier one's (`Name.passedOn`; `read` says so in `names_note`; a rule with a fixed path gets the 409 each time). A bare name bound to a player admits no mind
-  of that name. `written_for` is `Gate.as` of the call that last wrote the text, kept and walked back with it like `world`
+  of that name. `written_for` is `Gate.as` of the call that last wrote the text (who asked, when an admin or the console allowed it), kept and walked back with it like `world`
   (`FileTreeTest`, from `aLaterMindOfTheNameIsAnother` on; `GmMindGameTests.aPrivateFileIsTheMindsNotTheNames`). `writers` must be readers; the creator keeps write. An unreadable
   file is 404 like a missing one (for `purge` too), and `list`/`search` never show its name. An earlier text keeps the
   metadata it had (`DocumentStore.folder`: `<name>.history/beside/`, and `beside` in the journal's pointer): `history`, `file

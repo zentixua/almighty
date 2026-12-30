@@ -54,6 +54,7 @@ A name in a file means whoever had it when the file was written, and stays their
 
 Each file records for whom its text was last written, with their role at the time, and the game master is shown it
 whenever it reads the file: a skill saved for a guest still says so when the owner asks to run it.
+What an [approved script](scripts-and-rules.md) of the owner writes counts as the owner's, whoever had it run.
 
 ### What a player can do about their own
 

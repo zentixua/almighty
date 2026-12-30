@@ -47,7 +47,8 @@ public final class FileAccess {
      * {@code personId}: that person's UUID (null: none); {@code own}: the call is the person's own act (their click on
      * a button, run as them), not a mind serving their words: only such a call writes the person's consent (a grant,
      * {@code policy/Grants}; "words never grant rights"). {@code mindId}: which mind of its name it is ({@code
-     * Minds#identity}); {@code acting}: whom the call acts for, with their role now, in words ({@code Gate#as}).
+     * Minds#identity}); {@code acting}: whom the call acts for, with their role now, in words ({@code Gate#as};
+     * of a call an admin or the console allowed, who asked for it).
      */
     public record Who(boolean server, String mind, String agent, String person, boolean owner, UUID personId, boolean own,
                       String mindId, String acting) {

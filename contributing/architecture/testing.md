@@ -133,7 +133,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   assembled in midair, it falls; Sable velocity is blocks per second (per-tick movement × 20), find a barrel on the
   plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
   Sable's body (`getVelocity` takes a plot point).
-- GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
+- GameTest (`src/devtest`, templates `almighty:floor` and the wide `almighty:field` from `scripts/gen_test_structures.py`): one batch per test
   (job clock and GM tickets are shared server-wide). The runner starts a batch once every test of the one before has
   ended, on every version. `SharedState` puts back before each batch: profile, policy, difficulty, job clock, call rate
   and admin asks, pauses, the mod's test stand-ins, and any job, rule, bot, player, mind or mob still there; the log names

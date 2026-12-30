@@ -979,7 +979,7 @@ public final class GmBotGameTests {
      * Boat: the bot rows east, reaching client speed after 60 ticks (0.4·(1 − 0.9⁶⁰) blocks per tick;
      * steering after the boat tick without drag correction would give 0.36), then turns left.
      */
-    @GameTest(template = "floor", batch = "gm_bot_boat", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_boat", timeoutTicks = 400, skyAccess = true)
     public static void botRowsBoat(GameTestHelper h) {
         for (int x = 3; x <= 56; x++) {
             for (int z = 6; z <= 14; z++) {
@@ -1089,7 +1089,7 @@ public final class GmBotGameTests {
      * Airborne dismount from an IA plane, like the client: the first press warns, the second dismounts; another
      * aircraft starts with a warning again (it is an aircraft property, not a bot property).
      */
-    @GameTest(template = "floor", batch = "gm_bot_plane_air", timeoutTicks = 100, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_plane_air", timeoutTicks = 100, skyAccess = true)
     public static void botLeavesPlaneInAir(GameTestHelper h) {
         EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("immersive_aircraft", "biplane")).orElse(null);
         check(type != null, "GameTest run is missing Immersive Aircraft");
@@ -1132,7 +1132,7 @@ public final class GmBotGameTests {
      * IA's float-computed rider position at large GameTest coordinates rounds across a chunk border before the
      * airship, so the test would pass accidentally even without seating.
      */
-    @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 12000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_bot_flight", timeoutTicks = 12000, skyAccess = true)
     public static void botStaysOnFlyingVehicle(GameTestHelper h) {
         EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getOptional(ResourceLocation.fromNamespaceAndPath("immersive_aircraft", "airship")).orElse(null);
         check(type != null, "GameTest run is missing Immersive Aircraft");
@@ -1268,7 +1268,7 @@ public final class GmBotGameTests {
      * Vision: distant crosshair hits a gold wall, zombie to the right in front of the wall is visible and in
      * frame, pig behind the wall is hidden; image center is gold, with a zombie box to the right.
      */
-    @GameTest(template = "floor", batch = "gm_see", timeoutTicks = 200, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_see", timeoutTicks = 200, skyAccess = true)
     public static void botSeesWallAndMobs(GameTestHelper h) {
         // The picture is lit by the time of day and the weather, and both run through the whole GameTest run (26.x batch
         // order varies from run to run): take it at clear noon, sky brightness updated at once (rain and thunder fade

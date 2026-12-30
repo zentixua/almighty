@@ -90,7 +90,7 @@ public interface Platform {
     }
 
     /**
-     * The node {@code almighty.kind.<kind>} (F15): the plugin's value, or the profile's default
+     * The node {@code almighty.kind.<kind>}: the plugin's value, or the profile's default
      * where the plugin falls back to it; null when no plugin answers.
      */
     default Boolean kind(UUID player, ServerPlayer online, String kind) {

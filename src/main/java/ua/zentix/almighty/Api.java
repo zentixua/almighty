@@ -40,24 +40,13 @@ import java.util.concurrent.CompletableFuture;
 public final class Api {
     /**
      * The longest {@code wait} of any call, in seconds: below the bridge's 60 s for an answer and an MCP client's own
-     * timeout, so a waiting call answers rather than times out (game 08.12: {@code events} allowed 60 and timed out).
+     * timeout, so a waiting call answers rather than times out ({@code events} allowed 60 and timed out).
      * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
      */
     static final int MAX_WAIT = 50;
-    /** The longest one-shot script: the server thread is blocked for that duration. */
     /** The longest a {@code gm.sync} block may hold the server thread, ms (an owner's own; below: script_ms_below_owner). */
     static final int MAX_SYNC_MS = 1_000;
 
-    /**
-     * A request's rights name the world's profile beside the preset (G45, live proof: a GM read "preset: friends" in the
-     * rights as the profile and told the owner the world was on the friends profile while it was on public). The
-     * profile decides what commands may do; the preset is the agents' trust floor.
-     */
-    static JsonObject withProfile(GmServer gm, JsonObject rights) {
-        // The cached profile (a volatile, never null): take runs on a bridge thread, and gm.profile() refreshes on the server thread.
-        rights.addProperty("profile", gm.profiles().active().name());
-        return rights;
-    }
     private static final Logger LOG = LogUtils.getLogger();
     /**
      * Which bridge pool serves a method ({@link ua.zentix.almighty.bridge.Lanes}): parked polls (the streams, the GM host
@@ -69,7 +58,7 @@ public final class Api {
 
     /**
      * A standing feed poll: {@code events} with a {@code wait} above 0 from a reader that has every event, so it parks
-     * until the feed moves. Not counted against the call rate (VISION V21, E1: a standing poll returns whenever the feed
+     * until the feed moves. Not counted against the call rate (VISION V21: a standing poll returns whenever the feed
      * moves, and counted polls alone used up a token's minute); it holds a poll thread, never the server thread, and
      * that pool's size bounds how many stand. A poll that would return at once (no, stale or old {@code after}) is
      * counted, so a loop that never advances its cursor still meets the limit; so are {@code job} and {@code pending}
@@ -100,7 +89,7 @@ public final class Api {
     public static final java.util.Set<String> READ_ONLY = java.util.Set.of(
             "status", "players", "player", "entities", "blocks", "map", "look", "see", "history", "jobs", "job", "areas",
             "bots", "bot", "ships", "rules", "event.types", "events", "audit", "pending", "changes",
-            // The host protocol (C5) moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
+            // The host protocol moves deliveries, not the world: no journal change, allowed while the host's agent is paused.
             "host.poll", "host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit",
             "scopes", "minds");
 
@@ -110,13 +99,13 @@ public final class Api {
         MinecraftServer server = gm.server();
         Map<String, Method> m = new LinkedHashMap<>();
         m.put("status", a -> {
-            // Concise unless detail asks for sections (06.12 P4): only those are computed and sent.
+            // Concise unless detail asks for sections: only those are computed and sent.
             java.util.Set<String> detail = ApiDetail.status(a);
             // The caller's rights (with for: what that player's request allows); computed here, not on the server thread.
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
-            // The house norms (a small file, read here, off the server thread) and the world's profile (F11).
+            // The house norms (a small file, read here, off the server thread) and the world's profile.
             JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
-            // F12: friction per player over the last hour; it names players and what they met, so as the audit (admin).
+            // Friction per player over the last hour; it names players and what they met, so as the audit (admin).
             JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             JsonObject setup = gm.setup();
             return gm.onMain(() -> {
@@ -156,7 +145,7 @@ public final class Api {
         });
         m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
         ApiCommands.register(gm, m);
-        // E6.6: resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
+        // Resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
         m.put("pack", a -> pack(gm, a));
         // Programs on players' clients: file on client/<name>, script {on}.
@@ -165,7 +154,7 @@ public final class Api {
                 .thenApply(o -> (JsonElement) o));
         m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
         m.put("map", a -> {
-            // Player markers show where players are: observe.players (rights audit M4), else bots only.
+            // Player markers show where players are: observe.players, else bots only.
             boolean players = seesPlayers(gm, a, "players on a map");
             return ApiViews.view(gm, a, () -> ApiViews.map(server, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
         });
@@ -173,7 +162,7 @@ public final class Api {
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
-        // WP5: one file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
+        // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.who(a)));
         m.put("role", a -> {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
@@ -184,7 +173,7 @@ public final class Api {
         m.put("changes", a -> {
             int limit = a.integer("limit", 20, 1, 200);
             if (!a.bool("mine", false)) return CompletableFuture.completedFuture(gm.journal().list(limit));
-            // F3+: mine = made for this request's player (with for), else the agent's own changes made unasked.
+            // mine = made for this request's player (with for), else the agent's own changes made unasked.
             java.util.UUID player = a.caller().requester();
             String agent = a.caller().name();
             return CompletableFuture.completedFuture(gm.journal().list(limit, c -> player != null
@@ -202,7 +191,7 @@ public final class Api {
             // A journal change (any GM call or job: builds, commands, functions, scripts), conflict-aware.
             if (a.has("change") && a.raw().get("change") instanceof JsonPrimitive latest && latest.isString()
                     && latest.getAsString().equals("latest")) {
-                // F3+: the requester's latest change, the one /gm undo would take (same rules after that).
+                // The requester's latest change, the one /gm undo would take (same rules after that).
                 java.util.UUID player = a.caller().requester();
                 if (player == null) throw RpcException.badRequest("change: \"latest\" is the requester's latest change; pass for (their ticket)");
                 JsonObject c = gm.journal().latestFor(player);
@@ -247,7 +236,7 @@ public final class Api {
                     new int[]{Math.min(from[0], to[0]) & ~15, Mc.minBuildHeight(al), Math.min(from[1], to[1]) & ~15},
                     new int[]{(Math.max(from[0], to[0]) & ~15) + 15, Mc.maxBuildHeight(al) - 1, (Math.max(from[1], to[1]) & ~15) + 15});
             return gm.onMain(() -> {
-                // Stability audit M5: a loop of area.prepare piled up leases the tick walks.
+                // A loop of area.prepare piled up leases the tick walks.
                 int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
                 if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
                     throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
@@ -267,7 +256,7 @@ public final class Api {
             return gm.onMain(() -> {
                 Areas.Lease lease = gm.areas().get(id);
                 if (lease == null) throw RpcException.notFound("No area #" + id + " (its time may have run out, or its scope stopped)");
-                // Only areas made with area.prepare (rights audit M7): a build's or a bot's lease ends with them, and
+                // Only areas made with area.prepare: a build's or a bot's lease ends with them, and
                 // releasing it under them would fail the build midway. Another agent's area needs undo.any.
                 if (lease.agent() == null) throw RpcException.conflict("#" + id + " is held by " + lease.ownerName() + ": it ends with it (cancel the job)");
                 if (!lease.agent().equals(a.caller().name())) {
@@ -324,7 +313,7 @@ public final class Api {
         m.put("ships", a -> gm.onMain(() -> Ships.describe(server, a)));
         m.put("script", a -> script(gm, a));
         m.put("rule.add", a -> {
-            // Bound to its creator (plan 4.12): the requester, or the agent unasked; the owner's rules have no TTL.
+            // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.
             // An admin's one-call approval is never turned into a standing rule bound to that admin.
             ua.zentix.almighty.policy.Confirmations.Pending approving = ua.zentix.almighty.policy.Confirmations.running();
             if (approving != null && approving.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN && a.caller().agent() != null) {
@@ -351,7 +340,7 @@ public final class Api {
                     if (spec.claim() && !joined && (claimed == null || creator.name() == null || !claimed.equalsIgnoreCase(creator.name()))) {
                         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES, "a rule that takes other people's lines");
                     }
-                    // Event fields that carry players' names and places (final audit M1, G78): observe.players.
+                    // Event fields that carry players' names and places: observe.players.
                     if (spec.writesFields() && !joined) {
                         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
                                 "a rule that hands on event fields shows where players are");
@@ -398,7 +387,7 @@ public final class Api {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             }
             return gm.onMain(() -> {
-                // E1.2: by effect, each command template is decided as the creator now (a kind they lack is refused at add).
+                // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
                 return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
             });
@@ -426,7 +415,7 @@ public final class Api {
                 return out;
             });
         });
-        // The ownership tree (gm-sessions C2): scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
+        // The ownership tree: scope.open, scope.use, scopes, scope.pause|resume|stop|undo.
         ua.zentix.almighty.scope.ScopeMethods.add(gm, m);
         m.put("event.types", a -> {
             String query = a.string("query", "");
@@ -441,7 +430,7 @@ public final class Api {
                             && (method == null || e.get("method").getAsString().equals(method))));
         });
         ApiStreams.register(gm, m);
-        // The minds and the host protocol (gm-sessions WP3, C5).
+        // The minds and the host protocol.
         ua.zentix.almighty.mind.MindMethods.add(gm, m);
         return m;
     }
@@ -449,7 +438,7 @@ public final class Api {
     /**
      * The same rule creator: the same player, or the same agent unasked (the owner's rules are nobody's below admin);
      * and a mind's own rules, whoever it made them for, are the calling mind's whether or not this call names a person
-     * (06.12 session B9: a mind listed none of the rules it had just made for its person, and could not remove them).
+     * (a mind listed none of the rules it had just made for its person, and could not remove them).
      */
     public static boolean sameCreator(ua.zentix.almighty.rules.Declarative.Creator c, ua.zentix.almighty.rules.Declarative.Creator me, String callerMind) {
         if (c.agent() == null) return false;
@@ -490,7 +479,7 @@ public final class Api {
     }
 
     /**
-     * A Groovy script as a job (P2, 06.12 review): compiled here on the bridge thread, run on its own thread
+     * A Groovy script as a job: compiled here on the bridge thread, run on its own thread
      * ({@code script/ScriptWorkers}), never the server's. Its world access is the caller's tools ({@code gm.call}, as this
      * call's caller, journaled into this call's change), and the owner's {@code gm.sync} blocks on the server thread under
      * {@code sync_ms}. Answers the result when the script ends within {@code wait} seconds, else the job (its {@code
@@ -503,14 +492,14 @@ public final class Api {
         boolean named = !a.has("code") && a.has("name");
         String scriptName = named ? a.string("name") : null;
         if (named && !scriptName.matches("[a-z0-9_-]{1,40}")) throw RpcException.badRequest("name: lowercase letters, digits, - and _");
-        String code = named ? gm.files().approvedScript(scriptName) : a.string("code");
+        String code = named ? gm.files().scripts().code(scriptName) : a.string("code");
         if (code.length() > Rules.MAX_SCRIPT) throw RpcException.badRequest("code: at most " + Rules.MAX_SCRIPT / 1024 + " KB");
         int syncMs = a.integer("sync_ms", 50, 1, MAX_SYNC_MS);
         int timeoutS = a.integer("timeout_s", 0, 0, 86_400);
         int wait = waitSeconds(a);
         // Game objects (gm.sync) are the owner's: an owner's call, the console, or a script the owner approved. Below the
         // owner an approved script's sync blocks hold the tick for at most the owner's default (policy.toml [defaults]
-        // script_ms_below_owner, E2.8).
+        // script_ms_below_owner).
         // The owner's line (hard limits): an agent at the owner's level unasked runs its code as below the owner (no
         // gm.sync, its calls decided as every call is), since what it read could be anyone's words.
         ua.zentix.almighty.policy.Gate.Rights scriptRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
@@ -685,11 +674,11 @@ public final class Api {
     }
 
     /**
-     * {@code pack} (E6.6): {@code add} stores a pack (a zip in {@code zip_base64}, or {@code files}: path → text or
+     * {@code pack}: {@code add} stores a pack (a zip in {@code zip_base64}, or {@code files}: path → text or
      * {@code {base64}}) and makes it active for {@code players} ({@code "all"}, or names of online players; absent: the
      * requester alone; with {@code keep}, whoever has the pack now), {@code keep} adds the files to the pack of that
      * name instead of replacing it, {@code remove} ends one, {@code list} shows them, {@code read} one with its files. The names are resolved on the server thread;
-     * the document write runs on the calling thread, inside the call's change (E4.3), so its undo pops or pushes back.
+     * the document write runs on the calling thread, inside the call's change, so its undo pops or pushes back.
      */
     static CompletableFuture<JsonElement> pack(GmServer gm, Args a) throws RpcException {
         String action = a.string("action");
@@ -724,7 +713,7 @@ public final class Api {
                     if (keep) into = entries;
                     zip = ua.zentix.almighty.packs.Packs.zip(entries);
                 }
-                // G92: below the owner a pack may not redefine the server's own lines (a content kind the owner lifts).
+                // Below the owner a pack may not redefine the server's own lines (a content kind the owner lifts).
                 if (a.caller().agent() != null && ua.zentix.almighty.packs.Packs.definesServerText(zip)) {
                     var rights = gm.gate().rights(a.caller(), a.raw());
                     if (!rights.owner() && !gm.gate().contentLifted(rights).test(ua.zentix.almighty.policy.ContentLimits.SERVER_TEXT)) {
@@ -734,7 +723,7 @@ public final class Api {
                 }
                 Boolean required = a.has("required") ? a.bool("required", false) : null;
                 String prompt = a.string("prompt", null);
-                // G115: the pack screen's prompt is shown as the server's own; below the owner it may not speak as it
+                // The pack screen's prompt is shown as the server's own; below the owner it may not speak as it
                 // (the marker, a GM's name as a speaker), as say may not.
                 String forged = prompt == null || a.caller().agent() == null
                         || gm.gate().rights(a.caller(), a.raw()).owner()

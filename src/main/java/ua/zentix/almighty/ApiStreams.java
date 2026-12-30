@@ -16,11 +16,11 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The stream methods (C3, C6): {@code events} reads any stream from a cursor, {@code say} puts deliveries on output
+ * The stream methods: {@code events} reads any stream from a cursor, {@code say} puts deliveries on output
  * streams ({@link Deliveries}).
  *
  * <p>Who reads what ({@link #reader}): an event is readable by whoever could have received it. A person's line
- * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away, N6), and of a
+ * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away), and of a
  * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender
  * and a mind holding a line of theirs it may still act for (it serves them now); both by
  * holders of {@code observe.lines} (a rights-table row, admin by default), and a line with no agent (a control such as
@@ -67,7 +67,7 @@ final class ApiStreams {
             throw RpcException.unavailable("The bridge is stopping");
         }
         JsonArray events = page.getAsJsonArray("events");
-        // A kept message shows the agent it belongs to now (lead's N6); kept_for names the agent it first went to.
+        // A kept message shows the agent it belongs to now; kept_for names the agent it first went to.
         for (int i = 0; i < events.size(); i++) {
             JsonObject e = events.get(i).getAsJsonObject();
             String holder = moved.get(e);
@@ -81,10 +81,10 @@ final class ApiStreams {
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
         // up to here for the away notice; the agent reads on from the kept cursor.
         if (a.caller().agent() != null && Streams.matches(streams, "player/*")) a.caller().agent().read(page.get("next").getAsLong());
-        // The per-request digest (plan M4): the house norms beside every message addressed to an agent.
+        // The per-request digest: the house norms beside every message addressed to an agent.
         if (ua.zentix.almighty.knowledge.Norms.addressed(events)) {
             page.add("norms", gm.norms().digest());
-            // Setup by conversation still open (F16): the hint goes with every request until the owner answers.
+            // Setup by conversation still open: the hint goes with every request until the owner answers.
             JsonObject setup = gm.setup();
             if (setup != null) page.add("setup", setup);
         }
@@ -114,7 +114,7 @@ final class ApiStreams {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
             UUID author = e.get("uuid") instanceof com.google.gson.JsonPrimitive u ? UUID.fromString(u.getAsString()) : null;
-            // Player-authored text only from players who may reach this agent (its trust floor, plan 4.2).
+            // Player-authored text only from players who may reach this agent (its trust floor).
             if (e.has("untrusted") && author != null && !heard.test(author)) return null;
             // The sender is this caller only when kind and name both match (a player or a rule may share its name).
             JsonObject source = e.getAsJsonObject("source");
@@ -161,7 +161,7 @@ final class ApiStreams {
     }
 
     /**
-     * G71: where another player is (their join, leave, death, chat or /gm place) only for a caller who may observe
+     * Where another player is (their join, leave, death, chat or /gm place) only for a caller who may observe
      * players; the requester's own events keep their place, and so does a message addressed to this caller (its player
      * chose to ask this agent, observe.self). Rules' and scripts' emits carry what their creator could observe: their
      * data is hidden too (a caller that cannot observe players could not have made a rule that reports them).

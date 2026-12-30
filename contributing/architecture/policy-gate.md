@@ -15,8 +15,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   (`Nodes.left`), asked again in the background and cached 30 s (`policy/OfflineAnswers`; a policy or role change makes it stale,
   a known "no" holds until the new answer, unknown → ladder without their op level), never waited for on any thread; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
-  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
-  and pause): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
+  and guest otherwise, unverified → guest whatever a plugin says). `Gate` (the last of the `Dispatch` checks,
+  `CallChecks`: call rate, deny list, pause, a stopped scope's fence, gate): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and

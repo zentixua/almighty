@@ -27,7 +27,7 @@ public final class Knowledge {
         return c;
     }
 
-    /** The notes read from one resource manager: a {@code /reload} makes a new manager, so they are read again then. */
+    /** The notes read from one resource manager: a {@code /reload} makes a new manager, so they are read again then; {@code manual}: with the rest, as rendered for {@code role}. */
     private record Read(Object resources, List<Notes.Note> notes, String role, List<FileTree.Manual> manual) {}
 
     private static volatile Read read;
@@ -64,7 +64,7 @@ public final class Knowledge {
     public static List<FileTree.Manual> manual(List<Notes.Note> data, String role) {
         List<FileTree.Manual> out = new ArrayList<>();
         for (Notes.Note n : ordered(data, role)) out.add(new FileTree.Manual(path(n.id()), text(n)));
-        return out;
+        return List.copyOf(out);
     }
 
     static List<Notes.Note> ordered(List<Notes.Note> data, String role) {

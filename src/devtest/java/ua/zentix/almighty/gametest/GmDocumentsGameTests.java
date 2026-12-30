@@ -691,4 +691,20 @@ public final class GmDocumentsGameTests {
         }
         h.succeed();
     }
+
+    /** The manual is rendered once and kept, but a role the owner writes or walks back shows at the next read. */
+    @GameTest(template = "floor", batch = "gm_files_manual_role", timeoutTicks = 100)
+    public static void theManualFollowsTheRole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String read = "{\"action\":\"read\",\"path\":\"notes/almighty/game_master.md\"}";
+        String before = call(gm, "file", read).getAsJsonObject().get("text").getAsString();
+        gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"write\",\"path\":\"roles/gm.md\",\"text\":\"You are the lighthouse keeper.\"}")).join();
+        try {
+            check(call(gm, "file", read).toString().contains("lighthouse keeper"), "the new role is in the manual");
+        } finally {
+            gm.dispatch().invoke(Caller.INTERNAL, "file", params("{\"action\":\"undo\",\"path\":\"roles/gm.md\"}")).join();
+        }
+        check(call(gm, "file", read).getAsJsonObject().get("text").getAsString().equals(before), "and gone with its undo");
+        h.succeed();
+    }
 }

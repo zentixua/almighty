@@ -27,6 +27,9 @@ import java.util.function.Consumer;
  * {@code {"id": …, "gone": true}} takes it off the list. One thread does every write in the order they were handed over, so
  * nobody waits for the disk, and a change is in the index before its records reach its file: after a crash whatever file the
  * index does not name holds nothing the world has.
+ *
+ * <p>Why our own: vanilla's region files and saved data are kept by chunk or rewritten whole, and a database would be one more
+ * library in the jar for two kinds of appended files.
  */
 final class JournalStore {
     private static final Logger LOG = LogUtils.getLogger();

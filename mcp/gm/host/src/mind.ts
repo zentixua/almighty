@@ -239,6 +239,10 @@ export class Mind {
   compactAskedAt = 0;
   /** A person's line cancelled that `/compact`. */
   compactGaveWay = false;
+  /** How many a line cancelled since the last compaction. */
+  compactCuts = 0;
+  /** Counts the quiet times begun (`Host.compactOnceQuiet`): only the latest one asks. */
+  quiets = 0;
   /** The context the last compaction left (its summary, the system prompt, the tools): no compaction goes below it. */
   compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
@@ -466,7 +470,10 @@ export class Mind {
    */
   private handOver(p: Pending): Msg {
     if (isNote(p)) return p.msg;
-    if (this.compacting) this.compactGaveWay = true;
+    if (this.compacting && !this.compactGaveWay) {
+      this.compactGaveWay = true;
+      this.compactCuts++;
+    }
     if (this.compacting || this.onBridge()) return { ...p.msg, priority: 'now' };
     this.lineWaits = this.inTurn || this.handed(p);
     queueMicrotask(() => this.stepAside());
@@ -599,6 +606,7 @@ export class Mind {
           this.said.clear();
           this.compactAskedAt = 0;
           this.compactGaveWay = false;
+          this.compactCuts = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;

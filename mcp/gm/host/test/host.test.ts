@@ -946,10 +946,21 @@ test('a /compact that gave way to a line is asked for again once it is quiet, no
     q.request(1220);
     q.finish();
     await waitFor(() => asked() === 2, 'nobody spoke since the answer: asked again', 2000);
-    q.compacted(1220, 200);
+    q.compactingNow(true);
+    await pause(30);
+    bridge.push(line('alex', 'd4', 'wait'));
+    await waitFor(() => q.seen.length === 6, 'a line cancels this one too');
+    q.request(1225);
+    await pause(30);
     q.finish();
-    await pause(300);
-    assert.equal(asked(), 2, 'compacted: nothing is owed');
+    await waitFor(() => bridge.of('host.ack').length === 4, 'answered');
+    await pause(260);
+    assert.equal(asked(), 2, 'cancelled twice: the quiet time is twice as long');
+    await waitFor(() => asked() === 3, 'asked a third time', 2000);
+    q.compacted(1225, 200);
+    q.finish();
+    await pause(500);
+    assert.equal(asked(), 3, 'compacted: nothing is owed');
     await stopAll();
   } finally {
     timing.quietMs = quiet;

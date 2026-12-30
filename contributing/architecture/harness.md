@@ -118,7 +118,8 @@ that session Claude Code's `/compact` (a channel message, never a person's words
 check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
 records `compact_request` and each `compact_boundary`. The same `/compact` goes by itself after a turn whose last
 main-thread model request read more than `compact_at_tokens` (120 000; `compact_auto`; subagents' requests do not count),
-once until a compaction, again only after another quarter of growth. It is the host's own, not Claude Code's smaller
+once until a compaction, again only after another quarter of growth, or, when a line cancelled it, once the
+conversation is quiet (`Host.compactOnceQuiet`). It is the host's own, not Claude Code's smaller
 `autoCompactWindow`, because that one runs inside a turn, where a person's line waits for all of it, while this one runs
 between turns and a line cancels it. Each request re-reads the whole context, so an
 evening-long companion grew slower and dearer per line (06.12 B6; host test "a mind past compact_at_tokens…"). Stub minds (`stub_claude` > 0, test runs only): every mind

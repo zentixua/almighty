@@ -802,14 +802,15 @@ export class Host implements MindEvents {
 
   /**
    * A `/compact` takes about a minute, and people in a lively talk cancel one after another. Each is paid for, so the next
-   * waits until nobody has said anything for `timing.quietMs` since the last answer. Waiting for growth instead left
-   * conversations at 140 k to 280 k tokens through pauses of 3 to 12 minutes (a game of 30.12.2026).
+   * waits until no turn has run for `timing.quietMs` since the last one, and twice as long after each one more that a line
+   * cancelled (at most 16 times). Waiting for growth instead left conversations at 140 k to 280 k tokens through pauses
+   * of 3 to 12 minutes (a game of 30.12.2026).
    */
   private compactOnceQuiet(m: Mind) {
-    const last = m.lastUsed;
+    const quiet = ++m.quiets;
     this.later(() => {
-      if (this.minds.get(m.name) === m && m.still && m.lastUsed === last && m.compactGaveWay) this.askCompact(m);
-    }, timing.quietMs);
+      if (this.minds.get(m.name) === m && m.still && m.quiets === quiet && m.compactGaveWay) this.askCompact(m);
+    }, timing.quietMs * 2 ** Math.min(Math.max(m.compactCuts, 1) - 1, 4));
   }
 
   cut(m: Mind): Pending {

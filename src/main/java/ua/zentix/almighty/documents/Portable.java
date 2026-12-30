@@ -182,6 +182,11 @@ public final class Portable {
      * Returns what was imported and what was held back.
      */
     public static JsonObject importFrom(Path zip, Path config, Path world, String uuids, Set<String> agents) throws IOException, Refused {
+        return importFrom(zip, config, world, uuids, agents, null);
+    }
+
+    /** As above on a running server: {@code tree} reads each of its files whole, never a text with the readers of the one it replaces. */
+    public static JsonObject importFrom(Path zip, Path config, Path world, String uuids, Set<String> agents, FileTree tree) throws IOException, Refused {
         Map<String, byte[]> entries = new LinkedHashMap<>();
         try (InputStream in = Files.newInputStream(zip); ZipInputStream z = new ZipInputStream(in)) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
@@ -261,13 +266,17 @@ public final class Portable {
             }
             imported.add((String) b[2]);
         }
-        for (String[] t : todo) {
-            try {
-                DocumentStore.at(roots.get(t[0])).write(t[1], t[2]);
-            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
-                throw new IOException(t[0] + "/" + t[1] + ": " + e.getMessage());
-            }
-            imported.add(t[0] + "/" + t[1]);
+        // A file's text before its metadata, so the text it replaces is kept with the readers it had (DocumentStore.folder).
+        todo.sort(java.util.Comparator.comparing((String[] t) -> java.util.Objects.requireNonNullElse(FileTree.fileOf(t[1]), ""))
+                .thenComparing(t -> t[1].startsWith(FileTree.META + "/")));
+        for (int i = 0; i < todo.size(); ) {
+            String file = FileTree.fileOf(todo.get(i)[1]);
+            int first = i++;
+            while (file != null && i < todo.size() && file.equals(FileTree.fileOf(todo.get(i)[1]))) i++;
+            List<String[]> one = todo.subList(first, i);
+            if (tree == null || file == null) put(one, roots);
+            else tree.whole(() -> put(one, roots));
+            for (String[] t : one) imported.add(t[0] + "/" + t[1]);
         }
         JsonObject out = new JsonObject();
         out.add("imported", imported);
@@ -275,6 +284,17 @@ public final class Portable {
         out.add("scripts_to_approve", scripts);
         out.add("agents_in_export", manifest.get("agents"));
         return out;
+    }
+
+    private static Void put(List<String[]> documents, Map<String, Path> roots) throws IOException {
+        for (String[] t : documents) {
+            try {
+                DocumentStore.at(roots.get(t[0])).write(t[1], t[2]);
+            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
+                throw new IOException(t[0] + "/" + t[1] + ": " + e.getMessage());
+            }
+        }
+        return null;
     }
 
     static String sha1(byte[] bytes) {

@@ -390,11 +390,17 @@ public final class FileTree {
 
     // ---- the game masters' files --------------------------------------------------------------------------------------
 
-    private static String doc(String path) {
+    static String doc(String path) {
         return DIR + "/" + path;
     }
 
-    private static String metaDoc(String path) {
+    /** The file of the tree whose text or metadata the document {@code doc} is; null for any other document. */
+    static String fileOf(String doc) {
+        if (doc.startsWith(DIR + "/")) return doc.substring(DIR.length() + 1);
+        return doc.startsWith(META + "/") && doc.endsWith(".json") ? doc.substring(META.length() + 1, doc.length() - ".json".length()) : null;
+    }
+
+    static String metaDoc(String path) {
         return META + "/" + path + ".json";
     }
 
@@ -407,9 +413,9 @@ public final class FileTree {
      * An undo of change {@code id} puts back {@code paths} (files of the tree it wrote, {@code DocumentChanges.treeFiles}) only
      * for a caller who may change each now: the journal's undo is no way around a file's readers and writers (an earlier
      * metadata may be public; putting it back would open a private file to whoever undoes). 403 otherwise, naming no
-     * private file. {@code files}: each path with the metadata of the texts that would come back.
+     * private file. Nor around who may change whom a file is about.
      */
-    public void mayRevert(long id, java.util.Map<String, List<String>> files, FileAccess.Who who) throws RpcException {
+    public void mayRevert(long id, java.util.Map<String, DocumentChanges.Back> files, FileAccess.Who who) throws RpcException {
         if (who.server()) return;
         for (var file : files.entrySet()) {
             String path = file.getKey();
@@ -417,7 +423,12 @@ public final class FileTree {
             boolean then = true;
             try {
                 meta = meta(path);
-                for (String beside : file.getValue()) then &= couldRead(who, path, beside);
+                for (String beside : file.getValue().readers()) then &= couldRead(who, path, beside);
+                FileAccess.Meta was = known(path);
+                for (String back : file.getValue().metas()) {
+                    FileAccess.Meta next = FileAccess.Meta.parse(back);
+                    then &= mayChangeSubject(who, was, next == null ? null : next.subject());
+                }
             } catch (IOException e) {
                 throw new RpcException(500, "io", e.getMessage());
             }
@@ -445,6 +456,12 @@ public final class FileTree {
         return true;
     }
 
+    /** Whether {@code who} may make an existing file, with the metadata {@code was}, about {@code subject} (null: nobody). */
+    private static boolean mayChangeSubject(FileAccess.Who who, FileAccess.Meta was, String subject) {
+        String now = was == null || was.subject() == null ? "" : was.subject();
+        return now.equalsIgnoreCase(subject == null ? "" : subject) || FileAccess.maySetSubject(who, was);
+    }
+
     /** The file's metadata; of a removed one that has none, the metadata its last text had. */
     private FileAccess.Meta known(String path) throws IOException {
         FileAccess.Meta meta = meta(path);
@@ -454,13 +471,13 @@ public final class FileTree {
         return earlier.isEmpty() ? null : FileAccess.Meta.parse(store.beside(doc(path), earlier.getLast()));
     }
 
-    /** Work that puts files back, for {@link #whole}. */
-    public interface Change<T> {
-        T run() throws IOException;
+    /** Work on files, for {@link #whole}. */
+    public interface Change<T, X extends Exception> {
+        T run() throws IOException, X;
     }
 
     /** Runs {@code change}, a text and its metadata one after the other, so that nobody reads one without the other. */
-    public <T> T whole(Change<T> change) throws IOException {
+    public <T, X extends Exception> T whole(Change<T, X> change) throws IOException, X {
         synchronized (lock) {
             return change.run();
         }
@@ -470,7 +487,9 @@ public final class FileTree {
     private record Held(FileAccess.Meta meta, String text) {}
 
     private Held held(String path) throws IOException {
-        return whole(() -> new Held(meta(path), store(path).read(doc(path))));
+        synchronized (lock) {
+            return new Held(meta(path), store(path).read(doc(path)));
+        }
     }
 
     private JsonElement read(String path, FileAccess.Who who) throws IOException, RpcException {
@@ -518,6 +537,8 @@ public final class FileTree {
         boolean removed, metaChanged;
         DocumentStore.Result r;
         DocumentStore store = store(path);
+        // Counted before the lock, which the server thread may wait for: the count walks both trees.
+        int files = !text.isEmpty() && store.read(doc(path)).isEmpty() ? count() : 0;
         synchronized (lock) {
             meta = meta(path);
             String now = store.read(doc(path));
@@ -549,16 +570,16 @@ public final class FileTree {
                             .detail("version", have).detail("text", now);
                 }
             }
-            if (!exists && !text.isEmpty() && count() >= maxFiles.getAsInt()) {
+            if (!exists && !text.isEmpty() && files >= maxFiles.getAsInt()) {
                 int max = maxFiles.getAsInt();
                 throw new RpcException(429, "limit", "The game masters already keep " + max + " files ([defaults] max_files in policy.toml, the owner's): "
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
             FileAccess.Meta was = known(path);
-            if (!grant && subject != null && (exists || was != null) && !FileAccess.maySetSubject(who, was)
-                    && !subject.equalsIgnoreCase(was == null || was.subject() == null ? "" : was.subject())) {
-                throw new RpcException(403, "policy", "subject: whom " + path + " is about is changed by that person or the owner, since its subject may erase it")
-                        .detail("who_can_allow", "the owner");
+            if (!grant && subject != null && (exists || was != null) && !mayChangeSubject(who, was, subject)) {
+                String may = was != null && was.subject() != null ? was.subject() + " (with for)" : was != null && was.createdBy() != null ? "its creator, " + was.createdBy() : null;
+                throw new RpcException(403, "policy", "subject: its subject may erase " + path + ", so whom it is about is changed only by "
+                        + (may == null ? "" : may + ", or ") + "the owner").detail("who_can_allow", (may == null ? "" : may + ", or ") + "the owner");
             }
             next = meta;
             if (grant && subject != null) {
@@ -663,7 +684,7 @@ public final class FileTree {
 
     private JsonElement undo(String path, FileAccess.Who who) throws IOException, RpcException {
         DocumentStore.Result r;
-        FileAccess.Meta meta;
+        FileAccess.Meta meta, next;
         DocumentStore store = store(path);
         synchronized (lock) {
             meta = meta(path);
@@ -681,7 +702,7 @@ public final class FileTree {
                 r = store.undo(doc(path));
                 // The earlier text comes back with its own world; its readers and writers stay as they are now, or, of a
                 // file that has none now, come back with it.
-                FileAccess.Meta next = meta == null ? then : meta.in(then == null ? null : then.world());
+                next = meta == null ? then : meta.in(then == null ? null : then.world());
                 if (r != null && next != null && !next.equals(meta)) store.write(metaDoc(path), next.json().toString());
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
@@ -695,7 +716,7 @@ public final class FileTree {
         out.addProperty("path", path);
         out.addProperty("done", "undone");
         out.addProperty("version", version);
-        announce(path, "undo", version, who, meta);
+        announce(path, "undo", version, who, next);
         return out;
     }
 
@@ -836,14 +857,17 @@ public final class FileTree {
             out.add(f);
         }
         JsonObject res = new JsonObject();
+        int removed = 0;
         // A removed file about a person keeps its versions: listed to whoever may purge it, so "forget everything" finds it.
         for (DocumentStore part : List.of(server, world)) {
             for (String d : part.removed(doc(folder))) {
                 String p = d.substring(DIR.length() + 1);
                 FileAccess.Meta meta = known(p);
-                if (store(p) != part || meta == null || meta.subject() == null || !FileAccess.mayPurge(who, meta)) continue;
+                if (store(p) != part || meta == null || meta.subject() == null || !FileAccess.mayPurge(who, meta)
+                        || !who.server() && hide.hidden(who, p)) continue;
                 if (out.size() >= MAX_LISTED) {
                     more++;
+                    removed++;
                     continue;
                 }
                 JsonObject f = new JsonObject();
@@ -855,7 +879,8 @@ public final class FileTree {
         }
         res.addProperty("path", folder);
         res.add("files", out);
-        if (more > 0) res.addProperty("more", more + " more: list a narrower folder or search");
+        if (more > 0) res.addProperty("more", more + " more" + (removed > 0 ? " (" + removed + " of them removed files about people, kept until purged)" : "")
+                + ": list a narrower folder or search");
         if (unmoved) res.addProperty("note", unmoved());
         if (folder.isEmpty()) {
             res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, "

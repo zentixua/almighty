@@ -148,9 +148,10 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
   file is 404 like a missing one (for `purge` too), and `list`/`search` never show its name. An earlier text keeps the
   metadata it had (`DocumentStore.folder`: `<name>.history/beside/`, and `beside` in the journal's pointer): `history`, `file
-  undo` and `undo {change}` give it only to who could read it then (`FileTree.couldRead`), which is why a write, an undo and
-  a revert change the text before the metadata, under the tree's lock (`FileTree.whole`). `subject` of an existing file is
-  changed by whoever may purge it, or set by its creator while there is none (`FileAccess.maySetSubject`). `purge` (file, history and metadata,
+  undo` and `undo {change}` give it only to who could read it then (`FileTree.couldRead`), which is why a write, an undo, a
+  revert and an import change the text before the metadata, under the tree's lock (`FileTree.whole`). `undo {change}` puts a
+  file back whole, only while both its text and its metadata are as the change left them (`DocumentChanges.revertFile`). `subject` of an existing file is
+  changed by whoever may purge it, or set by its creator while there is none (`FileAccess.maySetSubject`; an undo that would change it as well). `purge` (file, history and metadata,
   from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
   per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
 - **Journal and announcements.** Every write is declared to the store's listener, so `DocumentChanges` lists it

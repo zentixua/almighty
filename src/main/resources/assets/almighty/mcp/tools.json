@@ -1027,7 +1027,7 @@
      },
      "subject": {
       "type": "string",
-      "description": "write: the person the file is about (they may read and purge it)"
+      "description": "write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it)"
      },
      "query": {
       "type": "string",

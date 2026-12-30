@@ -15,7 +15,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 
 /**
  * Almighty's documents (ADR-7, VISION principle 6: settings keep their history and can be undone): small text files in
@@ -357,23 +356,50 @@ public final class DocumentStore {
     /** The removed documents under {@code folder} (a path ending in {@code /}, or empty) of which the store still keeps texts. */
     List<String> removed(String folder) throws IOException {
         List<String> out = new ArrayList<>();
-        Path start = file(folder);
-        synchronized (lock) {
-            if (!Files.isDirectory(start)) return out;
-            try (Stream<Path> all = Files.walk(start)) {
-                for (Path mark : (Iterable<Path>) all::iterator) {
-                    // Its mark in its history folder: likes.history/last.md.sha is likes.md's.
-                    String name = mark.getFileName().toString(), dir = mark.getParent().getFileName().toString();
-                    if (!name.startsWith("last.") || !name.endsWith(".sha") || name.length() <= "last..sha".length() || !dir.endsWith(".history")) continue;
-                    Path f = mark.getParent().resolveSibling(dir.substring(0, dir.length() - ".history".length()) + name.substring(4, name.length() - 4));
+        histories(file(folder), h -> {
+            String name = h.getFileName().toString();
+            try (DirectoryStream<Path> marks = Files.newDirectoryStream(h, "last.*.sha")) {
+                for (Path mark : marks) {
+                    // likes.history/last.md.sha is likes.md's.
+                    String m = mark.getFileName().toString();
+                    Path f = h.resolveSibling(name.substring(0, name.length() - ".history".length()) + m.substring(4, m.length() - 4));
                     if (!Files.exists(f)) out.add(root.relativize(f).toString().replace('\\', '/'));
                 }
-            } catch (java.io.UncheckedIOException e) {
-                throw e.getCause();
             }
-        }
+        });
         out.sort(null);
         return out;
+    }
+
+    private interface OnHistory {
+        void at(Path dir) throws IOException;
+    }
+
+    /** Every history folder under {@code start}, without looking inside; what is purged meanwhile is passed over (no lock is held). */
+    private static void histories(Path start, OnHistory each) throws IOException {
+        if (!Files.isDirectory(start)) return;
+        Files.walkFileTree(start, new java.nio.file.SimpleFileVisitor<>() {
+            @Override
+            public java.nio.file.FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes a) throws IOException {
+                if (!dir.getFileName().toString().endsWith(".history")) return java.nio.file.FileVisitResult.CONTINUE;
+                try {
+                    each.at(dir);
+                } catch (java.nio.file.NoSuchFileException gone) {
+                    // Purged meanwhile.
+                }
+                return java.nio.file.FileVisitResult.SKIP_SUBTREE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException gone) {
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException e) {
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     /** Keeps {@code text} by its hash for the journal's changes, which name texts by hash, from now on ({@link #forget}). */
@@ -389,20 +415,17 @@ public final class DocumentStore {
      * them, since each drops its changes by the same age. The documents' own history is not touched.
      */
     void forget(long time) throws IOException {
-        if (!Files.isDirectory(root)) return;
-        try (Stream<Path> all = Files.walk(root)) {
-            for (Path dir : (Iterable<Path>) all.filter(p -> p.endsWith("texts") && p.getParent().getFileName().toString().endsWith(".history"))::iterator) {
-                try (DirectoryStream<Path> texts = Files.newDirectoryStream(dir)) {
-                    for (Path f : texts) {
-                        synchronized (lock) {
-                            if (Files.exists(f) && Files.getLastModifiedTime(f).toMillis() < time) Files.deleteIfExists(f);
-                        }
+        histories(root, h -> {
+            Path dir = h.resolve("texts");
+            if (!Files.isDirectory(dir)) return;
+            try (DirectoryStream<Path> texts = Files.newDirectoryStream(dir)) {
+                for (Path f : texts) {
+                    synchronized (lock) {
+                        if (Files.exists(f) && Files.getLastModifiedTime(f).toMillis() < time) Files.deleteIfExists(f);
                     }
                 }
             }
-        } catch (java.io.UncheckedIOException e) {
-            throw e.getCause();
-        }
+        });
     }
 
     /** The text of the document kept with this hash, or null (never kept, or purged). */

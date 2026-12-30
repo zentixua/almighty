@@ -568,6 +568,50 @@ public final class GmDocumentsGameTests {
             check(undoAs(gm, OTHER_MIND, second) == 403, "the text before was not that mind's to read");
             check(file(gm, OTHER_MIND, read).get("text").getAsString().equals("Two."), "it stays as it was");
             check(undoAs(gm, OTHER_MIND, opened) == 0 && refused(gm, OTHER_MIND, read) == 404, "taking the opening back closes the file");
+            for (var e : gm.streams().stream("file/" + path, 0)) {
+                if (e.get("type").getAsString().equals("undo")) check(e.has("meta") && e.get("meta").toString().contains("wp5-raid-host"), "its undo is news to its readers only: " + e);
+            }
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** file: "every write is ... undoable": a file goes back whole or not at all, so its readers never come off a text written since. */
+    @GameTest(template = "floor", batch = "gm_files_undo_whole", timeoutTicks = 100)
+    public static void anUndoPutsAFileBackWholeOrNotAtAll(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-whole/role.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\"%s}";
+        String read = "{\"action\":\"read\",\"path\":\"" + path + "\"}";
+        try {
+            file(gm, HOST_MIND, write.formatted("One.", ",\"readers\":[\"wp5-raid-host\"]"));
+            long first = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Two.", ""));
+            undoAs(gm, HOST_MIND, first);
+            check(refused(gm, OTHER_MIND, read) == 404, "the text written since keeps its readers");
+            check(file(gm, HOST_MIND, read).get("text").getAsString().equals("Two."), "and stays");
+            file(gm, HOST_MIND, write.formatted("Three.", ",\"readers\":[\"all\"]"));
+            long opened = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Three.", ",\"writers\":[\"wp5-raid-host\"]"));
+            undoAs(gm, HOST_MIND, opened);
+            check(file(gm, OTHER_MIND, read).get("text").getAsString().equals("Three."), "nor does a text come back under readers it did not have");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** Memory page: "Only that player or the owner changes whom a file is about": an undo of the change that said it does not either. */
+    @GameTest(template = "floor", batch = "gm_files_undo_subject", timeoutTicks = 100)
+    public static void anUndoDoesNotChangeWhomAFileIsAbout(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "notes/undo-subject.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"The raid.\"%s}";
+        try {
+            file(gm, HOST_MIND, write.formatted(""));
+            file(gm, HOST_MIND, write.formatted(",\"subject\":\"Bob\""));
+            long about = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, about) == 403 && undoAs(gm, HOST_MIND, about) == 403, "refused");
+            check(file(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("subject").getAsString().equals("Bob"), "still about Bob");
         } finally {
             purge(gm, path);
         }

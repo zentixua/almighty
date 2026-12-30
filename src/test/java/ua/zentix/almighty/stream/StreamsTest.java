@@ -279,9 +279,9 @@ class StreamsTest {
         Files.writeString(dir.resolve("seq"), "4096");
         Files.createDirectory(dir.resolve("0000000000004097.jsonl"));
         Streams s = new Streams(dir, () -> new Streams.Retention(100_000, Long.MAX_VALUE), now::get);
-        assertEquals(4098, s.append("chat", Streams.Source.SERVER, typed("c")));
+        assertEquals(4097 + StreamFiles.SEGMENT, s.append("chat", Streams.Source.SERVER, typed("c")));
         s.stop();
-        assertTrue(Files.isRegularFile(dir.resolve("0000000000004098.jsonl")), "written to a segment of its own");
+        assertTrue(Files.isRegularFile(dir.resolve("0000000000008193.jsonl")), "written to a segment of its own");
     }
 
     /** [streams] max_events and days: the oldest go first; a reader behind them learns how many it missed. */

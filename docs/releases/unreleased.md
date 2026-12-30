@@ -5,10 +5,10 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-## Fixed
-
-- Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its chunks never loading, while the
-  server was busy making chunks. Players who stood still in such a place were affected too.
+- The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
+  also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
+- Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
+  chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
 - A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
 - On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
   is still loading.

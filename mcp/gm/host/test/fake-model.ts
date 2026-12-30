@@ -9,7 +9,14 @@ export interface ModelRequest {
   messages: { role: string; content: string | Record<string, any>[] }[];
   tools?: { name: string }[];
 }
-export interface Answer { text?: string; tools?: { name: string; input: Record<string, unknown> }[] }
+export interface Answer {
+  text?: string;
+  tools?: { name: string; input: Record<string, unknown> }[];
+  /** Milliseconds before the answer goes on after its first event. */
+  delay?: number;
+  /** An HTTP error instead of an answer. */
+  status?: number;
+}
 
 export class FakeModel {
   url = '';
@@ -43,9 +50,14 @@ export class FakeModel {
     const blocks = [...(a.text ? [{ type: 'text', text: a.text }] : []),
       ...(a.tools ?? []).map((t, i) => ({ type: 'tool_use', id: `toolu_${n}_${i}`, name: t.name, input: t.input }))];
     const ev = (o: { type: string } & Record<string, unknown>) => r.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
+    if (a.status) {
+      r.writeHead(a.status, { 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'refused' } }));
+      return;
+    }
     r.writeHead(200, { 'content-type': 'text/event-stream' });
     ev({ type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: req.model, content: [],
       stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1 } } });
+    if (a.delay) await new Promise(res => setTimeout(res, a.delay));
     blocks.forEach((b, index) => {
       ev({ type: 'content_block_start', index, content_block: b.type === 'text' ? { type: 'text', text: '' } : { ...b, input: {} } });
       ev({ type: 'content_block_delta', index, delta: 'text' in b ? { type: 'text_delta', text: b.text }

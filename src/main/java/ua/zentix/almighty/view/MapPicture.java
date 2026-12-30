@@ -1,7 +1,9 @@
 package ua.zentix.almighty.view;
 
 import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Reflect;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -59,12 +61,21 @@ public final class MapPicture {
     }
 
     public static MapPicture read(byte[] file, int wide) throws RpcException {
+        try {
+            return drawn(file, wide);
+        } catch (LinkageError e) {
+            // A server's Java without its graphics library (some containers).
+            throw RpcException.unavailable("This server's Java cannot read pictures (no java.desktop): it needs a full Java runtime");
+        }
+    }
+
+    private static MapPicture drawn(byte[] file, int wide) throws RpcException {
         BufferedImage image = decode(file);
         int w = image.getWidth(), h = image.getHeight();
         long high = Math.max(1, ((long) wide * h + w - 1) / w);
         if (wide * high > MAX_MAPS) {
             throw RpcException.badRequest("wide: " + wide + " maps across make " + wide * high + " of this " + w + "x" + h
-                    + " picture; at most " + MAX_MAPS + " in one call");
+                    + " picture; at most " + MAX_MAPS + " in one call: a smaller wide, or the file cut into parts, each hung beside the other");
         }
         return new MapPicture(wide, (int) high, match(image, wide * SIDE, (int) high * SIDE));
     }
@@ -88,9 +99,6 @@ public final class MapPicture {
             }
         } catch (IOException | RuntimeException e) {
             throw RpcException.badRequest("picture: cannot be read (" + e.getMessage() + ")");
-        } catch (LinkageError e) {
-            // A server's Java without its graphics library (some containers).
-            throw RpcException.unavailable("This server's Java cannot read pictures (no java.desktop): it needs a full Java runtime");
         }
     }
 
@@ -168,6 +176,18 @@ public final class MapPicture {
             System.arraycopy(packed, ((down * SIDE + y) * wide + across) * SIDE, out, y * SIDE, SIDE);
         }
         return out;
+    }
+
+    /**
+     * Whether a map is such a picture and shows nobody's world: locked and following no one, which no map a player draws is
+     * (a cartography table locks a map that follows its holder). {@code trackingPosition} has no reader of its own.
+     */
+    public static boolean is(MapItemSavedData map) {
+        try {
+            return map != null && map.locked && !Reflect.field(MapItemSavedData.class, "trackingPosition").getBoolean(map);
+        } catch (IllegalAccessException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** As it hangs there, for whoever hung it; empty places grey. */

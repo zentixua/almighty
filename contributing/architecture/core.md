@@ -53,8 +53,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 - `ApiPicture` with `view/MapPicture`: a picture on a wall for clients with nothing installed. The colours are matched on a
   pool thread; the maps are the world's own `MapItemSavedData`, locked, so a restart keeps them and no hand redraws them (maps
   sent as packets were gone with the restart, game 30.12); the frames go up as `summon` lines through `Dispatch` in the same change,
-  so the rights, quotas and undo are a command's. A place inside a solid block or not loaded is refused before anything is
-  made: an "ok" is a picture somebody can see. The answer carries it as it hangs (`png_base64`).
+  so the rights, quotas and undo are a command's. A place inside a solid block, behind another frame or not loaded is refused before anything is
+  made, and the maps reach the disk only once `command` let the frames up, so a refusal leaves none. Below the owner a map is given only
+  when it is such a picture (`MapPicture.is`): another may show where somebody lives: an "ok" is a picture somebody can see. The answer carries it as it hangs (`png_base64`).
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
   content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among

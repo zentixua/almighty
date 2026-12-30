@@ -205,14 +205,8 @@ public final class Areas {
             out.addProperty("owner", owner);
             if (scope != null) out.addProperty("scope", scope);
             out.addProperty("dimension", Mc.id(level.dimension()).toString());
-            JsonArray from = new JsonArray();
-            from.add(minX + MARGIN);
-            from.add(minZ + MARGIN);
-            JsonArray to = new JsonArray();
-            to.add(maxX - MARGIN);
-            to.add(maxZ - MARGIN);
-            out.add("chunk_from", from);
-            out.add("chunk_to", to);
+            out.add("chunk_from", Observe.ints(minX + MARGIN, minZ + MARGIN));
+            out.add("chunk_to", Observe.ints(maxX - MARGIN, maxZ - MARGIN));
             out.addProperty("chunks", chunks());
             out.addProperty("ready", ready());
             int no = refused();

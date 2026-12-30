@@ -87,7 +87,7 @@ public final class BuildPlan<B> {
 
         int[] bounds();
 
-        /** What this operation places at one position, or null where it places nothing (G117: no walk of the plan). */
+        /** What this operation places at one position, or null where it places nothing. */
         Placement<B> at(int x, int y, int z);
 
         /** Begin again at the first position. */
@@ -127,7 +127,7 @@ public final class BuildPlan<B> {
 
     /**
      * What the plan finally places at one position (the last operation covering it wins, as building does), or null:
-     * costs one look per operation, never a walk of the plan's positions (G117, review of #537).
+     * costs one look per operation, never a walk of the plan's positions.
      */
     public Placement<B> finalAt(int x, int y, int z) {
         for (int i = ops.size() - 1; i >= 0; i--) {
@@ -203,7 +203,7 @@ public final class BuildPlan<B> {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
                 if (x.status() != 400) {
                     RpcException kept = new RpcException(x.status(), x.code(), "ops[" + i + "]: " + x.getMessage());
-                    // A content refusal's kind (E2.6) and any other detail go with it.
+                    // A content refusal's kind and any other detail go with it.
                     if (x.details() != null) x.details().entrySet().forEach(d -> kept.detail(d.getKey(), d.getValue()));
                     throw kept;
                 }

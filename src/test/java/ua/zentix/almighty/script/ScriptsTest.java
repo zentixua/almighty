@@ -57,10 +57,21 @@ class ScriptsTest {
             try (Scripts.Compiled script = compile(code)) {
                 Scripts.Result result = Scripts.run(script, Map.of());
                 assertTrue(result.timedOut(), code + " → " + result.message());
-                assertTrue(result.computedTooLong(), code + ": its own work");
             }
         }
         assertFalse(Scripts.expired(), "no deadline after the call");
+    }
+
+    /** Past its deadline by its own work, which it did whatever else ran on the machine. */
+    @Test
+    void aRunThatComputesPastItsDeadlineIsToldSo() throws Exception {
+        try (Scripts.Compiled script = compile("work.run()\nwhile (true) {}")) {
+            Runnable work = () -> {
+                long start = ua.zentix.almighty.work.CpuTime.nanos();
+                while (ua.zentix.almighty.work.CpuTime.nanos() - start < 2 * TIMEOUT_MS * 1_000_000L) Thread.onSpinWait();
+            };
+            assertTrue(Scripts.run(script, Map.of("work", work)).computedTooLong());
+        }
     }
 
     /** Waiting holds the tick without computing: it ends too, at the latest one deadline later, and is told apart. */

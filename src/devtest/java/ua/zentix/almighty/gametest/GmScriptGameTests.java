@@ -586,10 +586,12 @@ public final class GmScriptGameTests {
                 .thenSucceed();
     }
 
-    /** A script that computes for {@code ms}, however busy the machine: a rule is charged for that, not for the time it held. */
-    private static String computes(int ms) {
-        String clock = ua.zentix.almighty.work.CpuTime.class.getName() + ".nanos()";
-        return "long t = " + clock + "; while (" + clock + " - t < " + ms + "_000_000L) {}";
+    /** Computes for {@code ms}, however busy the machine: a rule is charged for that, not for the time it held. */
+    private static Runnable computes(int ms) {
+        return () -> {
+            long start = ua.zentix.almighty.work.CpuTime.nanos();
+            while (ua.zentix.almighty.work.CpuTime.nanos() - start < ms * 1_000_000L) Thread.onSpinWait();
+        };
     }
 
     /**
@@ -604,9 +606,11 @@ public final class GmScriptGameTests {
         GmServer gm = gm(h);
         long after = feedEnd(gm);
         JsonObject slow, heavy, failing;
+        gm.state().put("gmTestSlow", computes(60));
+        gm.state().put("gmTestHeavy", computes(15));
         try {
-            slow = rule(h, "tick", "gm-test-slow", computes(200), "budget_ms", 1);
-            heavy = rule(h, "tick", "gm-test-heavy", computes(15), "budget_ms", 0.5);
+            slow = rule(h, "tick", "gm-test-slow", "state.gmTestSlow.run(); while (true) {}", "budget_ms", 1);
+            heavy = rule(h, "tick", "gm-test-heavy", "state.gmTestHeavy.run()", "budget_ms", 0.5);
             failing = rule(h, "tick", "gm-test-throw", "throw new IllegalStateException('intentional')");
         } catch (RuntimeException e) {
             drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");
@@ -635,6 +639,7 @@ public final class GmScriptGameTests {
                         turnedOffRuleReadsBackWhole(h, gm);
                     } finally {
                         drop(h, "gm-test-slow", "gm-test-heavy", "gm-test-throw");
+                        gm.state().keySet().removeAll(List.of("gmTestSlow", "gmTestHeavy"));
                     }
                 })
                 .thenSucceed();

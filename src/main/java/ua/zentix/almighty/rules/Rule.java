@@ -705,7 +705,7 @@ final class Rule {
             Words.unknown(d, "error");
         }
         // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
-        // (Minds.unasked) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
+        // (mind/News) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
         // a day, so one that fails now and then does not keep waking it. A run cut short while Groovy linked is no news.
         String said = (brief != null ? brief : message) + ":" + line;
         if (!computedTooLong && tick >= toldNext && (!toldThis || !said.equals(toldError))) {
@@ -812,7 +812,7 @@ final class Rule {
         }
         JsonArray stopped = stopDriven(reason);
         if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
-        // The server turned it off by itself (budget, errors, flood): its owning mind hears it (Minds.unasked).
+        // The server turned it off by itself (budget, errors, flood): its owning mind hears it (mind/News).
         d.addProperty("unasked", true);
         post("system", "rule.off", d);
     }

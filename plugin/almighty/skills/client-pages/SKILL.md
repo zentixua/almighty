@@ -27,10 +27,15 @@ All of it is there as globals; there is nothing to import.
 - **Items:** `<item count="3">minecraft:diamond</item>`, written as for `/give`. `Slot` is the game's slot with its tooltip:
   `item`, `count`, `drag` (what it carries: any value) and `onDrop` (gets it), so moving goods needs no more than these two.
 - **Mobs:** `<model type="bakedmodel" yaw="30">minecraft:zombie</model>`. **Charts:** `new (page.chart())(canvas, {...})`, with
-  `responsive: false` and a `width` and `height` on the canvas.
+  `responsive: false` and a `width` and `height` on the canvas. Keep a chart under 200 points: more take seconds to appear, and
+  thousands end the program.
 - **Pictures** come from resource packs (`minecraft:textures/item/apple.png`, a pack of yours) or `data:` addresses. There is no
   network. Give every `<img>` a width and a height: without them it has none.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most.
-- **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at
-  most 6 such elements deep and 64 in all). Nest flex boxes at most about ten deep. A page holds 5000 elements and canvases of 3840 by 2160
-  pixels together, whose paths hold 1000 lines each; one that holds the game over a second ends, with the reason in `ended`.
+- **Cost:** `opacity` and CSS filters draw the whole screen once more: use a paler colour (at most 6 such elements deep and 64 in
+  all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.
+- **Limits,** past which the program ends and says which: 5000 elements, 200 deep; 8 million letters of attributes and texts
+  together (a `data:` picture in a hundred rows counts a hundred times: put it in a style once). Canvases: 3840 by 2160 pixels
+  together; a path of about 3 million divided by the canvas's height lines (half with a shadow); 256 lines of clips; 200 letters in one text; no `filter`, no
+  patterns, no canvas outside the page. A picture may have 8 million pixels, a page's 16 million together: past that it is not shown.
+- **A canvas** taken out and put back in a later turn is blank: draw it again, or hide it with `display: none`.

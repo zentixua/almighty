@@ -17,7 +17,8 @@ let call, out = [];
 const cuts = new Set(); // canvases with an open record: later drawing goes after what is flushed
 const LONGEST = 400_000;
 const flush = () => {
-  for (const el of waiting) if (el.isConnected) release(el);
+  for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
+  if (out.some((r) => r[0] === 0 && FIELD.test(JSON.stringify(r[2])))) again();
   for (const cut of cuts) cut();
   cuts.clear();
   const all = out;
@@ -25,19 +26,34 @@ const flush = () => {
   for (let i = 0; i < all.length;) {
     const part = [];
     for (let n = 0; i < all.length && (!n || n < LONGEST); i++) { const s = JSON.stringify(all[i]); part.push(s); n += s.length; }
-    call('dom', `[${part}]`);
+    call('dom', `[${part}]`, i >= all.length);
   }
 };
 // What the page refuses ends the program, as an error in a handler does.
 const record = (r) => { if (!out.length) Promise.resolve().then(flush).catch((e) => setTimeout(() => { throw e; })); out.push(r); };
 const live = new WeakMap(); // what an element holds beside its attributes
 const state = (el) => { let s = live.get(el); if (!s) live.set(el, s = {}); return s; };
-// The game knows the elements that are in the page. What is set or drawn before that waits; after it, it has no one to see it.
-const waiting = new Set();
-const release = (el) => { waiting.delete(el); const s = state(el), all = s.waits ?? []; s.waits = null; s.shown = true; all.forEach(record); };
+// The game knows the elements that are in the page. What is set or drawn outside of it waits until it is there. Of those that
+// were there and went (a chart draws once more as it is destroyed) only the last few are kept waiting.
+const waiting = new Set(), gone = new Set(), KEPT = 32, WAITS = 5000;
+const release = (el) => { waiting.delete(el); gone.delete(el); const s = state(el), all = s.waits; s.waits = null; s.shown = true; all?.forEach(record); };
 const about = (el, r) => {
   const s = state(el);
-  if (el.isConnected) { release(el); record(r); } else if (!s.shown) { waiting.add(el); (s.waits ??= []).push(r); }
+  if (el.isConnected) { if (!s.shown || s.waits) release(el); record(r); return; }
+  if (!s.shown) waiting.add(el);
+  else if (!gone.has(el)) {
+    gone.add(el);
+    if (gone.size > KEPT) { const [first] = gone; gone.delete(first); state(first).waits = null; }
+  }
+  if ((s.waits ??= []).push(r) > WAITS) { s.waits = null; if (!s.shown) throw new Error('a ' + el.localName + ' that is not in the page is changed for ever: put it in the page first'); }
+};
+// A field that comes back is a new one to the game: it is told what the field holds.
+const FIELD = /"element":"(input|textarea|select|option)"/;
+const again = () => {
+  for (const tag of ['input', 'textarea', 'select', 'option']) for (const el of doc.body.querySelectorAll(tag)) {
+    const s = live.get(el);
+    if (s?.shown) for (const name of ['value', 'checked', 'selected']) if (name in s) record([4, remoteId(el), '=' + name, [name === 'value' ? String(s[name] ?? '') : s[name]]]);
+  }
 };
 const tell = (el, name, args = []) => about(el, [4, remoteId(el), name, args]);
 const NOWHERE = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
@@ -229,7 +245,8 @@ const context = (canvas) => {
       ? (t[k] = (...a) => { while (a.length && a.at(-1) === undefined) a.pop(); draw([k, ...a.map(arg)]); }) : undefined,
     set: (_, k, v) => { now[k] = v; draw(['=' + k, arg(v)]); return true; },
   });
-  return { api, reset() { now = { ...FRESH }; stack = []; } };
+  // A size set anew wipes the canvas: what follows is drawn after that, and what waits to be drawn is wiped as well.
+  return { api, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
 };
 G.HTMLCanvasElement = class {};
 G.CanvasRenderingContext2D = class {};

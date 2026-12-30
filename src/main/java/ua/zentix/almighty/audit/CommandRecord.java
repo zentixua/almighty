@@ -333,9 +333,8 @@ public final class CommandRecord {
             }
             sources = next;
         }
-        var dispatcher = CommandTree.of(ctx.getSource().getServer());
         EffectTable t = table.get();
-        EffectTable.Match match = t.lookup(CommandWalk.path(dispatcher, parsed));
+        EffectTable.Match match = t.lookup(CommandWalk.path(parsed));
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
             case NOTHING -> {}

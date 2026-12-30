@@ -130,12 +130,14 @@ The unit tests and GameTests behind the promises in the other architecture pages
   plot by type, plot ↔ world; when spinning, velocity, angular velocity and velocity at a point to the side match
   Sable's body (`getVelocity` takes a plot point).
 - GameTest (`src/devtest`, `almighty:floor` template from `scripts/gen_test_structures.py`): one batch per test
-  (job clock and GM tickets are shared server-wide). The test world decides by effect on `survival-friends`
-  (`GmGameTests.DEFAULT_PROFILE`, written by the first `gm(h)`; E1.1); a test that needs another profile sets it with
-  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Hold the job clock (`Ticks.testClock(ticks)`, 1 ms per
-  reading on top of real time, never backwards) for per-tick slices without wall-clock timing, and release it at the
-  end; a hold also ends by itself at its end tick, so a failed test never leaves it on for later tests, and tests
-  running side by side (26.x) never restore each other's clock (`testClockHoldEndsByItself`). A GameTest tick is not
+  (job clock and GM tickets are shared server-wide). The runner starts a batch once every test of the one before has
+  ended, on every version. `SharedState` owns what all tests share and puts it back before each batch: profile, policy,
+  difficulty, job clock, call rate and admin asks, pauses, and any job, rule, bot or player still there; the log names
+  what was left (`whatATestLeavesIsPutBack`). The test world decides by effect on `survival-friends`
+  (`GmGameTests.DEFAULT_PROFILE`; E1.1); a test that needs another profile sets it with
+  `GmGameTests.useProfile` and puts the default back with `restoreProfile`. Turn the tests' job clock on
+  (`Ticks.testClock(true)`, 1 ms per reading on top of real time, never backwards) for per-tick slices without
+  wall-clock timing, and off at the end. A GameTest tick is not
   50 ms: never assume async work (a pool thread, a timer) finishes within N ticks; `wait: 0` answers in the call's
   own tick on the server thread (`GmServer.await`, `waitZeroAnswersAtOnce`); tests load build chunks immediately (`level.getChunk`). A snapshot
   response (and its `job` response) is completed off the server thread (`thenApplyAsync`, PNG): GameTest runs

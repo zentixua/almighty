@@ -218,8 +218,8 @@ public final class GmStatusGameTests {
     public static void barForTheRequesterAndOneReceiptAfterTheJob(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(3000);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         ServerPlayer alex = player(h, "status-alex", UUID.randomUUID()), bob = player(h, "status-bob", UUID.randomUUID());
         gm.policies().set(owners(alex.getUUID()));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -284,7 +284,7 @@ public final class GmStatusGameTests {
                     h.assertBlockPresent(net.minecraft.world.level.block.Blocks.AIR, new BlockPos(31, 9, 31));
                 })
                 .thenExecute(() -> {
-                    Ticks.releaseTestClock(clock);
+                    Ticks.testClock(false);
                     gm.policies().set(before);
                     h.getLevel().getServer().getPlayerList().remove(alex);
                     h.getLevel().getServer().getPlayerList().remove(bob);
@@ -300,8 +300,8 @@ public final class GmStatusGameTests {
     public static void stopTouchesOnlyThatPlayersWork(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        // 1 ms per job clock reading for at most this test's time: a failure cannot leave it on for later tests.
-        Object clock = Ticks.testClock(400);
+        // 1 ms per job clock reading.
+        Ticks.testClock(true);
         ServerPlayer alex = player(h, "stop-alex", UUID.randomUUID()), bob = player(h, "stop-bob", UUID.randomUUID());
         try {
             gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -331,7 +331,7 @@ public final class GmStatusGameTests {
             gm.jobs().cancel(b.id());
             gm.jobs().cancel(own.id());
         } finally {
-            Ticks.releaseTestClock(clock);
+            Ticks.testClock(false);
             gm.scopes().heard(alex.getUUID());
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(alex);

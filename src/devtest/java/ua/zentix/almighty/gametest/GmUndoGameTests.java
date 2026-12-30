@@ -56,9 +56,8 @@ public final class GmUndoGameTests {
 
     /**
      * The change of this class's GM {@code command} call made after {@code mark}. Not simply the newest change: a rule
-     * firing on what the command did (an entity's arrival, a block placed) opens its own rule change after the call's,
-     * and on 26.x calls of tests running beside this one open changes too (#682: a rule another test left behind took
-     * the newest id, so the summons were looked up under the wrong tag).
+     * firing on what the command did (an entity's arrival, a block placed) opens its own rule change after the call's (#682:
+     * a rule another test left behind took the newest id, so the summons were looked up under the wrong tag).
      */
     private static long commandChange(GmServer gm, long mark) {
         return commandChange(gm, GM, mark);

@@ -34,8 +34,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
  * area in one tick and leaves a sibling's; a call already in flight in a stopped scope places nothing; a pause freezes a
  * rule and a job until resume; a scope's undo reverts only its own changes; a person's {@code /gm stop} stops the
- * scopes that serve them and no one else's. Each test acts as its own agent: 26.x runs batches side by side, and an
- * agent's current scope is server-wide.
+ * scopes that serve them and no one else's. Each test acts as its own agent: an agent's current scope is
+ * server-wide.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -538,7 +538,6 @@ public final class GmScopeGameTests {
             check(!gm.scopes().fenced(alexMind), "the host confirmed: the fence lifts");
         } finally {
             gm.policies().set(before);
-            // Only this test's jobs: other batches act as gm side by side (26.x).
             for (Job j : new Job[] {a, b}) if (j != null) gm.jobs().cancel(j.id());
             gm.minds().close("companion-scope-alex", "test");
             gm.minds().close("companion-scope-bob", "test");

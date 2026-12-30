@@ -143,7 +143,7 @@ public final class GmConsistencyGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         ServerPlayer alex = player(h, "cons-alex", UUID.randomUUID()), bob = player(h, "cons-bob", UUID.randomUUID());
-        // Holds for this test's owners only: on 26.x other tests run beside it (Consistency.testHolds).
+        // Holds for this test's owners only (Consistency.testHolds).
         String[] held = {ua.zentix.almighty.world.Holds.owner(null, alex.getUUID(), "gm"), ua.zentix.almighty.world.Holds.owner(null, bob.getUUID(), "gm")};
         gm.consistency().testHolds(true, held);
         gm.policies().set(owners(alex.getUUID(), bob.getUUID()));
@@ -212,8 +212,7 @@ public final class GmConsistencyGameTests {
      * Two requests changing one global setting at once (E3 day_night): Alex asks for one world border size, Bob for
      * another, queued right after. Alex's result, after the settle, says Bob's size holds and that Bob's request set
      * it; the feed's global event names the change it overrides; Alex's receipt goes with the true end state (told);
-     * Bob's own result names no later change. The world border stands in for the time: no other test touches it, while
-     * tests running beside this one on 26.x set the time and weather. The settle counts server ticks, so Bob's call,
+     * Bob's own result names no later change. The world border stands in for the time. The settle counts server ticks, so Bob's call,
      * queued before it ends, always lands before it. The test holds both settles until both calls are in the lane
      * ({@code Consistency.testHoldSettles}): a call's parameters are checked on the server thread before it runs, so on
      * a loaded runner the worker could spend the first's whole settle before the second call ran, and the two never
@@ -598,9 +597,8 @@ public final class GmConsistencyGameTests {
 
     /**
      * E0.12: the lane reports the weather a command set, not the rain level fading in (right after `weather thunder`
-     * the level still reads clear for seconds). Read in the same tick as the command, so tests beside it on 26.x that
-     * set the weather too cannot change it in between; the call's own result is checked as well, allowing a later
-     * change by another owner (`then`).
+     * the level still reads clear for seconds). Read in the same tick as the command; the call's own result is checked as
+     * well, allowing a later change by another owner (`then`).
      */
     @GameTest(template = "floor", batch = "gm_consistency_weather", timeoutTicks = 200)
     public static void theLaneReportsTheWeatherSetNotTheFadingRain(GameTestHelper h) throws Exception {

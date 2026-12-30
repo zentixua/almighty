@@ -118,7 +118,6 @@ public final class GmInboxGameTests {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "paused_alex", UUID.randomUUID());
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
-        java.util.Set<String> kept = gm.pause().agents();
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
@@ -126,7 +125,7 @@ public final class GmInboxGameTests {
             gmCommand(h, p, "hello?");
             check(gm.inbox().toldAt(p.getUUID()) > 0, "the player was told the game master is paused");
         } finally {
-            GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(p);
         }
@@ -212,7 +211,6 @@ public final class GmInboxGameTests {
         ServerPlayer a = player(h, "conv-a", UUID.randomUUID());
         ServerPlayer b = player(h, "conv-b", UUID.randomUUID());
         Policy before = open(gm);
-        java.util.Set<String> kept = gm.pause().agents();
         String name = ua.zentix.almighty.GmConfig.name();
         try {
             // Paused: a conversation line is answered by the server's "paused", as /gm is.
@@ -220,7 +218,7 @@ public final class GmInboxGameTests {
             gm.pause().pause(null);
             gm.inbox().chat(a, base(a, "still there?"), "still there?");
             check(gm.inbox().toldAt(a.getUUID(), "almighty.gm.paused") > 0, "the player was told the game master is paused");
-            GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
             // Over the conversation's own limit: a gm_dropped with input "conversation" and the time to try again.
             long after = end(gm);
             int limit = ua.zentix.almighty.GmConfig.FEED_GM_MESSAGES.get() * 5;
@@ -242,7 +240,7 @@ public final class GmInboxGameTests {
             gm.inbox().chat(b, base(b, name + ", the plan?"), name + ", the plan?");
             check(gm.inbox().toldAt(b.getUUID(), "almighty.gm.not_heard") > 0, "naming the GM is told why");
         } finally {
-            GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(a);
             h.getLevel().getServer().getPlayerList().remove(b);

@@ -121,6 +121,17 @@ public final class PathingBehavior {
         if (WARMED.compareAndSet(false, true)) WORKER.execute(Warm::run);
     }
 
+    /** Returns once every search asked for so far has ended (GameTest: its ticks run without pauses and would outrun one). */
+    public static void awaitSearches() {
+        try {
+            WORKER.submit(() -> { }).get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public void setGoal(Goal goal, boolean close) {
         this.goal = goal;
         this.close = close;

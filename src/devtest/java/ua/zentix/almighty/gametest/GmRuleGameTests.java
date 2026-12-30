@@ -134,7 +134,7 @@ public final class GmRuleGameTests {
         ServerPlayer p = player(h, "reload-p", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         long after = gm.streams().last();
-        // Only this test's block (tests run side by side on 26.x), and gone by itself if the test fails before removing it.
+        // Only this test's block, and gone by itself if the test fails before removing it.
         call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"reload-rule\",\"when\":{\"pos.0\":%d,\"pos.2\":%d},"
                 + "\"then\":[" + Gt.EMIT + "],\"ttl_hours\":0.1}", Gt.BREAK_EVENT, at.getX(), at.getZ()));
         breaks(h, at, p);
@@ -178,8 +178,8 @@ public final class GmRuleGameTests {
     /*
      * NeoForge's GameTest server is not a dedicated server, so vanilla's reload rebuilds its commands without the
      * dedicated-only ones (op, ban, …) the server started with, and other tests use them. A real dedicated server keeps
-     * them. So on the test server only, the reload's own command registration gets them back, in the same step (tests
-     * run side by side on 26.x): the roots a dedicated tree has and this one lacks are added.
+     * them. So on the test server only, the reload's own command registration gets them back, in the same step: the
+     * roots a dedicated tree has and this one lacks are added.
      */
     private static final ThreadLocal<Boolean> BUILDING_DEDICATED = ThreadLocal.withInitial(() -> false);
 
@@ -366,9 +366,11 @@ public final class GmRuleGameTests {
         write.addProperty("action", "write");
         write.addProperty("path", "datapacks/e64");
         write.addProperty("text", pack.toString());
-        // The classifier stops at 50 ms of wall time (cut_short) and the write keeps that answer. The first run in a process
-        // also loads classes and may take longer on a busy machine: warmed up here, since this test is about the kinds.
-        for (int i = 0; i < 20 && gm.dataPacks().classify(pack.toString()).has("cut_short"); i++) GmGameTests.pace(5);
+        // The classifier stops at 50 ms of the server thread (cut_short) and the write keeps that answer. This is about the
+        // kinds, so its clock stands here; then it runs out at the second line it reads.
+        var server = h.getLevel().getServer();
+        long[] nanos = {0, 0};
+        var before = gm.dataPacks().classifier(f -> ua.zentix.almighty.packs.PackKinds.classify(server, gm.effects(), f, () -> nanos[0] += nanos[1]));
         try {
             JsonObject out = GmGameTests.call(h, "file", write).join().getAsJsonObject();
             JsonObject c = out.getAsJsonObject("classified");
@@ -394,10 +396,13 @@ public final class GmRuleGameTests {
             read.addProperty("action", "read");
             read.addProperty("path", "datapacks/e64");
             check(GmGameTests.call(h, "file", read).join().getAsJsonObject().getAsJsonObject("classified").equals(c), "read shows the same");
-            var server = h.getLevel().getServer();
             check(ua.zentix.almighty.command.AlmightyCommand.checkPack(server.createCommandSourceStack().withSuppressedOutput(), "e64") == 1,
                     "/almighty check pack shows it");
+            nanos[1] = 30_000_000L;
+            JsonObject cut = gm.dataPacks().classify(pack.toString());
+            check(cut.has("cut_short") && cut.get("kinds").toString().contains("content.unchecked"), "past its time the rest is unchecked: " + cut);
         } finally {
+            gm.dataPacks().classifier(before);
             // Gone again: an empty text removes the pack (it was never enabled).
             write.addProperty("text", "");
             GmGameTests.call(h, "file", write).join();
@@ -704,8 +709,6 @@ public final class GmRuleGameTests {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "rule-watcher", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        // Other tests' pauses of one agent, put back when this test ends its pause of all (26.x: batches side by side).
-        java.util.Set<String> kept = gm.pause().agents();
         try {
             call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"watch-break\",\"then\":[" + Gt.EMIT + "]}");
             long after = gm.streams().last();
@@ -716,15 +719,14 @@ public final class GmRuleGameTests {
             breaks(h, at, p);
             check(emits(gm, after) == 1, "the rule after resume: " + emits(gm, after));
             // Pause of all stops every rule an agent made, this owner-floor agent's too (hard rule 2, E0.8); a rule the
-            // server itself made (internal: the console's, no agent) runs on. The pause of all lasts within this one call
-            // on the server thread, so batches running side by side (26.x) never see it.
+            // server itself made (internal: the console's, no agent) runs on.
             BlockPos mark = h.absolutePos(new BlockPos(6, 2, 6));
             GmGameTests.call(h, "rule.add", GmGameTests.params("{\"on\":\"%s\",\"name\":\"watch-break-internal\",\"then\":"
                     + "[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}", Gt.BREAK_EVENT, mark.getX(), mark.getY(), mark.getZ()))
                     .get(1, TimeUnit.SECONDS);
             gm.pause().pause(null);
             breaks(h, at, p);
-            GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
             check(emits(gm, after) == 1, "an owner-floor agent's rule ran on pause of all: " + emits(gm, after));
             check(h.getLevel().getBlockState(mark).is(Blocks.GOLD_BLOCK), "an internal rule stopped on pause of all");
             //? if neoforge {
@@ -744,8 +746,7 @@ public final class GmRuleGameTests {
                     // Not added (Fabric has no command event).
                 }
             }
-            gm.pause().resume("gm");
-            if (gm.pause().all()) GmGameTests.endPauseOfAll(gm, kept);
+            gm.pause().resume(null);
             h.getLevel().getServer().getPlayerList().remove(p);
         }
         h.succeed();

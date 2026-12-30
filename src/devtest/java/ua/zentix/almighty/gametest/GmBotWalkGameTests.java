@@ -38,6 +38,7 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
@@ -194,12 +195,6 @@ public final class GmBotWalkGameTests {
     }
 
     /**
-     * Ticks where the distance to someone on the move is measured take this many ms: the way after them is searched for on
-     * a thread of its own, and a search some milliseconds late would last dozens of empty ticks, in which they walk on.
-     */
-    private static final int PACE = 4;
-
-    /**
      * {@code follow}: after someone round the wall, over the hill and into the house, beside them until {@code max_ticks};
      * and one {@code walk_to} them without it ends once they are reached, though they walked on meanwhile.
      */
@@ -214,7 +209,8 @@ public final class GmBotWalkGameTests {
         double[] most = {0};
         int[] ticks = {0};
         h.onEachTick(() -> {
-            if (friend.online()) GmGameTests.pace(PACE);
+            // The way after them is searched for on a thread of its own, and empty ticks do not wait for it as a server's do.
+            PathingBehavior.awaitSearches();
             if (ticks[0]++ > 60 && lead.online() && friend.online()) most[0] = Math.max(most[0], lead.player().distanceTo(friend.player()));
         });
         walk(h, "follow", friend, "{\"walk_to\":\"GmWalkLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":700}", r -> {
@@ -247,7 +243,7 @@ public final class GmBotWalkGameTests {
         Vec3[] was = {null};
         h.onEachTick(() -> {
             if (!lead.online() || !friend.online() || way.isDone()) return;
-            GmGameTests.pace(PACE);
+            PathingBehavior.awaitSearches();
             if (met.isDone() && n[3] == 0) n[3] = n[0];
             Vec3 at = friend.player().position();
             if (++n[0] > 200) {

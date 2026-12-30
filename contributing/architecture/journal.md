@@ -283,8 +283,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   in-process calls neither wait nor hold; `override: true` passes for the owner's work only (else 403). Undeclared
   writes (scripts, moving `execute`, macro lines) are held from the change's written bounds once it ends
   (`Journal.onEnd`) unless 128 blocks wide or more (writes far apart); a change that wrote nothing holds nothing; on the
-  GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests run side by side on
-  26.x and share one agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
+  GameTest server only the owners a test names hold and meet holds (`Consistency.testHolds`: tests share one
+  agent and nearby places). Global settings (E8.6: a command of a kind the effect tables put in the `lane`,
   vanilla's `world.shared` and `world.rules` but scores, teams, storage, forceloads and waypoints, that names a value
   beyond the setting's own nodes: time set/add, weather, gamerule <rule> with a value (an entry's `"lane": 2`),
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or

@@ -64,8 +64,9 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
-- **A window of a program's** is one it made, brought to the screen by any way, or typed into (`Guard.mark`, `Guard.typed`): the player's keys and
-  clicks in it are held, and a refusal there ends the key, not the game (`Guard.refused`).
+- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
+  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
+  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that

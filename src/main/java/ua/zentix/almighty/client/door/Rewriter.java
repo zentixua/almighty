@@ -127,9 +127,8 @@ public final class Rewriter implements Opcodes {
             m.maxStack += DEEPER;
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
-            // Made while held, it is the program that speaks, whoever sends it and when.
             if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
-                atStart(m, new LdcInsnNode("speech"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
+                atEnd(m, new VarInsnNode(ALOAD, 0), ask("said", OBJECT));
             }
             if (task && constructor) {
                 atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
@@ -150,7 +149,13 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/client/gui/screens/Screen" -> {
                 if (m.name.equals("<init>")) atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
             }
-            case "net/minecraft/client/gui/components/EditBox" -> {
+            case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
+                if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
+            }
+            case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
+                if (m.name.equals("insertText")) atEnd(m, ask("typed"));
+            }
+            case "net/minecraft/client/gui/components/EditBox", "net/minecraft/client/gui/components/MultilineTextField" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (!(i instanceof FieldInsnNode f) || f.getOpcode() != PUTFIELD || !f.name.equals("value") || m.name.equals("<init>")) continue;
                     m.instructions.insert(i, ask("typed"));
@@ -341,6 +346,18 @@ public final class Rewriter implements Opcodes {
         outer.visitVarInsn(ALOAD, about);
         outer.visitMethodInsn(INVOKESTATIC, GUARD, before, "(L" + OBJECT + ";)I", false);
         outer.visitVarInsn(ISTORE, entered);
+        List<Object> locals = new ArrayList<>(List.of(node.name));
+        for (Type t : args) locals.add(frame(t));
+        locals.add(INTEGER);
+        if (before.equals("packet") || before.equals("line")) {
+            Label go = new Label();
+            outer.visitVarInsn(ILOAD, entered);
+            outer.visitIntInsn(BIPUSH, Guard.DROP);
+            outer.visitJumpInsn(IF_ICMPNE, go);
+            outer.visitInsn(RETURN);
+            outer.visitLabel(go);
+            outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 0, new Object[0]);
+        }
         outer.visitLabel(from);
         outer.visitVarInsn(ALOAD, 0);
         int at = 1;
@@ -354,9 +371,6 @@ public final class Rewriter implements Opcodes {
         outer.visitMethodInsn(INVOKESTATIC, GUARD, after, "(I)V", false);
         outer.visitInsn(returns.getOpcode(IRETURN));
         outer.visitLabel(thrown);
-        List<Object> locals = new ArrayList<>(List.of(node.name));
-        for (Type t : args) locals.add(frame(t));
-        locals.add(INTEGER);
         outer.visitFrame(F_NEW, locals.size(), locals.toArray(), 1, new Object[]{"java/lang/Throwable"});
         outer.visitVarInsn(ILOAD, entered);
         if (before.equals("screen")) { // a key or a click: nobody above it would handle a refusal, and the game would end

@@ -158,8 +158,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new java.util.LinkedHashSet<>();
         boolean everyObjective;
-        /** {@code execute store}: it writes its target even when the command it runs fails. */
-        boolean stores;
+        /** {@code execute store}: it writes its target even when the command it runs fails; into what no record follows. */
+        boolean stores, storesUnrecorded;
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
@@ -175,6 +175,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
             objectives.addAll(p.objectives);
             everyObjective |= p.everyObjective;
             stores |= p.stores;
+            storesUnrecorded |= p.storesUnrecorded;
             allPlayers |= p.allPlayers;
             unrecorded |= p.unrecorded;
             unrestorable |= p.unrestorable;
@@ -248,7 +249,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
             ran = true;
             return out;
         } finally {
-            if (r != null) r.after(ran);
+            // Lines before the one that threw may have stored.
+            if (r != null) r.after(ran, true);
         }
     }
 
@@ -276,9 +278,15 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
             }
             // A command that does not parse never runs, and stores nothing.
-            plan.stores |= store && CommandWalk.complete(parsed);
-            if (store && score) scores(plan, c, b, sources, inFunction, moved);
-            else if (store) plan.unrecorded = true;
+            if (store) {
+                boolean stores = CommandWalk.complete(parsed);
+                Plan target = new Plan();
+                if (score) scores(target, c, b, sources, inFunction, moved);
+                else target.unrecorded = true;
+                target.stores = stores;
+                target.storesUnrecorded = stores && target.unrecorded;
+                plan.add(target);
+            }
             for (ParsedArgument<CommandSourceStack, ?> a : b.getArguments().values()) {
                 if (a.getResult() instanceof EntitySelector s && random(s)) plan.unrecorded = true;
             }
@@ -551,8 +559,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         // A command that never ran (a typo, a refusal) changed nothing: only one that ran marks the change.
         if (plan.empty()) {
             if (!plan.unrestorable && !plan.unrecorded) return null;
-            return ran -> {
-                if ((ran || plan.stores) && plan.unrecorded) change.unrecorded();
+            return (ran, answered) -> {
+                if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
                 if (ran && plan.unrestorable) change.unrestorable();
             };
         }
@@ -568,9 +576,9 @@ public final class CommandRecord implements CommandRunner.Recorder {
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
         Copied copied = new Copied(copies);
         WRITING.get().push(copied);
-        return ran -> {
+        return (ran, answered) -> {
             WRITING.get().remove(copied);
-            if ((ran || plan.stores) && plan.unrecorded) change.unrecorded();
+            if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new java.util.HashSet<>();
@@ -584,7 +592,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
             });
             PlayerSnapshot.record(server, change, players);
             // Forks before a failing one have written.
-            if (scores != null || !plan.holders.isEmpty() && (ran || plan.stores)) record(server, change, plan, scores);
+            if (scores != null || !plan.holders.isEmpty() && (ran || answered && plan.stores)) record(server, change, plan, scores);
         };
     }
 

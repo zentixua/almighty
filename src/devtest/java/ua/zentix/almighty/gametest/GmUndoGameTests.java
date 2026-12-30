@@ -628,11 +628,13 @@ public final class GmUndoGameTests {
             check(now.apply("#u576bank").equals("50"), "and is undone: " + now.apply("#u576bank"));
             // One that nothing records is said too, though the command failed; one that never ran wrote nothing.
             for (String c : List.of("execute store success score @r[tag=u576] u576 if entity @e[tag=u576nobody]", "execute store success storage almighty_test:u576 x int 1 if entity @e[tag=u576nobody]",
-                    "execute store success storage almighty_test:u576 x int 1 run nosuchcommand")) {
+                    "execute store success storage almighty_test:u576 x int 1 run nosuchcommand",
+                    "execute store success storage almighty_test:u576 x int 1 as @e[tag=u576nobody] run seed",
+                    "execute store success score #u576bank u576 as @r[tag=u576] run scoreboard objectives add u576 dummy")) {
                 long failing = mark(gm);
                 gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"scoreboard players set #u576bank u576 8\",\"%s\"]}", c)).join();
                 var said = gm.journal().describe(commandChange(gm, Caller.INTERNAL, failing));
-                check(said.has("unrecorded") != c.contains("nosuchcommand"), c + ": " + said);
+                check(said.has("unrecorded") == c.contains("if entity"), c + ": " + said);
                 console.accept("scoreboard players set #u576bank u576 50");
             }
             // An objective made and taken away again in one change: nobody changed anything, nothing is left to do.

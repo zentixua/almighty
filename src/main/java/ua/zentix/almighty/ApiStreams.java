@@ -139,7 +139,12 @@ final class ApiStreams {
                     // A file's change only to those who may read the file (its readers when it changed).
                     ua.zentix.almighty.documents.FileAccess.Meta meta = e.get("meta") instanceof JsonObject m
                             ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
-                    if (!ua.zentix.almighty.documents.FileAccess.mayRead(files, meta)) return null;
+                    if (!gm.fileTree().mayRead(files, stream.substring(5), meta)) return null;
+                    // Whom the names stand for is the check's; a reader is told names, as by a read.
+                    if (meta != null) {
+                        e = e.deepCopy();
+                        e.getAsJsonObject("meta").remove("ids");
+                    }
                 }
                 default -> {
                 }

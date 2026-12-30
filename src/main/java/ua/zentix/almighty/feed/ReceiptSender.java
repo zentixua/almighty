@@ -33,10 +33,21 @@ public final class ReceiptSender {
         Receipts receipts = gm.receipts();
         Journal journal = gm.journal();
         Inbox inbox = gm.inbox();
-        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"))) {
+        for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
+            if (done.calls().isEmpty()) {
+                if (gm.server().getPlayerList().getPlayer(done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
+                    p.sendSystemMessage(GmMessages.get("almighty.markup.failed", GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.RED));
+                }
+                continue;
+            }
             inbox.friction().done(done.ticket());
             receipt(done);
         }
+    }
+
+    /** Whether change {@code id} holds anything to undo, or a call under it did what the journal does not record. */
+    private boolean acted(long id) {
+        return gm.journal().describe(id) != null || gm.effectDecisions().decided().acted(id);
     }
 
     private Receipts.JobState jobState(long id) {
@@ -48,7 +59,8 @@ public final class ReceiptSender {
     }
 
     /**
-     * A finished request's undoable changes, newest first, registered so one [Undo] (and /gm undo) reverts them all;
+     * A finished request's undoable changes made for its player (a click on a button of the server's own is not: its undo
+     * is the owner's), newest first, registered so one [Undo] (and /gm undo) reverts them all;
      * returns the newest (the button's), or null.
      */
     private Long group(Receipts.Done done) {
@@ -59,7 +71,8 @@ public final class ReceiptSender {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
             // redo the target (a redo is the owner's).
-            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)) {
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)
+                    && done.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(meta, "requester"))) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }
@@ -142,8 +155,9 @@ public final class ReceiptSender {
         String lang = GmMessages.language(p);
         p.sendSystemMessage(ua.zentix.almighty.policy.Prompts.receipt(summary, facts, exact(done.calls(), lang), undoable, partial, lang));
         ua.zentix.almighty.feed.Status.chime(p, false);
-        // The receipt is a real answer: a line still showing ends with it.
-        gm.status().end(p.getUUID(), true);
+        // The receipt is a real answer: a line still showing ends with it. A click's answers the click alone: the line
+        // may be for something they said meanwhile.
+        if (!done.click()) gm.status().end(p.getUUID(), true);
         receiptsSent++;
         // A global setting another request changed after this one: the player hears what holds now, beside the receipt.
         gm.consistency().answered(done.ticket());

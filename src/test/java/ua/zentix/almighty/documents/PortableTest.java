@@ -233,4 +233,20 @@ class PortableTest {
         assertFalse(now.contains("0.0.0.0") || now.contains("key.pem") || now.contains("25580"), "the old machine's keys never travel: " + now);
         assertFalse(now.contains("supervised"), "whether a supervisor restarts the process is the machine's: " + now);
     }
+
+    /** Memory page: "an earlier version keeps the readers it had": the text an import replaces too. */
+    @Test
+    void theTextAnImportReplacesKeepsItsReaders(@TempDir Path tmp) throws Exception {
+        Path from = tmp.resolve("from/config/almighty"), to = tmp.resolve("to/config/almighty"), world = tmp.resolve("to/world/almighty"), zip = tmp.resolve("e.zip");
+        FileTree tree = new FileTree(to, world, "world").maxFiles(() -> 10);
+        put(from, "files/notes/q.md", "open");
+        put(from, "files.meta/notes/q.md.json", "{\"readers\":[\"all\"]}");
+        put(to, "files/notes/q.md", "closed");
+        put(to, "files.meta/notes/q.md.json", "{\"readers\":[\"keeper\"]}");
+        Portable.export(from, tmp.resolve("from/world/almighty"), "online", Set.of(), zip);
+        Portable.importFrom(zip, to, world, "online", Set.of(), tree);
+        DocumentStore st = DocumentStore.at(to);
+        assertEquals("open", st.read("files/notes/q.md"));
+        assertTrue(st.beside("files/notes/q.md", st.history("files/notes/q.md").getLast()).contains("keeper"));
+    }
 }

@@ -72,8 +72,9 @@ The sign-in code is approved where you can type on the server: in game, or in th
 or the server's terminal over SSH; RCON counts as the console). On a fresh server the first level-4 operator who
 approves in game becomes the owner, and that first app becomes the owner's own. From the console, the same
 `/almighty approve <code>` makes the first app the owner's own; add yourself with
-`/almighty owner add <your player name>`. Once the server has an owner, only the console and owners
-who are also level-4 operators approve sign-ins ([Quick start](../start/quick-start.md#4-approve-the-sign-in)).
+`/almighty owner add <your player name>` after you have joined once. Once the server has an owner, only the console
+and owners who are also level-4 operators approve sign-ins ([Quick
+start](../start/quick-start.md#4-approve-the-sign-in)).
 
 An agent token used from a known machine can be limited to its addresses in `policy.toml`:
 

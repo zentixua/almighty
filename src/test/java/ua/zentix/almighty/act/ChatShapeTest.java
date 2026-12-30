@@ -53,20 +53,20 @@ class ChatShapeTest {
      */
     @Test
     void aPrivateAnswerReadsAsPlainlyAsAPublicOne() {
-        Component en = Chat.whisper(Component.literal("only for you"), "en_us");
+        Component en = Chat.whisper(Component.literal("only for you"), "en_us", "Almighty", null);
         assertEquals("Almighty → you: only for you", en.getString());
-        assertEquals("Almighty → вам: только вам", Chat.whisper(Component.literal("только вам"), "ru_ru").getString());
+        assertEquals("Almighty → вам: только вам", Chat.whisper(Component.literal("только вам"), "ru_ru", "Almighty", null).getString());
         List<Style> s = styles(en);
         assertEquals(color(Chat.NAME_COLOR), s.get(0).getColor(), "the name in its accent colour");
         assertEquals(color(ChatFormatting.GRAY), s.get(1).getColor(), "the private mark gray");
         assertEquals(null, s.get(s.size() - 1).getColor(), "the text keeps the chat's own white");
         assertTrue(s.stream().noneMatch(st -> st.isItalic() || st.isBold()), "nothing italic or bold");
         // A character's line: its own name colour, never the game master's.
-        Component as = Chat.whisper(Component.literal("hi"), "en_us", "Merlin");
+        Component as = Chat.whisper(Component.literal("hi"), "en_us", "Almighty", "Merlin");
         assertEquals("Merlin → you: hi", as.getString());
         assertEquals(color(Chat.CHARACTER_COLOR), styles(as).get(0).getColor());
         // The agent's own colour inside a whisper stays its own.
-        Component coloured = Chat.whisper(Component.literal("gold").withStyle(ChatFormatting.GOLD), "en_us");
+        Component coloured = Chat.whisper(Component.literal("gold").withStyle(ChatFormatting.GOLD), "en_us", "Almighty", null);
         List<Style> c = styles(coloured);
         assertEquals(color(ChatFormatting.GOLD), c.get(c.size() - 1).getColor());
         // The player's own line is gray and upright.

@@ -45,7 +45,8 @@ public final class UndoCommands {
             StringBuilder line = new StringBuilder(all == 0 ? "Nothing to undo: no change of " + what
                     : "Undone " + done + " of " + all + " change(s) (" + what + ")");
             long conflicts = r.get("conflicts").getAsLong();
-            if (conflicts > 0) line.append("; ").append(conflicts).append(" position(s) changed since were left (conflicts)");
+            if (conflicts > 0) line.append("; left as changed since: ").append(r.get("kept"));
+            if (r.has("missed")) line.append("; not reached or not recorded: ").append(r.get("missed"));
             if (r.has("missing_mod")) line.append("; skipped blocks whose mod is gone: ").append(r.get("missing_mod"))
                     .append(force ? "" : " (force reverts those whose new block is gone)");
             if (r.has("failed")) line.append("; could not undo: ").append(AlmightyCommand.few(r.get("failed")));
@@ -134,7 +135,7 @@ public final class UndoCommands {
                             ua.zentix.almighty.work.Job job = gm.jobs().get(j.getAsLong());
                             if (job != null) jobs.add(job);
                         }
-                        tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
+                        tellLeft(source, lang, started.getAsJsonObject(), jobs);
                         java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
                                 .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                             for (ua.zentix.almighty.work.Job job : jobs) {
@@ -161,20 +162,22 @@ public final class UndoCommands {
      * a block built over, drops someone took) and what it could not reach (unloaded, offline, not recorded), from the
      * revert's own report; nothing when everything came back.
      */
-    static void tellLeft(CommandSourceStack source, String lang, List<com.google.gson.JsonObject> results, List<ua.zentix.almighty.work.Job> jobs) {
+    public static void tellLeft(CommandSourceStack source, String lang, com.google.gson.JsonObject result) {
+        List<ua.zentix.almighty.work.Job> jobs = new java.util.ArrayList<>();
+        GmServer gm = GmServer.of(source.getServer());
+        for (com.google.gson.JsonElement j : result.getAsJsonArray("jobs")) {
+            if (gm != null && gm.jobs().get(j.getAsLong()) instanceof ua.zentix.almighty.work.Job job) jobs.add(job);
+        }
+        tellLeft(source, lang, result, jobs);
+    }
+
+    private static void tellLeft(CommandSourceStack source, String lang, com.google.gson.JsonObject result, List<ua.zentix.almighty.work.Job> jobs) {
         java.util.concurrent.CompletableFuture.allOf(jobs.stream().map(ua.zentix.almighty.work.Job::done)
                 .toArray(java.util.concurrent.CompletableFuture[]::new)).thenRun(() -> source.getServer().execute(() -> {
-            List<com.google.gson.JsonObject> ds = new java.util.ArrayList<>();
-            for (ua.zentix.almighty.work.Job j : jobs) ds.add(j.describe());
-            long kept = 0, missed = 0;
-            for (com.google.gson.JsonObject r : results) {
-                long[] l = ua.zentix.almighty.audit.RevertReport.left(ua.zentix.almighty.audit.RevertReport.of(r, ds, null));
-                kept += l[0];
-                missed += l[1];
-            }
+            long[] left = ua.zentix.almighty.audit.RevertReport.left(ua.zentix.almighty.audit.Undo.finished(result, jobs));
+            long kept = left[0], missed = left[1];
             if (kept + missed == 0) return;
-            long k = kept, m = missed;
-            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.left", lang, String.valueOf(k), String.valueOf(m)), false);
+            source.sendSuccess(() -> ua.zentix.almighty.policy.Prompts.line("almighty.undo.left", lang, String.valueOf(kept), String.valueOf(missed)), false);
         }));
     }
 
@@ -255,7 +258,7 @@ public final class UndoCommands {
                     }
                 }));
             }
-            tellLeft(source, lang, List.of(started.getAsJsonObject()), jobs);
+            tellLeft(source, lang, started.getAsJsonObject(), jobs);
         }));
         gm.audit().owner(source.getTextName(), "undo", "change " + id);
         return 1;

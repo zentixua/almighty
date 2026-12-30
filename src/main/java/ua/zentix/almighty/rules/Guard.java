@@ -33,11 +33,28 @@ public interface Guard {
     void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) throws RpcException;
 
     /**
-     * Run a command as the creator (deny list, zones, the creator's own permission level), at the event's place
-     * ({@code event} a loader event, or null: the place in {@code fields}, else the world's spawn). {@code rule} names
-     * the rule: its block writes go to that rule's journal change, so they can be undone.
+     * Run a command as the creator (deny list, zones, the creator's own permission level): a person's from where they stand
+     * or left, nobody's at the event's place ({@code event} a loader event, or null: the place in {@code fields}, else
+     * the world's spawn). {@code rule} names
+     * the rule: its block writes go to that rule's journal change, so they can be undone. Whether it ran.
      */
-    void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+    boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+
+    /** The mind a line of {@code person}, now called {@code name}, goes to when its rule delivers to {@code mind}. */
+    default String taker(String mind, java.util.UUID person, String name) {
+        return mind;
+    }
+
+    /** The same for a note about an event: the player it is about, when it names one. */
+    default String taker(String mind, JsonObject fields) {
+        String id = ua.zentix.almighty.platform.JsonFields.string(fields, "uuid"), name = ua.zentix.almighty.platform.JsonFields.string(fields, "player");
+        if (id == null || name == null) return mind;
+        try {
+            return taker(mind, java.util.UUID.fromString(id), name);
+        } catch (IllegalArgumentException notAPlayer) {
+            return mind;
+        }
+    }
 
     /**
      * Hand the event to mind {@code mind} (C4): a person's own line when {@code line} is the line this rule claimed
@@ -71,10 +88,11 @@ public interface Guard {
     }
 
     /**
-     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose. The
-     * default tells nobody (no server: unit tests).
+     * A rule canceled an event (G22, principle 7): the player it stopped is told, saying which rule and whose.
+     * {@code instead}: the rule then ran a command or script of its own in its place, so what happened is its doing (#774:
+     * an item's rule), not a refusal. The default tells nobody (no server: unit tests).
      */
-    default void canceled(Declarative.Creator c, Object event, String rule) {}
+    default void canceled(Declarative.Creator c, Object event, String rule, boolean instead) {}
 
     /**
      * Whether {@code person} (a player's name) lets the creator take their lines now: a live {@code lines} grant of theirs
@@ -99,7 +117,9 @@ public interface Guard {
 
         public void say(Declarative.Creator c, String rule, JsonArray deliveries, JsonObject fields) {}
 
-        public void command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {}
+        public boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) {
+            return true;
+        }
 
         public boolean owner(Declarative.Creator c) {
             return true;

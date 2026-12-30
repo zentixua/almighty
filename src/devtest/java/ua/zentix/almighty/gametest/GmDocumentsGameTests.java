@@ -545,6 +545,129 @@ public final class GmDocumentsGameTests {
         h.succeed();
     }
 
+    /** A mind undoes its own changes one after the other, also across the write that tied a name to the player who joined meanwhile. */
+    @GameTest(template = "floor", batch = "gm_files_undo_names", timeoutTicks = 100)
+    public static void undosWalkBackAcrossTheWriteThatTiedAName(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "undo-names", path = "memory/undo-names/likes.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\",\"subject\":\"" + name + "\"}";
+        var before = gm.policies().current();
+        net.minecraft.server.level.ServerPlayer p = null;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            file(gm, HOST_MIND, write.formatted("Boats."));
+            long first = newest(gm, "file");
+            p = GmGameTests.player(h, name, java.util.UUID.randomUUID());
+            file(gm, HOST_MIND, write.formatted("Trains."));
+            check(undoAs(gm, HOST_MIND, newest(gm, "file")) == 0, "its writer undoes it");
+            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("Boats."), "the earlier text is back");
+            check(undoAs(gm, HOST_MIND, first) == 0, "and the change before");
+            check(refused(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}") == 404, "the file is gone as if never written");
+        } finally {
+            gm.policies().set(before);
+            if (p != null) h.getLevel().getServer().getPlayerList().remove(p);
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
+     * file: "readers ... make a file private", through every undo: a text comes back, by its change or by {@code file undo},
+     * only for who could read it while it was the file's, and never under other readers than it had.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo_readers", timeoutTicks = 100)
+    public static void anUndoGivesAnEarlierTextOnlyToItsReadersOfThen(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-readers/role.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\"%s}";
+        String undo = "{\"action\":\"undo\",\"path\":\"" + path + "\"}", read = "{\"action\":\"read\",\"path\":\"" + path + "\"}";
+        try {
+            file(gm, HOST_MIND, write.formatted("One.", ",\"readers\":[\"wp5-raid-host\"]"));
+            long first = newest(gm, "file");
+            check(undoAs(gm, HOST_MIND, first) == 0, "its writer takes the file back");
+            check(refused(gm, OTHER_MIND, undo) == 404, "to anybody else it is a missing file");
+            file(gm, HOST_MIND, undo);
+            check(refused(gm, OTHER_MIND, read) == 404, "it comes back with its readers");
+            file(gm, HOST_MIND, write.formatted("Two.", ""));
+            long second = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Two.", ",\"readers\":[\"all\"]"));
+            long opened = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, second) == 403, "the text before was not that mind's to read");
+            check(file(gm, OTHER_MIND, read).get("text").getAsString().equals("Two."), "it stays as it was");
+            check(undoAs(gm, OTHER_MIND, opened) == 0 && refused(gm, OTHER_MIND, read) == 404, "taking the opening back closes the file");
+            for (var e : gm.streams().stream("file/" + path, 0)) {
+                if (e.get("type").getAsString().equals("undo")) check(e.has("meta") && e.get("meta").toString().contains("wp5-raid-host"), "its undo is news to its readers only: " + e);
+            }
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** file: "every write is ... undoable": a file goes back whole or not at all, so its readers never come off a text written since. */
+    @GameTest(template = "floor", batch = "gm_files_undo_whole", timeoutTicks = 100)
+    public static void anUndoPutsAFileBackWholeOrNotAtAll(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-whole/role.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\"%s}";
+        String read = "{\"action\":\"read\",\"path\":\"" + path + "\"}";
+        try {
+            file(gm, HOST_MIND, write.formatted("One.", ",\"readers\":[\"wp5-raid-host\"]"));
+            long first = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Two.", ""));
+            undoAs(gm, HOST_MIND, first);
+            check(refused(gm, OTHER_MIND, read) == 404, "the text written since keeps its readers");
+            check(file(gm, HOST_MIND, read).get("text").getAsString().equals("Two."), "and stays");
+            file(gm, HOST_MIND, write.formatted("Three.", ",\"readers\":[\"all\"]"));
+            long opened = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Three.", ",\"writers\":[\"wp5-raid-host\"]"));
+            undoAs(gm, HOST_MIND, opened);
+            check(file(gm, OTHER_MIND, read).get("text").getAsString().equals("Three."), "nor does a text come back under readers it did not have");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /** Memory page: "the server records who created it": also of a file whose creation was undone, so only its subject and the owner erase it. */
+    @GameTest(template = "floor", batch = "gm_files_creator", timeoutTicks = 100)
+    public static void aTextOverAnUndoneFileHasNoCreator(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "notes/undone-creator.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"x\"%s}";
+        var bob = GmGameTests.player(h, "creatorbob", java.util.UUID.randomUUID());
+        var before = gm.policies().current();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            file(gm, HOST_MIND, write.formatted(""));
+            long made = newest(gm, "file");
+            String ticket = GmDecideGameTests.ticket(h, gm, bob, "forget it");
+            check(undoAs(gm, GM, made) == 0, "an open file's creation may be undone by another");
+            file(gm, GM, write.formatted(""));
+            check(refused(gm, GM, write.formatted(",\"subject\":\"creatorbob\"")) == 403, "it is not its creator");
+            check(refused(gm, GM, "{\"action\":\"purge\",\"path\":\"" + path + "\",\"for\":\"" + ticket + "\"}") == 403, "nor is its purge that person's");
+            check(!file(gm, GM, "{\"action\":\"read\",\"path\":\"" + path + "\"}").has("created_by"), "a text over another's kept ones has no creator");
+        } finally {
+            gm.policies().set(before);
+            purge(gm, path);
+            h.getLevel().getServer().getPlayerList().remove(bob);
+        }
+        h.succeed();
+    }
+
+    /** Memory page: "Only that player or the owner changes whom a file is about": an undo of the change that said it does not either. */
+    @GameTest(template = "floor", batch = "gm_files_undo_subject", timeoutTicks = 100)
+    public static void anUndoDoesNotChangeWhomAFileIsAbout(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "notes/undo-subject.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"The raid.\"%s}";
+        try {
+            file(gm, HOST_MIND, write.formatted(""));
+            file(gm, HOST_MIND, write.formatted(",\"subject\":\"Bob\""));
+            long about = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, about) == 403 && undoAs(gm, HOST_MIND, about) == 403, "refused");
+            check(file(gm, OTHER_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("subject").getAsString().equals("Bob"), "still about Bob");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
     /**
      * Review of WP5 (purge: a file and its history go, nothing else): each file keeps its own earlier texts, so purging
      * one leaves the same words of another, and that file's change still undoes.

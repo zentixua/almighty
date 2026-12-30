@@ -69,7 +69,7 @@ final class FileTables {
                 FileTree.StoredAt at = t.stored(path);
                 if (at == null) throw RpcException.badRequest(path + ": its history is not kept as a file's (" + (path.endsWith("world.toml")
                         ? "choose the profile again" : "file {action: \"undo\", path} walks it back") + ")");
-                return FileTree.history(at.store(), at.path(), path);
+                return FileTree.history(at.store(), at.path(), path, at.store().history(at.path()));
             }
             case "list", "search" -> {
                 return folder(t, path);

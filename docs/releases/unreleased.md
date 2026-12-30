@@ -63,6 +63,41 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- **No text can disconnect the players who see it.** A title, sign, item name or other text with a string longer than the
+  game can send (65,535 bytes) is refused to the game master whoever asked, the owner too, and one that is already in the
+  world shows as an empty text or not at all ([Limits](../features/chat.md#limits)).
+- When the game master whitelists, ops, bans or pardons a player the server does not know yet, the server no longer
+  stands still while Mojang is asked who that is (16 seconds when Mojang does not answer). A name nobody has is said
+  before anything of the call runs. A line to a stranger, `/almighty role` and `/almighty owner` no longer ask Mojang
+  at all: they take players who have joined, as their messages say.
+- An undo says exactly what it did. Undoing a whole game or task (and `/almighty undo since`) counts everything that stayed
+  because it changed since, such as a sword someone has used, and names what it could not reach or never recorded; until
+  now it counted blocks only. `[Undo]` in chat tells you too when part of the change was never recorded.
+- Undo puts scores back: what the game master set, added or reset on a scoreboard returns to what it was, unless it
+  changed since. `/almighty check` names the online players whose scores a command changes
+  ([what undo puts back](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
+- Undo takes back what `/place template` built, chests that stood there included. The template's entities stay.
+- A chest nobody has opened yet spills no loot when the game master's `fill`, `setblock` or `/place template` replaces
+  it, so after an undo its loot is there once, not twice.
+- **The owner's rules mean the same while the owner is away.** A rule made at an owner's request runs its commands as
+  that owner from where they left, as everyone else's rules do; it used to run them as the game master at the event's
+  place or the world spawn. Check your existing rules: one that counted on `~` being the event's place, which was so
+  only while you were offline, now needs the event's own dimension and coordinates in the command
+  ([how](../develop/scripts.md#rules)). One that would act on someone else in your stead (`@p`) waits until you are
+  back; with a permission plugin, your rules' commands wait after every restart until you have joined once, so keep a
+  nightly restart or an announcement in a rule file. Rule files, and rules nobody asked for, run as the game master at
+  the event's place as before ([While the player is away](../features/scripts-and-rules.md#while-the-player-is-away)).
+- A player can no longer have the game master stop, pause or resume what it runs for somebody else, or change its
+  budget, by naming its scope: that needs `almighty.undo.any`, as removing one job, rule or bot does. Whoever a game
+  was opened for still ends all of it, and so does the agent that opened it ([Who may use
+  it](../features/games.md#who-may-use-it)).
+- A click on any button of the game master's is answered in chat, with the button's own words; an undo also says what
+  it had to leave. A question that only made it look something up no longer ends with "Done for you", also when it looked
+  with a command or a script ([Receipts](../features/chat.md#receipts)).
+- An item's rule that does something in place of the usual action no longer reads like a refusal: "Instead of that, the
+  rule \<rule> ran" ([Rules](../features/scripts-and-rules.md#rules)).
+- With several game masters, a private line names the one that speaks, also when it was kept for a player who was away.
+- When the game master is held by a limit for more than a minute, the player hears it in chat; it used to take two.
 - **Large builds are several times faster**, as are undos and other work on the world: they use the time the server
   would sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a
   large build runs. On Minecraft 26.x an empty server that has paused itself answers the game master, wakes while the
@@ -75,3 +110,23 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
 - **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
   another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.
+- Hardens the game master's files: an earlier version keeps the readers it had, only the person a file is about or the
+  owner changes whom it is about, and a mind told to leave a folder alone gets no news of it
+  ([Private files](../features/memory.md#private-files)).
+- A name in the game master's files means whoever had it when the file was written: a player who changes their name keeps
+  what is about them, and a mind opened later under another's name does not get its private files. A companion keeps its
+  files for as long as it serves the same player, on every map ([Private files](../features/memory.md#private-files)).
+- The game master sees for whom a skill, a note or any other file was last written, and what role they had
+  ([Whose words a file holds](../features/memory.md#whose-words-a-file-holds)).
+- A companion belongs to one player: two players whose names read alike no longer share one, and a player who changes
+  their name keeps theirs. A helper mind's brief and settings are changed only for the player it works for, or by someone
+  with rights over others' work.
+- "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
+  in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
+  do with several maps is in [Before you update](../install/updating.md#before-you-update).
+- Old copies of file texts kept for undo go after `journal.max_days`; a file's own versions stay. On a map not played
+  for longer than that, undoing an old change of a file may say that its earlier text is gone. Changing only who may
+  read a file keeps the note that it was written in another world.
+- After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.
+- A rule that fills an event's place into its command works beyond ten million blocks too: `{entity.pos.0}` no longer
+  comes out as `1.2E7`, which no command takes.

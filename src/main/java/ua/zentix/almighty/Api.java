@@ -174,7 +174,7 @@ public final class Api {
         m.put("file", a -> gm.fileTree().call(a, gm.who(a)));
         m.put("role", a -> {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
-            com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.cachedProfile(server, a.string("player"));
+            com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player"));
             return gm.onMain(() -> gm.roleChanges().role(a, looked));
         });
         m.put("grant", a -> gm.onMain(() -> gm.roleChanges().grant(a)));

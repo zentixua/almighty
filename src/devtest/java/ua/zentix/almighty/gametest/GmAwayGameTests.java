@@ -429,6 +429,91 @@ public final class GmAwayGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * #754: a rule the owner asked for acts as the owner, online or not: {@code ~} is where they stand, then where they left,
+     * never the world spawn; one that would act on a bystander in their stead waits for them, without an error.
+     */
+    @GameTest(template = "floor", batch = "gm_away_owner_rule", timeoutTicks = 400)
+    public static void anOwnersRuleMeansTheSameWhileAway(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3)), far = h.absolutePos(new BlockPos(6, 2, 6));
+        byEffect(h, gm, "creative-friends", id, "[agents.gm]\nceiling = \"owner\"");
+        ServerPlayer ann = player(h, "aw-ownr", id), bob = player(h, "aw-ownb", UUID.randomUUID());
+        Mc.teleport(ann, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+        Mc.teleport(bob, h.getLevel(), far.getX() + 0.5, far.getY(), far.getZ() + 0.5, 0, 0);
+        String t = ticket(h, gm, ann, "rules");
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-here\",\"then\":[{\"command\":\"setblock ~ ~ ~ minecraft:gold_block\"}]}", t));
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"tick\",\"every\":5,\"budget_ms\":50,\"name\":\"aw-owner-near\",\"then\":[{\"command\":\"tag @p add aw_owner_near\"}]}", t));
+        // To act at the event a command names its place, as docs/develop/scripts.md tells: here a hurt pig's, away from her.
+        run(gm, "rule.add", params("{\"for\":\"%s\",\"on\":\"" + Gt.DAMAGE_EVENT + "\",\"budget_ms\":50,\"name\":\"aw-owner-event\",\"when\":{\"entity.name\":\"aw-pig\"},\"then\":[{\"command\":"
+                + "\"execute in {entity.dimension} positioned {entity.pos.0} {entity.pos.1} {entity.pos.2} run setblock ~ ~2 ~ minecraft:gold_block\"}]}", t));
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK) && Mc.tags(ann).contains("aw_owner_near"), "online: where they stand, themself"))
+                .thenExecute(() -> {
+                    leave(h, ann);
+                    h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+                    var console = h.getLevel().getServer().createCommandSourceStack().withSuppressedOutput();
+                    for (String c : List.of("summon minecraft:pig " + xyz(far) + " {NoAI:1b,CustomName:\"aw-pig\"}",
+                            "damage @e[type=minecraft:pig,name=aw-pig,limit=1] 1")) {
+                        h.getLevel().getServer().getCommands().performPrefixedCommand(console, c);
+                    }
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    boolean event = h.getLevel().getBlockState(far.above(2)).is(Blocks.GOLD_BLOCK);
+                    JsonObject atEvent = rule(gm, "aw-owner-event");
+                    h.getLevel().getEntities((net.minecraft.world.entity.Entity) null, new net.minecraft.world.phys.AABB(far).inflate(3), e -> e.getName().getString().equals("aw-pig"))
+                            .forEach(net.minecraft.world.entity.Entity::discard);
+                    JsonObject here = rule(gm, "aw-owner-here"), near = rule(gm, "aw-owner-near");
+                    boolean gold = h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), other = Mc.tags(bob).contains("aw_owner_near");
+                    for (String n : List.of("aw-owner-here", "aw-owner-near", "aw-owner-event")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+                    leave(h, bob);
+                    restore(h, gm, before);
+                    check(event, "at the event's place, named by its fields: " + atEvent);
+                    check(gold, "away: where they left: " + here);
+                    check(!other, "a bystander was taken for them: " + near);
+                    for (JsonObject r : List.of(here, near)) check(r.get("state").getAsString().equals("on") && r.get("errors").getAsInt() == 0, "on, no errors: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Below the owner a rule reaches a block event's place by its whole coordinates, as docs/develop/scripts.md tells; one
+     * that moves its command there is refused at each fire (zones and claims are read from the command itself).
+     */
+    @GameTest(template = "floor", batch = "gm_away_event_place", timeoutTicks = 200)
+    public static void belowTheOwnerABlockEventsPlaceIsItsCoordinates(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        BlockPos block = h.absolutePos(new BlockPos(3, 2, 4));
+        ServerPlayer cat = player(h, "aw-cat", UUID.randomUUID());
+        Mc.teleport(cat, h.getLevel(), block.getX() + 1.5, block.getY(), block.getZ() + 0.5, 0, 0);
+        try {
+            byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[defaults]\nrule_budget_ms_below_owner = 50\n[agents.gm]\nceiling = \"admin\"");
+            GmGameTests.call(h, "role", params("{\"player\":\"aw-cat\",\"role\":\"admin\"}")).join();
+            String t = ticket(h, gm, cat, "rules");
+            String add = "{\"for\":\"%s\",\"on\":\"" + Gt.BREAK_EVENT + "\",\"budget_ms\":50,\"name\":\"%s\",\"when\":{\"pos.0\":" + block.getX() + ",\"pos.2\":" + block.getZ() + "},\"then\":[{\"command\":\"%s\"}]}";
+            run(gm, "rule.add", params(add, t, "aw-plain", "setblock {pos.0} " + (block.getY() + 2) + " {pos.2} minecraft:glass"));
+            run(gm, "rule.add", params(add, t, "aw-moves", "execute positioned {pos.0} {pos.1} {pos.2} run setblock ~ ~ ~ minecraft:glass"));
+            h.getLevel().setBlockAndUpdate(block, Blocks.STONE.defaultBlockState());
+            long after = gm.streams().last();
+            cat.gameMode.destroyBlock(block);
+            JsonObject plain = rule(gm, "aw-plain"), moves = rule(gm, "aw-moves");
+            check(plain.get("fired").getAsLong() == 1 && plain.get("errors").getAsInt() == 0 && h.getLevel().getBlockState(block.above(2)).is(Blocks.GLASS), "at its coordinates: " + plain);
+            check(moves.get("errors").getAsInt() == 1 && gm.streams().read(after, 100, 0).toString().contains("moves where the command runs"), "moved there: " + moves);
+        } finally {
+            for (String n : List.of("aw-plain", "aw-moves")) {
+                if (gm.rules().describe().toString().contains("\"" + n + "\"")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"%s\"}", n)).join();
+            }
+            for (BlockPos p : List.of(block, block.above(2))) h.getLevel().setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+            restore(h, gm, before);
+            leave(h, cat);
+        }
+        h.succeed();
+    }
+
     private static JsonObject rule(GmServer gm, String name) {
         for (JsonElement e : gm.rules().describe()) if (e.getAsJsonObject().get("name") != null && e.getAsJsonObject().get("name").getAsString().equals(name)) return e.getAsJsonObject();
         throw new GameTestAssertException("rule " + name + " is gone: " + gm.rules().describe());

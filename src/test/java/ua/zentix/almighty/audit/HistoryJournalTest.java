@@ -7,6 +7,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -62,5 +65,38 @@ class HistoryJournalTest {
         assertNull(after.describe(running.id));
         assertFalse(Files.exists(dir.resolve(ended.id + ".bin")) || Files.exists(dir.resolve(running.id + ".bin")), "their files are gone");
         assertEquals("taking", after.describe(other.id).getAsJsonObject("history").get("state").getAsString());
+    }
+
+    /** Waiting until it is on disk is the caller's alone: the server thread, which takes the journal every tick, never waits with it. */
+    @Test
+    void aSlowDiskHoldsOnlyWhoWaits() throws Exception {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "undo", null);
+        c.keepNow();
+        CountDownLatch disk = new CountDownLatch(1);
+        var writer = Journal.class.getDeclaredField("WRITER");
+        writer.setAccessible(true);
+        ((java.util.concurrent.ExecutorService) writer.get(null)).execute(() -> {
+            try {
+                disk.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            CompletableFuture<Void> waits = CompletableFuture.runAsync(() -> j.history(c.id, history("taking"), true));
+            // Its entry is there, so it has had the lock; a tick then gets it while the disk stands still.
+            CompletableFuture<Void> tick = CompletableFuture.runAsync(() -> {
+                while (!j.describe(c.id).has("history")) Thread.onSpinWait();
+                j.flush();
+            });
+            tick.get(10, TimeUnit.SECONDS);
+            assertFalse(waits.isDone(), "it still waits for the disk");
+            disk.countDown();
+            waits.get(10, TimeUnit.SECONDS);
+        } finally {
+            disk.countDown();
+        }
+        assertNotNull(new Journal(dir).describe(c.id).get("history"));
     }
 }

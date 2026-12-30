@@ -353,6 +353,7 @@
   "almighty.whoami.claim_yours": "Вы стоите в привате, к которому принадлежите.",
   "almighty.whoami.claim_other": "Вы стоите в чужом привате.",
   "almighty.rule.canceled": "Правило %s остановило это (создатель: %s).",
+  "almighty.rule.instead": "Вместо этого сработало правило %s (создатель: %s).",
   "almighty.whoami.rule": "Правило %s может остановить %s здесь (создатель: %s).",
   "almighty.markup.call.hover": "Нажмите: %s — как ваша просьба",
   "almighty.markup.beyond_sender": "Эта кнопка просит больше, чем может сделать отправивший её ведущий.",

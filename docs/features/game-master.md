@@ -11,9 +11,9 @@ keep running can answer players instead.
 ### Minds
 
 A mind is one Claude Code session the [GM host](../install/gm-host.md) runs, with its own brief, model, budget and
-rights. Each player who talks to the game master gets a companion mind of their own, `companion-<name>`, opened on
-their first line. A mind can open another mind for a role that must think on its own (a judge, a quest character, the
-host of a raid), and a game everyone joins gets a mind that owns it.
+rights. Each player who talks to the game master gets a companion mind of their own, usually `companion-<name>`, opened
+on their first line. A mind can open another mind for a role that must think on its own (a judge, a quest character,
+the host of a raid), and a game everyone joins gets a mind that owns it.
 
 A mind's rights are those of whoever opened it, never more than the person it serves may do. Everything it makes
 (rules, jobs, bots, areas, forced chunks, buttons, other minds) joins its scope, so one stop or undo covers a whole game

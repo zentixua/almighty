@@ -23,7 +23,7 @@ class RevertReportTest {
                  "entities": {"removed": 3, "kept": 1, "missing": 1},
                  "players": [{"player": "a", "restored": 4, "conflicts": 1}, {"player": "b", "offline": true, "restored": 0}],
                  "incomplete": ["b"],
-                 "globals": {"restored": ["time", "weather"], "conflicts": ["gamerule"]},
+                 "globals": {"restored": ["time", "weather"], "conflicts": ["gamerule"], "missing": ["score a b"]},
                  "block_entities": {"restored": 1, "conflicts": 2, "unloaded": 3}}""");
         JsonObject r = RevertReport.of(result, List.of(json("{\"state\": \"done\", \"done\": 10, \"changed\": 7, \"unchanged\": 1, \"conflicts\": 2}")),
                 "unrecorded");
@@ -32,7 +32,7 @@ class RevertReportTest {
         assertEquals(json("""
                 {"blocks": 2, "summoned": 1, "player_parts": 1, "globals": 1, "block_entities": 2}"""), r.get("kept"));
         assertEquals(json("""
-                {"blocks_of_missing_mods": 2, "summoned": 1, "players_offline": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
+                {"blocks_of_missing_mods": 2, "summoned": 1, "players_offline": 1, "globals": 1, "block_entities": 3, "unrecorded": "unrecorded"}"""),
                 r.get("missed"));
         assertFalse(r.has("pending"));
     }
@@ -58,6 +58,17 @@ class RevertReportTest {
         JsonObject r = RevertReport.of(json("{\"positions\": 0, \"globals\": {\"restored\": [\"time\"]}}"), List.of(), null);
         assertEquals(json("{\"globals\": 1}"), r.get("restored"));
         assertTrue(r.getAsJsonObject("missed").isEmpty() && !r.has("pending"));
+    }
+
+    /** Files and rules are parts too: one edited or replaced since is kept, one that could not be read is missed. */
+    @Test
+    void filesAndRulesAreCounted() {
+        JsonObject r = RevertReport.of(json("""
+                {"positions": 0, "files": {"restored": ["config:a.md"], "conflicts": ["config:b.md (changed since)"]},
+                 "rules": {"removed": ["night"], "restored": ["day"], "conflicts": ["dusk (replaced since: kept)"]}}"""), List.of(), null);
+        assertEquals(json("{\"files\": 1, \"rules\": 2}"), r.get("restored"));
+        assertEquals(json("{\"files\": 1, \"rules\": 1}"), r.get("kept"));
+        assertEquals(json("{\"files\": 1}"), RevertReport.of(json("{\"files\": {\"error\": \"x\"}}"), List.of(), null).get("missed"));
     }
 
     /** G123: what a finished revert left, summed for the player's one line; nothing when everything came back. */

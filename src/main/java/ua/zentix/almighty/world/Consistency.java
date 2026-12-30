@@ -315,7 +315,8 @@ public final class Consistency {
     /**
      * E3.2: a global setting a line changed goes into its change (record type 9) with what restores the value before; an
      * objective, team or boss bar it added, as its removal (G17; a team or boss bar only while it is as the line left it);
-     * scores and other team and boss bar edits, which nothing records, make the change's undo partial.
+     * other objective, team and boss bar edits, which nothing records, make the change's undo partial (scores:
+     * {@code audit/CommandRecord}).
      */
     private static void record(MinecraftServer server, Journal.Change change, CommandZones.Shape shape, Globals.Recorded before,
                                java.util.Map<String, java.util.Set<String>> objectives) {
@@ -361,13 +362,13 @@ public final class Consistency {
                 && s.literals().get(at + 2).equals("add");
     }
 
-    /** Scoreboard players and objective edits other than add, team and boss bar edits other than add: undo does not put them back. */
+    /** Objective edits other than add, a score's display and trigger lock, team and boss bar edits other than add: undo does not put them back. */
     private static boolean unrecorded(CommandZones.Shape s) {
         String root = root(s), next = second(s);
         if (next == null) return false;
         return switch (root) {
             case "scoreboard" -> !objectiveAdd(s) && !(next.equals("objectives") && s.literals().contains("list"))
-                    && !(next.equals("players") && (s.literals().contains("get") || s.literals().contains("list")));
+                    && !(next.equals("players") && !s.literals().contains("display") && !s.literals().contains("enable"));
             case "team" -> !next.equals("list") && !next.equals("add");
             case "bossbar" -> !next.equals("list") && !next.equals("get") && !next.equals("add");
             default -> false;

@@ -50,7 +50,10 @@ Which files agents may change, friction by origin, the document store with histo
   document's `<name>.history/` is never served as a note (`DocumentStoreTest`, `DocumentWritersTest`). Change records
   point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
   change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once
-  each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them) and keeps the change though it wrote no block; a write outside any change (the console, an
+  each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them; a text
+  last named longer ago than `journal.max_days` goes, once a day, unless a change of the open world names it
+  (`DocumentChanges.forgetTexts`). A world that is not open cannot be asked: one not played for longer than that may still list
+  a change whose text is gone, and its undo says so) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
   reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
@@ -96,10 +99,10 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   `<world>/almighty/files/<path>`. One home per path, not two layers as for the norms: layers would need merged reading,
   listing, search, history and undo. Each root is a `DocumentStore` (atomic write, history of 50
   in `<name>.history/`, undo), the metadata in its `files.meta/<path>.json` (`readers`, `writers`, `subject`,
-  `created_by`, `created`, `world`). `world` (server files only) is the world the text was last written in, its name and
+  `created_by`, `created`, `world`, `written_for`, and `ids`: whom each name stood for). `world` (server files only) is the world the text was last written in, its name and
   the id in `<world>/almighty/world.id` (names repeat: a new map is "world" again); in another world `read` adds
-  `world` and a `note`, `list` and `search` add `world`. `file undo` puts back the world of the text it puts back,
-  never its readers (`FileTreeTest.whatIsNotAboutAWorldOutlivesItAndSaysWhereItWasWritten`,
+  `world` and a `note`, `list` and `search` add `world`. It changes only with the text, not with the readers. `file undo` puts
+  back the world of the text it puts back, never its readers (`FileTreeTest.whatIsNotAboutAWorldOutlivesItAndSaysWhereItWasWritten`,
   `anUndoAcrossWorldsKeepsTheReadersOfNow`; `GmDocumentsGameTests.theServersFilesOutliveAWorld`). Paths are lowercased; segments `[a-z0-9_-][a-z0-9_.-]{0,63}`, at most 8 deep and 200
   characters, no `..`, no `.history`, no Windows device names (`FileTree.clean`); a file's name needs an extension
   (`FileTree.named`: the store keeps history per extension and reads a bare name as `.txt`, so `plan` and `plan.txt`
@@ -137,13 +140,39 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
 - **Versions.** A version is the first 32 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the version and the
-  current text, or past `MAX_CONFLICT_TEXT` the word to read the file again. Empty `text` removes the file (history kept). At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
+  current text, or past `MAX_CONFLICT_TEXT` the word to read the file again. Empty `text` removes the file (history kept); a
+  removed file with a `subject` stays in `list`, `removed: true`, for who may purge it (`DocumentStore.removed`), else
+  "forget everything" would miss it. At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
 - **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
   the names listed read it (`all`, `owner`, `mind:<n>`, `agent:<n>`, or a bare name matching a mind, agent or person;
-  the agent a mind runs under is not its mind). `writers` must be readers; the creator keeps write. An unreadable
-  file is 404 like a missing one, and `list`/`search` never show its name. `purge` (file, history and metadata,
+  the agent a mind runs under is not its mind). **Whom a name means** is one rule, `FileAccess.Name`, for readers, writers,
+  subject and creator: as a name is written it is bound to who has it then (`FileTree.known`, `GmServer`), and the
+  binding is what is compared. A player: their UUID, when it proves more than the name (`Name.proven`: `Identity.verified`,
+  not version 3); a mind: `Minds.identity`, which is `<name>@<opened>`, or for a person's companion that person's UUID,
+  so it is the same mind after a close and on every map. A name bound to nobody (an agent, a mind or player still to
+  come, a player nobody verified, a file from before) is compared as a name until a
+  write names it again: a write that leaves it alone binds nothing, so an undo gives back exactly what was there. A name the file has in any field
+  keeps its binding when it is written again, since a writer repeats what it read (`Name.over`); only an ended mind's gives way to the live one of the
+  name. While somebody else has the subject's name, a changed text is refused (409) to all but the subject, so what is learned of
+  the later player never becomes the earlier one's (`Name.passedOn`; `read` says so in `names_note`; a rule with a fixed path gets the 409 each time). A bare name bound to a player admits no mind
+  of that name. `written_for` is `Gate.as` of the call that last wrote the text (who asked, when an admin or the console allowed it), kept and walked back with it like `world`
+  (`FileTreeTest`, from `aLaterMindOfTheNameIsAnother` on; `GmMindGameTests.aPrivateFileIsTheMindsNotTheNames`). `writers` must be readers; the creator keeps write. An unreadable
+  file is 404 like a missing one (for `purge` too), and `list`/`search` never show its name. An earlier text keeps the
+  metadata it had (`DocumentStore.folder`: `<name>.history/beside/`, and `beside` in the journal's pointer): `history`, `file
+  undo` and `undo {change}` give it only to who could read it then (`FileTree.couldRead`), which is why a write, an undo, a
+  revert and an import change the text before the metadata, under the tree's lock (`FileTree.whole`). `undo {change}` puts a
+  file back whole, only while both its text and its metadata are as the change left them (`DocumentChanges.revertFile`). `subject` of an existing file is
+  changed by whoever may purge it, or set by its creator while there is none (`FileAccess.maySetSubject`; an undo that would
+  change it as well). Two places decide the rest. `FileTree.standing` says who a file belongs to and who may read it, for every
+  action: its metadata; of a file whose creation was undone, that of its last kept text, so it stays what it was, as a removed
+  one does; of a file put there by hand, no creator, and in `memory/<person>/` that person as subject. Only where nothing is
+  there and nothing is kept is a writer the creator: a text written over kept ones of somebody else has no creator, so neither
+  side may read, name a subject of or purge the other's (`FileTree.over`); an undo of that write by one who may make it brings
+  the old file back, creator included. A list its writer gives has the writer in it (`FileTree.letIn`). `FileTree.land` writes a file's halves for a write, an undo, a revert and
+  an import: metadata lands only with its text or on the text it names, so an import leaves out the metadata of a file removed
+  on the other server (`FileOwnershipTest`). `purge` (file, history and metadata,
   from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
   per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
 - **Journal and announcements.** Every write is declared to the store's listener, so `DocumentChanges` lists it
@@ -156,9 +185,12 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   (`FileTreeTest.aPurgeOnAnyMapLeavesNoTextAnywhere`). A `file` call's
   `text` never reaches the dispatch listeners (audit, its files, receipts): they see its length (`Dispatch.UNHEARD`,
   `DispatchTest.aFilesTextNeverReachesTheListeners`). `FileTree.listen` announces each change as `file/<path>` with action, version,
-  who and metadata (`GmServer` appends it to the stream). Rights: `file` reads are node `knowledge`; world writes,
+  who and metadata (`GmServer` appends it to the stream; read through `FileTree.mayRead`, so a drop hides it too). Rights: `file` reads are node `knowledge`; world writes,
   undo and purge node `files.write` (guest by default: a player's ticket alone gives a person no more than the access
   rules above); table paths are node `policy` and their `file.<area>` rows.
+- **Left by an update.** Files in the world's folder whose path is the server's, and `changes/files/`, are from before the
+  files were the server's: nothing reads or erases them. `FileTree.unmoved` looks once at the start: a warning in the log, a
+  `note` on `list` and `purge`, and 409 instead of 404 for a purge that finds nothing.
 - Tests: `FileTreeTest` (CAS, hiding in list and search, owner keyword, purge by subject and owner, history and undo,
   skills, the manual, path cleaning, table classification, announcements, the cap), `PolicyFilesTest
   .theOwnersTablesAreFilesOfTheTree`, `PortableTest` (files travel); GameTests in `GmDocumentsGameTests`

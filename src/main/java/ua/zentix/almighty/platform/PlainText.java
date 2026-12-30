@@ -31,9 +31,12 @@ public final class PlainText {
 
     /**
      * The most bytes one string holds in a packet's text or in NBT (both write {@code DataOutput.writeUTF}, modified
-     * UTF-8 behind a two-byte length): a longer one cannot be encoded, and the player it was for is disconnected.
+     * UTF-8 behind a two-byte length): a longer one cannot be encoded ({@link PacketText}).
      */
     public static final int MAX_UTF = 65_535;
+
+    /** The most characters of a name or an id in a packet ({@code FriendlyByteBuf.writeUtf}): a team, an objective, a sound. */
+    public static final int MAX_NAME = net.minecraft.network.FriendlyByteBuf.MAX_STRING_LENGTH;
 
     /** Whether the game can send {@code text} as one string ({@link #MAX_UTF}). */
     public static boolean fits(String text) {

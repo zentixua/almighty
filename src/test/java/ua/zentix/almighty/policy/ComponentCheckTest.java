@@ -63,16 +63,6 @@ class ComponentCheckTest {
         }
     }
 
-    /** A string no packet can carry disconnects whoever sees it (a sign, a name, a tellraw): refused by its bytes, hard. */
-    @Test
-    void aStringTooLongToSendIsRefused() {
-        assertFalse(click(refused("{\"text\":\"" + "я".repeat(32_768) + "\"}")));
-        assertFalse(click(refused("{\"text\":\"copy\",\"clickEvent\":{\"action\":\"copy_to_clipboard\",\"value\":\"" + "a".repeat(65_536) + "\"}}")),
-                "a string nobody reads as text travels too");
-        assertDoesNotThrow(() -> ComponentCheck.check(JsonParser.parseString("[\"" + "я".repeat(32_767) + "\",\"" + "я".repeat(32_767) + "\"]")),
-                "a long text in parts that each fit");
-    }
-
     @Test
     void ordinaryTextPasses() {
         for (String c : new String[] {

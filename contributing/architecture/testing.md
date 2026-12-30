@@ -32,10 +32,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Streams and deliveries: `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
   a reader's view, retention by count and age, a noisy stream pushes out only itself, `dropped` with gaps, restart keeps seq and events, old segments cleaned up, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
-  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
+  GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a second agent's private line under its own name, a selector audience, a
   game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
-  failed work is not done, bookkeeping), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
+  failed work is not done, bookkeeping, what only looked, a click always answered), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, a thousand calls' receipt written by the packet codec (its text: `ReceiptSenderTest`), `/gm undo` reverting both builds of the request, the echo before the paused notice).
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
@@ -43,10 +43,13 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
   idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
-  node's own parse, `deniedAndAllowedCommands`; choke point, a script's run-time `gm.command`, compile guard, queued
+  node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
+  world, sent by the real packet encoder and codec, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
+- Player names off the tick: GameTest `GmProfileNamesGameTests` (vanilla's own name cache over a stand-in for Mojang that says on
+  which thread it was asked: a call, a function, a rule, an offline-mode server, a name nobody has, a line to a stranger).
 - Idle time: unit `JobsTest` (what only waits looks every tick and is no work; waits count ticks), GameTest `GmIdleGameTests`
   (calls and a build between two ticks, every block in the journal's file after each turn, chunks that load late, nothing to
   do, what keeps an empty server awake, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.

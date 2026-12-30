@@ -102,6 +102,8 @@ final class StreamFiles {
                 held.put(segment.getKey(), events.size() - before);
             } catch (IOException e) {
                 unread.add(segment.getKey());
+                // Numbering, which names the next segment, goes on past all it may hold.
+                last = Math.max(last, segment.getKey() + SEGMENT - 1);
                 LOG.error("Almighty streams: cannot read {}: {}", f, e.toString());
             }
         }

@@ -332,6 +332,8 @@ public final class Deliveries {
                 // Offline: kept on their to/ stream, shown at their next join (buttons need someone to click now: none).
                 JsonObject e = shown(d, line.shown().getString(), r.keptName(), r.keptId());
                 e.addProperty("kept", true);
+                // Who speaks, by the name a player reads: shown at the join as it would have been now.
+                e.addProperty("speaker", speaker);
                 gm.streams().append("to/" + r.keptName(), source, e);
                 if (r.keptId() != null) reached.add(r.keptId());
                 result.addProperty("kept", true);
@@ -444,7 +446,7 @@ public final class Deliveries {
         String lang = GmMessages.language(p);
         switch (d.style()) {
             case "chat" -> {
-                Component shape = direct ? Chat.whisper(line.shown(), lang, d.as())
+                Component shape = direct ? Chat.whisper(line.shown(), lang, speaker, d.as())
                         : d.as() != null ? Chat.speech(d.as(), line.shown(), Chat.CHARACTER_COLOR) : Chat.speech(speaker, line.shown());
                 MutableComponent mine = line.forPlayer(shape, p).copy();
                 if (buttons != null) mine.append(buttons.apply(lang));

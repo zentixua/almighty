@@ -44,7 +44,7 @@ The mod sends no telemetry and checks for no updates. The server connects out in
 | When | To | What |
 |---|---|---|
 | An app signs in whose client id is a web address (for example Claude Code or Codex) | That address, over HTTPS | A request for the app's public sign-in description; only port 443, only public addresses, no redirects |
-| A player is looked up by name and is not in the server's cache (a bot with an account's skin, a role or owner change, `/almighty approve … owner <player>`, `/almighty log <name>`) | Mojang, through the server's own profile lookup | The name |
+| The game master names a player who is not in the server's cache (a bot with an account's skin, a role it gives, whose blocks to look up in the history, `whitelist`, `op`, `ban` and `pardon`) | Mojang, through the server's own profile lookup | The name |
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
 With voice, the player's client streams the speech to ElevenLabs with that token; the audio never passes through the
@@ -87,9 +87,12 @@ remove them.
 ## Deleting data
 
 - **What the game master keeps about one player.** The player, or an owner, asks the game master to forget it: a file
-  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. One
+  about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. A
+  verified player is known by their account, so this works after a rename and not for the next holder of the name; where
+  nobody is verified, the name decides. One
   request covers every map: memory about players is kept once for the server, and no world's change journal holds a copy
-  of it. Changing or deleting the map does not erase it.
+  of it. Changing or deleting the map does not erase it. Your backups and the archives of `/almighty export` still hold
+  it, and so do files of an older version you have not [moved](../install/updating.md#before-you-update).
 - **The streams and the change journal** go by themselves after the times above; lower the keys to keep less.
 - **The audit log:** delete old `logs/almighty/audit-<date>.jsonl` files.
 - **Everything:** stop the server and delete `<world>/almighty/` of every map, `config/almighty/files/`,

@@ -69,7 +69,9 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   entities it targets (`targetPlaces`, G95: the claims they stand in, per dimension), what an `execute store result|success` writes
   into as the command that writes there (G102, G106: `data modify entity` on that entity, `scoreboard players set`, `data
   modify storage`, `bossbar set`; only the store's own first argument, `EffectReader.storeInto`), a function an `execute
-  if|unless function` runs as `function` (G107), another player an `execute as` makes run a command as acted on (G109,
+  if|unless function` runs as `function` (G107), whose scores a command names (#576: the online players and entities among its
+  score holders, in `others`; the kind stays `world.rules`, which no role holds without `others.take` while members of
+  creative-friends hold `others.take` alone), another player an `execute as` makes run a command as acted on (G109,
   G113: an entry's `as_others` kind; `say`, `me`, `teammsg`, `msg` as another player `others.prank`, `trigger` `others.take`), every fork's destination and an entity destination's place for a
   fall (G105), making someone an operator as
   `server.op` (G100: in no template, as `server.restart`), a world border set, grown less or moved so another player
@@ -157,7 +159,8 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   store`, which `act/Searches` runs off the tick); numbers saved in the world that would stop it at every start
   (G98: the game rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's
   `minecraft:random_tick_speed` are one entry: random ticks > 4096, about one per block per tick,
-  `GmSafetyGameTests.randomTickSpeedAtTheCap`; chain length and forks > 1 048 576). `save-off`, `save-all flush` and
+  `GmSafetyGameTests.randomTickSpeedAtTheCap`; chain length and forks > 1 048 576); an argument or a build's
+  block with a string over `PlainText.MAX_UTF` (`ContentLimits.sendable`, #806: the game can neither save nor send it) or a name or id over `PlainText.MAX_NAME` (not sent). `save-off`, `save-all flush` and
   `tick rate` are rows of the rights table (`server.admin`, `world.rules`), not bans: no failure of the server stands
   behind them (#724); far commands
   (their coordinates where `execute positioned` moved them), builds, areas and bot spawns in a region a compat module declares unsafe (`world/UnsafeRegions`, set

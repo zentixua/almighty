@@ -155,6 +155,8 @@ public final class ChatActions {
                 return;
             }
             clicked(gm, action, player);
+            // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
+            if (!params.has(ua.zentix.almighty.policy.Summary.PARAM)) params.add(ua.zentix.almighty.policy.Summary.PARAM, action.call().get("label"));
             request(gm, action, player, source, method, params);
         }
     };
@@ -410,7 +412,10 @@ public final class ChatActions {
                     source.sendFailure(GmMessages.get(level ? "almighty.markup.no_level" : "almighty.markup.failed", lang));
                     refusedClick(gm, action, player, level ? "no_level" : "failed", true, null);
                 }
-                // Done: the server's receipt says so (one line, as for any request).
+                // Done: the server's receipt says so (one line, as for any request); of an undo also what it left, as [Undo] does.
+                else if (method.equals("undo") && result instanceof JsonObject undone && params.has("change")) {
+                    ua.zentix.almighty.command.UndoCommands.tellLeft(source, lang, undone);
+                }
             }));
         } catch (RpcException | RuntimeException e) {
             if (!(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());

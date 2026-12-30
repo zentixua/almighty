@@ -66,9 +66,9 @@ class StatusTest {
     }
 
     /**
-     * Game 08.12: a host's hold whose end is named, with at least {@link Status#TELL_HELD_MS} left, goes to chat once
+     * Game 08.12: a host's hold whose end is named, with more than {@link Status#HOLD_MS} left, goes to chat once
      * (the actionbar alone hid a weekly model limit), a later end again; a short one does not; one with no end named is
-     * told once it has lasted {@link Status#TELL_HELD_MS}; a line nothing holds never.
+     * told once it has lasted {@link Status#HOLD_MS}; a line nothing holds never.
      */
     @Test
     void aLongHoldIsToldInChatOnce() {
@@ -82,18 +82,18 @@ class StatusTest {
         assertFalse(Status.tellHeld(s, moment, T + 2500), "an end a moment later (a quick retry's 429) is the same hold");
         assertTrue(Status.tellHeld(s, later, T + 3000), "a later end is a new hold");
         Status.Shown t = thinking();
-        var brief = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + 30_000, 30_000);
+        var brief = new ua.zentix.almighty.mind.Host.Waiting(false, 1, "model_limit", T + Status.HOLD_MS, Status.HOLD_MS);
         Status.step(t, brief, T + 1000);
         assertFalse(Status.tellHeld(t, brief, T + 1000), "a short hold stays on the actionbar");
         Status.Shown u = thinking();
         var endless = waiting(1, "failed");
         Status.step(u, endless, T + 1000);
         assertFalse(Status.tellHeld(u, endless, T + 1000), "no end named: not yet");
-        assertTrue(Status.tellHeld(u, endless, T + 1000 + Status.TELL_HELD_MS), "no end named: told once it lasted");
-        assertFalse(Status.tellHeld(u, endless, T + 1000 + 2 * Status.TELL_HELD_MS), "and only once");
+        assertTrue(Status.tellHeld(u, endless, T + 1000 + Status.HOLD_MS), "no end named: told once it lasted");
+        assertFalse(Status.tellHeld(u, endless, T + 1000 + 2 * Status.HOLD_MS), "and only once");
         Status.Shown v = thinking();
         assertFalse(Status.tellHeld(v, taken(), T), "not held");
-        assertFalse(Status.tellHeld(v, taken(), T + 10 * Status.TELL_HELD_MS), "not held, however long");
+        assertFalse(Status.tellHeld(v, taken(), T + 10 * Status.HOLD_MS), "not held, however long");
     }
 
     /** E8.4: the player reads which limit holds them: one line per reason. */

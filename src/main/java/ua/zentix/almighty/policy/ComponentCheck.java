@@ -4,7 +4,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.PlainText;
 
 import java.util.Locale;
 import java.util.Map;
@@ -21,8 +20,7 @@ import java.util.Set;
  * ({@code speak.clicks}), refused by default and liftable by an owner's row;</li>
  * <li>hard (no row lifts them): parts that show what the world holds rather than the command ({@code nbt},
  * {@code keybind}, a {@code selector} that can match non-players: a named mob can be called "[Almighty] Allow"),
- * translation keys or fallbacks with format codes (they reorder parts unseen), a string longer than the game can send
- * ({@link PlainText#MAX_UTF}), and shown text whose letters spell the
+ * translation keys or fallbacks with format codes (they reorder parts unseen), and shown text whose letters spell the
  * server's marker or write the game master's name as a speaker.</li>
  * </ul>
  * Shown text is every {@code text}, {@code translate}, {@code fallback} and their arguments, in order, hover text
@@ -45,11 +43,6 @@ public final class ComponentCheck {
     public static void check(JsonElement e) throws RpcException {
         StringBuilder shown = new StringBuilder();
         walk(e, 0, shown);
-        // Every string, shown or not (a click's value travels too).
-        if (!PlainText.fits(e)) {
-            throw RpcException.hard("Text of more than " + PlainText.MAX_UTF + " bytes of UTF-8 in one string cannot be sent to players"
-                    + " (it disconnects them); split it");
-        }
         String folded = Forgery.fold(shown.toString());
         if (Forgery.spellsMarker(folded)) {
             throw RpcException.hard("Below owner, commands may not carry [Almighty] (reserved for the server's own messages)");

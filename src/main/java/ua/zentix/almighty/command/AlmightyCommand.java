@@ -574,7 +574,7 @@ public final class AlmightyCommand {
         source.sendSuccess(() -> Component.literal("Importing…"), false);
         offThread(source, () -> {
             try {
-                var out = ua.zentix.almighty.documents.Portable.importFrom(zip, config, world, uuids, agents);
+                var out = ua.zentix.almighty.documents.Portable.importFrom(zip, config, world, uuids, agents, gm.fileTree());
                 String why = gm.policies().reload();
                 gm.audit().owner(source.getTextName(), "import", zip.getFileName() + ": " + out.getAsJsonArray("imported").size() + " documents");
                 int held = out.getAsJsonArray("unloaded_rules").size();

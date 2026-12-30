@@ -346,7 +346,7 @@ public final class Declarative {
         StringBuilder out = new StringBuilder();
         while (m.find()) {
             JsonElement v = path(fields, m.group(1));
-            String s = v == null ? "" : v.isJsonPrimitive() ? v.getAsString() : v.toString();
+            String s = text(v);
             if (safe && !SAFE.matcher(s).matches()) throw new Unsafe(m.group(1));
             m.appendReplacement(out, Matcher.quoteReplacement(s));
         }
@@ -363,11 +363,21 @@ public final class Declarative {
         StringBuilder out = new StringBuilder();
         while (m.find()) {
             JsonElement v = path(fields, m.group(1));
-            String s = v == null ? "" : v.isJsonPrimitive() ? v.getAsString() : v.toString();
+            String s = text(v);
             m.appendReplacement(out, Matcher.quoteReplacement(s.replace("\\", "\\\\").replace("<", "\\<")));
         }
         m.appendTail(out);
         return out.toString();
+    }
+
+    /** A field's value as a command and a person read it: Java writes a decimal from ten million on as 1.2E7, which is no coordinate. Only what can be one is written out: a number's exponent may be anyone's. */
+    private static String text(JsonElement v) {
+        if (v == null) return "";
+        if (!(v instanceof com.google.gson.JsonPrimitive p)) return v.toString();
+        String s = p.getAsString();
+        if (!p.isNumber() || s.indexOf('E') < 0) return s;
+        double d = p.getAsDouble();
+        return Math.abs(d) >= 1 && Math.abs(d) < 1e9 ? java.math.BigDecimal.valueOf(d).toPlainString() : s;
     }
 
     /** Whether {@code template} has a {@code {path}} field that a fire fills in (not JSON or SNBT braces). */

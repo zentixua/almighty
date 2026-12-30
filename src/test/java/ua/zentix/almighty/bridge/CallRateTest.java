@@ -32,6 +32,16 @@ class CallRateTest {
     }
 
     @Test
+    void aForgottenAgentStartsANewMinute() throws Exception {
+        CallRate rate = new CallRate(() -> 1);
+        rate.charge("a", null, 1, 0);
+        rate.charge("b", null, 1, 0);
+        rate.forget("a");
+        assertDoesNotThrow(() -> rate.charge("a", null, 1, 0));
+        assertThrows(RpcException.class, () -> rate.charge("b", null, 1, 0), "another agent's minute stays");
+    }
+
+    @Test
     void aLowerLimitAppliesAtOnce() throws Exception {
         AtomicLong now = new AtomicLong();
         CallRate rate = new CallRate(now::get);

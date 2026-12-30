@@ -25,7 +25,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   [minds.md](minds.md#rights)). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
   player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
-  check of "made for someone else" for `cancel`, `undo` and `bot.remove`: the same agent and the same requester or mind (#577);
+  check of "made for someone else" for `cancel`, `undo`, `bot.remove` and a scope's stop, pause, resume and budget ([scopes.md](scopes.md)): the same agent and the same requester or mind (#577);
   driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,
   releasing another agent's prepared area `undo.any`, and a build's or bot's lease is never released by `area.release`.
   Below owner, `say` components keep only `open_url`, `copy_to_clipboard`
@@ -65,7 +65,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   receipt ("[Almighty] Done for you: … [Undo]") reaches that player once per request (`feed/Receipts` decides when, `feed/ReceiptSender` sends it: when every job
   its calls started has finished and no change of it is still open, after 5 s without a call or at once after the
   agent's reply with that ticket; bookkeeping such as `say`, `area.*`, `file`, `pending`, `events`, `cancel` never
-  makes one; a failed or stopped job's call is left out), with a soft sound; its [Undo] (and `/gm undo`) reverts every
+  makes one; a failed or stopped job's call is left out, and so is a `command`, `function` or inline `script` that only
+  looked: nothing in the journal and no call under its change that did more, `DecidedCalls.acted`, `GmStatusGameTests.aRequestThatOnlyLookedGivesNoReceipt`), with a soft sound; its [Undo] (and `/gm undo`) reverts every
   undoable change of that request, newest first, each after the one before finished (`ReceiptSender.requestChanges`; the group is kept in the journal's index (`group`),
   so [Undo] still reverts the whole request after a restart; the request's own `undo` calls are no members, G85: the newest change holds the list, members name it in
   `group_of`, E3.11); `/almighty undo

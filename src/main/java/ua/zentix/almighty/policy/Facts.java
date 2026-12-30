@@ -91,6 +91,9 @@ public final class Facts {
      */
     private static final Set<String> QUIET = Set.of(Effect.READ, "chat.reply", "chat.all", "world.shared", "blocks");
 
+    /** Kinds that only look at the world: a command of them alone did nothing a receipt could tell. */
+    private static final Set<String> LOOKS = Set.of(Effect.READ, "others.observe");
+
     private Facts() {}
 
     private static boolean quiet(Effect e) {
@@ -148,9 +151,16 @@ public final class Facts {
     public static final class Described {
         private final Map<String, Fact> risky = new LinkedHashMap<>(), quiet = new LinkedHashMap<>();
         private long folded, read;
+        private boolean acts;
+
+        /** Whether any of them does more than look ({@link #LOOKS}); one that did not parse may. */
+        public synchronized boolean acts() {
+            return acts;
+        }
 
         public synchronized void add(Effect e, String requesterName) {
             read++;
+            acts |= !e.parsed() || !LOOKS.containsAll(e.kinds());
             Fact f = command(e, requesterName);
             Map<String, Fact> into = quiet(e) ? quiet : risky;
             String key = english(List.of(f));

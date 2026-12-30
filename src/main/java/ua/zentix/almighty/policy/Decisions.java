@@ -312,6 +312,15 @@ public final class Decisions {
         return result instanceof JsonObject o && o.has("ok") && o.get("ok").isJsonPrimitive() && !o.get("ok").getAsBoolean();
     }
 
+    /** Whether a call's result reports anything that ran: of a command list or a function's lines any that did ({@link #failed}: one that did not). */
+    public static boolean ranAny(Object result) {
+        if (result instanceof com.google.gson.JsonArray list && !list.isEmpty()) {
+            for (var r : list) if (!failed(r) && !(r instanceof JsonObject o && o.has("ran"))) return true;
+            return false;
+        }
+        return result instanceof JsonObject o && o.get("results") instanceof com.google.gson.JsonArray lines ? ranAny(lines) : !failed(result);
+    }
+
     /** The policy's owners (UUIDs), told of every admin decision. */
     private volatile java.util.function.Supplier<java.util.Set<UUID>> owners = java.util.Set::of;
 

@@ -52,17 +52,14 @@ public final class Chat {
         return Component.empty().append(Component.literal(name).withStyle(color)).append(": ").append(text);
     }
 
-    /** A private line: "Almighty → you: text", the name in its accent colour, "→ you" gray, the text as the agent styled it, in the reader's language. */
-    public static Component whisper(Component text, String lang) {
-        return whisper(text, lang, ua.zentix.almighty.GmConfig.name(), NAME_COLOR);
-    }
-
-    /** A character's private line: "Name → you: text", as {@link #whisper} reads. */
-    public static Component whisper(Component text, String lang, String as) {
-        return as == null ? whisper(text, lang) : whisper(text, lang, as, CHARACTER_COLOR);
-    }
-
-    private static Component whisper(Component text, String lang, String name, ChatFormatting color) {
+    /**
+     * A private line: "Almighty → you: text", {@code speaker} (the speaking agent's display name, as in {@link #speech})
+     * in its accent colour, "→ you" gray, the text as the agent styled it, in the reader's language. {@code as}: the
+     * character it speaks as, whose name and colour stand there instead; null: none.
+     */
+    public static Component whisper(Component text, String lang, String speaker, String as) {
+        String name = as != null ? as : speaker;
+        ChatFormatting color = as != null ? CHARACTER_COLOR : NAME_COLOR;
         return Component.empty()
                 .append(ua.zentix.almighty.feed.GmMessages.get("almighty.say.to_you", lang, Component.literal(name).withStyle(color))
                         .copy().withStyle(ChatFormatting.GRAY))

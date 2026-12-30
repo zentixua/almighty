@@ -28,7 +28,7 @@ public final class AlmightyClient {
      */
     public static final KeyMapping TALK = ClientMc.keyMapping("key.almighty.talk", com.mojang.blaze3d.platform.InputConstants.KEY_V);
 
-    private static ClientHooks hooks;
+    static ClientHooks hooks;
     private static VoiceController voice;
     /** The server's voice feature (welcome), or null: no voice here. */
     private static JsonObject feature;

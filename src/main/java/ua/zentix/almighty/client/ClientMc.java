@@ -51,19 +51,11 @@ public final class ClientMc {
         return InputConstants.isKeyDown(Minecraft.getInstance().getWindow().getWindow(), key);
     }
 
-    /**
-     * Whether this mapping takes that key in the world: not one for screens alone, nor vanilla's that act with F3 held. One
-     * with Ctrl, Shift or Alt counts only {@code now}, while that is held.
-     */
-    public static boolean takes(net.minecraft.client.KeyMapping m, InputConstants.Key key, boolean now) {
+    /** Whether this mapping takes that key in the world ({@link ClientHooks#takes}). Vanilla's that act with F3 held do not. */
+    public static boolean takes(net.minecraft.client.KeyMapping mapping, InputConstants.Key key, boolean now) {
         //? if >=26.1
-        /*if (java.util.Arrays.asList(Minecraft.getInstance().options.debugKeys).contains(m)) return false;*/
-        //? if neoforge {
-        var context = m.getKeyConflictContext();
-        return key.equals(m.getKey()) && context != net.neoforged.neoforge.client.settings.KeyConflictContext.GUI
-                && (m.getKeyModifier() == net.neoforged.neoforge.client.settings.KeyModifier.NONE || now && m.getKeyModifier().isActive(context));
-        //?} else
-        /*return m.saveString().equals(key.getName());*/
+        /*if (java.util.Arrays.asList(Minecraft.getInstance().options.debugKeys).contains(mapping)) return false;*/
+        return AlmightyClient.hooks.takes(mapping, key, now);
     }
 
     /** The screen open now, or null. */

@@ -154,7 +154,8 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
     }
 
-    private record At(ServerLevel level, Vec3 pos) {
+    /** Where a command spawns; {@code ownId}: its NBT chose the entity's UUID, which then proves nothing about who that is. */
+    private record At(ServerLevel level, Vec3 pos, boolean ownId) {
         AABB area() {
             return new AABB(pos, pos).inflate(AT_REACH);
         }
@@ -285,7 +286,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 }
                 switch (how) {
                     case BOX -> boxes(plan, last, sources, e.box());
-                    case AT -> ats(plan, last, sources, e.at());
+                    case AT -> ats(plan, last, lastBuilt, sources, e.at());
                     default -> players(plan, lastBuilt, sources, t, match);
                 }
             }
@@ -339,13 +340,15 @@ public final class CommandRecord implements CommandRunner.Recorder {
         }
     }
 
-    private static void ats(Plan plan, CommandContext<CommandSourceStack> last, List<CommandSourceStack> sources, String at) {
+    private static void ats(Plan plan, CommandContext<CommandSourceStack> last, com.mojang.brigadier.context.CommandContextBuilder<CommandSourceStack> built,
+                            List<CommandSourceStack> sources, String at) {
         Set<String> names = last.getNodes().stream().map(n -> n.getNode().getName()).collect(java.util.stream.Collectors.toSet());
         String arg = EffectTable.Entry.argument(at, names);
+        boolean ownId = built.getArguments().values().stream().anyMatch(a -> a.getResult() instanceof CompoundTag t && t.contains("UUID"));
         for (CommandSourceStack src : sources) {
             // A spawn without the argument happens where its source stands.
             Vec3 p = arg == null ? src.getPosition() : last.getArgument(arg, Coordinates.class).getPosition(src);
-            plan.ats.add(new At(src.getLevel(), p));
+            plan.ats.add(new At(src.getLevel(), p, ownId));
         }
     }
 
@@ -425,17 +428,18 @@ public final class CommandRecord implements CommandRunner.Recorder {
                 String dim = Mc.id(at.level().dimension()).toString();
                 for (Entity e : at.level().getEntities((Entity) null, at.area(), e -> true)) {
                     if (before.contains(e.getUUID())) continue;
-                    summoned(change, dim, e, seen);
-                    for (Entity p : e.getIndirectPassengers()) summoned(change, dim, p, seen);
+                    summoned(change, dim, e, at.ownId(), seen);
+                    for (Entity p : e.getIndirectPassengers()) summoned(change, dim, p, at.ownId(), seen);
                 }
             });
             PlayerSnapshot.record(server, change, players);
         };
     }
 
-    private static void summoned(Journal.Change change, String dim, Entity e, Set<UUID> seen) {
+    private static void summoned(Journal.Change change, String dim, Entity e, boolean ownId, Set<UUID> seen) {
         if (e instanceof Player || !seen.add(e.getUUID())) return;
-        change.summoned(dim, e);
+        // A passenger's NBT lies inside its vehicle's and may choose a UUID too: never taken as proof.
+        change.summoned(dim, e, ownId || e.isPassenger());
     }
 
     /** The boxes as copies, each position once (boxes of one level may overlap: a clone onto itself, two forks). */

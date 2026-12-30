@@ -23,3 +23,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
   most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
   on disk shrink with the log.
+- A player may have the named creatures the game master summoned at their request removed or changed as any unnamed
+  mob, without a question to the owner. All other named creatures stay protected
+  ([Rights by effect](../admin/permissions.md#rights-by-effect-world-profiles)).

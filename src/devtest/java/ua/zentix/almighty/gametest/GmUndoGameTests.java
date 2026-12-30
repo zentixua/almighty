@@ -801,6 +801,38 @@ public final class GmUndoGameTests {
         }
     }
 
+    /**
+     * A block built over the same block, as when a plan is built again, holds the data the plan gives it, and its undo what was
+     * there before: a chest does not stay emptied (vanilla 1.21.1 hands the data only to a block whose state changed).
+     */
+    @GameTest(template = "floor", batch = "gm_build_same_block", timeoutTicks = 30_000)
+    public static void aBlockBuiltOverTheSameBlockHoldsItsData(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        BlockPos bread = h.absolutePos(new BlockPos(2, 2, 4)), loot = bread.east(2);
+        String set = "{\"op\":\"set\",\"pos\":[%d,%d,%d],\"block\":\"minecraft:%s\"}";
+        String chests = set.formatted(bread.getX(), bread.getY(), bread.getZ(), "chest{Items:[{Slot:0b,id:'minecraft:bread',count:%s}]}") + ","
+                + set.formatted(loot.getX(), loot.getY(), loot.getZ(), "chest{LootTable:'minecraft:chests/simple_dungeon'}");
+        java.util.function.IntConsumer holds = n -> {
+            var chest = (net.minecraft.world.Container) level.getBlockEntity(bread);
+            check(chest.getItem(0).is(net.minecraft.world.item.Items.BREAD) && chest.getItem(0).getCount() == n, n + " bread: " + chest.getItem(0));
+            check(loot(level, loot).contains("simple_dungeon"), "unopened: " + loot(level, loot));
+        };
+        long[] again = {0};
+        gm.dispatch().invoke(GM, "build", params("{\"ops\":[%s],\"wait\":0}", chests.formatted("3"))).join();
+        h.startSequence().thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "built")).thenExecute(() -> {
+            holds.accept(3);
+            try {
+                again[0] = gm.dispatch().invoke(GM, "build", params("{\"ops\":[%s],\"wait\":0}", chests.formatted("5"))).join().getAsJsonObject().get("change").getAsLong();
+            } catch (Exception e) {
+                throw new GameTestAssertException("built again: " + e);
+            }
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "built again")).thenExecute(() -> {
+            holds.accept(5);
+            undone(gm, again[0]);
+        }).thenWaitUntil(() -> check(gm.jobs().active().isEmpty(), "undone")).thenExecute(() -> holds.accept(3)).thenSucceed();
+    }
+
     /** Loot the game master lays out waits for whoever opens it: recording the change does not roll it. */
     @GameTest(template = "floor", batch = "gm_undo_loot_laid", timeoutTicks = 30_000)
     public static void lootLaidOutStaysUnrolled(GameTestHelper h) throws Exception {

@@ -203,7 +203,6 @@ final class GuardTest {
         assertThrows(java.net.ConnectException.class, () -> Words.check("network", "Socket.<init>", new Object[]{"box.example.com", 22}));
     }
 
-    /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
     /** The game as shipped, unlike a development run's: {@code this} is in no late frame, and its place is used again. */
     @Test
     void aConstructorWhoseLastFrameHasNoThisStillLoads() throws Exception {
@@ -251,6 +250,7 @@ final class GuardTest {
         for (String speech : List.of("ChatPacket", "ChatCommandPacket", "ChatCommandSignedPacket")) assertTrue(Guard.SPEECH.matcher(game + speech).matches(), speech);
     }
 
+    /** A key in a program's window: a refusal ends there, since the game above would end with it; a fault of the game goes on. */
     @Test
     void aRefusedKeyDoesNotEndTheGame() {
         Object window = new Object();

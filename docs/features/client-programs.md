@@ -10,6 +10,9 @@ the player's `mods/`. This page is for the server owner and for players.
 
 - **Show interfaces:** windows with buttons and text fields, panels over the game, boards standing in the world. They
   can hold items, charts and drag and drop, and change while they are open.
+- **Show pictures and use large data by name:** the game master names a picture's address on the web, the server fetches it
+  and keeps it with the world, and windows and panels show it, moving pictures (GIF) too. When the game master replaces it,
+  everyone sees the new one. Data such as a level or a long table works the same way.
 - **Work with the running game:** read and change what the player's game and its mods hold, their settings included,
   press keys and click in windows.
 - **Find out why a game lags:** which mod takes the time, stutters, memory, the computer's hardware and Java. It can try
@@ -26,7 +29,7 @@ also after a restart of the server, until somebody removes it.
 A program reaches the game, never the computer:
 
 - no files, except reading the game's own mods, resource packs, shader packs and assets;
-- no other programs, no network, no clipboard, no microphone;
+- no other programs, no network (pictures and data come from your server), no clipboard, no microphone;
 - not the player's account token, and it cannot join another server;
 - no chat and no server commands in the player's name, and nothing with their operator's rights. Pressing Enter in a window
   where a program put the words does not send them either, and a line above the hotbar says so.
@@ -103,6 +106,10 @@ saved and run again when you switch it back on.
 
 - On one client run up to 6 programs that the player asked for themself and 6 others. The server keeps 256 of each kind.
 - A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
+- A picture or a data file is at most 8 MB, all of them with their earlier versions 512 MB. The server reads only public
+  `https` addresses, for someone with the right [`almighty.web`](../reference/permission-nodes.md) (members by default). A client
+  gets a file only while a program runs there, asks nobody but your server for it and writes nothing to disk. A file that is
+  limited to some readers goes to nobody else.
 - All programs together get at most a fifth of each frame's time, 1 to 10 ms. One that computes for longer than 2
   seconds without a pause is ended.
 - What the game itself waits for counts apart: a program's answer to a game event may hold it for up to 2 seconds at

@@ -53,6 +53,8 @@ where, and every block it changes is recorded and can be put back.
 - **[Bot players](docs/features/bots.md):** marked `[bot]`; they walk, mine, build, ride and fly.
 - **[Scripts and rules](docs/features/scripts-and-rules.md):** Groovy on any game or mod event, off when over budget.
 - **[Any modpack](docs/develop/mod-authors.md):** it reads the server's mods, blocks, items, recipes and notes.
+- **[Client programs](docs/features/client-programs.md):** windows, panels and lag hunts in the game of players with the
+  client part.
 - **[Voice](docs/features/voice.md):** players with the client part talk instead of typing.
 - **[Other mods](docs/features/compatibility.md):** LuckPerms, claim mods, Immersive Aircraft, Sable.
 
@@ -79,7 +81,8 @@ Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quic
 | 26.4.1 | Fabric Loader 0.20.1 or newer, with [Fabric API](https://modrinth.com/mod/fabric-api) 0.170.0 or newer | 25 | `almighty-<version>+26.4.1-fabric.jar` |
 <!-- /generated -->
 
-Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md). The game
+Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md) and
+[client programs](docs/features/client-programs.md). The game
 master's minds need the [GM host](docs/install/gm-host.md)
 (Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude
 subscription); any other agent is an [MCP app](docs/connect/README.md) on a computer you control.
@@ -101,10 +104,11 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
 - **The mod contains no AI model and calls no AI service.** The GM host's minds run under your own Anthropic
   account, and any other agent is an app you run under your own account with its maker (Anthropic, OpenAI, or a
   model on your own computer); its usage and terms are yours.
-- **What the agent reads goes to its model provider.** The agent can read the world, player names, UUIDs, positions
-  and inventories, public chat, commands players type, and `/gm` messages; private messages between players never
-  reach it. The server tells each player on their first join that an AI game master reads the public chat and what
-  it answers ([Privacy](docs/admin/privacy.md)).
+- **What the agent reads goes to its model provider.** The agent can read the world, player names, UUIDs, positions and
+  inventories, public chat, commands players type, and `/gm` messages; private messages between players do not reach it,
+  unless a [program on a player's client](docs/features/client-programs.md) reads them there. The server tells each
+  player on their first join that an AI game master reads the public chat and what it answers
+  ([Privacy](docs/admin/privacy.md)).
 - **Bots are marked** `[bot]` unless you lift the `almighty.bots.disguise` right (yours alone by default); then
   joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
 - **Almighty itself contacts nothing on the internet** but an app's public sign-in description, a Mojang skin lookup

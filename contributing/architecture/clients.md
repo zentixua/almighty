@@ -32,8 +32,9 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   player presses one of its keys. A program hears only the keys it named, and only while no screen is open.
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
-- **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`, `Pieces`), up to
-  1 MiB to a client and 256 KiB to the server. `UiProtocol.json` reads both directions strictly and refuses nesting over 100 deep: Gson writes and copies by recursion.
+- **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`,
+  `Pieces`), up to 1 MiB to a client and 64 KiB to the server. `UiProtocol.json` reads both directions strictly and
+  refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
   more file there; its first comments say how it must end.
@@ -63,7 +64,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), a line of text that does so when clicked (`Guard.click`), joining a server.
 - **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
   clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
   other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.

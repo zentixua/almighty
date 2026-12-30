@@ -1,8 +1,11 @@
 /* How a page looks before the program styles it. Written for Almighty from ApricityUI's own (LGPL-2.1, see NOTICE.md),
    without its containers and recipes. A program's rules come after and win. */
-body {
-    width: 100%;
+/* A page is as high as its window, so that a height in per cent and the middle are where one expects them. */
+html, body {
     height: 100%;
+}
+
+body {
     margin: 0;
 }
 

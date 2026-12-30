@@ -201,6 +201,24 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                         # A page may write a new sheet every moment.
                         ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
     "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
+    # A box off the screen, or of no height, hides what is in it only where it clips: its blocks may stand elsewhere (position: absolute).
+    "render/Base.java": [("        return RenderNode.isFullyCulled(cachedRect, currentClip);", "        return (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty()) && RenderNode.isFullyCulled(cachedRect, currentClip);", 1)],
+    # The root's background is the page's (render/RootBackground).
+    "render/Rect.java": [("""        Background background = Background.of(element);
+        Position p = getBodyRectPosition();
+        float[] radii = getBodyRadius();
+""", """        Background background = Background.of(element);
+        Position p = getBodyRectPosition();
+        float[] radii = getBodyRadius();
+        if (RootBackground.isRoot(element)) {
+            Element whose = RootBackground.of(element.document);
+            if (whose == null || element != element.document.documentElement) return;
+            background = Background.of(whose);
+            p = Position.ZERO;
+            s = element.document.getViewportSize();
+            radii = ImageDrawer.NO_RADIUS;
+        }
+""", 1)],
     # What one page throws under the pointer or in its tick is that page's fault, not the others'.
     "event/MouseEvent.java": [("    public static boolean tiggerEvent(MouseEvent event, Document document) {\n", """    public static boolean tiggerEvent(MouseEvent event, Document document) {
         boolean[] consumed = {false};
@@ -229,7 +247,18 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     }
 
     private static Size measureSize(Element element, boolean allowFlexAdjustments, boolean naturalCacheMiss) {
-""", 1)],
+""", 1),
+                         # The page's height is the body's with its margins, borders and padding, as in a browser whose page says no doctype.
+                         ("        return Math.max(0, parentOwnHeight);\n    }\n", """        return Math.max(0, parentOwnHeight - bodyEdges(element));
+    }
+
+    private static double bodyEdges(Element element) {
+        if (element.document == null || element != element.document.body) return 0;
+        Box box = Box.of(element);
+        return box.getMarginVertical() + (box.isBorderBox() ? 0 : box.getBorderVertical() + box.getPaddingVertical());
+    }
+""", 1),
+                         ("        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical());", "        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical() - bodyEdges(element));", 1)],
     "canvas/CanvasImageSupport.java": [("""        if (image instanceof Window.FetchResponse response) {
             return readImageBytes(response.bytes());
         }

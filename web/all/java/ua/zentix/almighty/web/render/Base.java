@@ -468,7 +468,7 @@ public class Base {
         if (!currentClip.isValid()) return false;
         Rect cachedRect = RectFrameCache.get(target);
         if (cachedRect == null) return false;
-        return RenderNode.isFullyCulled(cachedRect, currentClip);
+        return (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty()) && RenderNode.isFullyCulled(cachedRect, currentClip);
     }
 
     /**

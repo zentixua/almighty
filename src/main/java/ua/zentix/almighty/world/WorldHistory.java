@@ -155,32 +155,8 @@ public final class WorldHistory {
         return s == null ? 0 : s.seconds();
     }
 
-    /** One page of what the logging mod recorded; fails when there is none. */
-    public CompletableFuture<Page> read(Query query, int page) {
-        return ask(s -> s.read(query, page));
-    }
-
-    /** {@link Source#unwritten}. */
-    public CompletableFuture<Integer> unwritten(Query query) {
-        return ask(s -> s.unwritten(query));
-    }
-
-    /** {@link Source#count}. */
-    public CompletableFuture<Long> count(Query query, boolean rolledBack) {
-        return ask(s -> s.count(query, rolledBack));
-    }
-
-    /** {@link Source#take}. */
-    public CompletableFuture<Taken> take(Query query) {
-        return ask(s -> s.take(query));
-    }
-
-    /** {@link Source#giveBack}. */
-    public CompletableFuture<Void> giveBack(Query query) {
-        return ask(s -> s.giveBack(query));
-    }
-
-    private <T> CompletableFuture<T> ask(Function<Source, CompletableFuture<T>> call) {
+    /** Asks the logging mod; fails when there is none. */
+    public <T> CompletableFuture<T> ask(Function<Source, CompletableFuture<T>> call) {
         Source s = source;
         return s == null ? CompletableFuture.failedFuture(new IllegalStateException("no logging mod")) : guarded(s, () -> call.apply(s));
     }

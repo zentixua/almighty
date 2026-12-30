@@ -169,28 +169,6 @@ public final class BuildPlan<B> {
     /** Parse operations; heights within {@code [minY, maxY]}, at most {@code maxBlocks} positions. How many operations there are is bounded by those positions and by the request. */
     public static <B> BuildPlan<B> parse(JsonArray json, Resolver<B> resolver, int minY, int maxY, long maxBlocks) throws RpcException {
         if (json.isEmpty()) throw RpcException.badRequest("ops: at least one operation");
-        Map<String, B> cache = new HashMap<>();
-        Resolver<B> cached = new Resolver<>() {
-            @Override
-            public B resolve(String s) throws RpcException {
-                B b = cache.get(s);
-                if (b == null) {
-                    b = resolver.resolve(s);
-                    cache.put(s, b);
-                }
-                return b;
-            }
-
-            @Override
-            public Cells<B> template(String name) throws RpcException {
-                return resolver.template(name);
-            }
-
-            @Override
-            public B save(String name, int[] lo, int[] hi) throws RpcException {
-                return resolver.save(name, lo, hi);
-            }
-        };
         List<Op<B>> ops = new ArrayList<>();
         long total = 0;
         for (int i = 0; i < json.size(); i++) {
@@ -198,7 +176,7 @@ public final class BuildPlan<B> {
             if (!e.isJsonObject()) throw RpcException.badRequest("ops[" + i + "]: expected an object");
             Op<B> op;
             try {
-                op = op(new Args(e.getAsJsonObject()), cached);
+                op = op(new Args(e.getAsJsonObject()), resolver);
             } catch (RpcException x) {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
                 if (x.status() != 400) {
@@ -284,15 +262,18 @@ public final class BuildPlan<B> {
             return volume - (long) Math.max(0, maxX - minX - 1) * Math.max(0, maxY - minY - 1) * Math.max(0, maxZ - minZ - 1);
         }
 
+        private boolean shell(int x, int y, int z) {
+            return x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ;
+        }
+
+        private void place(Placement<B> out, int x, int y, int z) {
+            out.set(x, y, z, mode.equals("hollow") && !shell(x, y, z) ? air : block, mode.equals("keep"));
+        }
+
         @Override
         public boolean next(Placement<B> out) {
             if (y > maxY) return false;
-            boolean shell = x == minX || x == maxX || y == minY || y == maxY || z == minZ || z == maxZ;
-            switch (mode) {
-                case "keep" -> out.set(x, y, z, block, true);
-                case "hollow" -> out.set(x, y, z, shell ? block : air, false);
-                default -> out.set(x, y, z, block, false);
-            }
+            place(out, x, y, z);
             // outline: in interior rows, jump directly from the west wall to the east wall.
             if (mode.equals("outline") && x == minX && maxX > minX && y > minY && y < maxY && z > minZ && z < maxZ) x = maxX;
             else x++;
@@ -314,14 +295,9 @@ public final class BuildPlan<B> {
         @Override
         public Placement<B> at(int px, int py, int pz) {
             if (mode.equals("save") || px < minX || px > maxX || py < minY || py > maxY || pz < minZ || pz > maxZ) return null;
-            boolean shell = px == minX || px == maxX || py == minY || py == maxY || pz == minZ || pz == maxZ;
-            if (mode.equals("outline") && !shell) return null;
+            if (mode.equals("outline") && !shell(px, py, pz)) return null;
             Placement<B> out = new Placement<>();
-            switch (mode) {
-                case "keep" -> out.set(px, py, pz, block, true);
-                case "hollow" -> out.set(px, py, pz, shell ? block : air, false);
-                default -> out.set(px, py, pz, block, false);
-            }
+            place(out, px, py, pz);
             return out;
         }
     }

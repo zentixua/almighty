@@ -139,12 +139,13 @@ public final class GmEffectsGameTests {
         //? if >=26.3 {
         /*// What writes into a block is read by its word, for the protected zones: item's new ones too.
         var server = h.getLevel().getServer();
+        var tree = ua.zentix.almighty.platform.CommandTree.of(server);
         for (String word : new String[] {"replace", "fill", "override"}) {
-            var shape = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
-                    "item " + word + " block 1 2 3 container.0 with minecraft:stone", gm(h).effects().table());
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(tree, tree.parse("item " + word + " block 1 2 3 container.0 with minecraft:stone",
+                    server.createCommandSourceStack()), gm(h).effects().table());
             check(shape != null && java.util.Arrays.equals(shape.lo(), new int[] {1, 2, 3}), "item " + word + " block edits that block");
-            var held = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
-                    "item " + word + " entity @a hotbar.0 with minecraft:stone", gm(h).effects().table());
+            var held = ua.zentix.almighty.policy.CommandZones.shape(tree, tree.parse("item " + word + " entity @a hotbar.0 with minecraft:stone",
+                    server.createCommandSourceStack()), gm(h).effects().table());
             check(held != null && held.lo() == null, "item " + word + " entity edits no block");
         }
         *///?}

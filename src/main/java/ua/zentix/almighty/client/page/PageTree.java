@@ -47,7 +47,7 @@ final class PageTree {
     static final int MAX_PATH = 20_000;
     private static final int CURVE = 2;
     /** Those lines times the canvas's height, twice with a shadow: what one fill or stroke, which cannot be cut short, may cost. */
-    static final int MAX_STROKE = 4_200_000;
+    static final int MAX_STROKE = 3_000_000;
     /** Lines of all the clips in force: each is cut out of the one before, line by line. */
     static final int MAX_CLIP = 256;
     /** Letters of one property of a canvas (a font, a colour), and dashes of its lines. */

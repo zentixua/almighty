@@ -36,6 +36,6 @@ All of it is there as globals; there is nothing to import.
   all). Nest flex boxes at most about ten deep. A page that holds the game over a second ends, with the reason in `ended`.
 - **Limits,** past which the program ends and says which: 5000 elements, 200 deep; 8 million letters of attributes and texts
   together (a `data:` picture in a hundred rows counts a hundred times: put it in a style once). Canvases: 3840 by 2160 pixels
-  together; a path of about 4 million divided by the canvas's height lines (half with a shadow); 256 lines of clips; 200 letters in one text; no `filter`, no
+  together; a path of about 3 million divided by the canvas's height lines (half with a shadow); 256 lines of clips; 200 letters in one text; no `filter`, no
   patterns, no canvas outside the page. A picture may have 8 million pixels, a page's 16 million together: past that it is not shown.
 - **A canvas** taken out and put back in a later turn is blank: draw it again, or hide it with `display: none`.

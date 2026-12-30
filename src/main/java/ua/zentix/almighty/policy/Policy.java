@@ -34,71 +34,7 @@ import java.util.UUID;
  * and a bad file never replaces a good policy ({@link Policies}).
  */
 public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Map<String, AgentRules> agents, Safety safety,
-                     Map<String, Zone> zones, Limits limits, ZoneId timezone, Defaults numbers) {
-
-    /**
-     * {@code [defaults]}, the component {@code numbers} (principle 2: "every number in the mod is either an owner's default or protection of the
-     * server from crashing"): the product numbers the owner may change, each with today's value. Stability caps that
-     * protect the server (the hard script deadline, chunk and command caps, rules' self-disable) are not here; they are
-     * listed in docs/reference/policy.md. The live values are read where they act ({@link #live}).
-     *
-     * @param scriptMsBelowOwner how long a script call below the owner may run, ms (the owner's own run up to 10 s)
-     * @param ruleBudgetMsBelowOwner a rule's per-tick time budget below the owner, ms
-     * @param ruleTtlDaysBelowOwner how long a rule made below the owner lives at most, days
-     * @param maxRules rules on the server at once
-     * @param maxAreasPerAgent prepared areas one agent may hold at once
-     * @param conversationSeconds how long a player's chat stays addressed after the GM addressed or answered them
-     * @param adminAsksPerHour requests put to the admins per hour (all players)
-     * @param adminAskMinutes one admin request per player in this many minutes
-     * @param directAsksPerAdmin direct chat questions to one admin per {@code adminAskMinutes}
-     * @param ownerAsksPerHour the owner's one-line asks per decider per hour
-     * @param digestMinutes the admins' quiet digest line at most every so many minutes
-     * @param normsMaxChars the house norms' length, characters (they go beside every addressed events page)
-     * @param maxFiles files the game masters may keep in their tree, the server's and the world's together
-     */
-    public record Defaults(int scriptMsBelowOwner, double ruleBudgetMsBelowOwner, int ruleTtlDaysBelowOwner, int maxRules,
-                           int maxAreasPerAgent, int conversationSeconds, int adminAsksPerHour, int adminAskMinutes,
-                           int directAsksPerAdmin, int ownerAsksPerHour, int digestMinutes, int normsMaxChars, int maxFiles) {
-        public static final Defaults DEFAULT = new Defaults(50, 2.5, 7, 100, 16, 180, 20, 10, 3, 6, 10, 1000, 2000);
-        public static final Set<String> KEYS = Set.of("script_ms_below_owner", "rule_budget_ms_below_owner", "rule_ttl_days_below_owner",
-                "max_rules", "max_areas_per_agent", "conversation_seconds", "admin_asks_per_hour", "admin_ask_minutes",
-                "direct_asks_per_admin", "owner_asks_per_hour", "digest_minutes",
-                "norms_max_chars", "max_files");
-
-        private static volatile Defaults live = DEFAULT;
-
-        /** The server's defaults now (set with the policy; unit tests and pure classes read {@link #DEFAULT}). */
-        public static Defaults live() {
-            return live;
-        }
-
-        static void use(Defaults d) {
-            live = d;
-        }
-
-        /** Whether any default here lets agents or players do more than {@code old} (a grant, PolicyEdits). */
-        boolean wider(Defaults old) {
-            return scriptMsBelowOwner > old.scriptMsBelowOwner || ruleBudgetMsBelowOwner > old.ruleBudgetMsBelowOwner
-                    || ruleTtlDaysBelowOwner > old.ruleTtlDaysBelowOwner || maxRules > old.maxRules || maxAreasPerAgent > old.maxAreasPerAgent
-                    || conversationSeconds > old.conversationSeconds || adminAsksPerHour > old.adminAsksPerHour
-                    || adminAskMinutes < old.adminAskMinutes || directAsksPerAdmin > old.directAsksPerAdmin
-                    || ownerAsksPerHour > old.ownerAsksPerHour || digestMinutes < old.digestMinutes
-                    // Longer norms and more files: more of the agent's context and the world's disk.
-                    || normsMaxChars > old.normsMaxChars || maxFiles > old.maxFiles;
-        }
-
-        public long conversationMs() {
-            return conversationSeconds * 1000L;
-        }
-
-        public long ruleTtlMs() {
-            return ruleTtlDaysBelowOwner * 24L * 3_600_000L;
-        }
-
-        public long adminAskMs() {
-            return adminAskMinutes * 60_000L;
-        }
-    }
+                     Map<String, Zone> zones, ZoneId timezone, PolicyNumbers numbers) {
 
     /**
      * {@code [zones.<name>]}: a box in a dimension where some nodes are denied below owner ({@code deny}),
@@ -161,33 +97,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 if (lo[a] < Math.min(from[a], to[a]) || hi[a] > Math.max(from[a], to[a])) return false;
             }
             return true;
-        }
-    }
-
-    /**
-     * {@code [quotas]}: what one player's requests may take per hour below owner, and per agent: {@code callsPerMinute} bridge calls of each worker of an agent (0: no limit; VISION V21: one token
-     * may carry many workers), {@code agentCallsPerMinute} of all its workers together (absent: {@value #AGENT_FACTOR}×
-     * the worker's; 0: no limit), {@code botMinutes} minutes its bots may be online per hour when spawned below owner.
-     * {@code summons}: entities one player's requests may summon per hour below owner, on every path
-     * ({@code summon}, {@code execute summon}).
-     */
-    public record Limits(long buildBlocks, long giveItems, long callsPerMinute, long botMinutes, long summons, long agentCallsPerMinute) {
-        /** The agent's ceiling when the file sets none: room for a dispatcher and its workers at full pace. */
-        public static final int AGENT_FACTOR = 20;
-        public static final Limits DEFAULT = new Limits(50_000, 128, 1200, 240, 300, 1200L * AGENT_FACTOR);
-
-        public static final Set<String> KEYS = Set.of("build_blocks", "give_items", "calls_per_minute", "bot_minutes", "summons",
-                "agent_calls_per_minute");
-
-        /** Whether any limit here is larger than in {@code old} (0 calls per minute is no limit). */
-        boolean wider(Limits old) {
-            return buildBlocks > old.buildBlocks || giveItems > old.giveItems || botMinutes > old.botMinutes || summons > old.summons
-                    || calls(callsPerMinute) > calls(old.callsPerMinute)
-                    || calls(agentCallsPerMinute) > calls(old.agentCallsPerMinute);
-        }
-
-        private static long calls(long perMinute) {
-            return perMinute == 0 ? Long.MAX_VALUE : perMinute;
         }
     }
 
@@ -341,14 +250,14 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * guest. A typo must never open the server wider than the owner chose.
      */
     public static Policy lockdown() {
-        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, ZoneId.systemDefault(),
-                Defaults.DEFAULT);
+        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), ZoneId.systemDefault(),
+                PolicyNumbers.DEFAULT);
     }
 
     /** The policy when the file has nothing to say: private, no owners, every agent at its default ceiling. */
     public static Policy defaults() {
-        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, ZoneId.systemDefault(),
-                Defaults.DEFAULT);
+        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), ZoneId.systemDefault(),
+                PolicyNumbers.DEFAULT);
     }
 
     public static final class Invalid extends Exception {
@@ -358,7 +267,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
     }
 
     /**
-     * The keys the parser accepts, per table ({@link Defaults#KEYS} and {@link Limits#KEYS} beside their tables); every
+     * The keys the parser accepts, per table (those of the numbers: {@link PolicyNumbers#keys}); every
      * one has its row in docs/reference/policy.md ({@code ReferenceCoverageTest}).
      */
     public static final Set<String> TOP_KEYS = Set.of("preset", "owners", "identity", "timezone", "agents", "safety", "zones", "quotas", "defaults");
@@ -540,47 +449,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         } else if (z != null) {
             errors.add("zones: tables such as [zones.spawn]");
         }
-        Limits limits = Limits.DEFAULT;
-        Object q = c.get("quotas");
-        if (q instanceof Config t) {
-            for (Config.Entry k : t.entrySet()) {
-                if (!Limits.KEYS.contains(k.getKey())) errors.add("quotas: unknown key " + k.getKey());
-            }
-            long calls = count(t.get("calls_per_minute"), "quotas.calls_per_minute", Limits.DEFAULT.callsPerMinute(), errors);
-            limits = new Limits(count(t.get("build_blocks"), "quotas.build_blocks", Limits.DEFAULT.buildBlocks(), errors),
-                    count(t.get("give_items"), "quotas.give_items", Limits.DEFAULT.giveItems(), errors),
-                    calls,
-                    count(t.get("bot_minutes"), "quotas.bot_minutes", Limits.DEFAULT.botMinutes(), errors),
-                    count(t.get("summons"), "quotas.summons", Limits.DEFAULT.summons(), errors),
-                    count(t.get("agent_calls_per_minute"), "quotas.agent_calls_per_minute",
-                            calls > Long.MAX_VALUE / Limits.AGENT_FACTOR ? 0 : calls * Limits.AGENT_FACTOR, errors));
-        } else if (q != null) {
-            errors.add("quotas: a table [quotas]");
-        }
-        Defaults defaults = Defaults.DEFAULT;
-        Object df = c.get("defaults");
-        if (df instanceof Config t) {
-            for (Config.Entry k : t.entrySet()) {
-                if (!Defaults.KEYS.contains(k.getKey())) errors.add("defaults: unknown key " + k.getKey());
-            }
-            Defaults d = Defaults.DEFAULT;
-            defaults = new Defaults(
-                    bounded(t.get("script_ms_below_owner"), "defaults.script_ms_below_owner", d.scriptMsBelowOwner(), 1, 10_000, errors),
-                    decimal(t.get("rule_budget_ms_below_owner"), "defaults.rule_budget_ms_below_owner", d.ruleBudgetMsBelowOwner(), 0.1, 50, errors),
-                    bounded(t.get("rule_ttl_days_below_owner"), "defaults.rule_ttl_days_below_owner", d.ruleTtlDaysBelowOwner(), 1, 365, errors),
-                    bounded(t.get("max_rules"), "defaults.max_rules", d.maxRules(), 1, 1000, errors),
-                    bounded(t.get("max_areas_per_agent"), "defaults.max_areas_per_agent", d.maxAreasPerAgent(), 1, 256, errors),
-                    bounded(t.get("conversation_seconds"), "defaults.conversation_seconds", d.conversationSeconds(), 0, 3600, errors),
-                    bounded(t.get("admin_asks_per_hour"), "defaults.admin_asks_per_hour", d.adminAsksPerHour(), 0, 1000, errors),
-                    bounded(t.get("admin_ask_minutes"), "defaults.admin_ask_minutes", d.adminAskMinutes(), 0, 1440, errors),
-                    bounded(t.get("direct_asks_per_admin"), "defaults.direct_asks_per_admin", d.directAsksPerAdmin(), 0, 100, errors),
-                    bounded(t.get("owner_asks_per_hour"), "defaults.owner_asks_per_hour", d.ownerAsksPerHour(), 0, 100, errors),
-                    bounded(t.get("digest_minutes"), "defaults.digest_minutes", d.digestMinutes(), 1, 1440, errors),
-                    bounded(t.get("norms_max_chars"), "defaults.norms_max_chars", d.normsMaxChars(), 100, 8000, errors),
-                    bounded(t.get("max_files"), "defaults.max_files", d.maxFiles(), 1, 100_000, errors));
-        } else if (df != null) {
-            errors.add("defaults: a table [defaults]");
-        }
+        PolicyNumbers numbers = PolicyNumbers.parse(c, errors);
         for (Map.Entry<String, AgentRules> e : agents.entrySet()) {
             for (Map.Entry<String, MindRules> m : e.getValue().minds().entrySet()) {
                 for (String named : m.getValue().denyIn().keySet()) {
@@ -592,7 +461,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             }
         }
         if (!errors.isEmpty()) throw new Invalid(String.join("; ", errors));
-        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), limits, zone, defaults);
+        return new Policy(preset, Set.copyOf(owners), identity, Map.copyOf(agents), safety, Map.copyOf(zones), zone, numbers);
     }
 
     /** A list of words that address an agent: each 2 to 32 characters with a letter; absent: none. */
@@ -612,26 +481,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             errors.add(key + ": a list of words such as [\"chaos\", \"хаос\"]");
         }
         return List.copyOf(out);
-    }
-
-    /** A whole number from {@code lo} to {@code hi}; absent: the default. */
-    private static int bounded(Object v, String key, int fallback, int lo, int hi, List<String> errors) {
-        if (v == null) return fallback;
-        if (!(v instanceof Number n) || n.doubleValue() != n.longValue() || n.longValue() < lo || n.longValue() > hi) {
-            errors.add(key + ": a whole number from " + lo + " to " + hi);
-            return fallback;
-        }
-        return n.intValue();
-    }
-
-    /** A number from {@code lo} to {@code hi}; absent: the default. */
-    private static double decimal(Object v, String key, double fallback, double lo, double hi, List<String> errors) {
-        if (v == null) return fallback;
-        if (!(v instanceof Number n) || n.doubleValue() < lo || n.doubleValue() > hi) {
-            errors.add(key + ": a number from " + lo + " to " + hi);
-            return fallback;
-        }
-        return n.doubleValue();
     }
 
     private static int[] point(Object v, String key, List<String> errors) {
@@ -733,15 +582,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             else out.add(n);
         }
         return Set.copyOf(out);
-    }
-
-    private static long count(Object v, String key, long fallback, List<String> errors) {
-        if (v == null) return fallback;
-        if (!(v instanceof Number n) || n.longValue() < 0) {
-            errors.add(key + ": a number, 0 or more");
-            return fallback;
-        }
-        return n.longValue();
     }
 
     private static boolean isMethod(String k) {

@@ -360,7 +360,7 @@ public final class Rules {
             throw RpcException.conflict("Rule " + spec.name() + " is kept for the server and acts on every map: to change it there, add it with persist \"server\";"
                     + " for this map alone choose another name");
         }
-        int maxRules = ua.zentix.almighty.policy.Policy.Defaults.live().maxRules();
+        long maxRules = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_RULES);
         if (old == null && rules.size() >= maxRules) {
             // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it.
             throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")

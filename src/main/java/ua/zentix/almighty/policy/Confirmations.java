@@ -453,13 +453,13 @@ public final class Confirmations {
             // The agent's own ask (no requester) is limited per agent, as a player's per player.
             Long last = lastAsk.get(asker(caller, requester));
             // The owner's defaults (policy.toml [defaults] admin_ask_minutes, admin_asks_per_hour).
-            Policy.Defaults limits = Policy.Defaults.live();
-            if (last != null && now - last < limits.adminAskMs()) {
+            long minutes = PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES);
+            if (last != null && now - last < minutes * 60_000) {
                 throw new RpcException(429, "ask_limit", (requester != null ? "This player" : "This agent")
-                        + " asked the admins less than " + limits.adminAskMinutes() + " minutes ago; try again later");
+                        + " asked the admins less than " + minutes + " minutes ago; try again later");
             }
             while (!asks.isEmpty() && now - asks.peekFirst() >= 3_600_000) asks.pollFirst();
-            if (asks.size() >= limits.adminAsksPerHour()) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
+            if (asks.size() >= PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR)) throw new RpcException(429, "ask_limit", "The admins are busy (too many requests this hour)");
         }
         if (length > MAX_SHOWN && held > MAX_HELD) throw cap("Too many long questions waiting");
         return null;

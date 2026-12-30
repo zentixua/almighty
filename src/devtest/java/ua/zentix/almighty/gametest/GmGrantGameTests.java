@@ -430,13 +430,13 @@ public final class GmGrantGameTests {
             String t = ticket(h, gm, owner, "fewer blocks per hour, please");
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
                     new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 10\n"), t)).join();
-            check(gm.policies().current().limits().buildBlocks() == 10, "the restricting write applied");
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 10, "the restricting write applied");
             check(heard.stream().noneMatch(l -> l.contains("Granted from your words")), "no receipt for a restriction: " + heard);
             // A granting write (larger quotas): applied at once, the receipt is the server's reading of the two files.
             String t2 = ticket(h, gm, owner, "let people build a lot more");
             JsonObject wrote = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
                     new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 99999\n"), t2)).join().getAsJsonObject();
-            check(gm.policies().current().limits().buildBlocks() == 99999, "applied at once from the owner's request: " + wrote);
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 99999, "applied at once from the owner's request: " + wrote);
             String receipt = heard.stream().filter(l -> l.contains("Granted from your words") && l.contains("policy.toml")).findFirst().orElse(null);
             check(receipt != null && receipt.contains("larger quotas") && receipt.contains("rcpt-owner's words via gm"),
                     "the server's own rendering: " + heard);
@@ -444,7 +444,7 @@ public final class GmGrantGameTests {
             long change = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
                     .filter(o -> o.get("method").getAsString().equals("file")).findFirst().orElseThrow().get("id").getAsLong();
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", change, t2)).join();
-            check(gm.policies().current().limits().buildBlocks() == 10, "[Undo] takes the grant back: " + gm.policies().current().limits().buildBlocks());
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 10, "[Undo] takes the grant back: " + gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS));
             // A granting role on the owner's ticket: the receipt names the role, the player and the end.
             heard.clear();
             String t3 = ticket(h, gm, owner, "make rcpt-friend a builder for an hour");

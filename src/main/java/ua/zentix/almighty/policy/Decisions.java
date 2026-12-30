@@ -159,13 +159,12 @@ public final class Decisions {
         // One per requester (or agent) every 10 minutes holds already: Confirmations refuses a second admin ask (429).
         Set<UUID> told = new HashSet<>();
         boolean all = true;
-        Policy.Defaults limits = Policy.Defaults.live();
         for (ServerPlayer player : Logins.players(server)) {
             UUID id = player.getUUID();
             if (id.equals(p.requester) || !mayDecide(id, p)) continue;
             Deque<Long> recent = directByAdmin.computeIfAbsent(id, k -> new ArrayDeque<>());
-            while (!recent.isEmpty() && now - recent.peekFirst() >= limits.adminAskMs()) recent.pollFirst();
-            if (recent.size() >= limits.directAsksPerAdmin()) {
+            while (!recent.isEmpty() && now - recent.peekFirst() >= PolicyNumbers.live(PolicyNumbers.Key.ADMIN_ASK_MINUTES) * 60_000) recent.pollFirst();
+            if (recent.size() >= PolicyNumbers.live(PolicyNumbers.Key.DIRECT_ASKS_PER_ADMIN)) {
                 all = false;
                 continue;
             }
@@ -174,7 +173,7 @@ public final class Decisions {
                 // An owner's one-line asks, at most owner_asks_per_hour per decider; the rest wait in the inbox.
                 hour = ownerAsksByDecider.computeIfAbsent(id, k -> new ArrayDeque<>());
                 while (!hour.isEmpty() && now - hour.peekFirst() >= 3_600_000) hour.pollFirst();
-                if (hour.size() >= limits.ownerAsksPerHour()) {
+                if (hour.size() >= PolicyNumbers.live(PolicyNumbers.Key.OWNER_ASKS_PER_HOUR)) {
                     all = false;
                     continue;
                 }
@@ -411,7 +410,7 @@ public final class Decisions {
             event(p);
             tell(p.requester, "almighty.outcome.expired", p);
         }
-        if (!news || tickCount - lastDigest < Policy.Defaults.live().digestMinutes() * 1200) return;
+        if (!news || tickCount - lastDigest < PolicyNumbers.live(PolicyNumbers.Key.DIGEST_MINUTES) * 1200) return;
         List<Confirmations.Pending> waiting = confirmations.waitingForAdmins();
         news = false;
         if (waiting.isEmpty()) return;

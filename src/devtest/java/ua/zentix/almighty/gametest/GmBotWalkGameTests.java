@@ -194,8 +194,9 @@ public final class GmBotWalkGameTests {
     }
 
     /**
-     * Ticks where the distance to someone on the move is measured take this many ms: the way after them is searched for on
-     * a thread of its own, and a search some milliseconds late would last dozens of empty ticks, in which they walk on.
+     * Ticks where a walk's length, or the distance to someone on the move, is measured take this many ms: the way is
+     * searched for on a thread of its own, and a search some milliseconds late would last dozens of empty ticks, in which
+     * whoever is followed walks on.
      */
     private static final int PACE = 4;
 
@@ -679,6 +680,7 @@ public final class GmBotWalkGameTests {
             h.setBlock(new BlockPos(25, 2, z), z == 10 ? Blocks.STONE_SLAB : Blocks.STONE);
         }
         String steps = to(h, 27, 2, 10, "") + "," + to(h, 17, 2, 10, "") + "," + to(h, 27, 2, 12, "");
+        h.onEachTick(() -> GmGameTests.pace(PACE));
         walk(h, "wet", spawn(h, "GmWalkWet", 15.5, 2, 10.5, "survival"), steps, r -> {
             for (int i = 0; i < 2; i++) check(r.get(i).getAsJsonObject().get("reached").getAsBoolean() && r.get(i).getAsJsonObject().get("ticks").getAsInt() < 100, "over the slabs: " + r);
             ended(r, "no way found");

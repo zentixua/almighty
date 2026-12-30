@@ -527,7 +527,7 @@ public final class Box {
         } else if (overtime()) {
             stop(timeout());
         } else if (System.nanoTime() - from + held >= HOLD_NS) {
-            stop("timeout: the game waited too long for its functions, over a " + HOLD_SHARE + "th of the time");
+            stop("timeout: the game waited too long for its functions, over a " + HOLD_SHARE + "th of the time: hear fewer of its events, or do less in each");
         }
         if (ended != null && waiting == null) waiting = Ask.dead(ended);
     }

@@ -103,7 +103,8 @@ the result to a file and shows its first 2 KB. The declared size also replaces t
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
 rest; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
-events say who their player is once per type and player, and the summary line is made from the kept result. `status` is concise by default (players, tick rate, measured tps
+events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game
+master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
 present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
 norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` leaves out what the

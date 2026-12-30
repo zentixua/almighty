@@ -47,7 +47,7 @@ public final class ResultBudget {
             "entities", "narrow it: type, a smaller radius or box, or limit",
             "client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole",
             "file", "file list a deeper path, or file search {path, query}",
-            "jobs", "job {id} reads one job",
+            "jobs", "job {id} reads one job, scope {action: \"list\"} names every running one",
             "pack", "in a script gm.call('file', [action: 'read', path: 'packs/<name>']) reads it whole; writing with keep: true needs no read",
             "rules", "rule {action: \"list\", query} lists the rules whose name holds query",
             "status", "status {detail: [one section]} reads one part");
@@ -66,8 +66,8 @@ public final class ResultBudget {
     }
 
     /**
-     * A result within its budget: the result as kept (the summary line is made from it, so it names the kept cursor and
-     * counts), its JSON text, and the plain line saying what was cut and how to read it (or null).
+     * A result within its budget: the result as kept (a page's summary line is made from it, so it names the kept cursor and
+     * counts; a list's from the whole list), its JSON text, and the plain line saying what was cut and how to read it (or null).
      */
     record Fitted(JsonElement result, String json, String note) {}
 
@@ -75,22 +75,35 @@ public final class ResultBudget {
         Fitted f = within(method, result);
         if (!method.equals("events") || !(f.result() instanceof JsonObject page) || !(page.get("events") instanceof JsonArray)) return f;
         JsonObject once = page.deepCopy();
-        sayPeopleOnce(once.getAsJsonArray("events"));
-        return new Fitted(once, Bridge.GSON.toJson(once), f.note());
+        if (sayPeopleOnce(once.getAsJsonArray("events"))) once.addProperty(SAID_ONCE, true);
+        return new Fitted(once, bounded(Bridge.GSON.toJson(once), budget(method)), f.note());
     }
 
     /** What says who a player is, on every event of theirs. */
     private static final List<String> PERSON = List.of("source", "uuid", "verified", "lang");
 
-    /** An event leaves out who its player is where an earlier one of its type by the same player says just that. */
-    private static void sayPeopleOnce(JsonArray events) {
+    /** Set on a page some of whose events leave out {@link #PERSON}: the summary line then says how to read them. */
+    static final String SAID_ONCE = "people_once";
+
+    /** An event leaves out who its player is where the last one of its type by the same player says just that; whether any does. */
+    private static boolean sayPeopleOnce(JsonArray events) {
+        boolean any = false;
         Map<String, JsonObject> said = new HashMap<>();
         for (JsonElement e : events) {
             if (!(e instanceof JsonObject event) || !event.has("player")) continue;
             JsonObject who = new JsonObject();
             for (String k : PERSON) if (event.has(k)) who.add(k, event.get(k));
-            if (who.equals(said.put(event.get("type") + " " + event.get("player"), who))) PERSON.forEach(event::remove);
+            if (who.equals(said.put(event.get("type") + " " + event.get("player"), who)) && !who.isEmpty()) {
+                PERSON.forEach(event::remove);
+                any = true;
+            }
         }
+        return any;
+    }
+
+    /** The text itself is cut where cutting its parts was not enough. */
+    private static String bounded(String json, int budget) {
+        return json.length() > budget ? json.substring(0, budget) + "…" : json;
     }
 
     private static Fitted within(String method, JsonElement result) {
@@ -174,9 +187,8 @@ public final class ResultBudget {
             t.addProperty("rest", rest);
             o.add("truncated", t);
         }
-        String json = Bridge.GSON.toJson(r);
-        // Still over (a result of many mid-sized parts): the text itself is cut; the note says so.
-        if (json.length() > budget) json = json.substring(0, budget) + "…";
+        // A result of many mid-sized parts may still be over; the note says so.
+        String json = bounded(Bridge.GSON.toJson(r), budget);
         return new Fitted(r, json, note);
     }
 
@@ -228,8 +240,8 @@ public final class ResultBudget {
                 if (Bridge.GSON.toJson(root).length() <= budget - 200) lo = mid;
                 else hi = mid - 1;
             }
-            keep(a, all, lo, newest);
-            if (newest) ((JsonObject) root).addProperty("earlier", ((JsonObject) root).get("earlier").getAsInt() + n - lo);
+            keep(a, all, newest ? n : lo, newest);
+            if (newest) leaveOutEarlier((JsonObject) root, a, n - lo);
             note(cut, big.path() + ": " + (newest ? "the last " : "") + lo + " of " + n + " items");
             return true;
         }
@@ -258,6 +270,21 @@ public final class ResultBudget {
     /** A page of the latest events (read without a cursor): what a cut leaves out is its oldest part, counted in {@code earlier}. */
     private static boolean newest(JsonElement r) {
         return r instanceof JsonObject page && page.has("earlier") && page.get("events") instanceof JsonArray;
+    }
+
+    /** On a page of the latest events: the cursor from which the first left-out line to the game master is read. */
+    public static final String LINES_AFTER = "earlier_lines_after";
+
+    /** Take the {@code count} oldest events off a page of the latest ones: counted, and a line to the game master among them never silently. */
+    public static void leaveOutEarlier(JsonObject page, JsonArray events, int count) {
+        List<JsonElement> left = events.asList().subList(0, count);
+        for (JsonElement e : left) {
+            if (page.has(LINES_AFTER)) break;
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("addressed") instanceof JsonPrimitive p && p.getAsBoolean()) page.addProperty(LINES_AFTER, o.get("seq").getAsLong() - 1);
+        }
+        page.addProperty("earlier", page.get("earlier").getAsInt() + count);
+        left.clear();
     }
 
     /** A cut page of events: {@code next} is the last kept event's seq, so reading on from it misses nothing. */

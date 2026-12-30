@@ -512,7 +512,7 @@ public final class GmStatusGameTests {
      * 06.12 P4, the CI check on result sizes (ResultBudget, the status and job tool descriptions): on a running server,
      * each typical read fits its tool's budget whole (no cut), and status is concise by default: under 2,000
      * characters and a fraction of its detail. Not here: {@code minds} and {@code scopes}, which on a GameTest server
-     * hold every earlier test's minds and scopes (their size measures the run, not a server); a list past its budget
+     * hold every earlier test's minds and scopes (their size measures the run, not a server), nor {@code jobs}, whose list of finished jobs is meant to be cut; a list past its budget
      * is cut in shape ({@code ResultBudgetTest}).
      */
     @GameTest(template = "floor", batch = "gm_result_sizes")

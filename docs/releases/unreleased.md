@@ -55,7 +55,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   took away first: they were logged as broken by the world, and the next rollback took them for changed since.
   A large undo no longer drops such blocks as items either.
 - An undo no longer loses vines, rails on a slope and other blocks held by one beside them: they came off when they were
-  put back before what holds them.
+  put back before what holds them. Rails on a slope in a saved place are laid whole too.
 - Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
   most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
   on disk shrink with the log.

@@ -35,7 +35,8 @@ agent, `owner` or `all`), another mind included. For anyone else it does not exi
 searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see
 it in the file's history and put it back, also after the file was opened to others. A private file that was removed,
 or whose creation was undone, stays private: nobody else can write in its place until the owner, or the player it is
-about, erases it.
+about, erases it. A text written where someone else's file was removed has no creator: its writer reads it but cannot
+name whom it is about, and it cannot be made private there while the removed file was about another player.
 
 A name in a file means whoever had it when the file was written, and stays theirs:
 

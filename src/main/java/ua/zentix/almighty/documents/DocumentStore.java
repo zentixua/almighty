@@ -333,7 +333,8 @@ public final class DocumentStore {
             for (String folder : List.of("undone", "texts", "beside")) {
                 Path dir = historyDir(path).resolve(folder);
                 if (!Files.isDirectory(dir)) continue;
-                try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*." + ext)) {
+                // With what a crash left half written.
+                try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.{" + ext + "," + ext + "*.tmp}")) {
                     for (Path u : s) {
                         Files.deleteIfExists(u);
                         any = true;
@@ -393,17 +394,19 @@ public final class DocumentStore {
 
             @Override
             public java.nio.file.FileVisitResult visitFile(Path f, java.nio.file.attribute.BasicFileAttributes a) throws IOException {
-                if (a.isRegularFile()) file.at(f);
+                if (Files.isRegularFile(f)) file.at(f);
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
 
             @Override
-            public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException gone) {
+            public java.nio.file.FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+                if (!(e instanceof java.nio.file.NoSuchFileException)) throw e;
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
 
             @Override
-            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException e) {
+            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
+                if (e != null && !(e instanceof java.nio.file.NoSuchFileException)) throw e;
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
         });

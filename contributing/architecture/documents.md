@@ -169,7 +169,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   action: its metadata; of a file whose creation was undone, that of its last kept text, so it stays what it was, as a removed
   one does; of a file put there by hand, no creator, and in `memory/<person>/` that person as subject. Only where nothing is
   there and nothing is kept is a writer the creator: a text written over kept ones of somebody else has no creator, so neither
-  side owns the other's (`FileTree.over`). `FileTree.land` writes a file's halves for a write, an undo, a revert and
+  side may read, name a subject of or purge the other's (`FileTree.over`); an undo of that write by one who may make it brings
+  the old file back, creator included. A list its writer gives has the writer in it (`FileTree.letIn`). `FileTree.land` writes a file's halves for a write, an undo, a revert and
   an import: metadata lands only with its text or on the text it names, so an import leaves out the metadata of a file removed
   on the other server (`FileOwnershipTest`). `purge` (file, history and metadata,
   from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for

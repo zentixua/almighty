@@ -137,6 +137,58 @@ class FileOwnershipTest {
         assertFalse(Files.exists(half));
     }
 
+    /** A purge takes the file's own leftovers, in its history too, and nothing of a file beside it. */
+    @Test
+    void aPurgeTakesNothingOfItsNeighbours() throws Exception {
+        FileTree t = tree();
+        change(() -> call(t, OTHER, "{'action':'write','path':'notes/n.md','text':'x','subject':'Bob'}"));
+        for (String name : new String[] {"n.mdx", "n.md-old.txt", "n.json"}) call(t, HOST, "{'action':'write','path':'notes/" + name + "','text':'mine'}");
+        assertEquals(400, status(() -> call(t, HOST, "{'action':'write','path':'notes/n.md-old.tmp','text':'mine'}")), "no file is named as a leftover");
+        Path half = byHand("notes/n.history/texts/0a.md123.tmp", "x");
+        call(t, BOB, "{'action':'purge','path':'notes/n.md'}");
+        assertFalse(Files.exists(half));
+        for (String name : new String[] {"n.mdx", "n.md-old.txt", "n.json"}) {
+            assertEquals("mine", call(t, HOST, "{'action':'read','path':'notes/" + name + "'}").get("text").getAsString());
+        }
+    }
+
+    /** In a file with no creator a writer never shuts itself out: writing for a person, a second time, or with writers only. */
+    @Test
+    void aWriterIsLetInByTheListsItGives() throws Exception {
+        FileTree t = tree();
+        FileAccess.Who forBob = new FileAccess.Who(false, "raid-host", "gm", "Bob", false);
+        for (String text : new String[] {"draft", ""}) call(t, OTHER, "{'action':'write','path':'memory/bob/l.md','text':'" + text + "'}");
+        JsonObject done = call(t, forBob, "{'action':'write','path':'memory/bob/l.md','text':'x','readers':['owner'],'writers':['owner']}");
+        assertEquals("bob", done.get("subject").getAsString(), "who else reads it is said");
+        for (int i = 0; i < 2; i++) {
+            assertEquals("x" + (i == 0 ? "" : "y"), call(t, HOST, "{'action':'read','path':'memory/bob/l.md'}").get("text").getAsString());
+            call(t, HOST, "{'action':'write','path':'memory/bob/l.md','text':'xy','readers':['owner'],'writers':['owner']}");
+        }
+        assertEquals(404, status(() -> call(t, OTHER, "{'action':'read','path':'memory/bob/l.md'}")));
+    }
+
+    /** Without the copy beside the text (kept before there was one), the metadata's own history says whose the file was. */
+    @Test
+    void aFileKeptBeforeTextsHadTheirMetadataStaysWhoseItWas() throws Exception {
+        FileTree t = tree();
+        long made = change(() -> call(t, HOST, "{'action':'write','path':'notes/w.md','text':'x','readers':['raid-host']}"));
+        undo(t, made, HOST);
+        try (var s = Files.list(root.resolve("config/files/notes/w.history/beside"))) {
+            for (Path p : s.toList()) Files.delete(p);
+        }
+        assertEquals(403, status(() -> call(t, OTHER, "{'action':'write','path':'notes/w.md','text':'y'}")));
+    }
+
+    @Test
+    void aGrantPutThereByHandIsAboutThePersonOfItsFolder() throws Exception {
+        Path f = root.resolve("a/files/rights/grants/ann/x.json");
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, "{}");
+        FileAccess.Who click = new FileAccess.Who(false, "companion-bob", "gm", "Bob", false, java.util.UUID.randomUUID(), true);
+        assertEquals(403, status(() -> call(tree(), click, "{'action':'write','path':'rights/grants/ann/x.json','text':''}")));
+        assertTrue(Files.exists(f));
+    }
+
     /** As a removed private file: it is still private, and nobody else learns whom it is about. */
     @Test
     void aPrivateFileWhoseCreationWasUndoneStaysPrivate() throws Exception {

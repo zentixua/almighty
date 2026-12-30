@@ -39,7 +39,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
-- **Large builds are several times faster**, as are undos and other work on the world: they use the time the server would
-  sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a large build runs.
-  On Minecraft 26.x the game master keeps answering and building on an empty server that has paused itself
-  ([Performance](../admin/performance.md#the-servers-tick)).
+- **Large builds are several times faster**, as are undos and other work on the world: they use the time the server
+  would sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a
+  large build runs. On Minecraft 26.x the game master keeps answering and building on an empty server that has paused
+  itself ([Performance](../admin/performance.md#the-servers-tick)).

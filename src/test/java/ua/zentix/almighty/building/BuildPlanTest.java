@@ -118,6 +118,20 @@ class BuildPlanTest {
         assertArrayEquals(new int[] {10, 0, 20, 12, 1, 21}, plan.bounds());
     }
 
+    /** {@code times}: a layer written once stands for that many, one above another; never for more than a world is high. */
+    @Test
+    void layersAlikeAreWrittenOnce() throws Exception {
+        String op = "[{\"op\":\"layers\",\"origin\":[0,5,0],\"palette\":{\"#\":\"wall\",\"_\":\"roof\"},\"layers\":[{\"times\":%s,\"rows\":[\"#.#\"]},[\"___\"]]}]";
+        BuildPlan<String> plan = plan(op.formatted(4));
+        assertEquals(4 * 2 + 3, plan.size());
+        Map<String, String> m = drain(plan, new ArrayList<>());
+        for (int y = 5; y < 9; y++) assertEquals("wall", m.get("2," + y + ",0"));
+        assertEquals("roof", m.get("1,9,0"));
+        for (String bad : List.of("0", "1.5", "5000")) assertThrows(RpcException.class, () -> plan(op.formatted(bad)), bad);
+        String many = "{\"times\":4000,\"rows\":[]}";
+        assertThrows(RpcException.class, () -> plan("[{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{},\"layers\":[" + many + "," + many + "]}]"));
+    }
+
     @Test
     void setAndSeveralOps() throws Exception {
         BuildPlan<String> plan = plan("[{\"op\":\"set\",\"pos\":[3,4,5],\"block\":\"a\"},{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[0,0,1],\"block\":\"b\"}]");

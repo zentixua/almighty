@@ -18,7 +18,6 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.Scripts;
-import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.LookView;
 import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.work.Job;
@@ -163,7 +162,7 @@ public final class Api {
         ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
-        m.put("blocks", a -> gm.onMain(() -> BlockText.read(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), a.bool("properties", true))));
+        m.put("blocks", a -> ApiViews.blocks(gm, a));
         m.put("map", a -> {
             // Player markers show where players are: observe.players (rights audit M4), else bots only.
             boolean players = seesPlayers(gm, a, "players on a map");

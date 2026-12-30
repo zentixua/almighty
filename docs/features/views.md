@@ -14,7 +14,7 @@ about what is where.
 |---|---|
 | Map | A place from above, like a vanilla map, north up, with a chunk grid; players, bots and the game master's own markers as coloured squares. It can look under a ceiling from a given height (caves, the Nether). |
 | Side view | A box seen from one side (north, south, east, west, above or below), nearer blocks brighter. |
-| Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. |
+| Blocks | A box as text, in the same layer format a build takes, so the game master can compare a place before and after or copy it. In a box too large to write out, how many of each block stand there, or where certain ones are ("is anything still burning in the arena?"). |
 | Eyes | What a player, a bot or any creature sees, or a free camera at any point: the picture with light and time of day, what is under the crosshair, the creatures around with their direction and whether they are visible, and the sounds a bot heard. |
 | History | Who placed, broke, took or put what in a box, and when, from the log of a [logging mod](compatibility.md#world-history) the server has: players, explosions, commands. The answer says when that mod is still writing and the newest may be missing. |
 
@@ -65,7 +65,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
   its model's context. The game master can ask for the text alone (the map's legend, the eyes' description).
 - Map: at most 1,024 blocks per side, drawn at most 512 cells wide (one cell covers several blocks on a larger map).
 - Side view: a face of at most 256 × 256 blocks, at most 256 blocks deep, 4,000,000 blocks in all.
-- Block text: at most 64 blocks along each side, 32,768 blocks in all.
+- Block text: at most 64 blocks along each side, 32,768 blocks in all. Counting and finding blocks: up to 4,096 chunks
+  (1,024 × 1,024 blocks) at full height; the first 64 places of each block are listed.
 - Eyes: a picture of 224 × 126 by default, up to 480 × 270; sight 96 blocks by default, up to 256; creatures listed
   within 48 blocks, up to 128.
 - History: only since the logging mod was installed; about 100 entries in one answer (a whole explosion is a few), then

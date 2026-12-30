@@ -23,7 +23,7 @@ import java.util.Map;
  * <li>{@code {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone", ...}, "layers": [[rows], ...]}}:
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
- * an object {@code {"rows": [...]}} as returned by {@code blocks};</li>
+ * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
  * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
  * corner at {@code origin};</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
@@ -32,6 +32,9 @@ import java.util.Map;
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
 public final class BuildPlan<B> {
+    /** The most layers of one operation: the height a world can have at most. */
+    private static final int MAX_LAYERS = 4064;
+
     @FunctionalInterface
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
@@ -343,7 +346,10 @@ public final class BuildPlan<B> {
                 if (!row.isJsonPrimitive() || !row.getAsJsonPrimitive().isString()) throw RpcException.badRequest("layers[" + i + "]: rows must be strings");
                 list.add(row.getAsString());
             }
-            layers.add(list.toArray(String[]::new));
+            String[] same = list.toArray(String[]::new);
+            int times = layer.isJsonObject() ? new Args(layer.getAsJsonObject()).integer("times", 1, 1, MAX_LAYERS) : 1;
+            if (layers.size() + times > MAX_LAYERS) throw RpcException.badRequest("layers: more than " + MAX_LAYERS + ", the height a world can have");
+            for (int n = 0; n < times; n++) layers.add(same);
         }
         return new Layers<>(origin, layers, palette);
     }

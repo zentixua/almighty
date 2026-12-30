@@ -245,4 +245,34 @@ public class GmIdleGameTests {
             check(took <= 60, "it took " + took + " ticks beside a busy job");
         });
     }
+
+    //? if <26.1 {
+    /**
+     * An unload that puts itself back, as one does whose chunk a neighbour's generation still needs, has one turn a tick, so
+     * the server thread gets on with that generation ({@code mixin/ChunkMapMixin}): a stopping server, which always has time,
+     * never ended otherwise.
+     */
+    @GameTest(template = "floor", batch = "gm_idle_unload")
+    public static void anUnloadThatWaitsDoesNotHoldTheServer(GameTestHelper h) throws ReflectiveOperationException {
+        var map = h.getLevel().getChunkSource().chunkMap;
+        @SuppressWarnings("unchecked") var unloads = (java.util.Queue<Runnable>) ua.zentix.almighty.platform.Reflect.field(net.minecraft.server.level.ChunkMap.class, "unloadQueue").get(map);
+        int[] turns = {0};
+        boolean[] needed = {true};
+        unloads.add(new Runnable() {
+            @Override
+            public void run() {
+                turns[0]++;
+                if (needed[0] && turns[0] < 1000) unloads.add(this);
+            }
+        });
+        var unload = ua.zentix.almighty.platform.Reflect.method(net.minecraft.server.level.ChunkMap.class, "processUnloads", java.util.function.BooleanSupplier.class);
+        unload.invoke(map, (java.util.function.BooleanSupplier) () -> true);
+        int once = turns[0];
+        needed[0] = false;
+        unload.invoke(map, (java.util.function.BooleanSupplier) () -> true);
+        check(once == 1, "turns in one tick: " + once);
+        check(turns[0] == 2, "it ends once it is needed no more: " + turns[0]);
+        h.succeed();
+    }
+    //?}
 }

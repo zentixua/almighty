@@ -63,6 +63,11 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
   may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player
   game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
+- Stopping: `GmServer.stop` lets go of every chunk ticket while some of those chunks are still being generated. On 1.21.1
+  vanilla's unload queue could then hold the server thread for ever (an unload whose chunk a neighbour still needs goes
+  back at once, a stopping server always has time for the next one, and the generation waits for that very thread), so
+  each queued unload has one turn a tick (`mixin/ChunkMapMixin`; `GmIdleGameTests.anUnloadThatWaitsDoesNotHoldTheServer`).
+  26.1 waits for the chunk itself.
 - An empty 26.x server pauses itself: vanilla then neither ticks, unloads nor saves chunks. While the game master works
   (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks, chunks are held or still to be let go) the server does not count as empty,
   so it ticks, and pauses again `pause-when-empty-seconds` after the last work, saving the world as it does. A call that

@@ -151,6 +151,7 @@ public class Operation {
         String content = new String(Character.toChars(codePoint));
         boolean shouldCancel = false;
         for (Document document : Document.getAll()) {
+            if (document.inWorld || document.isManuallyRendered()) continue;
             Element focusedElement = document.getFocusedElement();
             if (focusedElement instanceof AbstractText textElement && textElement.canEditText()) {
                 Event.runTrustedAction(() -> textElement.insertText(content));
@@ -170,6 +171,7 @@ public class Operation {
         Document selectionTargetDocument = resolveSelectionTargetDocument();
         boolean cancel = false;
         for (Document document : Document.getAll()) {
+            if (document.inWorld || document.isManuallyRendered()) continue;
             final boolean[] documentCanceled = {false};
             Event.runTrustedAction(() -> {
                 KeyEvent keyEvent = KeyEvent.triggerEvent(document, "keydown", key, scanCode, modifiers, repeat, source);
@@ -471,6 +473,7 @@ public class Operation {
 
     public static void onKeyReleased(int key, int scanCode, int modifiers, KeyEvent.Source source) {
         for (Document document : Document.getAll()) {
+            if (document.inWorld || document.isManuallyRendered()) continue;
             KeyEvent.triggerEvent(document, "keyup", key, scanCode, modifiers, false, source);
         }
     }

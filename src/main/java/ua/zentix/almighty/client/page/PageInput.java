@@ -9,16 +9,18 @@ import ua.zentix.almighty.web.render.Operation;
 import ua.zentix.almighty.web.render.PageGuard;
 import ua.zentix.almighty.web.world.WorldWindow;
 
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 
 /** The player's hand on pages: a window's through its screen, a page in the world through the crosshair. */
 public final class PageInput {
-    /** Buttons a page in the world took the press of: only their release is a page's, or the game would hold the button for ever. */
-    private static final Set<Integer> TAKEN = new HashSet<>();
+    /** Who got a button's press: it gets the release, wherever the crosshair is by then. */
+    private record Press(WorldWindow window, Position at, boolean taken) {}
+
+    private static final Map<Integer, Press> PRESSED = new HashMap<>();
 
     private PageInput() {}
 
@@ -56,14 +58,19 @@ public final class PageInput {
 
     /** A click with the crosshair on a page in the world is the page's: true keeps it from the game. */
     public static boolean worldButton(int button, boolean down) {
-        if (!down && !TAKEN.remove(button)) return false;
-        boolean page = world(at -> new MouseEvent(down ? "mousedown" : "mouseup", at, plain(button)));
-        if (down && page) TAKEN.add(button);
-        return !down || page;
+        if (down) return world(button, at -> new MouseEvent("mousedown", at, plain(button)));
+        Press press = PRESSED.remove(button);
+        if (press == null) return false;
+        PageGuard.run(press.window.document, () -> {
+            Position at = press.window.getRealPos();
+            MouseEvent.tiggerEvent(new MouseEvent("mouseup", at == null ? press.at : at, plain(button)), press.window.document);
+        });
+        // The game saw the press only if the page did not take it, and must see the release then.
+        return press.taken;
     }
 
     public static boolean worldScroll(double by) {
-        return world(at -> {
+        return world(-1, at -> {
             MouseEvent e = new MouseEvent("wheel", at);
             e.deltaY = e.scrollDelta = -by * 50;
             e.cancelable = true;
@@ -71,7 +78,7 @@ public final class PageInput {
         });
     }
 
-    private static boolean world(Function<Position, MouseEvent> event) {
+    private static boolean world(int button, Function<Position, MouseEvent> event) {
         if (WorldWindow.windows.isEmpty() || ClientMc.screen(Minecraft.getInstance()) != null) return false;
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) {
             boolean[] taken = {false};
@@ -81,6 +88,7 @@ public final class PageInput {
                 if (at == null || w.document.hitTest(w.document.screenToDocumentPosition(at)) == null) return;
                 MouseEvent.tiggerEvent(event.apply(at), w.document);
                 taken[0] = Pages.hearsPointer(w);
+                if (button >= 0) PRESSED.put(button, new Press(w, at, taken[0]));
             });
             if (taken[0]) return true;
         }

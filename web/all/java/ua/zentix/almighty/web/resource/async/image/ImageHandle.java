@@ -8,6 +8,7 @@ package ua.zentix.almighty.web.resource.async.image;
 
 import ua.zentix.almighty.web.task.AbstractAsyncHandler;
 import ua.zentix.almighty.web.init.Element;
+import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.resource.Image;
 import ua.zentix.almighty.web.resource.Pictures;
 
@@ -28,8 +29,13 @@ public final class ImageHandle {
     private volatile long asked;
     private long held;
 
-    void asked(long now) {
+    private volatile Document by;
+    private Document holder;
+
+    /** The page that asks first pays for it. */
+    void asked(long now, Element requester) {
         asked = now;
+        if (by == null && requester != null) by = requester.document;
     }
 
     long idle(long now) {
@@ -38,13 +44,15 @@ public final class ImageHandle {
 
     /** Counts its pixels among all pages': false when there is no room. */
     synchronized boolean hold(long pixels) {
-        if (!Pictures.hold(pixels)) return false;
-        held += pixels;
+        if (!Pictures.hold(by, pixels)) return false;
+        holder = by;
+        held = pixels;
         return true;
     }
 
     private void release() {
-        Pictures.release(held);
+        Pictures.release(holder, held);
+        holder = null;
         held = 0;
     }
 

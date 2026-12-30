@@ -38,6 +38,7 @@ public class Selector {
 
     public static void clearCompiledCache() {
         SELECTOR_CACHE.clear();
+        SELECTOR_DIAGNOSTICS.clear();
     }
 
     public static void warmUp(Iterable<String> selectors) {

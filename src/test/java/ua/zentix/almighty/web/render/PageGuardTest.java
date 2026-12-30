@@ -47,15 +47,20 @@ final class PageGuardTest {
         assertFalse(Pictures.dashes(new Line2D.Double(0, 0, 1e12, 0), new double[]{4, 4}, 0));
         assertFalse(Pictures.dashes(new Line2D.Double(0, 0, 100, 0), new double[]{1e-6, 1e-6}, 0));
         assertFalse(Pictures.dashes(new Line2D.Double(0, 0, 100, 0), new double[]{4, 4}, 1e12));
+        double[] many = new double[100_000];
+        java.util.Arrays.fill(many, 0.001);
+        assertFalse(Pictures.dashes(new Line2D.Double(0, 0, 4_000, 0), many, 0));
         assertFalse(Pictures.dashes(new Line2D.Double(0, 0, Double.NaN, 0), new double[]{4, 4}, 0));
     }
 
     @Test
     void picturesOfAllPagesHaveAnEnd() {
-        assertTrue(Pictures.hold(Pictures.ALL));
-        assertFalse(Pictures.hold(1));
-        Pictures.release(Pictures.ALL);
-        assertTrue(Pictures.hold(1));
-        Pictures.release(1);
+        assertFalse(Pictures.hold(null, Pictures.ALL));
+        assertTrue(Pictures.hold(null, Pictures.ALL / 2));
+        assertTrue(Pictures.hold(null, Pictures.ALL / 2));
+        assertFalse(Pictures.hold(null, 1));
+        Pictures.release(null, Pictures.ALL);
+        assertTrue(Pictures.hold(null, 1));
+        Pictures.release(null, 1);
     }
 }

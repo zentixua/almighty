@@ -43,7 +43,9 @@ import ua.zentix.almighty.web.init.Window;
 import ua.zentix.almighty.web.layout.LayoutClock;
 import ua.zentix.almighty.web.layout.Position;
 import ua.zentix.almighty.web.layout.Size;
+import ua.zentix.almighty.web.parser.CSS;
 import ua.zentix.almighty.web.parser.HTML;
+import ua.zentix.almighty.web.parser.Selector;
 import ua.zentix.almighty.web.platform.ClientService;
 import ua.zentix.almighty.web.platform.ItemRenderService;
 import ua.zentix.almighty.web.platform.RenderService;
@@ -150,7 +152,10 @@ public final class Pages {
     static void gone(Page page) {
         LIVE.remove(page);
         if (page.document() != null) Animation.forget(page.document());
-        if (LIVE.isEmpty() && started) AbstractAsyncHandler.clearAllAndBumpGeneration();
+        if (!LIVE.isEmpty() || !started) return;
+        AbstractAsyncHandler.clearAllAndBumpGeneration();
+        CSS.clearCompiledStylesheets();
+        Selector.clearCompiledCache();
     }
 
     // ---- places

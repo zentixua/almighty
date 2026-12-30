@@ -834,6 +834,7 @@ public final class StyleAsyncHandler extends AbstractAsyncHandler<StyleAsyncHand
                 contextPath == null ? "" : contextPath,
                 css == null ? "" : css
         );
+        if (parsedCssCache.size() >= 32 && !parsedCssCache.containsKey(key)) parsedCssCache.clear();
         return parsedCssCache.computeIfAbsent(key, ignored -> parseCss(css, contextPath));
     }
 

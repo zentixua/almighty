@@ -85,6 +85,10 @@ public class CSS {
                 width,
                 height
         );
+        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {
+            COMPILED_STYLESHEETS.clear();
+            Selector.clearCompiledCache();
+        }
         return COMPILED_STYLESHEETS.computeIfAbsent(key, ignored -> compileStylesheet(
                 key.css,
                 key.contextPath,
@@ -95,7 +99,9 @@ public class CSS {
     private static CompiledStylesheet compileStylesheet(String css, String contextPath, Size viewport) {
         LinkedHashMap<String, Map<String, Declaration>> rules = new LinkedHashMap<>();
         ArrayList<DebugRule> debugRules = new ArrayList<>();
+        Animation.found();
         int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);
+        List<Animation.Keyframe> keyframes = Animation.found();
         Selector.warmUp(rules.keySet());
         LinkedHashMap<String, Map<String, Declaration>> immutableRules = new LinkedHashMap<>();
         LinkedHashMap<String, Boolean> fontFamilies = new LinkedHashMap<>();
@@ -111,7 +117,8 @@ public class CSS {
                 Collections.unmodifiableMap(immutableRules),
                 List.copyOf(debugRules),
                 ruleCount,
-                Set.copyOf(fontFamilies.keySet())
+                Set.copyOf(fontFamilies.keySet()),
+                keyframes
         );
     }
 
@@ -166,12 +173,14 @@ public class CSS {
             Map<String, Map<String, Declaration>> rules,
             List<DebugRule> debugRules,
             int ruleCount,
-            Set<String> fontFamilies
+            Set<String> fontFamilies,
+            List<Animation.Keyframe> keyframes
     ) {
         private int apply(Map<String, Map<String, Declaration>> targetCache,
                           List<DebugRule> targetDebugRules,
                           int orderStart) {
             if (targetCache == null) return orderStart;
+            keyframes.forEach(Animation.Keyframe::register);
             for (Map.Entry<String, Map<String, Declaration>> entry : rules.entrySet()) {
                 LinkedHashMap<String, Declaration> properties = new LinkedHashMap<>(entry.getValue());
                 targetCache.merge(entry.getKey(), properties, (oldMap, newMap) -> {
@@ -393,7 +402,7 @@ public class CSS {
                                 );
                                 continue;
                             }
-                            Animation.registerPageKeyframe(animName, percent, valueMap);
+                            Animation.found(animName, percent, valueMap);
                         }
                     }
 

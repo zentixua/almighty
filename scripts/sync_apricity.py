@@ -138,7 +138,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     # A see-through or filtered element is drawn into a layer as large as the window: how many, and each given back once it is drawn.
     "render/FilterRenderer.java": [("            mainRenderTarget = getCurrentTarget();\n            poolPointer = 0;\n        }\n", "            mainRenderTarget = getCurrentTarget();\n        }\n        PageGuard.layer(fboStack.size());\n        poolPointer = fboStack.size();\n", 1),
                                    ("        backdropPoolPointer = 0;\n        // The", "        backdropPoolPointer = 0;\n        PageGuard.layers = 0;\n        // The", 1),
-                                   ("        FboHandle target;\n        if (backdropPoolPointer", "        PageGuard.layer(backdropPoolPointer);\n        FboHandle target;\n        if (backdropPoolPointer", 1),
+                                   ("        // A backdrop snapshot must", "        PageGuard.layer(0);\n        // A backdrop snapshot must", 1),
                                    ("            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n", "            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
                                    ("            drawBlend(source, backdrop, mode);\n        } finally {\n", "            drawBlend(source, backdrop, mode);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
                                    ("            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n", "            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n            backdropPoolPointer = 0;\n", 1)],
@@ -165,8 +165,24 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         return KEYFRAMES.containsKey(own) ? own : name;
     }
 
-    public static void registerPageKeyframe(String name, double percent, Map<String, String> props) {
-        if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+    /** What a sheet has of them, kept with its rules: a sheet is parsed once, whoever uses it after. */
+    public record Keyframe(String name, double percent, Map<String, String> props) {
+        public void register() {
+            if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+        }
+    }
+
+    private static final ThreadLocal<List<Keyframe>> FOUND = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void found(String name, double percent, Map<String, String> props) {
+        FOUND.get().add(new Keyframe(name, percent, props));
+    }
+
+    /** Those found by the parser since this was asked. */
+    public static List<Keyframe> found() {
+        List<Keyframe> all = List.copyOf(FOUND.get());
+        FOUND.remove();
+        return all;
     }
 
     public static void registerKeyframe(String name, double percent, Map<String, String> props) {
@@ -177,7 +193,14 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("renderFrame(element, style, config.name,", "renderFrame(element, style, frames,", 3),
         ("import com.sighs.apricityui.init.Element;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.init.Element;\n", 1)],
     "render/Drawer.java": [("Animation.affectsFilter(style)", "Animation.affectsFilter(element.document, style)", 1)],
-    "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.registerPageKeyframe(", 1)],
+    "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.found(", 1),
+                        ("        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n", "        Animation.found();\n        int ruleCount = Parser.parse(css, rules, debugRules, contextPath, 0, viewport);\n        List<Animation.Keyframe> keyframes = Animation.found();\n", 1),
+                        ("                Set.copyOf(fontFamilies.keySet())\n", "                Set.copyOf(fontFamilies.keySet()),\n                keyframes\n", 1),
+                        ("            Set<String> fontFamilies\n    ) {\n", "            Set<String> fontFamilies,\n            List<Animation.Keyframe> keyframes\n    ) {\n", 1),
+                        ("            if (targetCache == null) return orderStart;\n", "            if (targetCache == null) return orderStart;\n            keyframes.forEach(Animation.Keyframe::register);\n", 1),
+                        # A page may write a new sheet every moment.
+                        ("        return COMPILED_STYLESHEETS.computeIfAbsent(", "        if (COMPILED_STYLESHEETS.size() >= 32 && !COMPILED_STYLESHEETS.containsKey(key)) {\n            COMPILED_STYLESHEETS.clear();\n            Selector.clearCompiledCache();\n        }\n        return COMPILED_STYLESHEETS.computeIfAbsent(", 1)],
+    "parser/Selector.java": [("        SELECTOR_CACHE.clear();\n", "        SELECTOR_CACHE.clear();\n        SELECTOR_DIAGNOSTICS.clear();\n", 1)],
     # What one page throws under the pointer or in its tick is that page's fault, not the others'.
     "event/MouseEvent.java": [("    public static boolean tiggerEvent(MouseEvent event, Document document) {\n", """    public static boolean tiggerEvent(MouseEvent event, Document document) {
         boolean[] consumed = {false};
@@ -247,7 +270,9 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             } catch (IOException ignored) {
             }
 """, "", 1)],
-    "render/Operation.java": [("""        if (!repeat && handleFrameworkShortcut(key)) {
+    # Keys are the open window's alone: only its page is not drawn by hand (client/page/Pages.show).
+    "render/Operation.java": [("        for (Document document : Document.getAll()) {\n", "        for (Document document : Document.getAll()) {\n            if (document.inWorld || document.isManuallyRendered()) continue;\n", 3),
+                              ("""        if (!repeat && handleFrameworkShortcut(key)) {
             return true;
         }
 """, "", 1)],
@@ -279,7 +304,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     public ImageHandle request(String path) {
 """, 1),
         ("        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n",
-         "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now);\n", 1),
+         "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now, requester);\n", 1),
         ('image load/decode failed path={}", handle.path(), exception);', 'image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());', 1),
         ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1)],
     "resource/async/image/ImageHandle.java": [
@@ -287,8 +312,13 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     private volatile long asked;
     private long held;
 
-    void asked(long now) {
+    private volatile Document by;
+    private Document holder;
+
+    /** The page that asks first pays for it. */
+    void asked(long now, Element requester) {
         asked = now;
+        if (by == null && requester != null) by = requester.document;
     }
 
     long idle(long now) {
@@ -297,13 +327,15 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 
     /** Counts its pixels among all pages': false when there is no room. */
     synchronized boolean hold(long pixels) {
-        if (!Pictures.hold(pixels)) return false;
-        held += pixels;
+        if (!Pictures.hold(by, pixels)) return false;
+        holder = by;
+        held = pixels;
         return true;
     }
 
     private void release() {
-        Pictures.release(held);
+        Pictures.release(holder, held);
+        holder = null;
         held = 0;
     }
 
@@ -318,8 +350,9 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("        error = throwable;\n", "        release();\n        error = throwable;\n", 1),
         ("    public synchronized void markStale() {\n", "    public synchronized void markStale() {\n        release();\n", 1),
         ("    public synchronized void destroyTextureIfPresent() {\n", "    public synchronized void destroyTextureIfPresent() {\n        release();\n", 1),
-        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1)],
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1)],
     "resource/async/style/StyleAsyncHandler.java": [
+        ("        return parsedCssCache.computeIfAbsent(", "        if (parsedCssCache.size() >= 32 && !parsedCssCache.containsKey(key)) parsedCssCache.clear();\n        return parsedCssCache.computeIfAbsent(", 1),
         ("        document.CSSDebugRules.clear();\n        int order = 0;\n", "        document.CSSDebugRules.clear();\n        com.sighs.apricityui.style.Animation.read(document, true);\n        int order = 0;\n", 1),("""        if (Loader.isRemotePath(path)) {
             return NetworkAsyncHandler.INSTANCE.fetchBytes(path, NetworkAsyncHandler.ResourceKind.ASSET);
         }

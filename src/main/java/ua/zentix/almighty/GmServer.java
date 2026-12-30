@@ -422,11 +422,12 @@ public final class GmServer {
             }
 
             @Override
-            public void end(Object token) {
+            public CompletableFuture<?> end(Object token) {
                 Journal.Change c = (Journal.Change) token;
                 // Released on the server thread: the change's file is written there.
-                if (server.isSameThread()) c.release();
-                else server.execute(c::release);
+                if (!server.isSameThread()) return server.submit(c::release);
+                c.release();
+                return CompletableFuture.completedFuture(null);
             }
 
             @Override

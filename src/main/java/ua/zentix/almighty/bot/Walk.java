@@ -39,7 +39,7 @@ import java.util.Set;
  * ({@link Bots#refusal}); a refused one ends the step at the first click. Someone it walks to or follows may move on:
  * the way is searched again as they do.
  */
-final class Walk implements Steps.Step {
+final class Walk implements Steps.Walking {
     private static final Map<Input, Controls.Key> KEYS = new EnumMap<>(Map.of(Input.MOVE_FORWARD, Controls.Key.FORWARD,
             Input.MOVE_BACK, Controls.Key.BACK, Input.MOVE_LEFT, Controls.Key.LEFT, Input.MOVE_RIGHT, Controls.Key.RIGHT,
             Input.JUMP, Controls.Key.JUMP, Input.SNEAK, Controls.Key.SNEAK));
@@ -131,6 +131,8 @@ final class Walk implements Steps.Step {
             try {
                 target = whom.find(p);
             } catch (Steps.Failed gone) {
+                // The place they are in may not be loaded yet.
+                if (bot.loading() && ++ticks <= maxTicks) return false;
                 return end(bot, p, out, gone.getMessage());
             }
             if (target == p) return end(bot, p, out, "that is the bot itself");

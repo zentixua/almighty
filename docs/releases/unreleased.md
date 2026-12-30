@@ -12,3 +12,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
+  chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
+- A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
+- On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
+  is still loading.
+- An undo right after a call's answer is no longer refused now and then as "still running".
+- Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer
+  drops out of later rollbacks once another rollback over the same place is undone.

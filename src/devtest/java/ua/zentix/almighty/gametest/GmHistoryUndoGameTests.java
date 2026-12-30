@@ -927,6 +927,46 @@ public final class GmHistoryUndoGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * The row an undo of an undo left standing, because its chest was used meanwhile, is any later rollback's: undoing
+     * another one near by neither takes it from the rollback that has put its items back since, nor marks it for nobody.
+     */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aRowLeftStandingStaysSo(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos used = h.absolutePos(new BlockPos(2, 2, 2)), free = h.absolutePos(new BlockPos(6, 2, 2)), third = h.absolutePos(new BlockPos(10, 2, 2));
+        for (BlockPos p : List.of(used, free, third)) level.setBlock(p, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+        Logged one = log.taken(used, 5), two = log.taken(free, 4);
+        long[] later = new long[2];
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, id).thenApply(o -> gm.journal().describe(id)));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            ((Container) level.getBlockEntity(used)).setItem(5, new ItemStack(Items.DIRT));
+            f.add(undoChange(gm, done(f.getLast()).get("undone_by").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(!one.marked && two.marked, "the used chest's row stands: " + f.getLast().join());
+            f.add(rollback(gm, used, used, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            later[0] = done(f.getLast()).get("change").getAsLong();
+            check(one.marked && diamonds(level, used) == 5, "the next rollback puts its items back: " + f.getLast().join());
+            log.taken(third, 3);
+            f.add(rollback(gm, third, third, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            later[1] = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, later[1]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(one.marked && diamonds(level, used) == 5, "still that rollback's, with one beside it undone: " + f.getLast().join());
+            f.add(undoChange(gm, later[0]));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() ->
+                check(!one.marked && two.marked && diamonds(level, used) == 0 && diamonds(level, free) == 4, "stands again once that is undone: " + f.getLast().join())
+        ).thenSucceed();
+    }
+
     /** A script's calls share one change, whose undo could not tell its own container edits from the rollback's. */
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void noRollbackInsideAScript(GameTestHelper h) {

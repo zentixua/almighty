@@ -5,6 +5,8 @@ import net.minecraft.network.chat.Component;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.mcp.signin.SignInCommand;
+import ua.zentix.almighty.policy.Decisions;
+
 import java.io.IOException;
 import java.time.Duration;
 
@@ -16,34 +18,29 @@ final class PolicyCommands {
 
     static int decide(CommandSourceStack source, String nonce, boolean allow) {
         GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
-        // Only the player's own typing (or click) answers, never a command run as them (execute as …): Mc.typedBy.
-        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
-        if (by == null && (source.getEntity() != null || !Mc.has(source, 4))) {
-            source.sendFailure(Component.literal("Only a player or the console can answer"));
-            return 0;
-        }
+        if (gm == null || !mayAnswer(source)) return 0;
         // One deny node for both: a sign-in code is 4 digits, a confirmation nonce 8 hex characters.
         if (!allow && SignInCommand.isCode(nonce) && Mc.has(source, 4)) return SignInCommand.deny(source, nonce);
-        var answer = gm.decisions().decide(nonce, by, allow);
-        gm.audit().owner(source.getTextName(), allow ? "confirm" : "deny", answer.log());
-        // One line for whoever answered, in their language: what was allowed or cancelled, or why nothing happened.
-        if (answer.decided()) source.sendSuccess(answer::line, false);
-        else source.sendFailure(answer.line());
-        return answer.decided() ? 1 : 0;
+        return answered(gm, source, allow ? "confirm" : "deny", gm.decisions().decide(nonce, Mc.typedBy(source), allow));
     }
 
-    /** {@code /almighty grant <nonce> tonight|always}: only the player's own typing or click, or the console. */
+    /** {@code /almighty grant <nonce> tonight|always}. */
     static int grant(CommandSourceStack source, String nonce, boolean always) {
         GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
-        net.minecraft.server.level.ServerPlayer by = Mc.typedBy(source);
-        if (by == null && (source.getEntity() != null || !Mc.has(source, 4))) {
-            source.sendFailure(Component.literal("Only a player or the console can answer"));
-            return 0;
-        }
-        var answer = gm.decisions().grant(nonce, by, always);
-        gm.audit().owner(source.getTextName(), "grant", answer.log());
+        if (gm == null || !mayAnswer(source)) return 0;
+        return answered(gm, source, "grant", gm.decisions().grant(nonce, Mc.typedBy(source), always));
+    }
+
+    /** Only the player's own typing or click answers, or the console, never a command run as them (execute as …): {@code Mc.typedBy}. */
+    private static boolean mayAnswer(CommandSourceStack source) {
+        if (Mc.typedBy(source) != null || source.getEntity() == null && Mc.has(source, 4)) return true;
+        source.sendFailure(Component.literal("Only a player or the console can answer"));
+        return false;
+    }
+
+    /** One line for whoever answered, in their language: what was allowed or cancelled, or why nothing happened. */
+    private static int answered(GmServer gm, CommandSourceStack source, String what, Decisions.Answer answer) {
+        gm.audit().owner(source.getTextName(), what, answer.log());
         if (answer.decided()) source.sendSuccess(answer::line, false);
         else source.sendFailure(answer.line());
         return answer.decided() ? 1 : 0;
@@ -96,7 +93,7 @@ final class PolicyCommands {
         var p = gm.decisions().confirmations().byNonce(nonce, id);
         boolean may = p != null && (id == null ? source.getEntity() == null && Mc.has(source, 4)
                 : p.kind == ua.zentix.almighty.policy.Confirmations.Kind.REQUESTER ? id.equals(p.confirmer)
-                : ua.zentix.almighty.policy.Decisions.mayDecide(id, p));
+                : Decisions.mayDecide(id, p));
         if (may && page > p.pages) {
             source.sendFailure(ua.zentix.almighty.policy.Prompts.line("almighty.decide.no_page", ua.zentix.almighty.feed.GmMessages.language(by), String.valueOf(p.pages)));
             return 0;
@@ -119,7 +116,7 @@ final class PolicyCommands {
         String lang = ua.zentix.almighty.feed.GmMessages.language(source.getEntity() instanceof net.minecraft.server.level.ServerPlayer q ? q : null);
         int n = 0;
         for (var p : gm.decisions().confirmations().waitingForAdmins()) {
-            if (id == null ? !Mc.has(source, 4) : !ua.zentix.almighty.policy.Decisions.mayDecide(id, p)) continue;
+            if (id == null ? !Mc.has(source, 4) : !Decisions.mayDecide(id, p)) continue;
             // The console and Bedrock players cannot click: the typed commands and the exact call written out.
             Component line = ua.zentix.almighty.policy.Prompts.inboxLine(p, lang, id == null || ua.zentix.almighty.policy.Identity.bedrock(id));
             source.sendSuccess(() -> line, false);

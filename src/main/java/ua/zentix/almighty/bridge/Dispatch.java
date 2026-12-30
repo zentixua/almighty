@@ -471,7 +471,8 @@ public final class Dispatch {
                         cause(again) instanceof Waits still ? RpcException.unavailable(still.getMessage()) : again)));
     }
 
-    private static Throwable cause(Throwable e) {
+    /** What failed, without the future that carried it. */
+    public static Throwable cause(Throwable e) {
         return e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
     }
 

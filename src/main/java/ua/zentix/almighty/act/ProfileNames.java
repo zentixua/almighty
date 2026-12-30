@@ -124,12 +124,8 @@ public final class ProfileNames {
                     + " (or Mojang did not answer): nothing ran"));
         });
         return out.orTimeout(WAIT_SECONDS, TimeUnit.SECONDS).exceptionallyCompose(e -> CompletableFuture.failedFuture(
-                cause(e) instanceof java.util.concurrent.TimeoutException ? RpcException.unavailable("Mojang did not say within " + WAIT_SECONDS
-                        + " s who " + String.join(", ", names) + " is: nothing ran. Try again later") : cause(e)));
-    }
-
-    private static Throwable cause(Throwable e) {
-        return e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
+                Dispatch.cause(e) instanceof java.util.concurrent.TimeoutException ? RpcException.unavailable("Mojang did not say within " + WAIT_SECONDS
+                        + " s who " + String.join(", ", names) + " is: nothing ran. Try again later") : Dispatch.cause(e)));
     }
 
     /**
@@ -180,7 +176,7 @@ public final class ProfileNames {
             try {
                 names.join();
             } catch (CompletionException e) {
-                fail(String.valueOf(cause(e).getMessage()));
+                fail(String.valueOf(Dispatch.cause(e).getMessage()));
                 return;
             }
             String why = rests == null ? null : rests.get();

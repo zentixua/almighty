@@ -140,11 +140,10 @@ public final class Searches {
     }
 
     /**
-     * Whether a command line can be searched off the tick: vanilla parses it whole and it ends in one of
-     * {@link #COMMANDS}. Not behind {@code execute store}, which needs the number within the tick.
+     * Whether a parsed command can be searched off the tick: it is whole and ends in one of {@link #COMMANDS}. Not behind
+     * {@code execute store}, which needs the number within the tick.
      */
-    public static boolean asked(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        ParseResults<CommandSourceStack> parsed = dispatcher.parse(CommandWalk.unslash(command), source);
+    public static boolean asked(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed) {
         if (!CommandWalk.complete(parsed)) return false;
         List<String> path = CommandWalk.path(dispatcher, parsed);
         return path.size() >= 2 && COMMANDS.contains(path.subList(0, 2)) && !CommandWalk.literals(dispatcher, parsed).contains("store");
@@ -228,7 +227,7 @@ public final class Searches {
         public void admit(CommandSourceStack source, List<String> commands) throws RpcException {
             var dispatcher = CommandTree.of(gm.server());
             for (String c : commands) {
-                if (!asked(dispatcher, source, c)) continue;
+                if (!asked(dispatcher, dispatcher.parse(CommandWalk.unslash(c), source))) continue;
                 gm.jobs().admit();
                 return;
             }

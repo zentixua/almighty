@@ -91,4 +91,51 @@ class ScriptsTest {
         }
         assertFalse(Scripts.expired(), "no deadline after the call");
     }
+
+    /** Text a script compiles while it runs passes the same guard, also when that text compiles more. */
+    @Test
+    void whatAScriptEvaluatesPassesItsGuard() throws Exception {
+        for (String code : new String[] {"evaluate('new Timer(true).cancel()')", "def f = { evaluate('new Timer(true).cancel()') }; f()",
+                "evaluate(\"evaluate('new Timer(true).cancel()')\")"}) {
+            try (Scripts.Compiled script = compile(code)) {
+                Scripts.Result result = Scripts.run(script, Map.of());
+                assertFalse(result.ok(), code);
+                assertTrue(result.message().contains("denied: ") && result.message().contains("outlives"), result.message());
+            }
+        }
+        for (String code : new String[] {"new GroovyShell().evaluate('1')", "Eval.me('1')", "new GroovyClassLoader().parseClass('1')",
+                "groovy.util.Eval.me('1')"}) {
+            String why = ScriptGuard.check(code, true);
+            assertTrue(why != null && why.contains("evaluate(text)"), code + ": " + why);
+        }
+    }
+
+    @Test
+    void aLoopInEvaluatedTextIsInterrupted() throws Exception {
+        try (Scripts.Compiled script = compile("evaluate('while (true) {}')")) {
+            Scripts.Result result = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20),
+                    () -> Scripts.run(script, Map.of()));
+            assertTrue(result.timedOut(), result.message());
+        }
+    }
+
+    /** What scripts use {@code evaluate} for: helpers kept elsewhere, sharing the script's variables, classes and imports. */
+    @Test
+    void evaluatedTextWorksAsPartOfTheScript() throws Exception {
+        try (Scripts.Compiled script = Scripts.compile("test", """
+                class Base { int one() { 1 } }
+                total = 1
+                def lib = evaluate('class Same { def f() { [1].collect { it + 1 } } }; [add: { n -> total += n }, same: { new Same().f() }, base: new Base().one()]')
+                def other = evaluate('class Same { def f() { [1].collect { it + 10 } } }; [same: { new Same().f() }]')
+                lib.add(4)
+                println 'said'
+                evaluate("println 'too'")
+                [total, lib.same(), other.same(), lib.base, evaluate('Vec3.simpleName'), evaluate("${1 + 1} * 2")]
+                """, 5000)) {
+            Scripts.Result result = Scripts.run(script, Map.of());
+            assertTrue(result.ok(), result.message());
+            assertEquals("[5, [2], [11], 1, Vec3, 4]", String.valueOf(result.value()));
+            assertEquals("said\ntoo\n", result.output().replace("\r", ""));
+        }
+    }
 }

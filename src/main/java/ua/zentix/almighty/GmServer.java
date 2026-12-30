@@ -587,9 +587,9 @@ public final class GmServer {
             if (params.has("for") && params.get("for").isJsonNull()) {
                 JsonObject own = params.deepCopy();
                 own.remove("for");
-                return own;
+                params = own;
             }
-            return params;
+            return method.equals("script") && params.has("path") ? Api.scriptFile(this, caller, params) : params;
         });
         dispatch.as((caller, params) -> gate.as(caller, params));
         // A call's own scope (a mind's subagent, game 07.12): resolved in the caller's tree, before anything reads where it acts.

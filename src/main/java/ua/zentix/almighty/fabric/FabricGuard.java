@@ -2,6 +2,7 @@ package ua.zentix.almighty.fabric;
 
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.tree.ClassNode;
@@ -30,7 +31,8 @@ public final class FabricGuard {
         try {
             if (FabricLoader.getInstance().getEnvironmentType() != EnvType.CLIENT) return;
             // The game and the mods; what else the loader hands over (the game's libraries) is a library all the same.
-            List<Path> roots = FabricLoader.getInstance().getAllMods().stream().filter(m -> !m.getMetadata().getId().equals("java"))
+            // So are the loader and what it carries, which stand among the mods in its list and are never handed over.
+            List<Path> roots = FabricLoader.getInstance().getAllMods().stream().filter(m -> !m.getMetadata().getId().equals("java") && !ofLoader(m))
                     .flatMap(m -> m.getRootPaths().stream()).toList();
             Map<String, Boolean> game = new ConcurrentHashMap<>();
             Rewriter.begin(owner -> !game.computeIfAbsent(owner.substring(0, Math.max(0, owner.lastIndexOf('/'))),
@@ -50,6 +52,10 @@ public final class FabricGuard {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             LoggerFactory.getLogger("Almighty").warn("The guard for client programs could not be put in; they will not reach the game", e);
         }
+    }
+
+    private static boolean ofLoader(ModContainer m) {
+        return m.getMetadata().getId().equals("fabricloader") || m.getContainingMod().filter(FabricGuard::ofLoader).isPresent();
     }
 
     private static Field field(Object in, String name) throws NoSuchFieldException {

@@ -29,13 +29,20 @@ public final class ImageHandle {
     private volatile long asked;
     private long held;
 
-    private volatile Document by;
-    private Document holder;
+    private volatile java.lang.ref.WeakReference<Document> by;
+    private volatile long wanted;
+    private java.lang.ref.WeakReference<Document> holder = new java.lang.ref.WeakReference<>(null);
 
-    /** The page that asks first pays for it. */
+    private Document page() {
+        return by == null ? null : by.get();
+    }
+
+    /** The page that asks first pays for it, and if it has no room left, another that asks and has. */
     void asked(long now, Element requester) {
         asked = now;
-        if (by == null && requester != null) by = requester.document;
+        if (requester == null || state == AbstractAsyncHandler.AsyncState.READY) return;
+        Document payer = page();
+        if (payer == null || !Pictures.room(payer, wanted) && Pictures.room(requester.document, wanted)) by = new java.lang.ref.WeakReference<>(requester.document);
     }
 
     long idle(long now) {
@@ -44,15 +51,16 @@ public final class ImageHandle {
 
     /** Counts its pixels among all pages': false when there is no room. */
     synchronized boolean hold(long pixels) {
-        if (!Pictures.hold(by, pixels)) return false;
-        holder = by;
+        Document page = page();
+        wanted = pixels;
+        if (!Pictures.hold(page, pixels)) return false;
+        holder = new java.lang.ref.WeakReference<>(page);
         held = pixels;
         return true;
     }
 
     private void release() {
-        Pictures.release(holder, held);
-        holder = null;
+        Pictures.release(holder.get(), held);
         held = 0;
     }
 

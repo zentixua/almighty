@@ -53,49 +53,57 @@ game.on = (event, fn) => {
 // They change in memory only: the player's file keeps the player's own values, and those come back when the program ends.
 const plain = (v) => proxies.has(v) ? String(v) : v;
 const JSON_OPS = () => game('com.mojang.serialization.JsonOps').INSTANCE;
-let known = null;
-const all = () => {
-  if (known) return known;
-  known = new Map();
-  MC().options.processOptions({ process: (name, v) => {
-    if (proxies.has(v) && maybe(() => v.codec()) && maybe(() => v.caption)) known.set(name, {
-      get: () => JSON.parse(String(game.raw(game.raw(v.codec(), 'encodeStart', JSON_OPS(), game.raw(v, 'get')), 'getOrThrow'))),
-      set: (to) => {
-        to = game.raw(game.raw(v.codec(), 'parse', JSON_OPS(), game('com.google.gson.JsonParser').parseString(JSON.stringify(to))), 'getOrThrow');
-        v.set(to);
-      },
-    });
-    return v;
-  } });
-  const configs = has('net.neoforged.fml.config.ModConfigs');
-  if (!configs) return known;
-  const value = (v) => maybe(() => v.getPath()) !== null;
-  const walk = (values, path) => { for (const [k, v] of values.valueMap()) {
-    if (value(v)) known.set([...path, k].join('.').replace('.', '/'), {
-      get: () => plain(v.get()),
-      set: (to) => { to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to); },
-    });
-    else walk(v, [...path, k]);
-  } };
-  for (const type of game('net.neoforged.fml.config.ModConfig$Type').values()) for (const c of configs.getConfigSet(type)) {
-    const spec = c.getSpec();
-    if (maybe(() => spec.isLoaded())) walk(spec.getValues(), [c.getModId() + '/' + c.getFileName().replace(/.*\//, '').replace('.toml', '')]);
+const vanilla = once(() => new Map(call('options')));
+const option = (v) => ({
+  get: () => JSON.parse(String(game.raw(game.raw(v.codec(), 'encodeStart', JSON_OPS(), game.raw(v, 'get')), 'getOrThrow'))),
+  set: (to) => v.set(game.raw(game.raw(v.codec(), 'parse', JSON_OPS(), game('com.google.gson.JsonParser').parseString(JSON.stringify(to))), 'getOrThrow')),
+});
+const inConfig = (v) => ({
+  get: () => plain(v.get()),
+  set: (to) => {
+    // NeoForge keeps the old value till then, and a program's does not last so long.
+    if (String(maybe(() => v.getSpec().restartType()) ?? 'NONE') !== 'NONE') throw new Error('this setting takes effect at a restart only: the player changes it in the mod\'s own settings');
+    to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to);
+  },
+});
+const configs = once(() => has('net.neoforged.fml.config.ModConfigs'));
+const fileOf = (c) => c.getFileName().replace(/.*\//, '').replace('.toml', '');
+// Only the one asked for is looked up: a pack has thousands.
+const find = (name) => {
+  const v = vanilla().get(name);
+  if (v) return option(v);
+  const [mod, file, path] = name.split('/');
+  if (path && configs()) for (const c of configs().getModConfigs(mod)) {
+    const spec = fileOf(c) === file ? c.getSpec() : null, value = spec && maybe(() => spec.isLoaded()) ? maybe(() => spec.getValues().get(path)) : null;
+    if (value && maybe(() => value.getPath())) return inConfig(value);
   }
-  return known;
+  throw new Error('no setting ' + name + '; game.settings("part of a name") lists the game\'s, game.settings("modid/") a mod\'s');
 };
-game.settings = part => [...all().keys()].filter(n => !part || n.includes(part));
-game.setting = (...a) => {
-  const s = all().get(a[0]);
-  if (!s) throw new Error('no setting ' + a[0] + '; game.settings("part of a name") lists them');
-  if (a.length > 1) s.set(a[1]);
-  return s.get(); };
+game.settings = (part = '') => {
+  const names = [...vanilla().keys()], mod = part.split('/')[0];
+  const walk = (values, at) => { for (const [key, path, inside] of game.table(values.valueMap().entrySet(), 'getKey()', 'getValue().getPath()', 'getValue().valueMap()')) {
+    if (path) names.push(at + key);
+    else if (inside) walk(maybe(() => values.valueMap().get(key)), at + key + '.');
+  } };
+  if (part.includes('/') && configs()) for (const c of configs().getModConfigs(mod)) {
+    const spec = c.getSpec();
+    if (maybe(() => spec.isLoaded())) walk(spec.getValues(), mod + '/' + fileOf(c) + '/');
+  }
+  return names.filter((n) => n.includes(part));
+};
+game.setting = (name, ...to) => {
+  const s = find(name);
+  if (to.length) s.set(to[0]);
+  return s.get();
+};
 
 // ---- the client's own commands, those of mods; a server's are the player's to say ----
 game.command = text => {
   const H1 = has('net.neoforged.neoforge.client.ClientCommandHandler');
   if (H1) return H1.runCommand(text);
-  const F = has('net.fabricmc.fabric.impl.command.v2.client.ClientCommandInternals') || has('net.fabricmc.fabric.impl.client.command.v2.ClientCommandInternals');
-  return F.executeCommand(text); };
+  const F = game('net.fabricmc.fabric.impl.command.client.ClientCommandInternals');
+  // From 26.3 on it is told who asks: the client itself.
+  return game.look(F).some((l) => l.includes('executeCommand(String)')) ? F.executeCommand(text) : F.executeCommand(text, MC().player.connection.suggestionsProvider, null); };
 
 // ---- any screen: what is on it, and a hand for it ----
 const screen = () => maybe(() => MC().gui.screen()) || maybe(() => MC().screen);
@@ -136,7 +144,7 @@ game.press = (key, down) => {                               // 'key.inventory' i
     mapping.setDown(down);
     return true; }
   const code = game('com.mojang.blaze3d.platform.InputConstants').getKey('key.keyboard.' + key).getValue(), K = E('KeyEvent');
-  const e = K ? [maybe(() => new K(code, 0, 0)) || new K(code, 0, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
+  const letter = call('keycode', code), e = K ? [maybe(() => new K(code, letter, 0)) || new K(code, letter, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
   s.keyReleased(...e);
   return hit; };
 // The text a screen draws, for mods that draw their own: a promise of [{text, x, y, width}], taken from the next frame.

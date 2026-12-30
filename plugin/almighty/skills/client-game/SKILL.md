@@ -25,9 +25,9 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
 - **Events**: `game.on('net.neoforged.neoforge.client.event.ClientTickEvent$Post', e => ...)`; on Fabric
   `game.on(game('net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents').END_CLIENT_TICK, mc => ...)`. The game waits for
   the function: keep it short. It hears the client's thread only.
-- **Settings**: `game.settings('fov')` lists names, `game.setting('fov')` reads, `game.setting('fov', 0.5)` writes. The game's by their
+- **Settings**: `game.settings('fov')` lists the game's names, `game.settings('create/')` those of one mod, `game.setting('fov')` reads, `game.setting('fov', 0.5)` writes. The game's by their
   names in options.txt, NeoForge mods' as `modid/file/path.to.value`. They hold while the program runs, and the player's file is
-  never touched: to keep one, keep the program.
+  never touched: to keep one, keep the program. One that takes effect at a restart is refused.
 - **Any screen**: `game.widgets()` (text, value, place), `game.click('Done')` or `game.click(x, y)`, `game.type('text')`,
   `game.press('enter')`; `await game.words()` is the text drawn, for mods that draw their own. In the world
   `game.press('key.inventory')` presses a key binding, `game.press('key.sneak', true)` holds it.

@@ -46,7 +46,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
   a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
   program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
-  another thread, and after the program's end, it does nothing.
+  another thread, and after the program's end, it does nothing. Of a field and a method of one name the class' public field is shown, but a
+  record's and a flag's method: other mods open such fields (`Door.shows`); `#name` is always the field.
 - **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
   the same door. New needs go there, or into the game master's own program, not into Java.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
@@ -58,15 +59,22 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   list is a way out, so an unknown one is closed. A lambda or task made while held is held wherever it runs, and so are the
   player's clicks in a window a program opened.
 - **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
-  host made of them is refused to the unheld game too.
+  host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports.
 - **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
-  the player's name (refused at `Connection.send`), joining a server.
+  the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
+- **A window of a program's** is one it made, brought to the screen by any way, or wrote or typed into (`Guard.mark`, `Guard.typed`). The player's keys and
+  clicks in it are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`, `line`), so the window closes as ever, and any
+  other refusal ends the key, not the game (`Guard.refused`). The mark goes with the window object, which may come back with the program's text still in it.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that
-  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter.
+  `almighty:guard` handles all classes, which is so. A check while nothing is held is one read of a counter. What each loader asks
+  for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
+  reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
+- **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's); `src/clienttest`, a mod that runs programs beside the packaged jar
@@ -175,6 +183,9 @@ newest version when it changes.
 - **A program's DOM is in the box, its picture outside.** `web/js/page.js` puts a standard DOM (Remote DOM), Preact and htm in
   the box; what changes goes out as records in one `dom` call a turn. `client/page/PageTree` applies them to a document of
   the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
+- **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
+  stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
+  field is told its value again, a canvas is blank.
 - **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
   folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
@@ -185,7 +196,7 @@ newest version when it changes.
   copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
 - **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
-  `PageTree` holds elements, their nesting, all their letters, and what one step of a canvas may be (its path, clip and words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
+  `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
   masks. A canvas has no `filter`, no patterns and no way to read pixels.
 - **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws

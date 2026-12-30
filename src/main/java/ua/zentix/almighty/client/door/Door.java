@@ -1,8 +1,11 @@
 package ua.zentix.almighty.client.door;
 
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.Screen;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.AccessibleObject;
@@ -13,6 +16,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.lang.reflect.Proxy;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -52,7 +56,7 @@ final class Door {
         if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
         try {
-            if (args.getFirst() instanceof Values.Ref(Options options)) lists(options);
+            if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
             return switch (op) {
                 case "class" -> values.out(new Values.Static(find((String) args.getFirst())));
                 case "new" -> create(args);
@@ -86,6 +90,7 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
+                case "options" -> options();
                 case "keep" -> {
                     keep(args);
                     yield null;
@@ -134,11 +139,17 @@ final class Door {
         boolean isStatic = o instanceof Values.Static, field = name.startsWith("#"); // #name: the field where a method has the same name
         Class<?> c = classOf(o);
         if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
-        // A field and a method of one name: the one the class shows. Vec3 has a public x beside x(), a record hides its field behind the method.
-        Field shown = field ? null : Reach.field(c, isStatic, name);
-        if (!field && !Reach.methods(c, isStatic, name).isEmpty() && (shown == null || !Modifier.isPublic(shown.getModifiers()))) return METHOD;
+        if (!field && !Reach.methods(c, isStatic, name).isEmpty() && !shows(Reach.field(c, isStatic, name))) return METHOD;
         if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
         return values.out(field(c, isStatic, name).get(isStatic ? null : o));
+    }
+
+    /**
+     * A field and a method of one name: is it the field that the class shows? Vec3 has a public x beside x(). A record hides its
+     * field behind the method, and a flag its own behind isDown(): there a public one was only opened by some mod (access widener).
+     */
+    private static boolean shows(Field f) {
+        return f != null && Modifier.isPublic(f.getModifiers()) && f.getType() != boolean.class && !f.getDeclaringClass().isRecord();
     }
 
     /**
@@ -202,9 +213,26 @@ final class Door {
         }
         if (o instanceof KeyMapping key) binding(key);
         f.set(at, now);
+        if (now instanceof Screen) Guard.mark(now);
+        if (o instanceof Screen) Guard.mark(o); // its text field, say, for one the program filled before
+        if (o instanceof EditBox) Guard.typed();
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
         else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));
+    }
+
+    /** The game's settings by their names in options.txt, in one go: [name, OptionInstance]. */
+    private List<Object> options() throws ReflectiveOperationException {
+        Options options = Minecraft.getInstance().options;
+        lists(options);
+        List<Object> all = new ArrayList<>();
+        Method process = Reach.methods(Options.class, false, "processOptions").getFirst();
+        Class<?> access = process.getParameterTypes()[0];
+        process.invoke(options, Proxy.newProxyInstance(access.getClassLoader(), new Class<?>[]{access}, (self, m, a) -> {
+            if (a.length > 1 && a[1] instanceof OptionInstance<?>) all.add(List.of(a[0], values.out(a[1])));
+            return a.length > 1 ? a[1] : null;
+        }));
+        return all;
     }
 
     private Object fitting(String name, Object v, Class<?> as) {

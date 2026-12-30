@@ -31,8 +31,9 @@ public final class CpuTime {
 
     /** Nanoseconds, only for differences on one thread; the wall clock where the JVM does not measure CPU time or was told not to. */
     public static long nanos() {
-        long now = System.nanoTime();
         Reading last = LAST.get();
+        // After it: a thread's first reading must be older than what is carried on.
+        long now = System.nanoTime();
         if (now - last.wall < CARRIED) return last.cpu + (now - last.wall);
         long nanos = SUPPORTED ? THREADS.getCurrentThreadCpuTime() : -1;
         if (nanos < 0) return now;

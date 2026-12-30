@@ -50,6 +50,8 @@ final class JournalStore {
     private final ByteArrayOutputStream unsaved = new ByteArrayOutputStream();
     /** Changes whose file misses records: what followed would be read by names it does not have. Writer thread. */
     private final Set<Long> broken = new HashSet<>();
+    /** The disk refused the index last time: said once, not at every try. Writer thread. */
+    private boolean refused;
 
     JournalStore(Path dir) {
         this.dir = dir;
@@ -78,9 +80,15 @@ final class JournalStore {
                     String name = f.getFileName().toString();
                     long id = Long.parseLong(name.substring(0, name.indexOf('.')));
                     if (entries.containsKey(id)) continue;
-                    if (read) Files.deleteIfExists(f);
-                    else last = Math.max(last, id);
+                    if (!read) {
+                        last = Math.max(last, id);
+                        continue;
+                    }
+                    if (name.endsWith(".bin") && Files.size(f) > 0) LOG.warn("Almighty journal: change {} is not in the index: what its file holds cannot be undone", id);
+                    Files.deleteIfExists(f);
                 }
+                // The index of versions before this one; its changes went with the files above.
+                if (read) Files.deleteIfExists(dir.resolve("index.json"));
             } catch (IOException | DirectoryIteratorException | NumberFormatException e) {
                 LOG.warn("Almighty journal: cannot clear {}: {}", dir, e.toString());
             }
@@ -98,20 +106,28 @@ final class JournalStore {
         String[] written = new String(Files.readAllBytes(index), StandardCharsets.UTF_8).split("\n");
         for (String line : written) {
             JsonObject e = new JsonObject();
+            long id;
             try {
                 // The names once, not once for each change.
                 for (var field : JsonParser.parseString(line).getAsJsonObject().entrySet()) e.add(field.getKey().intern(), field.getValue());
+                id = e.get("id").getAsLong();
+                if (!e.has("gone")) e.get("time").getAsLong();
             } catch (RuntimeException torn) {
-                // The line a crash cut.
+                // The line a crash cut, or no entry at all.
                 continue;
             }
-            long id = e.get("id").getAsLong();
             if (e.has("gone")) entries.remove(id);
             else entries.put(id, e);
         }
-        if (written.length > entries.size()) AtomicFiles.write(index, false, out -> {
-            for (JsonObject e : entries.values()) out.write(line(e));
-        });
+        if (written.length > entries.size()) try {
+            AtomicFiles.write(index, false, out -> {
+                for (JsonObject e : entries.values()) out.write(line(e));
+            });
+        } catch (IOException e) {
+            LOG.warn("Almighty journal: the index stays as long as it is for now: {}", e.toString());
+            // Its last line may be cut: what comes next begins on a line of its own.
+            if (unsaved.size() == 0) unsaved.write('\n');
+        }
         return entries;
     }
 
@@ -135,10 +151,12 @@ final class JournalStore {
         try {
             append(index, unsaved.toByteArray());
             unsaved.reset();
+            refused = false;
             // A server that runs for months: about 20 MB.
             if (lines >= 4 * Journal.MAX_CHANGES) inOrder();
         } catch (IOException e) {
-            LOG.warn("Almighty journal: cannot save the index yet: {}", e.toString());
+            if (!refused) LOG.warn("Almighty journal: cannot save the index yet: {}", e.toString());
+            refused = true;
             // A part of a line may be there: the next try begins on a line of its own.
             byte[] again = unsaved.toByteArray();
             unsaved.reset();
@@ -150,6 +168,8 @@ final class JournalStore {
     /** Appends records to change {@code id}'s file, none after some were lost; {@code failed} is told on the writer's thread. */
     void records(long id, byte[] records, Consumer<IOException> failed) {
         WRITER.execute(() -> {
+            // The change's own line first, if the disk refused it: a file the index does not name goes at the next start.
+            saveIndex();
             if (broken.contains(id)) return;
             try {
                 append(file(id), records);
@@ -176,9 +196,12 @@ final class JournalStore {
         });
     }
 
-    /** Done, on the writer's thread, once all that was handed over so far is on disk. */
+    /**
+     * Done, on the writer's thread, once all that was handed over so far is on disk, with what the entries say of records it
+     * refused (handed over while they were tried, so behind the first turn).
+     */
     CompletableFuture<Void> written() {
-        return CompletableFuture.runAsync(this::saveIndex, WRITER);
+        return CompletableFuture.runAsync(() -> {}, WRITER).thenRunAsync(this::saveIndex, WRITER);
     }
 
     Path file(long id) {

@@ -170,7 +170,9 @@ public final class GmSearchGameTests {
                     gm.server().createCommandSourceStack(), c[0], params(c[1]));
             check(why != null && why.contains("line of a command call"), c[0] + ": " + why);
         }
-        check(ua.zentix.almighty.policy.Methods.LANES.of("command") == ua.zentix.almighty.bridge.Lanes.Lane.WAIT, "calls that search wait beside those that answer at once");
+        for (String waits : List.of("command", "function", "blocks", "script")) {
+            check(ua.zentix.almighty.policy.Methods.LANES.of(waits) == ua.zentix.almighty.bridge.Lanes.Lane.WAIT, waits + " waits beside the calls that answer at once");
+        }
         // A rule's and gm.sync's commands run here, on the server thread.
         try {
             ua.zentix.almighty.act.CommandRunner.run(gm.server(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null, List.of("locate biome minecraft:plains"), true);

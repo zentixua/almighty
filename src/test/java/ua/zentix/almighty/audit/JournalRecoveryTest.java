@@ -98,6 +98,65 @@ class JournalRecoveryTest {
         assertEquals(1, after.read(2, t -> null).globals().size());
     }
 
+    /** The same while one long change records: its line is there before a crash, though nothing else was written to the index. */
+    @Test
+    void aRefusedLineComesBeforeTheNextRecords(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Files.createDirectories(dir.resolve("index.jsonl"));
+        Journal.Change c = j.begin("gm", "build", null);
+        c.global("time", "1", List.of("time set 0"));
+        j.flush();
+        j.written();
+        Files.delete(dir.resolve("index.jsonl"));
+        c.global("time", "2", List.of("time set 1"));
+        j.flush();
+        Journal after = new Journal(dir);
+        assertNotNull(after.describe(c.id), "its file went with the crash");
+        assertEquals(2, after.read(c.id, t -> null).globals().size());
+    }
+
+    /** A disk that is full at the start: the index is read all the same, and the next lines are whole. */
+    @Test
+    void anIndexThatCannotBeRewrittenIsRead(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        for (int i = 0; i < 2; i++) {
+            Journal.Change c = j.begin("gm", "file", null);
+            c.keep();
+            c.release();
+        }
+        j.undone(1, 2);
+        j.written();
+        Files.writeString(dir.resolve("index.jsonl"), "{\"id\":3,\"agent\":\"g", StandardOpenOption.APPEND);
+        java.io.File folder = dir.toFile();
+        org.junit.jupiter.api.Assumptions.assumeTrue(folder.setWritable(false) && !Files.isWritable(dir), "root writes anywhere");
+        Journal full;
+        try {
+            full = new Journal(dir);
+            assertEquals(2, full.list(10).size());
+        } finally {
+            folder.setWritable(true);
+        }
+        Journal.Change c = full.begin("gm", "file", null);
+        c.keep();
+        c.release();
+        full.written();
+        assertEquals(3, new Journal(dir).list(10).size());
+    }
+
+    /** Lines that are no entries (a hand's edit) are left out; the server starts. */
+    @Test
+    void whatIsNoEntryIsLeftOut(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "file", null);
+        c.keep();
+        c.release();
+        j.written();
+        Files.writeString(dir.resolve("index.jsonl"), "{}\n{\"id\":7}\n[]\n{\"id\":8,\"time\":1,\"named\":{\"nobody\":1}}\n", StandardOpenOption.APPEND);
+        Files.writeString(dir.resolve("index.json"), "[]");
+        assertEquals(1, new Journal(dir).list(10).size());
+        assertFalse(Files.exists(dir.resolve("index.json")), "the index of earlier versions goes");
+    }
+
     /** The index is appended to; of a change written many times one line is left when it is opened, of a dropped one none. */
     @Test
     void theIndexKeepsOneLineForEachChange(@TempDir Path dir) throws IOException {
@@ -133,5 +192,7 @@ class JournalRecoveryTest {
         JsonObject meta = j.describe(c.id);
         assertTrue(meta.has("failed") && meta.get("undo").getAsString().equals("partial"), meta.toString());
         assertEquals(1, j.pressure().get("partial").getAsLong());
+        assertTrue(Files.readString(dir.resolve("index.jsonl")).stripTrailing().lines().reduce((a, b) -> b).orElseThrow().contains("failed"),
+                "written() waits for that line too");
     }
 }

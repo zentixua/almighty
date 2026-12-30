@@ -101,7 +101,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   journal's own thread every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so
   the server thread never waits for the disk and a crash mid-build leaves an undoable change. That thread
   (`audit/JournalStore`) does every write of the folder in the order it was handed over; only a disk that stalls while the
-  world's own writes go through could lose a crash's last moment. The index (`index.jsonl`) is appended to: one line when a change
+  world's own writes go through could lose a crash's last moment
+  (so could the index put in order, below, while records wait behind it), and what waits for such a disk stays in memory, at most half of
+  `journal.max_mb` for each change. The index (`index.jsonl`) is appended to: one line when a change
   first records past a tick, one when it ends, one for each later mark, the last line of a change counts; it is put back to one line for each change at
   the start, and after 80 000 lines. A change is in the index before its records are in its file, so at the start a change that was open is
   `interrupted` with what it holds, and a file no change names is deleted (`JournalRecoveryTest`). A change that recorded nothing but is

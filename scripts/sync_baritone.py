@@ -100,6 +100,12 @@ FILES = {
         ("    public final boolean allowParkourAscend;\n", "", 1),
         ("        this.allowParkour = …;\n        this.allowParkourPlace = …;\n", "", 1),
         ("        this.allowParkourAscend = …;\n", "", 1),
+        # A server has no cache of explored terrain.
+        ("import " + PACKAGE + ".cache.WorldData;\n", "", 1),
+        ("    public final WorldData worldData;\n", "", 1),
+        ("                (WorldData) baritone.getPlayerContext().worldData(),\n", "", 1),
+        ("Level world, WorldData worldData, ", "Level world, ", 1),
+        ("        this.worldData = worldData;\n", "", 1),
         # Nor is ToolSet, or what a broken block costs: a bot breaks nothing.
         ("import " + PACKAGE + ".utils.ToolSet;\n", "", 1),
         ("    public final ToolSet toolSet;\n", "", 1),

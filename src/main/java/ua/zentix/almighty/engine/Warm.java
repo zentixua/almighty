@@ -42,7 +42,6 @@ public final class Warm {
             "behavior.InventoryBehavior",
             "behavior.LookBehavior",
             "behavior.PathingBehavior",
-            "cache.WorldData",
             "pathing.calc.AStarPathFinder",
             "pathing.calc.AbstractNodeCostSearch",
             "pathing.calc.Path",

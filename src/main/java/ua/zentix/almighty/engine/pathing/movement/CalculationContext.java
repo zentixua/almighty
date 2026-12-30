@@ -23,7 +23,6 @@ package ua.zentix.almighty.engine.pathing.movement;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.IBaritone;
 import ua.zentix.almighty.engine.api.pathing.movement.ActionCosts;
-import ua.zentix.almighty.engine.cache.WorldData;
 import ua.zentix.almighty.engine.pathing.precompute.PrecomputedData;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.pathing.BetterWorldBorder;
@@ -59,7 +58,6 @@ public class CalculationContext {
     public final boolean safeForThreadedUse;
     public final IBaritone baritone;
     public final Level world;
-    public final WorldData worldData;
     public final BlockStateInterface bsi;
     public final boolean hasWaterBucket;
     public final boolean hasThrowaway;
@@ -108,7 +106,6 @@ public class CalculationContext {
                 baritone,
                 forUseOnAnotherThread,
                 baritone.getPlayerContext().world(),
-                (WorldData) baritone.getPlayerContext().worldData(),
                 new BlockStateInterface(baritone.getPlayerContext(), forUseOnAnotherThread),
                 Baritone.settings().allowPlace.value && ((Baritone) baritone).getInventoryBehavior().hasGenericThrowaway(),
                 Baritone.settings().allowWaterBucketFall.value && Inventory.isHotbarSlot(baritone.getPlayerContext().player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER)) && baritone.getPlayerContext().world().dimension() != Level.NETHER,
@@ -120,12 +117,11 @@ public class CalculationContext {
 
     // everything that needs a player or a world comes in as a parameter so you can build one of these with no game running
     // all the settings get snapshotted in here so nobody can accidentally read them differently
-    protected CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, WorldData worldData, BlockStateInterface bsi, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier) {
+    protected CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, BlockStateInterface bsi, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier) {
         this.precomputedData = PrecomputedData.forCurrentSettings();
         this.safeForThreadedUse = forUseOnAnotherThread;
         this.baritone = baritone;
         this.world = world;
-        this.worldData = worldData;
         this.bsi = bsi;
         this.hasThrowaway = hasThrowaway;
         this.hasWaterBucket = hasWaterBucket;

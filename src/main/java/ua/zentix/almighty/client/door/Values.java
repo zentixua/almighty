@@ -1,5 +1,6 @@
 package ua.zentix.almighty.client.door;
 
+import net.minecraft.util.ArrayListDeque;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 
@@ -118,6 +119,8 @@ final class Values {
         if (o == null) return null;
         if (Reach.secret(o)) return HIDDEN;
         if (o instanceof String s) o = hide(s);
+        // The lines typed before, which the player's arrow brings back: a program reads them, and what it writes stays with it.
+        if (o instanceof ArrayListDeque<?> lines) o = new ArrayList<>(lines);
         for (Object k; (k = gone.poll()) != null; ) if (refs.get(((Known) k).of) == k) refs.remove(((Known) k).of);
         Object key = o instanceof Class<?> c ? statics.computeIfAbsent(c, Static::new) : o instanceof Static s ? statics.computeIfAbsent(s.of, c -> s) : o;
         Known known = refs.get(key);
@@ -211,7 +214,7 @@ final class Values {
         if (!as.isAssignableFrom(String.class)) return NO;
         if (PLACE.matcher(s).find()) throw new SecurityException("a text that names a file's place: " + s);
         Words.add(s);
-        return Guard.brought(s);
+        return s;
     }
 
     private static Object number(double d, Class<?> as) {

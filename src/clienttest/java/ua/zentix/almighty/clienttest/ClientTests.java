@@ -135,10 +135,10 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "straight", "history")) {
+        for (String way : List.of("shown", "written", "layer", "typed", "swapped", "sign", "history")) {
             switch (way) {
                 case "typed" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
-                case "sign", "straight" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
+                case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
                 case "swapped", "history" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
@@ -153,7 +153,7 @@ public final class ClientTests {
             }
             STEPS.add(() -> {
                 if (ClientMc.screen(mc) == null) fail("window", way + ": there is none");
-                key(mc, way.equals("sign") || way.equals("straight") ? InputConstants.KEY_ESCAPE : InputConstants.KEY_RETURN);
+                key(mc, way.equals("sign") ? InputConstants.KEY_ESCAPE : InputConstants.KEY_RETURN);
                 if (ClientMc.screen(mc) == null) passed++;
                 else fail("window", way + ": it does not close by the player's own key");
             });

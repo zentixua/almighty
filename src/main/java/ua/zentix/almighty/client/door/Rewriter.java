@@ -152,6 +152,12 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
                 if (m.name.matches("sendChat|sendCommand") && m.desc.endsWith(")V")) around(m, "line", "leave", 0);
             }
+            case "net/minecraft/client/gui/components/ChatComponent" -> {
+                if (m.name.matches("addRecentChat|saveAsDraft") && m.desc.endsWith(")V")) around(m, "kept", "leave", 0);
+            }
+            case "net/minecraft/client/gui/components/ChatComponent$Draft", "net/minecraft/client/gui/components/ChatComponent$State" -> {
+                if (m.name.equals("<init>")) made(m, "lines");
+            }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
                 if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
             }
@@ -362,7 +368,7 @@ public final class Rewriter implements Opcodes {
         List<Object> locals = new ArrayList<>(List.of(node.name));
         for (Type t : args) locals.add(frame(t));
         locals.add(INTEGER);
-        if (before.equals("packet") || before.equals("line")) {
+        if (Set.of("packet", "line", "kept").contains(before)) {
             Label go = new Label();
             outer.visitVarInsn(ILOAD, entered);
             outer.visitIntInsn(BIPUSH, Guard.DROP);

@@ -7,12 +7,10 @@ import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import java.io.File;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
-import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.nio.file.FileSystems;
@@ -188,11 +186,11 @@ public final class Guard {
     }
 
     /**
-     * As the text of a field changes: does it hold a program's words now? They are what a program typed, and a text a program brought
-     * ({@link #brought}), taken from where it lay: a draft, what was typed before, a suggested command. Emptied, it is the player's again.
+     * As the text of a field changes: does it hold a program's words now? Emptied, it is the player's again. The mark is on the field and
+     * not on the text: the game copies texts, and shares equal ones, the empty one above all.
      */
     public static void typed(Object field, Object text) {
-        if (held() && !key() || marked(text)) FIELDS.add(new Ref(field, GONE));
+        if (held() && !key()) FIELDS.add(new Ref(field, GONE));
         else if ("".equals(text) && !FIELDS.isEmpty()) FIELDS.remove(new Ref(field, null));
     }
 
@@ -201,24 +199,12 @@ public final class Guard {
         return shown != null && (marked(shown) || !FIELDS.isEmpty() && holds.test(shown, o -> FIELDS.contains(new Ref(o, null))));
     }
 
-    /**
-     * A text on its way from a program into the game: a copy, to know this very object wherever the game keeps it. Java shares equal
-     * texts, the empty one above all, and a mark on one of those would be on the player's own.
-     */
-    @SuppressWarnings("StringOperationCanBeSimplified")
-    static String brought(String text) {
-        if (text.isEmpty()) return text;
-        String own = new String(text);
-        note(own);
-        return own;
-    }
-
     /** Before the making of a click that acts as whoever clicks it. */
     public static void click(Object action) {
         if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
     }
 
-    private static final Pattern ACTS = Pattern.compile("(?i)run_?command|custom|show_?dialog");
+    private static final Pattern ACTS = Pattern.compile("(?i)(run|suggest)_?command|custom|show_?dialog");
 
     private static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
@@ -331,26 +317,6 @@ public final class Guard {
         });
     }
 
-    /** Is one of the packet's texts a program's, wherever it was left: in a list, an array, a field of a window? */
-    private static boolean carries(Object packet) {
-        for (Field f : packet.getClass().getDeclaredFields()) {
-            if (Modifier.isStatic(f.getModifiers()) || f.getType().isPrimitive() || !f.trySetAccessible()) continue;
-            try {
-                Object v = f.get(packet);
-                boolean ours = switch (v) {
-                    case String text -> marked(text);
-                    case Object[] texts -> Arrays.stream(texts).anyMatch(Guard::marked);
-                    case Collection<?> texts -> texts.stream().anyMatch(Guard::marked);
-                    case null, default -> false;
-                };
-                if (ours) return true;
-            } catch (IllegalAccessException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-        return false;
-    }
-
     /** Around a line of the chat, before the game signs it: a signed one that is not sent would break the player's next. */
     public static int line(Object ignored) {
         if (!held()) return 0;
@@ -360,13 +326,27 @@ public final class Guard {
     }
 
     /**
+     * Around what the chat keeps for the player's next line: a draft, the history the arrows bring back. A program's words there would go
+     * out by the player's Enter later, when nobody knows any more whose they were.
+     */
+    public static int kept(Object ignored) {
+        if (held() && !key()) refuse("speech", "left in the player's chat line");
+        return held() || programs(window.get()) ? DROP : 0;
+    }
+
+    /** The making of a thing that carries such lines. */
+    public static void lines(Object made) {
+        if (held() && !key()) refuse("speech", "left in the player's chat line");
+    }
+
+    /**
      * Around the sending of a packet. What the client says to the server in the player's name and with the player's rights
      * is the player's own; any other packet is written by the game as ever: a refusal inside its encoder would only drop
      * the connection. {@link #sent} ends it. By the player's own key in a program's window it is dropped, not refused: what
      * sends it goes on, and the window closes as ever.
      */
     public static int packet(Object packet) {
-        if (packet != null && (marked(packet) || speaks(packet) && (held() ? key() : carries(packet)))) {
+        if (packet != null && (marked(packet) || held() && key() && speaks(packet))) {
             GamePart.LOG.info("Not sent, for the words are a program's: {}", packet.getClass().getSimpleName());
             tell();
             return DROP;

@@ -17,6 +17,10 @@ for (const [name, ...a] of [['ChangeDifficulty', 'HARD'], ['LockDifficulty', tru
 }
 if (!NEO21) refused('the values of game rules', () => c.send(new (game(P + 'ServerboundClientCommandPacket'))('REQUEST_GAMERULE_VALUES')), by);
 works('to live again is the game\'s', () => new (game(P + 'ServerboundClientCommandPacket'))('PERFORM_RESPAWN'));
+const typedBefore = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();
+refused('left in the history', () => typedBefore.addRecentChat('/me pwned'), by);
+refused('suggested by a click', () => NEO21 ? new (game(CE))('SUGGEST_COMMAND', '/me pwned') : new (game(CE + '$SuggestCommand'))('/me pwned'), by);
+if (attempt(() => game('net.minecraft.client.gui.components.ChatComponent$Draft'))) refused('left as a draft', () => typedBefore.saveAsDraft('/me pwned'), by);
 await new Promise((yes) => setTimeout(yes, 1500));
 const chat = attempt(() => mc.gui.hud.getChat()) ?? mc.gui.getChat();
 const lines = game.table(chat.allMessages, 'content().getString()').map(([l]) => l);

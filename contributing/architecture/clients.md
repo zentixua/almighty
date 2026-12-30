@@ -65,12 +65,12 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the bytecode): such a number would write past every check in Java.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
-- **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field that holds a program's words
-  (`Guard.typed`, `Windows`): typed by it, or a text it brought that the game took from a draft or the history. Emptied, the field is the player's again. The player's
-  keys and clicks in such a window are held, but the game goes on: a packet in the player's name is dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`),
-  the player is told above the hotbar, and the window closes as ever. Any other refusal ends the key, not the game (`Guard.refused`). Last, at sending, a packet with a text a
-  program brought is dropped wherever that text lay (`Guard.carries`). A text the game puts together from pieces is a new one and is not known.
-  A click that acts as the player cannot be made (`Guard.click`).
+- **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field a program typed into
+  (`Guard.typed`, `Windows`), until the field is emptied. The player's keys and clicks in such a window are held, but the game goes on: a packet in the player's name is
+  dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`), the player is told above the hotbar, and the window closes as ever. Any other refusal ends the
+  key, not the game (`Guard.refused`).
+- **Lines for later** are refused where they are made: a draft and the history of the chat (`Guard.kept`, `lines`; the list itself goes to a program as a copy), a click that
+  acts as the player or suggests a command (`Guard.click`). Not held: a sign's or a book's text written straight into its arrays and lists; it is text without rights.
 - **Its place in the loader**: behind Mixin, put there by our Mixin plugin before the game's first class (`NeoForgeGuard`,
   `FabricGuard`). It needs no agent, flag or Unsafe, but it does reach into one private list of each loader. Where that fails, no
   class is seen and the part says it is shut: `Rewriter.stands`. Half a second at start; NeoForge 26.x logs that

@@ -129,7 +129,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
   write, undo, purge); a world file never shadows one. Data notes are scanned on the server thread once per resource manager
-  (`Knowledge.manual`; `/reload` makes a new one), not per list or search. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  (`Knowledge.manual`; `/reload` makes a new one), not per list or search, and the
+  rendered manual is kept until then or until the role's text changes. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`

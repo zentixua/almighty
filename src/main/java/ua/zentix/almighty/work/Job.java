@@ -42,7 +42,7 @@ public abstract class Job {
     private String agent = "internal";
     /** The change its writes belong to (the call's), or null. */
     ua.zentix.almighty.audit.Journal.Change change;
-    /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo, E3.1); 0: none. */
+    /** The id of that change, kept after the job ends: {@code undo {change}} reverts it (the one undo); 0: none. */
     long changeId;
 
     /** The change of the call or rule fire that started it, whether or not it writes into it, while it is in the queue; null: none. */
@@ -53,7 +53,7 @@ public abstract class Job {
     public long changeId() {
         return changeId;
     }
-    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}; E0.11). */
+    /** Why its change is not fully undoable, kept once the change is released ({@code truncated}, {@code failed}). */
     String partial;
     private java.util.UUID requester;
     /** The worker the submitting client named ({@code X-Almighty-Worker}), or null. */
@@ -79,7 +79,7 @@ public abstract class Job {
     }
 
     /**
-     * The right its requester must keep while it runs (06.12 P1): re-checked about once a second and at every policy
+     * The right its requester must keep while it runs: re-checked about once a second and at every policy
      * or role change ({@link Jobs}); while they lack it the job is held in place. Null: nothing is re-checked (views,
      * area preparation, undo of what was recorded).
      */

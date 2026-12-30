@@ -51,15 +51,12 @@ public final class GmServer {
     private static final Logger LOG = LogUtils.getLogger();
     private static volatile GmServer current;
 
-    /** {@code config/almighty} of the running server (policy, agents). */
-    private static Path configDir;
-
     private final MinecraftServer server;
-    /** The world's streams (C3): durable, one seq across restarts; in memory on a GameTest server. */
+    /** The world's streams: durable, one seq across restarts; in memory on a GameTest server. */
     private final ua.zentix.almighty.stream.Streams streams;
     private final Jobs jobs;
     private final ua.zentix.almighty.scope.Held held = new ua.zentix.almighty.scope.Held();
-    /** The threads {@code script} calls run on, off the server thread (P2, 06.12 review). */
+    /** The threads {@code script} calls run on, off the server thread. */
     private final ua.zentix.almighty.script.ScriptWorkers scriptWorkers;
     private final Areas areas;
     /** The GM's forced chunks ({@code forceload add} the safe way). */
@@ -81,11 +78,11 @@ public final class GmServer {
     }
     private final Dispatch dispatch;
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
-    /** The minds the GM host runs (gm-sessions WP3): their registry, inboxes, tokens and the host protocol. */
+    /** The minds the GM host runs: their registry, inboxes, tokens and the host protocol. */
     private final ua.zentix.almighty.mind.Minds minds;
-    /** WP5: the game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
+    /** The game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
-    /** WP8: people's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
+    /** People's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
     private final Inbox inbox;
     private final ua.zentix.almighty.feed.Status status;
@@ -114,16 +111,16 @@ public final class GmServer {
     private final Gate gate;
     private final Decisions decisions;
     private ua.zentix.almighty.policy.ConfigFiles files;
-    /** Resource packs on players (E6.6): {@code <world>/almighty/packs.json}, pushed on change and on join. */
+    /** Resource packs on players: {@code <world>/almighty/packs.json}, pushed on change and on join. */
     private ua.zentix.almighty.packs.Packs packs;
     /** Programs on players' clients ({@code <world>/almighty/client/}). */
     private ua.zentix.almighty.clients.Clients clients;
-    /** The house norms, the server's or this world's own (feedback F11). */
+    /** The house norms, the server's or this world's own. */
     private final ua.zentix.almighty.knowledge.Norms norms;
-    /** The profiles and the world's choice (feedback F11). */
+    /** The profiles and the world's choice. */
     private final ua.zentix.almighty.policy.Profiles.Loaded profiles;
     private final ua.zentix.almighty.policy.rights.LiveTable rights;
-    /** The owner's method defaults ({@code config/almighty/rights/}, E2.3). */
+    /** The owner's method defaults ({@code config/almighty/rights/}). */
     private final Path rightsDir;
     /** The owner's rule files, {@code config/almighty/rules/} (the default route among them: {@code rules/RuleFiles}). */
     private final Path rulesDir;
@@ -139,28 +136,31 @@ public final class GmServer {
      */
     static final java.util.Set<String> FENCE_ALLOWS = java.util.Set.of("cancel", "area.release", "rule.remove", "bot.remove", "undo",
             "scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop", "scope.undo");
-    /** The ownership tree (gm-sessions C2): what each call makes joins its caller's current scope. */
+    /** The ownership tree: what each call makes joins its caller's current scope. */
     private final ua.zentix.almighty.scope.Scopes scopes;
     private final Audit audit;
     private Bridge bridge;
     private Mcp mcp;
     /** The GM's share of each tick: its budget, queued world calls, the tick rate. */
     private final Ticks ticks;
-    /** E6.2: the GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
+    /** The GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
     private final ua.zentix.almighty.act.Reloads reloads;
     private final ua.zentix.almighty.act.Searches searches = new ua.zentix.almighty.act.Searches();
-    /** E6.3: the GM's datapacks, documents of the world's store written out to {@code <world>/datapacks}. */
+    /** The GM's datapacks, documents of the world's store written out to {@code <world>/datapacks}. */
     private final ua.zentix.almighty.packs.DataPacks dataPacks;
     private volatile boolean stopped;
-    private GmServer(MinecraftServer server) {
-        // The owner's pause survives a restart (E0.9); GameTest keeps it in memory, so a failed run never pauses the next.
-        this.pause = new Pause(server instanceof net.minecraft.gametest.framework.GameTestServer || GmServer.configDir == null ? null
-                : GmServer.configDir.resolve("pause.json"));
+
+    /** {@code configDir}: {@code config/almighty} of the running server (policy, agents). */
+    private GmServer(MinecraftServer server, Path configDir) {
         this.server = server;
+        boolean gametest = gametest(server);
+        Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
+        // The owner's pause survives a restart; GameTest keeps it in memory, so a failed run never pauses the next.
+        this.pause = new Pause(gametest ? null : configDir.resolve("pause.json"));
         ua.zentix.almighty.script.LiveRegions.world(server.getWorldPath(LevelResource.ROOT));
         this.history = ua.zentix.almighty.compat.Compat.history(server);
-        this.streams = server instanceof net.minecraft.gametest.framework.GameTestServer ? new ua.zentix.almighty.stream.Streams()
-                : new ua.zentix.almighty.stream.Streams(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("streams"),
+        this.streams = gametest ? new ua.zentix.almighty.stream.Streams()
+                : new ua.zentix.almighty.stream.Streams(worldAlmighty.resolve("streams"),
                 ua.zentix.almighty.stream.Streams.Retention::live, System::currentTimeMillis);
         this.ticks = new Ticks(this, server);
         this.effectDecisions = new ua.zentix.almighty.policy.effect.EffectDecisions(this, server);
@@ -170,26 +170,24 @@ public final class GmServer {
         jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
-                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("rules.json"),
-                (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("rules.json"));
+                worldAlmighty.resolve("rules.json"),
+                configDir.resolve("rules.json"));
         this.bots = new Bots(this);
         // GameTest keeps the tree in memory, as the audit: a failed run never leaves a scope paused for the next.
-        this.scopes = new ua.zentix.almighty.scope.Scopes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
-                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("scopes.json"), System::currentTimeMillis);
+        this.scopes = new ua.zentix.almighty.scope.Scopes(gametest ? null : worldAlmighty.resolve("scopes.json"), System::currentTimeMillis);
         jobs.scopes(scopes::here, scopes::ticks);
         // A person's work scope is named for them (for-<name>); the profile cache is safe off the server thread.
         scopes.names(id -> ua.zentix.almighty.platform.Mc.cachedName(server, id));
         rules.scopes(scopes::paused, scopes::ticks);
-        // The minds (gm-sessions WP3): GameTest keeps them in memory, as the tree.
-        this.minds = new ua.zentix.almighty.mind.Minds(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
-                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("minds.json"), streams, scopes, System::currentTimeMillis);
+        // The minds: GameTest keeps them in memory, as the tree.
+        this.minds = new ua.zentix.almighty.mind.Minds(gametest ? null : worldAlmighty.resolve("minds.json"), streams, scopes, System::currentTimeMillis);
         minds.settings(GmConfig.MINDS_HOST_AGENT::get, GmConfig.MINDS_PERSON_BUDGET_USD::get);
         minds.quiet(GmConfig.MINDS_QUIET_S::get);
         minds.load();
         // A stop a mind's host has not read keeps its fence through the person's next line (it lifts on host.stopped).
         scopes.keepFence(minds::stopPending);
         ua.zentix.almighty.scope.ScopeHolders.register(this, scopes);
-        // Every stop is an event (gm-sessions C3/C5: the stream's stop event, from which the host interrupts the minds):
+        // Every stop is an event (the stream's stop event, from which the host interrupts the minds):
         // type stop on system, one per stopped scope, whoever stopped it (a person's /gm stop is also their gm_stop line
         // on player/<p>; a mind's or the owner's scope.stop only this).
         scopes.onStopped((path, person, by, removed) -> {
@@ -199,15 +197,15 @@ public final class GmServer {
             if (by != null) d.addProperty("by", by);
             d.add("removed", removed);
             streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", d));
-            // C5: each mind whose tree it was in reads a stop item, and its fence holds until the host confirms.
+            // Each mind whose tree it was in reads a stop item, and its fence holds until the host confirms.
             minds.stopped(path, person, by, stopText(path, by, removed));
         });
         this.reloads = new ua.zentix.almighty.act.Reloads(server, r -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.stream.Words.unknown(typed("reload", r), "errors")));
         this.effects = new ua.zentix.almighty.policy.effect.Effects(server, bots::isBotName,
-                (GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir).resolve("effects"));
-        this.journal = new Journal(server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"),
+                configDir.resolve("effects"));
+        this.journal = new Journal(worldAlmighty.resolve("changes"),
                 journalBytes(), journalAge());
-        // What an edited block entity holds when its change ends (E3.3): read on the server thread, in a loaded chunk only.
+        // What an edited block entity holds when its change ends: read on the server thread, in a loaded chunk only.
         Journal.reader(dim -> {
             net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
             return at -> {
@@ -219,19 +217,19 @@ public final class GmServer {
             };
         });
         rules.declareDocument();
-        // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
+        // Document writes become file pointers of the change that made them: undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
-                server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
+                worldAlmighty.resolve("changes"), server::execute, server::isSameThread);
         ua.zentix.almighty.documents.DocumentStore.listen((store, path, change) -> {
             documents.changed(store, path, change);
-            // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
+            // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });
-        // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
-        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
+        // Rules added or removed by a change are undone by the action's inverse.
+        this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, worldAlmighty.resolve("changes"));
         rules.undoLog(ruleUndo);
 
-        // Which chunks a change wrote in were claimed then (F7: only those can be a victim's claim later).
+        // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
             if (!claims.active()) return false;
             var level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
@@ -239,15 +237,15 @@ public final class GmServer {
             return level != null && claims.claimed(level, Mc.chunkX(cp), Mc.chunkZ(cp));
         });
         this.consistency = new ua.zentix.almighty.world.Consistency(this);
-        // A request that leaves without a receipt (stopped, expired, nothing left) is answered all the same (V22).
+        // A request that leaves without a receipt (stopped, expired, nothing left) is answered all the same.
         receipts.onDropped(consistency::answered);
         // GameTest keeps the audit in memory: no files in the test run directory.
-        this.audit = new Audit(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
+        this.audit = new Audit(gametest ? null
                 : server.getServerDirectory().resolve("logs").resolve("almighty"),
                 GmConfig.AUDIT_DAYS.get());
         // The owner's pause of the agent, or a pause of the job's scope (scope pause), freezes its builds and undos.
         jobs.paused(j -> pause.paused(j.agent()) || scopes.paused(j.scope()));
-        // Live rights (06.12 P1): a build whose requester (or, unasked, whose agent) lost the right is held, a rule
+        // Live rights: a build whose requester (or, unasked, whose agent) lost the right is held, a rule
         // whose creator did too; the person and the admins are told once, and /gm adopt moves it.
         held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
         rules.held(held);
@@ -260,27 +258,26 @@ public final class GmServer {
         rules.agentPaused(pause::pausedAlone);
         this.absent = new ua.zentix.almighty.act.Absent(server);
         this.inbox = new Inbox(server, streams, tickets, () -> bridge == null ? null : bridge.agents());
-        // F12: a message the server did not pass on is an audit line too (the owner's record of what was not heard).
+        // A message the server did not pass on is an audit line too (the owner's record of what was not heard).
         inbox.onDrop((p, reason, input) -> audit.dropped(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()), p.getUUID(), reason, input));
         this.status = new ua.zentix.almighty.feed.Status(server, System::currentTimeMillis);
-        this.mutes = new ua.zentix.almighty.feed.Mutes(server instanceof net.minecraft.gametest.framework.GameTestServer ? null
-                : server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("mutes.json"));
-        // A kept message follows the agent players are routed to now (lead's N6).
+        this.mutes = new ua.zentix.almighty.feed.Mutes(gametest ? null : worldAlmighty.resolve("mutes.json"));
+        // A kept message follows the agent players are routed to now.
         tickets.handover((t, agent) -> inbox.handsOver(t.agent(), agent, t.player()));
-        this.roles = new ua.zentix.almighty.policy.Roles(GmServer.configDir == null ? null : GmServer.configDir.resolve("roles.json"),
+        this.roles = new ua.zentix.almighty.policy.Roles(configDir.resolve("roles.json"),
                 System::currentTimeMillis);
         Nodes.granted(roles::of);
-        // F10: rights the owner gave to whole roles by answering an ask ([Tonight], [Always]).
+        // Rights the owner gave to whole roles by answering an ask ([Tonight], [Always]).
         Nodes.kindGrants(roles::kindHeld);
-        this.policies = new Policies(GmServer.configDir == null ? null : GmServer.configDir.resolve("policy.toml"));
+        this.policies = new Policies(configDir.resolve("policy.toml"));
         audit.zone(() -> policies.current().timezone());
         // Bot names from a thread-safe set the bots keep (the gate runs on bridge threads).
         this.gate = new Gate(policies, tickets, Nodes::holds, bots::isBotName);
         gate.usage(usage);
-        // F5: every world decides by effect, one path, from its profile.
-        // F15: a kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
+        // Every world decides by effect, one path, from its profile.
+        // A kind node's default (what a permission plugin falls back to) is the world's profile at the player's role.
         Nodes.kindDefault(effectDecisions::profileHolds);
-        // Feedback F2: a request's command beyond the content limits is refused before anyone is asked to allow it.
+        // A request's command beyond the content limits is refused before anyone is asked to allow it.
         gate.contentCheck((caller, method, params, rights) -> {
             CompletableFuture<Object> checked = onMain(() -> {
                 effectDecisions.commandContent(caller, rights, method, params, effectDecisions.commandAs(rights));
@@ -310,7 +307,7 @@ public final class GmServer {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
                     // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
                     // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
-                    // under the ceiling, never in its own window, so a looping worker can be cancelled (game 08.12).
+                    // under the ceiling, never in its own window, so a looping worker can be cancelled.
                     if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
                         long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
@@ -331,7 +328,7 @@ public final class GmServer {
                     // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
                     if (!Api.readOnly(method, params) && !FENCE_ALLOWS.contains(method) && scopes.fenced(caller)) {
                         String at = scopes.fencedAt(scopes.acting(caller));
-                        // The one short reply to the person who stopped it (no buttons): live check 6 saw it refused.
+                        // The one short reply to the person who stopped it (no buttons) still goes.
                         if (!("say".equals(method) && ua.zentix.almighty.act.Deliveries.onlyTo(params, scopes.stopper(at)))) {
                             throw ua.zentix.almighty.scope.Scopes.refusal(at);
                         }
@@ -342,49 +339,47 @@ public final class GmServer {
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleActions, System::currentTimeMillis);
-        Path almightyConfig = GmServer.configDir == null ? server.getServerDirectory().resolve("config").resolve("almighty") : GmServer.configDir;
-        Path worldAlmighty = server.getWorldPath(LevelResource.ROOT).resolve("almighty");
-        this.norms = new ua.zentix.almighty.knowledge.Norms(almightyConfig, worldAlmighty);
+        this.norms = new ua.zentix.almighty.knowledge.Norms(configDir, worldAlmighty);
         this.packs = new ua.zentix.almighty.packs.Packs(server, worldAlmighty, GmConfig.PACKS_PUBLIC_URL::get, p -> bots.of(p) != null);
-        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(almightyConfig.resolve("profiles"), almightyConfig.resolve("world.toml"),
+        this.profiles = new ua.zentix.almighty.policy.Profiles.Loaded(configDir.resolve("profiles"), configDir.resolve("world.toml"),
                 worldAlmighty.resolve("world.toml"));
-        this.rightsDir = almightyConfig.resolve("rights");
-        this.rulesDir = almightyConfig.resolve("rules");
+        this.rightsDir = configDir.resolve("rights");
+        this.rulesDir = configDir.resolve("rules");
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
                 reloads);
-        // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
+        // What a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
         dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files, System::nanoTime)).join());
-        this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
+        this.files = new ua.zentix.almighty.policy.ConfigFiles(configDir, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles).datapacks(dataPacks);
-        // G91: what a GM datapack defines is decided by kind with the writer's rights, as their own calls are.
+        // What a GM datapack defines is decided by kind with the writer's rights, as their own calls are.
         files.kindCheck((r, kinds) -> onMain(() -> {
             effectDecisions.decideKinds(r, kinds, "Not written");
             return null;
         }).join());
         // Read the profiles once now (server thread), so a profile can be chosen before anything asks for one.
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
-        // F10, E2.7: what a request beyond the player's rights does on this world's profile is a row of the ask column.
-        // E2.2, ADR-1: one rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
+        // What a request beyond the player's rights does on this world's profile is a row of the ask column.
+        // One rights table decides nodes, zones, kinds, levels and amounts; a permission plugin is read per
         // player at evaluation. Rebuilt when the policy, a role, a grant or the profile changes.
         this.rights = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, profiles::active, roles::kindGrants,
                 Nodes.live(Nodes::holds));
         gate.table(rights);
-        // E2.9: the places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
+        // The places installed mods declare unsafe (Sable's plots), for the deny list; none without such a mod.
         ua.zentix.almighty.world.UnsafeRegions.set(ua.zentix.almighty.compat.Compat.unsafeRegions());
         dispatch.requester((caller, params) -> gate.designate(caller, params));
-        // C4: a call made for a delivered line carries its delivery id (the hook WP3's for resolution fills: Dispatch.delivery).
+        // A call made for a delivered line carries its delivery id (Dispatch.delivery).
         dispatch.listen((caller, method, params, text, result, error, nanos, change) ->
                 audit.ended(caller, method, params, text, result, error, nanos, Api.readOnly(method, params), change,
                         dispatch.deliveryOf(caller, params)));
         // The change journal: every call with effects records its block writes, and its jobs continue the change.
-        // G13: a guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
+        // A guarded change's command whose box meets another owner's hold does not run (scripts, rules below owner).
         ua.zentix.almighty.act.CommandRunner.holdCheck((c, source, command) -> consistency == null ? null
                 : consistency.heldAgainst(ua.zentix.almighty.world.Consistency.owner(c), source, command));
-        // G51: a script's or rule's command that changes a global setting leaves its change partly undoable, said so.
+        // A script's or rule's command that changes a global setting leaves its change partly undoable, said so.
         ua.zentix.almighty.act.CommandRunner.globalCheck((source, command) -> consistency != null && consistency.unrecordedGlobal(source, command));
         // Undo reverts what the GM's own operations recorded: each command records itself, read from the effect tables.
         ua.zentix.almighty.act.CommandRunner.recorder(commandRecord = new ua.zentix.almighty.audit.CommandRecord(effects::table));
-        // Principle 4 (G18): every policy refusal names who can allow it, in plain words.
+        // Principle 4: every policy refusal names who can allow it, in plain words.
         dispatch.explain((caller, e) -> ua.zentix.almighty.policy.OwnerAsks.explain(e,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, caller.requester())));
         dispatch.around(new Dispatch.Around() {
@@ -396,7 +391,7 @@ public final class GmServer {
                     Journal.Change joined = outer.tryRetain();
                     if (joined != null) return joined;
                 }
-                // A script may run a while: "on it" goes out before it starts (brief X5).
+                // A script may run a while: "on it" goes out before it starts.
                 if (method.equals("script") && caller.requester() != null && click(caller, params) == null) {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
@@ -408,7 +403,7 @@ public final class GmServer {
                 Journal.Change c = journal.begin(caller.name(), method, caller.requester(), scopes.acting(caller), caller.mind(),
                         dispatch.deliveryOf(caller, params));
                 c.scopeSeq = seq;
-                // G13: a script declares no box first, so its commands meet other requests' holds one by one; the owner's
+                // A script declares no box first, so its commands meet other requests' holds one by one; the owner's
                 // and in-process work pass (as a build's override does).
                 if (method.equals("script") && caller.agent() != null && !ownersWork(caller, params)) c.guarded = true;
                 return c;
@@ -438,7 +433,7 @@ public final class GmServer {
                 return ((Journal.Change) token).partial();
             }
         });
-        // Receipts (plan 4.2, lead's P2/P11): one per request, once every job its calls started has finished.
+        // Receipts: one per request, once every job its calls started has finished.
         dispatch.listen((caller, method, params, text, result, error, nanos, change) -> {
             if (method.equals("say") && error == null) {
                 // A reply: the "thinking" line stops (blanked unless the reply is itself on the actionbar), and the
@@ -448,14 +443,14 @@ public final class GmServer {
                 java.util.UUID asker0 = caller.requester();
                 com.mojang.authlib.GameProfile askerProfile = asker0 == null ? null : knownPlayer(null, asker0);
                 String askerName = askerProfile == null ? null : Mc.name(askerProfile);
-                // A line for many answers the request only where it reached its player (brief X5: a public line for one
+                // A line for many answers the request only where it reached its player (a public line for one
                 // request is no answer to another's); the players named are answered by name.
                 boolean askerReached = askerName != null && reached.many().stream().anyMatch(askerName::equalsIgnoreCase);
                 java.util.List<String> to = askerReached ? java.util.List.of() : reached.direct();
                 String ticket = caller.requester() != null ? ticket(caller, params) : null;
                 if (ticket != null) inbox.friction().replied(ticket);
                 // The line ends for the players the reply reaches: those it named; of a line for many, the request's own
-                // player (brief X5: a public line for one request is no answer to another's), or everyone it reached
+                // player (a public line for one request is no answer to another's), or everyone it reached
                 // when it answers no request (an agent that does not pass for).
                 java.util.UUID asker = caller.requester();
                 server.execute(() -> {
@@ -493,8 +488,8 @@ public final class GmServer {
             String answers = looked || joined ? null : ticket(caller, params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
-                    // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
-                    // lookups (reads) never do. A request the owner was asked about (F10, asked: true) is not the
+                    // Only refusals of what the GM tried to do for the player count as friction; the GM's own
+                    // lookups (reads) never do. A request the owner was asked about (asked: true) is not the
                     // player misbehaving either.
                     boolean asked = r.details().get("asked") instanceof com.google.gson.JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
                     // Nor a command above the player's vanilla level: refused before it runs, as the game would refuse it.
@@ -505,7 +500,7 @@ public final class GmServer {
                     }
                     return;
                 }
-                // A question put to the player about their own request (F12 friction).
+                // A question put to the player about their own request (friction).
                 if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
                         && k.getAsString().equals("requester")) {
                     inbox.friction().question(player);
@@ -517,7 +512,7 @@ public final class GmServer {
                             && ua.zentix.almighty.policy.Grants.isGrant(ua.zentix.almighty.platform.JsonFields.string(params, "path", ""))) return;
                 } else {
                     if (looked || bookkeeping) return;
-                    // Work for the player: a line still showing says "on it" (brief X5); only their reply or done ends it.
+                    // Work for the player: a line still showing says "on it"; only their reply or done ends it.
                     server.execute(() -> status.onIt(player));
                 }
                 // Commands report per command; a receipt only for what actually happened.
@@ -538,7 +533,7 @@ public final class GmServer {
                 });
             }
         });
-        // E2.7, ADR-2: an ask with nobody online who could allow it: the player hears it at once.
+        // An ask with nobody online who could allow it: the player hears it at once.
         gate.asks().notOnline((ticket, names) -> {
             server.execute(() -> {
                 var player = ua.zentix.almighty.policy.Logins.player(server, ticket.player());
@@ -551,7 +546,7 @@ public final class GmServer {
         wireMinds();
         // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
         minds.role(() -> ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), minds.hostAgent()));
-        this.fileTree = new ua.zentix.almighty.documents.FileTree(almightyConfig, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
@@ -574,9 +569,9 @@ public final class GmServer {
         if (fileTree.unmoved() != null) LOG.warn("Almighty: {}. This world's folder: {}", fileTree.unmoved(), worldAlmighty);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
-        // WP4: leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
+        // Leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).
         grants.onLeave(rules::left);
-        // C3: every change to a file is an event on file/<path> (its readers then: events shows it only to them).
+        // Every change to a file is an event on file/<path> (its readers then: events shows it only to them).
         fileTree.listen((path, action, version, by, meta) -> {
             ruleActions.fileChanged(path);
             if (ua.zentix.almighty.policy.Grants.isGrant(path)) granted(path);
@@ -593,13 +588,13 @@ public final class GmServer {
         this.undo = new ua.zentix.almighty.audit.Undo(this, server, journal, jobs, areas, gate, documents, ruleUndo, rules);
         this.clients = new ua.zentix.almighty.clients.Clients(this, worldAlmighty);
         ua.zentix.almighty.ui.UiChannel.programs(clients);
-        // A mind's drop: file:<path> hides that file or folder from it (WP5's hook), beyond the file's own readers.
+        // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
     }
 
     /**
-     * The minds' hooks (gm-sessions WP3): a mind's rights (its opener's minus its drops), {@code for} as a person's name
-     * resolved to a line delivered to the mind (C4), the delivery a call serves (audit and journal), what calls for a
+     * The minds' hooks: a mind's rights (its opener's minus its drops), {@code for} as a person's name
+     * resolved to a line delivered to the mind, the delivery a call serves (audit and journal), what calls for a
      * delivery did (its redelivery shows it), and what the registry tells the status line and the away timer.
      */
     private void wireMinds() {
@@ -632,7 +627,7 @@ public final class GmServer {
         });
         dispatch.binder((caller, method, params) -> {
             // An explicit "for": null is no narrowing: dropped before the gate (an agent then acts unasked; a mind's turn
-            // acts as whom it carries, P1).
+            // acts as whom it carries).
             if (params.has("for") && params.get("for").isJsonNull()) {
                 JsonObject own = params.deepCopy();
                 own.remove("for");
@@ -641,7 +636,7 @@ public final class GmServer {
             return method.equals("script") && params.has("path") ? Api.scriptFile(this, caller, params) : params;
         });
         dispatch.as((caller, params) -> gate.as(caller, params));
-        // A call's own scope (a mind's subagent, game 07.12): resolved in the caller's tree, before anything reads where it acts.
+        // A call's own scope (a mind's subagent): resolved in the caller's tree, before anything reads where it acts.
         // A stopped one refuses what the fence refuses (cleanup, undo and the scope methods still pass).
         dispatch.scoper((caller, method, params, given) -> scopes.callScope(caller, given,
                 !Api.readOnly(method, params) && !FENCE_ALLOWS.contains(method)));
@@ -685,7 +680,7 @@ public final class GmServer {
         });
     }
 
-    /** What a stop turned off, in words (the stop line a mind reads, C5): the scope and each kind's removed ids. */
+    /** What a stop turned off, in words (the stop line a mind reads): the scope and each kind's removed ids. */
     static String stopText(String path, String by, JsonObject removed) {
         StringBuilder out = new StringBuilder("Scope ").append(path).append(" was stopped");
         if (by != null) out.append(" by ").append(by);
@@ -703,7 +698,7 @@ public final class GmServer {
     }
 
     /**
-     * Who a {@code file} call is for its files' readers and writers (WP5): the mind or agent that made it (from the
+     * Who a {@code file} call is for its files' readers and writers: the mind or agent that made it (from the
      * request, never from parameters), the person its ticket names and whether that person is an owner. The console
      * and in-process calls are the server.
      */
@@ -747,7 +742,7 @@ public final class GmServer {
     /**
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
-     * whose turn then acts as them, P1). Nobody: the person is told, in their
+     * whose turn then acts as them). Nobody: the person is told, in their
      * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
      * once unless the rule that claims it first waits for a player's name.
      */
@@ -775,8 +770,8 @@ public final class GmServer {
     public static final String KEPT_CUT = "almighty.request.kept_cut";
 
     /**
-     * G69, G75: a server notice for a player who is offline now (a drop's {@code key}, a receipt's {@code key} and
-     * {@code args}): kept on their {@code to/<p>} stream (C3), shown at their next join ({@link #showKept}).
+     * A server notice for a player who is offline now (a drop's {@code key}, a receipt's {@code key} and
+     * {@code args}): kept on their {@code to/<p>} stream, shown at their next join ({@link #showKept}).
      */
     public void keep(java.util.UUID player, JsonObject notice) {
         com.mojang.authlib.GameProfile known = knownPlayer(null, player);
@@ -875,10 +870,10 @@ public final class GmServer {
     }
 
     /**
-     * A player joined (G69, G75, G87): what reached them while offline, kept on their {@code to/<p>} stream since the
+     * A player joined: what reached them while offline, kept on their {@code to/<p>} stream since the
      * last join that showed kept lines, is shown now: the newest {@code streams.kept_lines}, the first of them counting
-     * what was left out (G132: nothing goes silently). The agents' lines in their own shape, never under the server's
-     * marker (review of #495); the server's notices as the server's. What was shown is recorded on the same stream.
+     * what was left out (nothing goes silently). The agents' lines in their own shape, never under the server's
+     * marker; the server's notices as the server's. What was shown is recorded on the same stream.
      * Server thread.
      */
     public void showKept(net.minecraft.server.level.ServerPlayer p) {
@@ -927,12 +922,12 @@ public final class GmServer {
     }
 
     /**
-     * Whose authority a call carries (P1), for a note it writes to a mind: a mind's call, whose request it serves and the mind's owner; an
+     * Whose authority a call carries, for a note it writes to a mind: a mind's call, whose request it serves and the mind's owner; an
      * agent's, the person its ticket names, else the agent at its floor; an in-process call, nobody (the receiving mind's
      * owner).
      */
     public java.util.List<Gate.Actor> actors(ua.zentix.almighty.bridge.Caller c) {
-        // A writer's limits travel with its words (P1): its opener agent and drops for a mind, its own agent otherwise.
+        // A writer's limits travel with its words: its opener agent and drops for a mind, its own agent otherwise.
         if (c.mind() != null) {
             ua.zentix.almighty.mind.Minds.Caps caps = minds.caps(c.mind());
             java.util.List<Gate.Actor> out = new java.util.ArrayList<>();
@@ -954,7 +949,7 @@ public final class GmServer {
 
     /**
      * The ticket of the request a call serves: a click's own; else an agent's {@code for}, or for a mind its principal's
-     * newest handed line (P1: a key for receipts and the "on it" line, never the call's rights).
+     * newest handed line (a key for receipts and the "on it" line, never the call's rights).
      */
     private String ticket(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
         String click = click(caller, params);
@@ -996,18 +991,22 @@ public final class GmServer {
         return gm != null && gm.server == server ? gm : null;
     }
 
+    /** A GameTest server: it keeps its state in memory, so a failed run leaves nothing for the next, and has no bridge. */
+    private static boolean gametest(MinecraftServer server) {
+        return server instanceof net.minecraft.gametest.framework.GameTestServer;
+    }
+
     static GmServer start(MinecraftServer server, Path configDir) {
         // GameTest sets its own policies per test and starts private.
-        boolean gametest0 = server instanceof net.minecraft.gametest.framework.GameTestServer;
-        GmServer.configDir = configDir;
-        GmServer gm = new GmServer(server);
+        boolean gametest = gametest(server);
+        GmServer gm = new GmServer(server, configDir);
         current = gm;
-        // Decision D1: a new install starts as a friends' server.
-        gm.policies.load(gametest0 ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
+        // A new install starts as a friends' server.
+        gm.policies.load(gametest ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
         Nodes.start(server, gm.policies::current);
-        // E2.3: the method kinds' default rows (the mod's, datapacks', the owner's), read again after /reload or an edit.
+        // The method kinds' default rows (the mod's, datapacks', the owner's), read again after /reload or an edit.
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), gm.rightsDir, System.currentTimeMillis());
-        // F16: a world that chose no profile starts on the template its facts suggest, setup open.
+        // A world that chose no profile starts on the template its facts suggest, setup open.
         gm.setupFresh();
         Nodes.refresh(server);
         ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
@@ -1015,15 +1014,14 @@ public final class GmServer {
         gm.rules.load();
         // The owner's rules as files (the default route of people's lines among them), the mod's, datapacks', then config's.
         gm.rules.files(server.getResourceManager(), gm.rulesDir, System.currentTimeMillis());
-        // C3: the server stream says the world is up again, and since when it was down (the newest event before now).
+        // The server stream says the world is up again, and since when it was down (the newest event before now).
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
         if (down > 0) up.addProperty("down_since", down);
         gm.streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("start", up));
         // GameTest never runs the bridge (Fabric API's test server calls itself dedicated).
-        boolean gametest = server instanceof net.minecraft.gametest.framework.GameTestServer;
         boolean integrated = !server.isDedicatedServer();
-        // E6.6: packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
+        // Packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
         if (!gametest && !integrated && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
         if (gametest) {
             LOG.info("Almighty bridge: off on a GameTest server");
@@ -1045,7 +1043,7 @@ public final class GmServer {
                             + " the network in plain text, so keep that address reachable only from this machine", GmConfig.BRIDGE_HOST.get());
                 }
                 gm.bridge = new Bridge(address, agents, gm.dispatch, lanes(), new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get()), tls);
-                // C1: a mind's token is the host agent acting as that mind.
+                // A mind's token is the host agent acting as that mind.
                 gm.bridge.minds(new Bridge.MindTokens() {
                     @Override
                     public String mind(String authorization) {
@@ -1092,48 +1090,49 @@ public final class GmServer {
      * ({@link Ticks#runGmWork}), then chunk expiry and release, and the rest of the GM's per-tick work.
      */
     void tickEnd() {
+        int tick = server.getTickCount();
         ticks.serverWorkEnded();
         bots.tick();
         // The gate reads the last profile read (bridge threads): keep it within 5 s of world.toml and /reload.
-        if (server.getTickCount() % 100 == 0) profile();
+        if (tick % 100 == 0) profile();
         ticks.runGmWork(jobs);
         scriptWorkers.tick();
-        areas.tick(server.getTickCount());
+        areas.tick(tick);
         // Before the rules: a join they greet on is one whose login is done.
         ua.zentix.almighty.policy.Logins.tick(server, ua.zentix.almighty.feed.FeedListeners::arrived);
-        // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
+        // Rules on streams (the events appended since the last tick), times and tick counts.
         rules.tick();
         clients.tick();
-        closeRuleChanges(false);
-        // The owner's journal bounds, read again as the config file changes (E3.7).
-        if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
+        if (!ruleChanges.isEmpty()) closeRuleChanges((key, open) -> tick - open.opened() >= RULE_CHANGE_TICKS);
         journal.flush();
-        inbox.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) {
-            // A mind past its end time closes; its scope's work stops with it.
-            for (String m : minds.expired()) {
-                if (minds.close(m, "its time ran out (ttl_hours)") && scopes.exists("mind:" + m)) {
-                    try {
-                        scopes.stop("mind:" + m, null, "ttl", false);
-                    } catch (RpcException e) {
-                        LOG.warn("Almighty: stopping the scope of mind {}: {}", m, e.getMessage());
-                    }
-                }
-            }
-        }
-        status.tick(server.getTickCount(), jobs.active());
+        inbox.tick(tick);
+        status.tick(tick, jobs.active());
         // Settled global changes answer before receipts are due (VISION V22).
         consistency.tick();
         receiptSender.tick();
-        decisions.tick(server.getTickCount());
-        if (server.getTickCount() % 20 == 0) {
-            clients.recheck();
-            lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
-            Nodes.refresh(server);
-            ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
-            rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
+        decisions.tick(tick);
+        if (tick % 20 == 0) everySecond();
+        if (tick % 72_000 == 0) usage.prune();
+    }
+
+    /** What follows files, settings, rights and end times: a second late is soon enough. */
+    private void everySecond() {
+        // The owner's journal bounds, read again as the config file changes.
+        journal.limits(journalBytes(), journalAge());
+        // A mind past its end time closes; its scope's work stops with it.
+        for (String m : minds.expired()) {
+            if (!minds.close(m, "its time ran out (ttl_hours)") || !scopes.exists("mind:" + m)) continue;
+            try {
+                scopes.stop("mind:" + m, null, "ttl", false);
+            } catch (RpcException e) {
+                LOG.warn("Almighty: stopping the scope of mind {}: {}", m, e.getMessage());
+            }
         }
-        if (server.getTickCount() % 72_000 == 0) usage.prune();
+        clients.recheck();
+        lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
+        Nodes.refresh(server);
+        ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
+        rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
     }
 
     /**
@@ -1186,7 +1185,7 @@ public final class GmServer {
         clients.stop();
         scriptWorkers.stopAll();
         status.stop();
-        closeRuleChanges(true);
+        closeRuleChanges();
         consistency.stop();
         journal.stop();
         audit.stop();
@@ -1219,7 +1218,7 @@ public final class GmServer {
         return e;
     }
 
-    /** The bridge's lanes at the owner's sizes ({@code [bridge]} in almighty-common.toml, E8.5). */
+    /** The bridge's lanes at the owner's sizes ({@code [bridge]} in almighty-common.toml). */
     static ua.zentix.almighty.bridge.Lanes lanes() {
         java.util.Map<ua.zentix.almighty.bridge.Lanes.Lane, ua.zentix.almighty.bridge.Lanes.Size> sizes =
                 new java.util.EnumMap<>(ua.zentix.almighty.bridge.Lanes.Lane.class);
@@ -1242,9 +1241,9 @@ public final class GmServer {
     }
 
     /**
-     * A grant's file was written, undone or purged (WP8): the gate reads the grants again at once, the grantor reads
+     * A grant's file was written, undone or purged: the gate reads the grants again at once, the grantor reads
      * the server's own words of what they allowed (never the button's label), and a grant gone tells the leave
-     * listeners (claims on their lines for it end, WP4).
+     * listeners (claims on their lines for it end).
      */
     private void granted(String path) {
         // What the gate knew before this change (the store's write already marked the grants stale; reading them
@@ -1259,9 +1258,8 @@ public final class GmServer {
                 long now = System.currentTimeMillis();
                 boolean had = before != null && before.live(now) && before.kinds().contains(ua.zentix.almighty.policy.Grants.LINES);
                 if (!had && after.kinds().contains(ua.zentix.almighty.policy.Grants.LINES)) {
-                    java.util.Map<String, String> scoped = minds.scoped();
                     rules.joined(after.grantorId(), after.grantor(), c -> after.reaches(ua.zentix.almighty.policy.Grants.LINES,
-                            ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), scoped::get)) && after.sameMind(minds::openedAt));
+                            ua.zentix.almighty.policy.Grants.acting(c.mind(), c.scope(), minds::scope)) && after.sameMind(minds::openedAt));
                 }
                 var p = ua.zentix.almighty.policy.Logins.player(server, after.grantorId());
                 if (p == null) return;
@@ -1301,14 +1299,14 @@ public final class GmServer {
         return jobs;
     }
 
-    /** The ownership tree (gm-sessions C2). */
+    /** The ownership tree. */
     public ua.zentix.almighty.scope.Scopes scopes() {
         return scopes;
     }
 
     /**
-     * What touches {@code person} now, carried on each of their lines handed to mind {@code to} (gm-sessions WP4,
-     * {@link ua.zentix.almighty.mind.Touching}): the claiming rules on their lines (not the owner's default route), the
+     * What touches {@code person} now, carried on each of their lines handed to mind {@code to} ({@link
+     * ua.zentix.almighty.mind.Touching}): the claiming rules on their lines (not the owner's default route), the
      * live scopes serving them and those their live grants reach. Server thread.
      */
     public com.google.gson.JsonArray touching(java.util.UUID person, String name, String to) {
@@ -1371,13 +1369,13 @@ public final class GmServer {
         return forced;
     }
 
-    /** Work held for lost rights (06.12 P1): rules and builds whose principal no longer holds what they need. */
+    /** Work held for lost rights: rules and builds whose principal no longer holds what they need. */
     public ua.zentix.almighty.scope.Held held() {
         return held;
     }
 
     /**
-     * {@code /gm adopt} (06.12 P1): the held work in {@code path} and below acts as {@code person} from now on, each
+     * {@code /gm adopt}: the held work in {@code path} and below acts as {@code person} from now on, each
      * piece only if their own rights cover it; each moved piece's own scope then serves them too. Server thread.
      */
     public JsonObject adopt(String path, java.util.UUID person, String name) {
@@ -1403,7 +1401,7 @@ public final class GmServer {
     }
 
     /**
-     * G118: the change behind damage whose source carries no change tag, or 0: the change that summoned the owner of what
+     * The change behind damage whose source carries no change tag, or 0: the change that summoned the owner of what
      * hit (a summoned evoker's vex, a summoned skeleton's arrow). A mob the GM only moved, rewrote or angered is not its
      * blow: undo reverts only what the GM's own operations recorded, and so does attribution. An untagged blast is
      * nobody's. Only for victims that are someone's (others' players and pets): a mob's fight with a mob costs nothing
@@ -1424,9 +1422,9 @@ public final class GmServer {
     }
 
     /**
-     * G110: damage by what change {@code change} summoned (its mob, their arrow, its TNT) on {@code victim}, decided
+     * Damage by what change {@code change} summoned (its mob, their arrow, its TNT) on {@code victim}, decided
      * as that change's requester's blow: on another player or what is theirs it is others.harm through the rights table,
-     * and harm undo cannot bring back is the owner's first (principle 5; the event cannot wait, so below the owner it is
+     * and harm undo cannot bring back is the owner's first (the event cannot wait, so below the owner it is
      * refused unless the profile lifts it). Null to let it through. Server thread.
      */
     public String summonedDamageRefusal(net.minecraft.world.entity.LivingEntity victim, long change) {
@@ -1461,7 +1459,7 @@ public final class GmServer {
     }
 
     /**
-     * G30 (principle 2): others' claims are a liftable default, the content kind {@code others.claims}: no default row
+     * Others' claims are a liftable default, the content kind {@code others.claims}: no default row
      * grants it, so below the owner a box goes only where {@code player} may build (unasked, null: unclaimed chunks
      * only), unless a row names the kind for subject {@code s}. Why claims refuse the box, naming the kind; null if
      * nothing refuses. Server thread.
@@ -1500,7 +1498,7 @@ public final class GmServer {
 
     private final ua.zentix.almighty.feed.LiftedNotices lifted = new ua.zentix.almighty.feed.LiftedNotices();
 
-    /** G130: the lifted rows each online player was told; new ones are told as they are lifted. */
+    /** The lifted rows each online player was told; new ones are told as they are lifted. */
     public ua.zentix.almighty.feed.LiftedNotices lifted() {
         return lifted;
     }
@@ -1522,7 +1520,7 @@ public final class GmServer {
     }
 
     /**
-     * The restart wrapper on vanilla {@code stop} (E6.1, ADR-8): a countdown line to every player in their language, then
+     * The restart wrapper on vanilla {@code stop}: a countdown line to every player in their language, then
      * vanilla's stop, and the supervisor's exit code when the owner set {@code [restart] supervised}. What the agent is
      * told says whether the server comes back by itself. Server thread; 409 on a GameTest or single-player server.
      */
@@ -1542,12 +1540,12 @@ public final class GmServer {
         return plan.json();
     }
 
-    /** The owner's method defaults directory ({@code config/almighty/rights/}, E2.3). */
+    /** The owner's method defaults directory ({@code config/almighty/rights/}). */
     public Path rightsDir() {
         return rightsDir;
     }
 
-    /** The rights table (E2.2). */
+    /** The rights table. */
     public ua.zentix.almighty.policy.rights.LiveTable rights() {
         return rights;
     }
@@ -1564,12 +1562,12 @@ public final class GmServer {
 
     /**
      * A new world starts with the server's choice; on a server without one it starts on the template its facts suggest with setup
-     * open (F16): the agent asks the owner for two sentences, and without an answer the template stays. A single-player
+     * open: the agent asks the owner for two sentences, and without an answer the template stays. A single-player
      * world gets the singleplayer profile, setup done, and its host is the owner. GameTest writes its own profile.
      */
     void setupFresh() {
         boolean integrated = !server.isDedicatedServer();
-        if (!(server instanceof net.minecraft.gametest.framework.GameTestServer)) {
+        if (!gametest(server)) {
             String profile = ua.zentix.almighty.policy.Setup.suggest(integrated, server.getDefaultGameType() == net.minecraft.world.level.GameType.CREATIVE,
                     server.getMaxPlayers(), server.getPlayerList().isUsingWhitelist());
             profiles.suggested(profile);
@@ -1585,7 +1583,7 @@ public final class GmServer {
         hostOwner();
     }
 
-    /** On a single-player (integrated) world its host is the owner of their game (F16), whatever profile it chose since. */
+    /** On a single-player (integrated) world its host is the owner of their game, whatever profile it chose since. */
     void hostOwner() {
         if (server.isDedicatedServer()) return;
         profiles.refresh(server.getResourceManager(), System.currentTimeMillis());
@@ -1593,7 +1591,7 @@ public final class GmServer {
         if (host != null) Nodes.host(ua.zentix.almighty.platform.Mc.id(host));
     }
 
-    /** Whether setup by conversation is still open for this world (F16): {@code {pending, profile, hint}} or null when done. */
+    /** Whether setup by conversation is still open for this world: {@code {pending, profile, hint}} or null when done. */
     public JsonObject setup() {
         ua.zentix.almighty.policy.Setup.World w = profiles.world();
         if (!w.setupPending()) return null;
@@ -1607,7 +1605,7 @@ public final class GmServer {
     }
 
     /**
-     * A LAN guest (F16): on a single-player world opened to LAN, the first other player who joins makes the server
+     * A LAN guest: on a single-player world opened to LAN, the first other player who joins makes the server
      * tell the agent, once per world, to ask the host whether friends may do everything here (a {@code setup} feed
      * event; the host's answer comes as their own /gm, and the profile is applied with their click).
      */
@@ -1647,7 +1645,7 @@ public final class GmServer {
         return roleChanges;
     }
 
-    /** G13: whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */
+    /** Whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */
     private boolean ownersWork(ua.zentix.almighty.bridge.Caller caller, JsonObject params) {
         try {
             return gate.rights(caller, params).owner();
@@ -1659,8 +1657,9 @@ public final class GmServer {
     /** How long one journal change collects a rule's writes before the next fire opens a new one. */
     static final long RULE_CHANGE_TICKS = 1200;
     /** Open journal changes of declarative rules, by creator and rule; closed after {@link #RULE_CHANGE_TICKS}. */
-    private final java.util.Map<String, Journal.Change> ruleChanges = new java.util.HashMap<>();
-    private final java.util.Map<String, Long> ruleChangeOpened = new java.util.HashMap<>();
+    private final java.util.Map<String, OpenChange> ruleChanges = new java.util.HashMap<>();
+
+    private record OpenChange(Journal.Change change, long opened) {}
 
     /**
      * The open change for this rule's writes (server thread), opening one if none is open. Public for GameTests
@@ -1669,48 +1668,37 @@ public final class GmServer {
     public Journal.Change ruleChange(ua.zentix.almighty.rules.Declarative.Creator c, String rule) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule
                 + "/" + (c.scope() == null ? "" : c.scope());
-        Journal.Change open = ruleChanges.get(key);
-        if (open != null) return open;
+        OpenChange open = ruleChanges.get(key);
+        if (open != null) return open.change();
         // In the rule's scope: what its fires make (jobs, bots driven, buttons) joins it, and scope undo finds its writes.
         long seq = scopes.seq();
         Journal.Change change = journal.begin(c.agent() == null ? ua.zentix.almighty.bridge.Caller.INTERNAL.name() : c.agent(),
                 "rule " + rule, c.player(), c.scope());
         change.scopeSeq = seq;
         change.fires = true;
-        // G13: a rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
+        // A rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.
         change.guarded = c.agent() != null && !ruleActions.owner(c);
-        ruleChanges.put(key, change);
-        ruleChangeOpened.put(key, (long) server.getTickCount());
+        ruleChanges.put(key, new OpenChange(change, server.getTickCount()));
         return change;
     }
 
-    /** Close rule changes older than {@link #RULE_CHANGE_TICKS} (every change when {@code all}), server thread. */
-    private void closeRuleChanges(boolean all) {
-        if (ruleChanges.isEmpty()) return;
-        long now = server.getTickCount();
-        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
-            var entry = it.next();
-            if (!all && now - ruleChangeOpened.get(entry.getKey()) < RULE_CHANGE_TICKS) continue;
-            entry.getValue().release();
-            ruleChangeOpened.remove(entry.getKey());
-            it.remove();
-        }
+    /** Close the open rule changes {@code which} accepts, by key and change. Server thread. */
+    private void closeRuleChanges(java.util.function.BiPredicate<String, OpenChange> which) {
+        ruleChanges.entrySet().removeIf(e -> {
+            if (!which.test(e.getKey(), e.getValue())) return false;
+            e.getValue().change().release();
+            return true;
+        });
     }
 
     /** Close the open rule changes acting in a scope {@code in} accepts (its stop: scope undo reverts them at once). */
     public void closeRuleChanges(java.util.function.Predicate<String> in) {
-        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
-            var entry = it.next();
-            if (!in.test(entry.getValue().scope)) continue;
-            entry.getValue().release();
-            ruleChangeOpened.remove(entry.getKey());
-            it.remove();
-        }
+        closeRuleChanges((key, open) -> in.test(open.change().scope));
     }
 
     /** Close every open rule change now, so it can be reverted at once (GameTest, server stop). */
     public void closeRuleChanges() {
-        closeRuleChanges(true);
+        closeRuleChanges((key, open) -> true);
     }
 
     public ua.zentix.almighty.policy.effect.Effects effects() {
@@ -1763,14 +1751,14 @@ public final class GmServer {
     }
 
     /**
-     * {@code /almighty stop [agent]} (hard rule 2, E0.9): pause that agent (or, null, every agent; kept across restarts),
+     * {@code /almighty stop [agent]} (hard rule 2): pause that agent (or, null, every agent; kept across restarts),
      * then the same scope stop for each of its roots (every agent's: all but the owner's own, {@code agent:internal}):
      * its rules, jobs, bots and programs, prepared areas and buttons go in this tick, and the jobs' changes close so
      * {@code /almighty undo} can revert them. {@code resume} lifts the pause only. Server thread.
      */
     public JsonObject stop(String agent) {
         JsonObject out = new JsonObject();
-        // G84: a server stop still counting down is the GM's work too: the owner's stop calls it off.
+        // A server stop still counting down is the GM's work too: the owner's stop calls it off.
         if (ua.zentix.almighty.work.Restart.cancel()) out.addProperty("restart_cancelled", true);
         pause.pause(agent);
         com.google.gson.JsonArray roots = new com.google.gson.JsonArray();
@@ -1795,18 +1783,12 @@ public final class GmServer {
         out.add("removed", removed);
         // Bots the agent controls (handed to it by bot.control, spawned by another) stop too, as a pause stops them.
         out.addProperty("bots_stopped", pause(agent));
-        // E6.3: the GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
+        // The GM's datapacks are the owner's, so only a stop of every agent turns their functions off.
         if (agent == null) out.addProperty("datapacks_disabled", dataPacks.disableAll());
         // Its rules' open changes close now, so /almighty undo reverts their work at once.
-        for (var it = ruleChanges.entrySet().iterator(); it.hasNext(); ) {
-            var entry = it.next();
-            // A GM datapack's change (the owner's) closes with a stop of every agent, as its functions turn off (E6.3).
-            boolean pack = entry.getKey().startsWith("pack/");
-            if (agent != null ? !entry.getValue().agent.equals(agent) : !pack && entry.getValue().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name())) continue;
-            entry.getValue().release();
-            ruleChangeOpened.remove(entry.getKey());
-            it.remove();
-        }
+        // A GM datapack's change (the owner's) closes with a stop of every agent, as its functions turn off.
+        closeRuleChanges((key, open) -> agent != null ? open.change().agent.equals(agent)
+                : key.startsWith("pack/") || !open.change().agent.equals(ua.zentix.almighty.bridge.Caller.INTERNAL.name()));
         return out;
     }
 
@@ -1891,7 +1873,7 @@ public final class GmServer {
                 out.completeExceptionally(RpcException.unavailable("The server is stopping"));
                 return;
             }
-            // A call already in flight when its scope was stopped does nothing more there (the fence, gm-sessions C2).
+            // A call already in flight when its scope was stopped does nothing more there (the fence).
             if (change != null && change.scopeSeq < scopes.seq() && !FENCE_ALLOWS.contains(change.method)
                     && scopes.stoppedSince(change.scope, change.scopeSeq)) {
                 out.completeExceptionally(ua.zentix.almighty.scope.Scopes.refusal(change.scope));
@@ -1902,7 +1884,7 @@ public final class GmServer {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
                 if (change != null && change.joinsCalls) {
-                    // A script's call (P2): its server-thread time per tick, which the GM budget bounds.
+                    // A script's call: its server-thread time per tick, which the GM budget bounds.
                     long t0 = System.nanoTime();
                     try {
                         Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
@@ -1948,26 +1930,18 @@ public final class GmServer {
         // Counted before the done check: a job ending between the two still sees this call waiting (no note beside the reply).
         job.awaited(out);
         job.done().thenAccept(d -> out.complete(d.deepCopy()));
-        if (!job.done().isDone() && waitSeconds <= 0) {
-            // wait 0: the job's state now, on the server thread at once (no timer hop through a shared pool, whose
-            // thread may be busy for many ticks; a GameTest tick is not 50 ms).
-            if (server.isSameThread()) {
-                out.complete(job.describe());
-            } else {
-                onMain(job::describe).whenComplete((d, e) -> {
-                    if (e != null) out.completeExceptionally(e instanceof CompletionException c ? c.getCause() : e);
-                    else out.complete(d);
-                });
-            }
-        } else if (!job.done().isDone()) {
-            CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
-                if (out.isDone()) return;
-                onMain(job::describe).whenComplete((d, e) -> {
-                    if (e != null) out.completeExceptionally(e instanceof CompletionException c ? c.getCause() : e);
-                    else out.complete(d);
-                });
-            });
-        }
+        if (job.done().isDone()) return out;
+        // The job's state now, on the server thread.
+        Runnable now = () -> onMain(job::describe).whenComplete((d, e) -> {
+            if (e != null) out.completeExceptionally(e instanceof CompletionException c ? c.getCause() : e);
+            else out.complete(d);
+        });
+        // wait 0: at once (no timer hop through a shared pool, whose thread may be busy for many ticks; a GameTest tick is not 50 ms).
+        if (waitSeconds <= 0 && server.isSameThread()) out.complete(job.describe());
+        else if (waitSeconds <= 0) now.run();
+        else CompletableFuture.delayedExecutor(waitSeconds, TimeUnit.SECONDS).execute(() -> {
+            if (!out.isDone()) now.run();
+        });
         return out;
     }
 

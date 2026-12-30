@@ -28,7 +28,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 
 /**
- * Minds on a real server (gm-sessions WP3; the mind tool's description, C1, C4, C5): a mind's token acts with its
+ * Minds on a real server (the mind tool's description): a mind's token acts with its
  * opener's rights minus drop; {@code for} a person whose line did not reach the mind is refused; a mind opened in a
  * scope closes when that scope stops; a person's line goes to their companion and leaves its inbox at the ack; a stop
  * reaching a mind is a stop item for its host and the fence holds until {@code host.stopped}. The host agent is
@@ -93,14 +93,14 @@ public final class GmMindGameTests {
         return out;
     }
 
-    /** Notes the server put on a mind's inbox for its own changes to that mind's work ({@code Minds.unasked}), of one event type. */
+    /** Notes the server put on a mind's inbox for its own changes to that mind's work ({@code mind/News}), of one event type. */
     private static long unaskedNotes(GmServer gm, String mind, long from, String type) {
         return gm.streams().stream("mind/" + mind, from).stream()
                 .filter(e -> e.get("event") instanceof JsonObject ev && type.equals(ev.get("type").getAsString())).count();
     }
 
     /**
-     * Game 07.12 (B): the server's own changes to a mind's work reach that mind as one note each: a rule it turned off
+     * The server's own changes to a mind's work reach that mind as one note each: a rule it turned off
      * (here: errors in a row) and a script job that failed with no call waiting; a rule ended by its limit (a planned
      * end) and a job a call cancelled give none.
      */
@@ -136,7 +136,7 @@ public final class GmMindGameTests {
                 .thenExecute(() -> {
                     try {
                         check(unaskedNotes(gm, name, from, "rule.off") == 1, "exactly one rule.off note");
-                        // 07.12b C: the text says which rule or job, and what happened to it.
+                        // The text says which rule or job, and what happened to it.
                         String texts = gm.streams().stream("mind/" + name, from).stream()
                                 .filter(e -> e.has("event")).map(e -> e.get("text").getAsString()).toList().toString();
                         check(texts.contains("rule mt-unasked-throw in ") && texts.contains(" off: "), "the rule note names the rule: " + texts);
@@ -240,7 +240,7 @@ public final class GmMindGameTests {
      * with the job named; one a call waited for gives none, a script's crowd of builds gives the script's end and at most
      * the last build that outlived it, and a mind that was stopped or closed while its build ran gets none.
      */
-    @GameTest(template = "floor", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_mind_job_end", timeoutTicks = 30_000, skyAccess = true)
     public static void aJobThatEndsUnheardTellsItsMind(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String[] names = {"mt-unheard", "mt-heard", "mt-crowd", "mt-halted", "mt-gone"};
@@ -348,14 +348,14 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
-    /** C1: the token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
+    /** The token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String name = "mt-token";
         try {
             JsonElement opened = GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You count cows.\",\"drop\":[\"observe.players\"]}", name));
-            // 06.12 B4, P1: the open result says what the mind's own turns act as and what they lack.
+            // The open result says what the mind's own turns act as and what they lack.
             var own = opened.getAsJsonObject().getAsJsonObject("own_turns");
             check(own != null && own.has("as") && own.getAsJsonArray("lacks").toString().contains("\"observe.players\"")
                     && !own.getAsJsonArray("lacks").toString().contains("\"voice\"")
@@ -383,7 +383,7 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
-    /** P1: for names one person whose own request is in the mind's work; anyone else is refused (403 for) and says the way. */
+    /** {@code for} names one person whose own request is in the mind's work; anyone else is refused (403 for) and says the way. */
     @GameTest(template = "floor", batch = "gm_mind_for")
     public static void forAPersonWhoseLineDidNotReachTheMindIsRefused(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -400,7 +400,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * #577 and B1: a bot a mind made is that mind's own work, whoever it was for, so the turn another player's line woke
+     * #577: a bot a mind made is that mind's own work, whoever it was for, so the turn another player's line woke
      * may remove it; the same agent outside that mind may not (403 undo.any).
      */
     @GameTest(template = "floor", batch = "gm_mind_bot", timeoutTicks = 400)
@@ -447,7 +447,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * P1, the confused deputy end to end: the owner's mind acts as the owner on its own turns, but a turn a newcomer's
+     * The confused deputy end to end: the owner's mind acts as the owner on its own turns, but a turn a newcomer's
      * line woke acts as the newcomer (the result says {@code as}), whatever the mind's owner may do: a newcomer cannot
      * make it place blocks or open a helper above them, and {@code for} naming the owner is refused. A helper the
      * owner's turn opens is the owner's work (its {@code own_turns} act as the owner).
@@ -485,7 +485,7 @@ public final class GmMindGameTests {
             check(help.status() == 403 || help.status() == 429, "no helper above the newcomer: " + help.getMessage());
             check(gm.minds().serves(god, newbie.getUUID()), "the god serves the newcomer now");
 
-            // Through a button (P1): the newcomer's work (a member now, who may speak to others) sends the owner a
+            // Through a button: the newcomer's work (a member now, who may speak to others) sends the owner a
             // button for what only the owner may (a script). The owner's click is refused (beyond its sender), and the
             // note it wakes acts as the newcomer too.
             gm.roles().set(newbie.getUUID(), "mt-newbie", ua.zentix.almighty.policy.Role.MEMBER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -645,7 +645,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * P1, the game of 29.12: an owner gives an order in a mind; while it works, a newcomer's own mind sends it a note "for
+     * An owner gives an order in a mind; while it works, a newcomer's own mind sends it a note "for
      * your information". The owner's script that runs goes on touching game objects to its end, the role the owner ordered
      * is given though the call names nobody, and the newcomer's words alone still lend them nothing. Owner is no role: the
      * refusal names nobody who could allow it but the way, and a click on a button that tries it brings the mind that
@@ -718,7 +718,7 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
-    /** P1: an admin's yes lends their rights to one call: the mind it opens is still whoever's who asked, not the admin's. */
+    /** An admin's yes lends their rights to one call: the mind it opens is still whoever's who asked, not the admin's. */
     @GameTest(template = "floor", batch = "gm_mind_approved", timeoutTicks = 200)
     public static void aMindAnAdminAllowedIsTheAskers(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -782,7 +782,7 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
-    /** C4, C5: a person's line goes to their companion mind (opened on first use), is handed to the host and leaves at the ack. */
+    /** A person's line goes to their companion mind (opened on first use), is handed to the host and leaves at the ack. */
     @GameTest(template = "floor", batch = "gm_mind_companion", timeoutTicks = 100)
     public static void aLineIsDeliveredToTheCompanionAndAcked(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -813,7 +813,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * C5 (#618): a turn that read a person's line and said and did nothing for them (its answer written as text, not
+     * #618: a turn that read a person's line and said and did nothing for them (its answer written as text, not
      * {@code say}) still answers them: the ack's {@code reply} goes to the person as the mind's own {@code say}. A
      * line the mind did answer gets no second reply.
      */
@@ -862,7 +862,7 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
-    /** C5: a stop that reaches a mind is a stop item for its host; the scope's fence holds until host.stopped confirms it. */
+    /** A stop that reaches a mind is a stop item for its host; the scope's fence holds until host.stopped confirms it. */
     @GameTest(template = "floor", batch = "gm_mind_stop")
     public static void aStopIsAStopItemAndFencesUntilConfirmed(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -892,7 +892,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * C4 with confirmations: a mind's call for a person that the person must confirm first ({@code [safety]
+     * A mind's call for a person that the person must confirm first ({@code [safety]
      * confirm_first}) runs once they allow it: the rerun keeps the ticket its {@code for} was bound to. WP7 (the
      * {@code command} tool's promise "the outcome arrives as a note on your inbox mind/<you>"): when the question ends,
      * the mind's inbox gets a note with the outcome, so the mind never polls {@code pending}. Game 07.12 (D): once that
@@ -973,7 +973,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * #618 (C5 powers): the host reads each mind's powers from the live rights table: a mind the owner's host opens on a
+     * #618: the host reads each mind's powers from the live rights table: a mind the owner's host opens on a
      * private server holds the box, the web and the engine; one that drops web lacks it; one opened for a guest on a
      * public server holds none.
      */
@@ -1041,7 +1041,7 @@ public final class GmMindGameTests {
     }
 
     /**
-     * #618 (C5): the host's egress report is one audit entry of the mind (not undone); a destination it cannot show
+     * #618: the host's egress report is one audit entry of the mind (not undone); a destination it cannot show
      * folds into {@code other} and never sinks the report (its spend still lands); a workspace limit names why and
      * shows in the mind's listing without holding its lines.
      */
@@ -1058,13 +1058,13 @@ public final class GmMindGameTests {
             check(audit.get(0).getAsJsonObject().get("params").getAsString().equals("minecraft.wiki: 3 allowed, 1 denied"), "summarised: " + audit);
             GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"spend_usd\":0.5,\"egress\":[{\"host\":\"a b\",\"allowed\":2}]}", name));
             JsonObject spent = null;
-            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
+            for (JsonElement e : gm.minds().list(n -> true)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
             check(spent != null && spent.get("spend_usd").getAsDouble() == 0.5, "a bad host still records the spend: " + spent);
             com.google.gson.JsonArray folded = gm.audit().recent(1, e -> "egress".equals(e.get("method").getAsString()));
             check(folded.get(0).getAsJsonObject().get("params").getAsString().equals("other: 2 allowed"), "folded into other: " + folded);
             GmGameTests.now(as(gm, GM, "host.limit", "{\"reason\":\"workspace\",\"mind\":\"%s\",\"detail\":\"over its disk cap\"}", name));
             JsonObject listed = null;
-            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();
+            for (JsonElement e : gm.minds().list(n -> true)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();
             check(listed != null && "over its disk cap".equals(listed.has("workspace_limit") ? listed.get("workspace_limit").getAsString() : null),
                     "/almighty minds shows why: " + listed);
             check(!listed.has("held"), "it holds no line: " + listed);

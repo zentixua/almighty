@@ -34,7 +34,7 @@ final class Mind {
     /** Who opened it: {@code mind:<m>}, {@code agent:<a>}, {@code agent:internal} or {@link Minds#ROUTE} (the owner's default route). */
     String opener;
     /**
-     * Its owner (P1): the person whose request opened it (the principal of the opening call; a companion's, the person
+     * Its owner: the person whose request opened it (the principal of the opening call; a companion's, the person
      * it serves), whom its own timer, job and rule turns act as; null: its opener agent at its floor.
      */
     UUID person;
@@ -65,7 +65,7 @@ final class Mind {
     JsonArray tasks = new JsonArray();
     /** Deliveries not acked yet, by id, oldest first. */
     final Map<String, Delivery> inbox = new LinkedHashMap<>();
-    /** The requests its current work holds (P1), the one that started it first: of the deliveries handed since it was last idle. */
+    /** The requests its current work holds, the one that started it first: of the deliveries handed since it was last idle. */
     final List<Gate.Request> work = new ArrayList<>();
     /** The host said it is idle (no turn running, no background task); the next delivery handed starts new work. */
     boolean idle = true;
@@ -90,7 +90,7 @@ final class Mind {
     }
 
     /**
-     * One line or note on its inbox ({@code mind/<m>}, C4). {@code item}: the poll item that last handed it to the
+     * One line or note on its inbox ({@code mind/<m>}). {@code item}: the poll item that last handed it to the
      * host (0: not handed since the host last started); {@code effects}: what calls made for it already did.
      */
     static final class Delivery {
@@ -101,7 +101,7 @@ final class Mind {
         final UUID person;
         final String personName;
         final long time;
-        /** Whose authority it carries (P1): a line's speaker, a note's writers; empty: nobody's words. */
+        /** Whose authority it carries: a line's speaker, a note's writers; empty: nobody's words. */
         List<Gate.Actor> by = List.of();
         /** A rule's note: its maker's standing order, nobody's asking now. */
         boolean rule;
@@ -122,6 +122,11 @@ final class Mind {
             this.person = person;
             this.personName = personName;
             this.time = time;
+        }
+
+        /** A person's line, not a note: {@link #person} spoke it. */
+        boolean line() {
+            return person != null;
         }
 
         JsonObject json() {
@@ -300,7 +305,7 @@ final class Mind {
         return m;
     }
 
-    /** What the host starts the mind with (C5 MindInfo): its token too, so only for the host agent. */
+    /** What the host starts the mind with: its token too, so only for the host agent. */
     JsonObject info() {
         JsonObject o = new JsonObject();
         o.addProperty("name", name);

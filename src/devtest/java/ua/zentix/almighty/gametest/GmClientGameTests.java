@@ -339,7 +339,7 @@ public final class GmClientGameTests {
      * else's program; a right that goes takes the program off the client, and its return puts it back.
      */
     @GameTest(template = "floor", batch = "gm_client_rights")
-    public static void whoseClientWhoseRight(GameTestHelper h) {
+    public static void whoseClientWhoseRight(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         try (Wires w = new Wires(h)) {
             ServerPlayer ann = w.client("cg-ann", true), bob = w.client("cg-bob", true);
@@ -391,7 +391,7 @@ public final class GmClientGameTests {
      * in that tick, and a player's {@code /gm stop} ends what serves them and leaves a neighbour's.
      */
     @GameTest(template = "floor", batch = "gm_client_scope")
-    public static void aScopesPauseAndStopReachTheClients(GameTestHelper h) {
+    public static void aScopesPauseAndStopReachTheClients(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer ann = null;
         try (Wires w = new Wires(h)) {
@@ -429,7 +429,7 @@ public final class GmClientGameTests {
      * another agent's rule and reader hear nothing of it.
      */
     @GameTest(template = "floor", batch = "gm_client_rule", timeoutTicks = 200)
-    public static void aRuleAnswersAProgram(GameTestHelper h) {
+    public static void aRuleAnswersAProgram(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Wires w = new Wires(h);
         ServerPlayer ann = w.client("ce-ann", true);
@@ -444,14 +444,17 @@ public final class GmClientGameTests {
             gm.rules().removeIn(scope -> scope != null, "test");
             w.close();
         };
+        // An agent hears only players who hold what it has unasked: at the lowest floor both hear Ann, and the maker alone reads this.
+        Policy low = Policy.parse("preset = \"friends\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"\n[agents.cl-other]\nceiling = \"builder\"\nfloor = \"guest\"");
         h.runAtTickTime(190, end);
         h.startSequence()
                 .thenWaitUntil(() -> check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.get("type").getAsString().equals("program.data")), "no answer yet"))
                 .thenExecute(() -> {
                     check(w.one(ann, "program.data").get("patch").equals(json("{'sold':3,'to':'ce-ann'}")), "the number stays a number");
+                    gm.policies().set(low);
                     JsonObject mine = done(tool(gm, GM, "events", "{'streams':['client/*'],'after':" + after + "}"));
                     JsonObject theirs = done(tool(gm, OTHER, "events", "{'streams':['client/*'],'after':" + after + "}"));
-                    check(mine.getAsJsonArray("events").size() == 1 && theirs.getAsJsonArray("events").isEmpty(), "read by its maker alone: " + theirs);
+                    check(mine.getAsJsonArray("events").size() == 1 && theirs.getAsJsonArray("events").isEmpty(), "read by its maker alone: " + mine + theirs);
                     check(gm.streams().stream("file/world/cl-spy.md", after).isEmpty(), "another's rule hears nothing");
                     end.run();
                 })

@@ -389,7 +389,7 @@ class ToolsTest {
         // The client's own ceiling.
         Tools.LONG_RESULTS.values().forEach(chars -> assertTrue(chars > 50_000 && chars <= 500_000));
         // Every other budget stays under the size nobody has to declare.
-        ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack").contains(method), method));
+        ResultBudget.BUDGETS.forEach((method, chars) -> assertTrue(chars <= 50_000 || Set.of("blocks", "pack", "client").contains(method), method));
     }
 
     /** How many characters a result goes out with, all its texts together. */

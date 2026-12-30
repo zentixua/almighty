@@ -121,7 +121,7 @@ public class Flex {
         Position position = getOrComputeLayout(parent).positions().get(element);
         if (position == null) position = new Position(parentBox.offset("left"), parentBox.offset("top"));
         if (Boolean.getBoolean("almighty.test.logStyles") && shouldLogFlexParent(parent)) {
-            ApricityUI.LOGGER.info(
+            ApricityUI.LOGGER.debug(
                     "[AUI FlexPos] child={} class={} position={} size={}x{} parentClass={}",
                     element.tagName,
                     element.getClassNames(),
@@ -752,7 +752,7 @@ public class Flex {
                         .append(assigned[i]);
             }
             builder.append("]");
-            ApricityUI.LOGGER.info(builder.toString());
+            ApricityUI.LOGGER.debug(builder.toString());
         }
 
         return assigned;

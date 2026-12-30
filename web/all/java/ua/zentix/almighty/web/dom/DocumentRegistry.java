@@ -126,7 +126,7 @@ public final class DocumentRegistry {
         if (timing == null) return;
         long totalMs = (System.nanoTime() - timing.startedNs) / 1_000_000L;
         if (!timing.firstGlobal && !timing.firstPath && totalMs < 50L) return;
-        ApricityUI.LOGGER.info(
+        ApricityUI.LOGGER.debug(
                 "[AUI Document] create timing path={} total={}ms firstGlobal={} firstPath={}",
                 path,
                 totalMs,

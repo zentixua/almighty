@@ -183,7 +183,7 @@ public final class Streams {
     /**
      * Tell {@code l} of every event appended from now on, on the appending thread after the append (the event as kept:
      * a listener copies what it changes). It may run on any thread, a bridge thread included: it never waits on the
-     * server thread. It may append (Minds routes the server's own changes to a mind as a note; that append tells every
+     * server thread. It may append ({@code mind/News} routes the server's own changes to a mind as a note; that append tells every
      * listener again, so a listener ignores what it appended itself).
      */
     public void listen(java.util.function.Consumer<JsonObject> l) {

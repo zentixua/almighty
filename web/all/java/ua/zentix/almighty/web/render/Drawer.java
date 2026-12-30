@@ -467,7 +467,7 @@ public class Drawer {
         if (!Filter.isDisabled(style.filter, style.opacity)) return true;
         if (DynamicRangeLimit.isActive(style.dynamicRangeLimit)) return true;
         if (Transition.affectsFilter(element)) return true;
-        return Animation.affectsFilter(style);
+        return Animation.affectsFilter(element.document, style);
     }
 
     private static boolean hasMixBlendMode(Style style) {

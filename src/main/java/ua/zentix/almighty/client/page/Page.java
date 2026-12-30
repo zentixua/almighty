@@ -77,7 +77,10 @@ public final class Page implements BoxPart {
     }
 
     private PageTree tree() {
-        if (tree == null) tree = new PageTree(Pages.document(null), this::tell);
+        if (tree == null) {
+            tree = new PageTree(Pages.document(null), this::tell);
+            Pages.live(this);
+        }
         return tree;
     }
 
@@ -95,6 +98,7 @@ public final class Page implements BoxPart {
             if (tree == null) {
                 world = Pages.worldWindow(width, height);
                 tree = new PageTree(world.document, this::tell);
+                Pages.live(this);
             }
             world.setPosition(new net.minecraft.world.phys.Vec3(number(at.get(0)), number(at.get(1)), number(at.get(2))));
             // As the game turns a player: 0 looks south, 90 west. The engine counts from north.
@@ -143,7 +147,11 @@ public final class Page implements BoxPart {
     @Override
     public void close() {
         hide();
-        if (tree != null) tree.document.remove();
+        if (tree != null) {
+            tree.gone();
+            tree.document.remove();
+            Pages.gone(this);
+        }
         tree = null;
         world = null;
     }

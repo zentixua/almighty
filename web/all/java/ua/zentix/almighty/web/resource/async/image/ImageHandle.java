@@ -9,6 +9,7 @@ package ua.zentix.almighty.web.resource.async.image;
 import ua.zentix.almighty.web.task.AbstractAsyncHandler;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.resource.Image;
+import ua.zentix.almighty.web.resource.Pictures;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -24,6 +25,36 @@ public final class ImageHandle {
     private volatile Image.ITexture texture;
     private volatile Throwable error;
     private volatile long failedAtMs;
+    private volatile long asked;
+    private long held;
+
+    void asked(long now) {
+        asked = now;
+    }
+
+    long idle(long now) {
+        return now - asked;
+    }
+
+    /** Counts its pixels among all pages': false when there is no room. */
+    synchronized boolean hold(long pixels) {
+        if (!Pictures.hold(pixels)) return false;
+        held += pixels;
+        return true;
+    }
+
+    private void release() {
+        Pictures.release(held);
+        held = 0;
+    }
+
+    /** False while it is being read: then it goes the next time. */
+    synchronized boolean leave() {
+        if (state == AbstractAsyncHandler.AsyncState.LOADING || state == AbstractAsyncHandler.AsyncState.APPLYING) return false;
+        destroyTextureIfPresent();
+        state = AbstractAsyncHandler.AsyncState.STALE;
+        return true;
+    }
 
     public ImageHandle(String path, long generation) {
         this.path = path;
@@ -80,16 +111,19 @@ public final class ImageHandle {
     }
 
     public synchronized void markFailed(Throwable throwable, long nowMs) {
+        release();
         error = throwable;
         failedAtMs = nowMs;
         state = AbstractAsyncHandler.AsyncState.FAILED;
     }
 
     public synchronized void markStale() {
+        release();
         state = AbstractAsyncHandler.AsyncState.STALE;
     }
 
     public synchronized void destroyTextureIfPresent() {
+        release();
         if (texture == null) return;
         texture.destroy();
         texture = null;

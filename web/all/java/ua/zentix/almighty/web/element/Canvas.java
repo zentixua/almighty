@@ -186,6 +186,7 @@ public class Canvas extends Element {
 
     public void ensureSurface() {
         if (surface == null) {
+            ua.zentix.almighty.web.resource.Pictures.canvas(document, this, (long) bitmapWidth * bitmapHeight);
             surface = new BufferedImage(bitmapWidth, bitmapHeight, BufferedImage.TYPE_INT_ARGB);
             invalidateSurface();
         }
@@ -462,6 +463,7 @@ public class Canvas extends Element {
                                     double width, double height, double scale, boolean preserveContent) {
         newBitmapWidth = ua.zentix.almighty.web.resource.Pictures.side(newBitmapWidth);
         newBitmapHeight = ua.zentix.almighty.web.resource.Pictures.side(newBitmapHeight);
+        ua.zentix.almighty.web.resource.Pictures.canvas(document, this, (long) newBitmapWidth * newBitmapHeight);
         boolean resized = surface == null
                 || newBitmapWidth != bitmapWidth
                 || newBitmapHeight != bitmapHeight
@@ -566,6 +568,14 @@ public class Canvas extends Element {
                 uploadStaging[dst + col] = argbToAbgr(pixels[src + col]);
             }
         }
+    }
+
+    /** It has left the page for good: its picture goes at once, not when Java comes to it. */
+    public void gone() {
+        finishOperationGraphics();
+        destroyTexture();
+        surface = null;
+        ua.zentix.almighty.web.resource.Pictures.canvas(document, this, 0);
     }
 
     private void destroyTexture() {

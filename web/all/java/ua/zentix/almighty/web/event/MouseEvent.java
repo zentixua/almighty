@@ -117,6 +117,12 @@ public class MouseEvent extends Event implements Cloneable {
     }
 
     public static boolean tiggerEvent(MouseEvent event, Document document) {
+        boolean[] consumed = {false};
+        ua.zentix.almighty.web.render.PageGuard.run(document, () -> consumed[0] = tell(event, document));
+        return consumed[0];
+    }
+
+    private static boolean tell(MouseEvent event, Document document) {
         try (GeometryQueryScope geometryScope = GeometryQueryScope.open()) {
             try (Document.ContextScope ignored = Document.withContext(document)) {
                 double originalClientX = event == null ? 0 : event.clientX;

@@ -393,7 +393,7 @@ public class CSS {
                                 );
                                 continue;
                             }
-                            Animation.registerKeyframe(animName, percent, valueMap);
+                            Animation.registerPageKeyframe(animName, percent, valueMap);
                         }
                     }
 

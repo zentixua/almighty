@@ -27,7 +27,9 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * A program's document as the engine holds it: the box's records applied to it ({@code web/js/page.js} lists them), and what
@@ -36,11 +38,16 @@ import java.util.function.Consumer;
 final class PageTree {
     /** Elements and texts of one page: a page of any use has hundreds, each costs the game kilobytes, and one more costs by how many there are. */
     static final int MAX_NODES = 5_000;
+    /** Elements one inside another: the engine walks them by recursion, on the game's own stack. */
+    static final int MAX_DEEP = 200;
+    /** Lines and curves of one path of a canvas: it is worked through again at every stroke. */
+    static final int MAX_PATH = 20_000;
     /** What a program may do with an element beside its attributes: one method of the engine's element each, set or asked. */
     private static final Set<String> DO = Set.of("=value", "=checked", "=selected", "=scrollTop", "=scrollLeft", "focus", "blur", "scrollTo", "scrollBy"),
             ASK = Set.of("value", "scrollTop", "scrollLeft", "clientWidth", "clientHeight", "offsetWidth", "offsetHeight", "scrollWidth", "scrollHeight", "getBoundingClientRect"),
             // Of the canvas's context: what makes or reads whole pictures has no way back to the program and costs memory.
-            NOT_DRAWN = Set.of("createImageData", "getImageData", "putImageData", "toBlob", "createPath2D", "getCanvas", "isPointInPath", "isPointInStroke", "getTransform");
+            NOT_DRAWN = Set.of("createImageData", "getImageData", "putImageData", "toBlob", "createPath2D", "createPattern", "=filter", "getCanvas", "isPointInPath", "isPointInStroke", "getTransform"),
+            PATH = Set.of("moveTo", "lineTo", "arc", "arcTo", "ellipse", "rect", "roundRect", "bezierCurveTo", "quadraticCurveTo", "closePath");
     /** Told to the element alone, so heard on the way down. */
     private static final Set<String> UNBUBBLED = Set.of("focus", "blur", "mouseenter", "mouseleave");
 
@@ -50,6 +57,8 @@ final class PageTree {
     private final Map<Node, String> ids = new IdentityHashMap<>();
     /** Gradients and patterns, by the program's numbers. */
     private final Map<Integer, Object> paints = new HashMap<>();
+    /** How long the path of each canvas is by now. */
+    private final Map<Canvas, Integer> paths = new WeakHashMap<>();
     private final Set<String> heard = new HashSet<>();
     private Canvas ruler;
 
@@ -92,7 +101,7 @@ final class PageTree {
                 Node parent = node(about);
                 List<Node> children = parent.getChildNodes();
                 int at = r.get(3).getAsInt();
-                parent.insertBefore(build(r.get(2).getAsJsonObject()), at >= 0 && at < children.size() ? children.get(at) : null);
+                parent.insertBefore(build(r.get(2).getAsJsonObject(), deep(parent) + 1), at >= 0 && at < children.size() ? children.get(at) : null);
             }
             case 1 -> {
                 Node parent = node(about), gone = parent.getChildNodes().get(r.get(2).getAsInt());
@@ -117,7 +126,14 @@ final class PageTree {
         throw new IllegalArgumentException("a text is no element");
     }
 
-    private Node build(JsonObject o) {
+    private static int deep(Node n) {
+        int deep = 0;
+        for (Node up = n; up != null; up = up.parentNode) deep++;
+        return deep;
+    }
+
+    private Node build(JsonObject o, int deep) {
+        if (deep > MAX_DEEP) throw new IllegalStateException("elements nest at most " + MAX_DEEP + " deep");
         if (nodes.size() >= MAX_NODES) throw new IllegalStateException("a page holds at most " + MAX_NODES + " elements and texts");
         int type = o.get("type").getAsInt();
         Node n;
@@ -126,7 +142,7 @@ final class PageTree {
             if (o.has("attributes")) for (var a : o.getAsJsonObject("attributes").entrySet()) attribute(e, a.getKey(), a.getValue());
             // Here a plain element becomes its own kind (an input, a canvas, an item), as the engine does with a page it reads.
             e = Element.init(e);
-            if (o.has("children")) for (JsonElement c : o.getAsJsonArray("children")) e.appendChild(build(c.getAsJsonObject()));
+            if (o.has("children")) for (JsonElement c : o.getAsJsonArray("children")) e.appendChild(build(c.getAsJsonObject(), deep + 1));
             n = e;
         } else {
             String text = o.get("data").getAsString();
@@ -140,6 +156,13 @@ final class PageTree {
         String id = ids.remove(n);
         if (id != null) nodes.remove(id);
         for (Node c : n.getChildNodes()) forget(c);
+        if (n instanceof Canvas c) c.gone();
+    }
+
+    /** The page is closed. */
+    void gone() {
+        forget(document.body);
+        if (ruler != null) ruler.gone();
     }
 
     private static void attribute(Element e, String name, JsonElement v) {
@@ -185,7 +208,21 @@ final class PageTree {
 
     // ---- questions
 
+    /** A question may lay the page out, so it is on the page's account. */
+    private Object counted(Supplier<Object> question) {
+        if (!LayoutClock.enter(document)) throw new IllegalStateException("the page held the game too long");
+        try {
+            return question.get();
+        } finally {
+            LayoutClock.leave();
+        }
+    }
+
     Object ask(String id, String name, List<Object> args) {
+        return counted(() -> answer(id, name, args));
+    }
+
+    private Object answer(String id, String name, List<Object> args) {
         Element e = element(id);
         if (name.equals("computed")) {
             String property = camel((String) args.get(0));
@@ -198,9 +235,11 @@ final class PageTree {
 
     Object measure(String font, String text) {
         if (ruler == null) ruler = (Canvas) Element.init(document.createElement("canvas"));
-        var g = ruler.getContext("2d");
-        g.setFont(font);
-        return plain(g.measureText(text));
+        return counted(() -> {
+            var g = ruler.getContext("2d");
+            g.setFont(font);
+            return plain(g.measureText(text));
+        });
     }
 
     /** What goes to the box: a number, a word, a switch; of anything else its numbers. */
@@ -234,20 +273,31 @@ final class PageTree {
         if (!(on instanceof Canvas canvas)) throw new IllegalArgumentException("not a canvas");
         Object g = canvas.getContext("2d");
         for (JsonElement o : operations) {
-            JsonArray a = o.getAsJsonArray();
-            String name = a.remove(0).getAsString();
-            if (NOT_DRAWN.contains(name)) throw new IllegalArgumentException("a canvas here has no " + name);
-            JsonElement last = a.isEmpty() ? null : a.get(a.size() - 1);
-            if (last instanceof JsonObject x && x.has("$new")) {
-                a.remove(a.size() - 1);
-                if (paints.size() >= MAX_NODES) paints.clear();
-                paints.put(x.get("$new").getAsInt(), call(g, name, a));
-            } else if (name.equals("addColorStop")) {
-                Object paint = paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());
-                if (paint != null) call(paint, name, a);
-            } else {
-                call(g, name, a);
+            // One record may draw for as long as it likes: each step of it is reckoned.
+            if (!LayoutClock.enter(document)) return;
+            try {
+                draw(canvas, g, o.getAsJsonArray());
+            } finally {
+                LayoutClock.leave();
             }
+        }
+    }
+
+    private void draw(Canvas canvas, Object g, JsonArray a) {
+        String name = a.remove(0).getAsString();
+        if (NOT_DRAWN.contains(name)) throw new IllegalArgumentException("a canvas here has no " + (name.startsWith("=") ? name.substring(1) : name));
+        if (name.equals("beginPath")) paths.remove(canvas);
+        else if (PATH.contains(name) && paths.merge(canvas, 1, Integer::sum) > MAX_PATH) throw new IllegalStateException("a path holds at most " + MAX_PATH + " lines and curves: begin a new one");
+        JsonElement last = a.isEmpty() ? null : a.get(a.size() - 1);
+        if (last instanceof JsonObject x && x.has("$new")) {
+            a.remove(a.size() - 1);
+            if (paints.size() >= MAX_NODES) paints.clear();
+            paints.put(x.get("$new").getAsInt(), call(g, name, a));
+        } else if (name.equals("addColorStop")) {
+            Object paint = paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());
+            if (paint != null) call(paint, name, a);
+        } else {
+            call(g, name, a);
         }
     }
 

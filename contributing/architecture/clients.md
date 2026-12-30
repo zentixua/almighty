@@ -178,9 +178,13 @@ newest version when it changes.
 - **What a page cannot do**: `web/loader/Loader` is its only way to bytes, and knows resource packs and `data:` alone (fonts:
   packs alone, as native code reads them). The engine's network, file dialogs, sound, links, frames and scripts are not in the
   copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
-- **What a page may cost**: `LayoutClock` counts its layout and its changes on the game's thread together, one second at once and
-  a quarter of the time lasting; `PageTree.MAX_NODES`; `Pictures` for pictures, canvases and letters. What the engine throws ends that
-  page's program (`PageGuard`), between frames.
+- **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the
+  game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
+  `PageTree` holds elements, their nesting and a canvas's path; `Pictures` the size of a picture, all pages' pictures together
+  (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
+  masks. A canvas has no `filter`, no patterns and no way to read pixels.
+- **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws
+  ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
 - **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
   under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
   Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.

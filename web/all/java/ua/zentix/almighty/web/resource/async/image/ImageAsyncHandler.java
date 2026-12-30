@@ -11,6 +11,7 @@ import ua.zentix.almighty.web.ApricityUI;
 import ua.zentix.almighty.web.loader.Loader;
 import ua.zentix.almighty.web.loader.Loader;
 import ua.zentix.almighty.web.resource.Image;
+import ua.zentix.almighty.web.resource.Pictures;
 import ua.zentix.almighty.web.spi.AuiServices;
 import ua.zentix.almighty.web.style.Background;
 import ua.zentix.almighty.web.util.AuiLog;
@@ -106,6 +107,12 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         return Loader.resolve(contextPath, raw);
     }
 
+    /** Lets go of the pictures no page has asked for lately: at once when they are many. */
+    public static void sweep() {
+        long idle = Pictures.many(HANDLES.size()) ? 2_000 : 30_000, now = System.currentTimeMillis();
+        HANDLES.values().removeIf(handle -> handle.idle(now) > idle && handle.leave());
+    }
+
     public ImageHandle request(String path) {
         return request(path, null, false);
     }
@@ -122,6 +129,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         long generation = currentGeneration();
         long now = System.currentTimeMillis();
         ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));
+        handle.asked(now);
         if (requester != null && handle.state() != AsyncState.READY) {
             handle.addRequester(requester, needRelayout);
         }
@@ -159,11 +167,17 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
             }
         } catch (Exception exception) {
             if (decodedImage != null) decodedImage.close();
-            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}", handle.path(), exception);
+            ApricityUI.LOGGER.error("[AUI Image] image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());
             handle.markFailed(exception, System.currentTimeMillis());
             return;
         }
 
+        if (!handle.hold(Pictures.size(decodedImage))) {
+            decodedImage.close();
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
+            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            return;
+        }
         if (handle.generation() != currentGeneration()) {
             decodedImage.close();
             handle.markStale();

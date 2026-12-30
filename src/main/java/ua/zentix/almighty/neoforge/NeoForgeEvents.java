@@ -73,8 +73,11 @@ final class NeoForgeEvents implements GameEvents {
 
     @Override
     public boolean plain(Object value) {
+        //? if <26.3 {
+        if (value instanceof net.neoforged.neoforge.common.EffectCure) return true;
+        //?}
         return value instanceof net.neoforged.neoforge.common.util.BlockSnapshot s && s.getTag() == null
-                || value instanceof net.neoforged.neoforge.common.ItemAbility || value instanceof net.neoforged.neoforge.common.EffectCure;
+                || value instanceof net.neoforged.neoforge.common.ItemAbility;
     }
 
     @Override

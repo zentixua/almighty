@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.building.BuildPlan;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.PlainText;
@@ -535,17 +537,18 @@ public final class Facts {
                 return new long[] {q.get(0).getAsLong(), q.get(1).getAsLong(), q.get(2).getAsLong(), q.get(0).getAsLong(), q.get(1).getAsLong(), q.get(2).getAsLong()};
             }
             if (op.get("origin") instanceof JsonArray o && o.size() == 3 && op.get("layers") instanceof JsonArray layers) {
-                int rows = 0, cols = 0;
+                int rows = 0, cols = 0, high = 0;
                 for (JsonElement l : layers) {
                     JsonElement r = l.isJsonObject() ? l.getAsJsonObject().get("rows") : l;
+                    high += BuildPlan.times(l);
                     if (!(r instanceof JsonArray ra)) continue;
                     rows = Math.max(rows, ra.size());
                     for (JsonElement row : ra) if (row.isJsonPrimitive()) cols = Math.max(cols, row.getAsString().length());
                 }
                 long x = o.get(0).getAsLong(), y = o.get(1).getAsLong(), z = o.get(2).getAsLong();
-                return new long[] {x, y, z, x + Math.max(0, cols - 1), y + Math.max(0, layers.size() - 1), z + Math.max(0, rows - 1)};
+                return new long[] {x, y, z, x + Math.max(0, cols - 1), y + Math.max(0, high - 1), z + Math.max(0, rows - 1)};
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | RpcException e) {
             // Not numbers: the build refuses it anyway; no bounds for this op.
         }
         return null;

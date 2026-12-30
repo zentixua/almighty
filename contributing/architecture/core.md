@@ -54,8 +54,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
   out (`data_left_out`), or a saved chest would copy its items.
 
-- `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), blocks as text
-  (`BlockText`), PNG without AWT (`Png`).
+- `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text
+  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), PNG without AWT (`Png`). They read blocks through
+  `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
   own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs that have work, take a turn

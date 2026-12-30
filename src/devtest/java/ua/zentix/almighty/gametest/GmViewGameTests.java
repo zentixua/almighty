@@ -1,8 +1,14 @@
 package ua.zentix.almighty.gametest;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -11,7 +17,11 @@ import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MapItem;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import net.minecraft.world.phys.Vec3;
@@ -19,16 +29,26 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Eye;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.building.BuildPlan;
+import ua.zentix.almighty.view.BlockCount;
 import ua.zentix.almighty.view.EyeView;
 import ua.zentix.almighty.view.Png;
+import ua.zentix.almighty.world.Observe;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+
+import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * What the eye view shows of vanilla content a player sees (game 07.12): a filled map on an item frame is drawn as its
  * picture, also on an invisible frame (a screen of maps on invisible, fixed frames once looked black); a frame holding
  * any other item keeps today's look (a box when visible, nothing when invisible); the picture is oriented as vanilla
- * draws it (not mirrored, turned by the frame's rotation).
+ * draws it (not mirrored, turned by the frame's rotation). A box of blocks as text.
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -120,5 +140,96 @@ public final class GmViewGameTests {
             visible.discard();
             other.discard();
         }
+    }
+
+    private static CompletableFuture<JsonElement> blocks(GameTestHelper h, BlockPos a, BlockPos b, String more) {
+        BlockPos lo = h.absolutePos(a), hi = h.absolutePos(b);
+        return GmGameTests.call(h, "blocks", params("{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d]%s}",
+                lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ(), more));
+    }
+
+    /**
+     * A box as text is what stands there, and {@code build} takes it back: layers alike are written once ({@code times}),
+     * and a box of more kinds of blocks than ASCII has signs for is read all the same.
+     */
+    @GameTest(template = "floor", batch = "gm_view_blocks", timeoutTicks = 200, skyAccess = true)
+    public static void aBoxAsTextIsBuiltBackAsItWas(GameTestHelper h) {
+        BlockPos lo = new BlockPos(1, 2, 1), hi = new BlockPos(12, 7, 10);
+        List<BlockState> kinds = BuiltInRegistries.BLOCK.stream().map(Block::defaultBlockState)
+                .filter(s -> !s.isAir() && !s.hasBlockEntity() && s.getFluidState().isEmpty() && s.isCollisionShapeFullBlock(h.getLevel(), BlockPos.ZERO)
+                        && !(s.getBlock() instanceof FallingBlock)).limit(120).toList();
+        check(kinds.size() == 120, "blocks to choose from: " + kinds.size());
+        for (int n = 0; n < 120; n++) h.setBlock(lo.offset(n % 12, 0, n / 12), kinds.get(n));
+        for (int y = 1; y <= 4; y++) h.setBlock(lo.offset(3, y, 4), Blocks.STONE);
+        JsonObject read = now(blocks(h, lo, hi, "")).getAsJsonObject();
+        check(read.getAsJsonObject("palette").size() == 120, "every kind has a sign of its own: " + read.getAsJsonObject("palette").size());
+        JsonArray layers = read.getAsJsonArray("layers");
+        check(layers.size() == 3 && !layers.get(0).getAsJsonObject().has("times") && layers.get(1).getAsJsonObject().get("times").getAsInt() == 4
+                && layers.get(2).getAsJsonObject().get("y").getAsInt() == h.absolutePos(hi).getY(), "the floor, the post, the air above: " + layers);
+        try {
+            BuildPlan<String> plan = BuildPlan.parse(JsonParser.parseString("[{\"op\":\"layers\",\"origin\":" + read.get("origin") + ",\"palette\":" + read.get("palette")
+                    + ",\"layers\":" + layers + "}]").getAsJsonArray(), s -> s, -64, 319, 1000);
+            check(plan.size() == 124, "the build of it: " + plan.size());
+            BuildPlan.Placement<String> at = new BuildPlan.Placement<>();
+            while (plan.next(at)) {
+                String there = BlockStateParser.serialize(h.getLevel().getBlockState(new BlockPos(at.x, at.y, at.z)));
+                check(there.equals(at.block), "at " + at.x + " " + at.y + " " + at.z + " stands " + there + ", read as " + at.block);
+            }
+        } catch (RpcException e) {
+            throw new GameTestAssertException("the text is no plan: " + e.getMessage());
+        }
+        h.succeed();
+    }
+
+    /**
+     * {@code find} says how many of the blocks it names stand in a box and where, by id, state or tag, beyond a text's size
+     * and across chunks; the box's edges count, what is outside does not, and a chunk that is not loaded is told, not loaded.
+     */
+    @GameTest(template = "floor", batch = "gm_view_find", timeoutTicks = 30_000, skyAccess = true)
+    public static void blocksAreFoundInALargeBox(GameTestHelper h) {
+        BlockPos lo = new BlockPos(0, 3, 0), hi = new BlockPos(20, 12, 20);
+        h.setBlock(lo, Blocks.GOLD_BLOCK);
+        h.setBlock(hi, Blocks.GOLD_BLOCK);
+        h.setBlock(hi.above(), Blocks.GOLD_BLOCK);
+        h.setBlock(new BlockPos(18, 5, 3), Blocks.OAK_LOG.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+        h.setBlock(new BlockPos(18, 6, 3), Blocks.OAK_LOG);
+        ServerLevel level = h.getLevel();
+        BlockPos far = new BlockPos(100_000, 3, 0);
+        CompletableFuture<JsonElement> named = blocks(h, lo, hi, ",\"find\":[\"gold_block\",\"oak_log[axis=x]\"]"), tagged = blocks(h, lo, hi, ",\"find\":[\"#minecraft:logs\"]"),
+                // 160 blocks wide: too large for a text.
+                counted = blocks(h, lo, hi.offset(139, 0, 0), ""), unloaded = blocks(h, far, far.offset(159, 0, 0), "");
+        h.startSequence().thenWaitUntil(() -> inRealTime(named.isDone() && tagged.isDone() && counted.isDone() && unloaded.isDone(), "the counts are ready")).thenExecute(() -> {
+            JsonObject found = found(named), gold = found.getAsJsonObject("minecraft:gold_block");
+            check(gold.get("count").getAsInt() == 2 && gold.getAsJsonArray("at").contains(Observe.pos(h.absolutePos(lo))) && gold.getAsJsonArray("at").contains(Observe.pos(h.absolutePos(hi)))
+                    && !gold.has("more"), "both ends of the box: " + found);
+            check(found.getAsJsonObject("minecraft:oak_log").get("count").getAsInt() == 1, "one log lies along x: " + found);
+            check(found(tagged).getAsJsonObject("minecraft:oak_log").get("count").getAsInt() == 2, "a tag takes both: " + tagged.join());
+            check(found(counted).get("minecraft:gold_block").getAsInt() >= 2 && !found(counted).has("minecraft:air"), "counted by block: " + counted.join());
+            check(unloaded.join().getAsJsonObject().get("chunks_not_loaded").getAsInt() >= 10 && found(unloaded).isEmpty(), "what is not loaded is told: " + unloaded.join());
+            BlockPos there = h.absolutePos(far);
+            check(level.getChunkSource().getChunkNow(there.getX() >> 4, there.getZ() >> 4) == null, "and not loaded for it");
+            try {
+                BlockCount.wanted(level.registryAccess().lookupOrThrow(Registries.BLOCK), List.of("no_such_block"));
+                throw new GameTestAssertException("an unknown block is refused");
+            } catch (RpcException e) {
+                check(e.getMessage().contains("no_such_block"), e.getMessage());
+            }
+        }).thenSucceed();
+    }
+
+    private static JsonObject found(CompletableFuture<JsonElement> count) {
+        return count.join().getAsJsonObject().getAsJsonObject("blocks");
+    }
+
+    /** Only the water on the way colours what is behind it: from just under the surface a ceiling high above it is hardly blue. */
+    @GameTest(template = "floor", batch = "gm_view_water", timeoutTicks = 200, skyAccess = true)
+    public static void airAboveWaterIsNotWater(GameTestHelper h) {
+        h.setBlock(new BlockPos(6, 2, 6), Blocks.WATER);
+        for (int x = 4; x <= 8; x++) for (int z = 4; z <= 8; z++) h.setBlock(new BlockPos(x, 13, z), Blocks.QUARTZ_BLOCK);
+        h.setBlock(new BlockPos(6, 12, 7), Blocks.GLOWSTONE);
+        Vec3 eye = Vec3.atCenterOf(h.absolutePos(new BlockPos(6, 2, 6)));
+        int c = new EyeView(h.getLevel(), Eye.Camera.of(eye, 0, -90, 30, 1), 16, 16, 32, null, new JsonObject()).drawAll().get(3, 8);
+        check((c & 255) - (c >> 16 & 255) < 90, "the white ceiling is seen, not the sea: " + Integer.toHexString(c));
+        h.succeed();
     }
 }

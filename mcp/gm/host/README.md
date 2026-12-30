@@ -177,10 +177,12 @@ unattended runs.
   refused. With `web` and no
   `domains` list, model calls stream through, the provider's own tools included (they run there, as WebSearch does, and the
   egress audit does not see them); only the beta for the provider's MCP servers is taken off. Without `web`, or with a
-  `domains` list, the relay takes each call in whole (64 MiB at most; the answer still streams) and fits it to that
-  (`fitCall`): the mind's own tools (`custom`) stay and, with `web`, the provider's web search; a tool of another type is
-  left out, and `host.jsonl` says so once per type (`tool_left_out`); a web address for the provider to open passes when
-  the box itself may reach its host, else the call is refused, as one with the provider's MCP servers is. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  `domains` list, the relay takes each call in whole (64 MiB at most, 128 MiB for all unfinished calls of a box, a minute
+  each; past that a 529 with `retry-after`; the answer still streams) and fits it to that (`fitCall`). The mind's own tools
+  (`custom`) stay and, with `web`, the provider's web search, whether they are defined in `tools` or in a message; a tool of
+  another type is left out with what names it, and `host.jsonl` says so once per type (`tool_left_out`). A web address
+  for the provider to open passes when the box itself may reach its host (a redirect from there is the provider's to
+  follow), else the call is refused, as one with the provider's files or MCP servers is. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`

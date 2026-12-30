@@ -510,8 +510,50 @@ test('where web is limited, a model call keeps the tools a mind has and leaves o
   }
 });
 
+test('where web is limited, a tool defined in a message is under the same rule, with what names it', () => {
+  const none = { open: false, domains: [] }, list = { open: true, domains: ['example.com'] };
+  const made = { type: 'made_up_20300101', name: 'new' }, mine = { name: 'mine', input_schema: {} };
+  const add = (definition: object) => ({ type: 'tool_addition', tool: { type: 'tool_definition', definition } });
+  const ref = (type: string, name: string) => ({ type, tool: { type: 'tool_reference', name } });
+  const text = { type: 'text', text: 'hi' };
+  const fit = (content: unknown[], o = {}, web: WebPolicy = none) => {
+    const c = { messages: [{ role: 'user', content }], ...o } as Record<string, any>;
+    return { ...fitCall(c, web), call: c, content: c.messages[0]?.content };
+  };
+  for (const web of [none, list]) {
+    // Claude Code's own: definitions of its tools, and references.
+    const fine = [text, add(mine), ref('tool_removal', 'mine'), { type: 'compaction', content: 'x', tool_changes: [add(mine), ref('tool_addition', 'mine')] },
+      { type: 'tool_result', content: [{ type: 'tool_reference', tool_name: 'mine' }] }, { type: 'made_up_block', x: 1 }];
+    const same = fit(structuredClone(fine), {}, web);
+    assert.deepEqual([same.left, same.refused, same.content], [[], undefined, fine], 'a block of a new type passes');
+
+    assert.deepEqual(fit([text, add(made)], {}, web).content, [text]);
+    assert.deepEqual(fit([text, { type: 'compaction', tool_changes: [add(made), add(mine)] }], {}, web).content, [text, { type: 'compaction', tool_changes: [add(mine)] }]);
+    for (const block of [{ type: 'made_up_block', tool: { definition: made } }, { type: 'tool_definition', definition: made }]) {
+      const out = fit([text, block], {}, web);
+      assert.deepEqual([out.left, out.content], [[made.type], [text]], 'in a block of a new type too');
+    }
+    assert.deepEqual(fit([{ type: 'made_up_block', tools: [made, mine] }], {}, web).content, [{ type: 'made_up_block', tools: [mine] }]);
+    // What names it goes with it, wherever it was defined.
+    assert.deepEqual(fit([ref('tool_addition', 'new'), text, ref('tool_removal', 'new'), { type: 'tool_result', content: [{ type: 'tool_reference', tool_name: 'new' }, text] }],
+      { tools: [made, mine] }, web).content, [text, { type: 'tool_result', content: [text] }]);
+    assert.deepEqual(fit([text, ref('tool_removal', 'new'), add(made), { type: 'tool_addition', tool: { type: 'mcp_toolset_reference', server_name: 's' } }], {}, web).content, [text]);
+    assert.deepEqual(fit([text, add(made), ref('tool_addition', 'new')], { tools: [{ name: 'new' }] }, web).content, [text, ref('tool_addition', 'new')], 'a tool of its own by that name is there');
+    assert.equal(fit([add(made)], {}, web).call.messages.length, 0, 'no empty message');
+    assert.ok('tool_choice' in fit([text, add(mine), add(made)], { tool_choice: { type: 'tool', name: 'mine' } }, web).call);
+    assert.ok(!('tool_choice' in fit([text, add(made)], { tool_choice: { type: 'tool', name: 'new' } }, web).call));
+    // Data is not looked at.
+    const data = [{ type: 'tool_use', input: { tool: { definition: made }, tools: [made] } }, { type: 'tool_result', content: JSON.stringify(add(made)) }];
+    assert.deepEqual([fit(structuredClone(data), {}, web).left, fit(structuredClone(data), {}, web).content], [[], data]);
+    assert.match(fit([{ type: 'container_upload', file_id: 'f' }], {}, web).refused!, /file of the provider/);
+  }
+  const image = (url: string) => ({ type: 'image', source: { type: 'url', url } });
+  assert.equal(fit([image('https://example.com\\@other.net/')], {}, list).content[0].source.url, 'https://example.com/@other.net/', 'the address goes on as it was read');
+  assert.match(fit([image('ftp://example.com/x')], {}, list).refused!, /web address/);
+});
+
 /** A relay to a stand-in provider that answers a stream in two parts (the second on `more`) and keeps what it got. */
-async function relayed(web: () => WebPolicy) {
+async function relayed(web: () => WebPolicy, limits?: { held: number; ms: number }) {
   const seen: { url: string; body: string; beta?: string; length?: string }[] = [];
   const left: string[] = [];
   const got = { more: () => {}, first: '' };
@@ -528,7 +570,7 @@ async function relayed(web: () => WebPolicy) {
   await new Promise<void>(r => up.listen(0, '127.0.0.1', () => r()));
   // An owner's gateway may live under a path of its own.
   const relay = await new Relay({ bridgeUrl: 'http://127.0.0.1:9', token: () => 't', web, leftOut: t => left.push(t),
-    auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(up.address() as AddressInfo).port}/gate` })! }).start();
+    auth: modelAuth({ ANTHROPIC_API_KEY: 'k', ANTHROPIC_BASE_URL: `http://127.0.0.1:${(up.address() as AddressInfo).port}/gate` })! }, limits).start();
   const post = (body: BodyInit, headers: Record<string, string> = {}, p = '/v1/messages?beta=true') => fetch(`http://127.0.0.1:${relay.port}${p}`,
     { method: 'POST', headers: { 'x-api-key': relay.key, ...headers }, body, duplex: 'half' } as RequestInit);
   return { relay, post, seen, left, got, close: async () => { await relay.close(); up.closeAllConnections(); up.close(); } };
@@ -604,6 +646,33 @@ test('where web is limited, the relay takes in a model call whole, passes on wha
     }), 413);
     assert.equal(seen.length, 0, 'a refused call goes nowhere');
     assert.equal((await post('{}')).status, 200, 'the relay goes on');
+  } finally {
+    await close();
+  }
+});
+
+test('where web is limited, the relay holds only so much of unfinished model calls, and not for long', async () => {
+  const { relay, post, seen, close } = await relayed(() => ({ open: false, domains: [] }), { held: 3 << 20, ms: 1500 });
+  const open = (bytes: number) => {
+    const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } });
+    const answer = new Promise<http.IncomingMessage>(r => q.on('response', a => { a.resume(); r(a); }));
+    q.on('error', () => {});
+    q.write(Buffer.alloc(bytes, 32));
+    return { q, answer };
+  };
+  try {
+    const first = open(2 << 20);
+    await new Promise(r => setTimeout(r, 200));
+    const over = await open(2 << 20).answer;
+    assert.deepEqual([over.statusCode, over.headers['retry-after']], [529, '5'], 'Claude Code tries again by itself');
+    assert.equal((await post('{}')).status, 200, 'what is over gives its room back');
+    assert.equal((await first.answer).statusCode, 408, 'a call that does not end');
+    const gone = open(2 << 20);
+    await new Promise(r => setTimeout(r, 200));
+    gone.q.destroy();
+    await new Promise(r => setTimeout(r, 200));
+    for (let i = 0; i < 4; i++) assert.equal((await post(JSON.stringify({ messages: 'x'.repeat(2 << 20) }))).status, 200, 'room again, call after call');
+    assert.equal(seen.length, 5);
   } finally {
     await close();
   }

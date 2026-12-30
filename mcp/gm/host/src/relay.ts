@@ -102,51 +102,99 @@ export interface RelayOptions {
 
 /** The beta that lets a model call name MCP servers for the provider to call. */
 const PROVIDER_MCP = /^mcp-client-/;
+/** The most bytes of model calls a relay holds at once (the box is not trusted, and this memory is the host's), and how
+ * long one may take to come in. */
+const MAX_HELD = 128 << 20;
+const CALL_MS = 60_000;
 /** How many types of left-out tools a relay reports. */
 const TOLD = 50;
 
 /**
  * Fits a model call to `web` where that is limited (no `web`, or a `domains` list), because the provider can reach the web
- * for a caller by itself. The call keeps the tools whoever sent it runs (`custom`) and, with `web`, the provider's web
- * search (Claude Code's WebSearch, which no list limits); a tool of another type is left out, so that one Claude Code is
- * new to never stops a mind. An address for the provider to open passes when the box itself may reach its host.
- * Changes `call`; `refused` names what cannot be left out.
+ * for a caller by itself. One rule for a tool wherever it is defined (`tools`, or a block of a message): the call keeps
+ * the tools whoever sent it runs (`custom`) and, with `web`, the provider's web search (Claude Code's WebSearch, which no
+ * list limits). A tool of another type is left out with what names it, so that one Claude Code is new to never stops a
+ * mind; a block of an unknown type passes for the same reason. An address for the provider to open passes when the box
+ * itself may reach its host. Changes `call`; `refused` names what cannot be left out.
  */
 export function fitCall(call: unknown, web: WebPolicy): { refused?: string; left: string[] } {
   const left: string[] = [];
   if (!isObject(call)) return { refused: 'a call that is not a JSON object', left };
-  if (call.tools != null) {
-    const had = (Array.isArray(call.tools) ? call.tools : [call.tools]) as unknown[];
-    const kept = had.filter(t => {
-      const type = isObject(t) ? t.type ?? 'custom' : typeof t;
-      if (type === 'custom' || (web.open && typeof type === 'string' && type.startsWith('web_search_'))) return true;
-      left.push(name(type));
-      return false;
-    });
-    if (left.length) {
-      call.tools = kept;
-      // A choice needs a tool to choose, and the one it names.
-      const choice = call.tool_choice;
-      if (!kept.length || (isObject(choice) && choice.type === 'tool' && !kept.some(t => isObject(t) && t.name === choice.name))) delete call.tool_choice;
-    }
-  }
   if (Array.isArray(call.mcp_servers) ? call.mcp_servers.length : call.mcp_servers != null) return { refused: 'MCP servers of the provider', left };
-  // Content blocks lie in the system prompt, the messages, and the results and documents inside them.
-  const content = (c: unknown): string | undefined => {
-    for (const b of Array.isArray(c) ? c : [c]) {
-      if (!isObject(b)) continue;
-      const s = b.source;
-      if (isObject(s) && !['base64', 'text', 'content'].includes(s.type as string)) {
-        if (s.type !== 'url') return `a source of type ${name(s.type)}`;
-        const host = typeof s.url === 'string' && URL.canParse(s.url) ? new URL(s.url).hostname : '';
-        if (!host || !allowedBy(web, host)) return `the web address ${name(s.url)}`;
-      }
-      const inner = content(b.content) ?? (isObject(s) ? content(s.content) : undefined);
-      if (inner) return inner;
-    }
-    return undefined;
+  const kept = new Set<unknown>(), gone = new Set<unknown>();
+  const has = (tool: unknown) => {
+    const type = isObject(tool) ? tool.type ?? 'custom' : typeof tool;
+    const ok = type === 'custom' || (web.open && typeof type === 'string' && type.startsWith('web_search_'));
+    if (!ok) left.push(name(type));
+    if (isObject(tool)) (ok ? kept : gone).add(tool.name);
+    return ok;
   };
-  return { refused: content(call.system) ?? content(call.messages), left };
+  if (call.tools != null) call.tools = only(Array.isArray(call.tools) ? call.tools : [call.tools], has);
+  // Content blocks lie in the system prompt, the messages, and the results and documents inside them. Text and what a
+  // tool was given (`input`) are data.
+  let refused: string | undefined;
+  const defined = (b: unknown): boolean => {
+    if (!isObject(b)) return true;
+    if (b.type === 'container_upload') refused ??= 'a file of the provider';
+    const s = b.source;
+    if (isObject(s)) {
+      if (s.type === 'url') {
+        const u = typeof s.url === 'string' && URL.canParse(s.url) ? new URL(s.url) : undefined;
+        if (!u || !/^https?:$/.test(u.protocol) || !allowedBy(web, u.hostname)) refused ??= `the web address ${name(s.url)}`;
+        // The address as it was read, so that the provider reads the same host.
+        else s.url = u.href;
+      } else if (!['base64', 'text', 'content'].includes(s.type as string)) refused ??= `a source of type ${name(s.type)}`;
+      inside(s, 'content', defined);
+    }
+    for (const t of [b, b.tool]) if (isObject(t) && 'definition' in t && !has(t.definition)) return false;
+    if (Array.isArray(b.tools)) b.tools = only(b.tools, has);
+    inside(b, 'content', defined);
+    inside(b, 'tool_changes', defined);
+    return true;
+  };
+  // Then what names a tool that was left out goes too (every MCP toolset of the provider is).
+  const named = (b: unknown): boolean => {
+    if (!isObject(b)) return true;
+    for (const t of [b, b.tool]) {
+      if (!isObject(t)) continue;
+      if (t.type === 'mcp_tool_reference' || t.type === 'mcp_toolset_reference') return false;
+      const tool = t.tool_name ?? t.name;
+      if (t.type === 'tool_reference' && gone.has(tool) && !kept.has(tool)) return false;
+    }
+    if (isObject(b.source)) inside(b.source, 'content', named);
+    inside(b, 'content', named);
+    inside(b, 'tool_changes', named);
+    return true;
+  };
+  const walk = (keep: (b: unknown) => boolean) => {
+    inside(call, 'system', keep);
+    // A message all of whose blocks were left out goes with them: the API takes no empty one.
+    if (Array.isArray(call.messages)) call.messages = only(call.messages, m => {
+      if (!isObject(m)) return true;
+      const had = Array.isArray(m.content) && m.content.length;
+      inside(m, 'content', keep);
+      return !had || (m.content as unknown[]).length > 0;
+    });
+  };
+  walk(defined);
+  if (left.length) walk(named);
+  const choice = call.tool_choice;
+  // A choice needs a tool to choose, and the one it names.
+  if (left.length && (!kept.size || (isObject(choice) && choice.type === 'tool' && !kept.has(choice.name)))) delete call.tool_choice;
+  return { refused, left };
+}
+
+/** `list` without what `keep` turns down; the list itself when that is nothing. */
+function only(list: unknown[], keep: (x: unknown) => boolean): unknown[] {
+  const kept = list.filter(keep);
+  return kept.length === list.length ? list : kept;
+}
+
+/** The blocks in `o[key]`, one or a list, through `keep`. */
+function inside(o: Record<string, unknown>, key: string, keep: (x: unknown) => boolean) {
+  const v = o[key];
+  if (Array.isArray(v)) o[key] = only(v, keep);
+  else if (isObject(v) && !keep(v)) delete o[key];
 }
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -159,8 +207,9 @@ export class Relay {
   readonly key = randomBytes(24).toString('base64url');
   private server: http.Server;
   private readonly told = new Set<string>();
+  private held = 0;
 
-  constructor(private o: RelayOptions) {
+  constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
   }
 
@@ -214,13 +263,13 @@ export class Relay {
   }
 
   /** Sends a request on, with its secret added: its body as it comes, or `call`. */
-  private send(req: http.IncomingMessage, res: http.ServerResponse, call?: Buffer) {
+  private send(req: http.IncomingMessage, res: http.ServerResponse, call?: Buffer): http.ClientRequest | undefined {
     const { url = '', method = 'GET' } = req;
     const pathname = url.split('?', 1)[0];
     const bridge = Object.hasOwn(BRIDGE_PATHS, pathname);
     const base = new URL(bridge ? this.o.bridgeUrl : this.o.auth.upstream);
     const target = new URL(base.href.replace(/\/+$/, '') + url);
-    if (target.origin !== base.origin) return this.refuse(res, 400, 'target outside the upstream');
+    if (target.origin !== base.origin) { this.refuse(res, 400, 'target outside the upstream'); return undefined; }
     const headers: http.OutgoingHttpHeaders = bridge ? {} : { ...this.o.auth.own };
     const sent = { ...req.headers };
     // The provider's MCP servers need a beta, which only the owner's own headers may ask for.
@@ -245,33 +294,51 @@ export class Relay {
     });
     res.on('close', () => up.destroy());
     if (call === undefined) req.pipe(up); else up.end(call);
+    return up;
   }
 
   /** Takes in a model call, fits it to the mind's web (`fitCall`), passes it on and keeps nothing of it. What goes on is
    * the call as it was read (Claude Code's own comes out byte for byte the same), so the provider reads what was looked at. */
-  private takeCall(req: http.IncomingMessage, res: http.ServerResponse, pass: (call: Buffer) => void) {
+  private takeCall(req: http.IncomingMessage, res: http.ServerResponse, pass: (call: Buffer) => http.ClientRequest | undefined) {
     if ((req.headers['content-encoding'] ?? 'identity') !== 'identity') return this.refuse(res, 415, 'a model call is plain JSON');
-    let parts: Buffer[] = [];
+    let parts: Buffer[] | undefined = [];
     let size = 0;
+    const drop = () => { if (parts) { parts = undefined; this.held -= size; } };
+    const stop = (code: number, why: string, headers = {}) => { drop(); clearTimeout(late); this.refuse(res, code, why, { connection: 'close', ...headers }); };
+    const late = setTimeout(() => stop(408, 'the model call did not come in whole'), this.limits.ms);
+    res.on('close', () => { clearTimeout(late); drop(); });
     req.on('data', (c: Buffer) => {
+      if (!parts) return;
       size += c.length;
-      if (size <= MAX_CALL) { parts.push(c); return; }
-      if (parts.length) this.refuse(res, 413, `a model call is at most ${MAX_CALL >> 20} MiB`, { connection: 'close' });
-      parts = [];
+      this.held += c.length;
+      parts.push(c);
+      if (size > MAX_CALL) stop(413, `a model call is at most ${MAX_CALL >> 20} MiB`);
+      // Claude Code waits and tries again by itself on this code.
+      else if (this.held > this.limits.held) stop(529, 'too many model calls of this box at once', { 'retry-after': '5' });
     });
     req.on('end', () => {
-      if (size > MAX_CALL) return;
+      clearTimeout(late);
+      if (!parts) return;
       // The box is not trusted: a call too deep to walk or write again is refused like one that is no JSON.
       let body: Buffer, fit: ReturnType<typeof fitCall>;
       try {
         const call: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
-        parts = [];
+        drop();
         fit = fitCall(call, this.o.web());
         body = Buffer.from(JSON.stringify(call));
-      } catch { return this.refuse(res, 400, 'a model call is JSON'); }
+      } catch {
+        drop();
+        return this.refuse(res, 400, 'a model call is JSON');
+      }
       if (fit.refused) return this.refuse(res, 400, `this mind may not use ${fit.refused} (${this.o.web().open ? "outside the owner's `domains`" : 'its rights give it no `web`'})`);
       for (const type of fit.left) if (this.told.size < TOLD && !this.told.has(type)) { this.told.add(type); this.o.leftOut?.(type); }
-      pass(body);
+      // Held until the provider has it.
+      this.held += body.length;
+      let sent = false;
+      const done = () => { if (!sent) { sent = true; this.held -= body.length; } };
+      const up = pass(body);
+      if (up) up.once('finish', done).once('close', done);
+      else done();
     });
   }
 }

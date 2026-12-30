@@ -4,17 +4,23 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import org.slf4j.Logger;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Who changed what in the world, as an installed logging mod recorded it ({@code compat/<mod>}, #744). Almighty keeps no
@@ -22,6 +28,8 @@ import java.util.function.Supplier;
  */
 public final class WorldHistory {
     private static final Logger LOG = LogUtils.getLogger();
+
+    private static final Direction.Axis[] AXES = Direction.Axis.values();
 
     /** Which rows: a box in one dimension (corners inclusive), a time window (inclusive), one player and one cause; null: any. */
     public record Query(String dim, BlockPos from, BlockPos to, Instant since, Instant until, UUID player, String source) {
@@ -50,6 +58,38 @@ public final class WorldHistory {
         /** The same rows at one position. */
         public Query at(BlockPos pos) {
             return new Query(dim, pos, pos, since, until, player, source);
+        }
+
+        /**
+         * The same rows but for those at {@code places} (packed positions): boxes that share no position, at most six for each
+         * place and one more. Cut along x first, by which loggers find their rows.
+         */
+        public List<Query> without(Collection<Long> places) {
+            List<Query> out = new ArrayList<>();
+            cut(from, to, places.stream().map(BlockPos::of).filter(p -> BoundingBox.fromCorners(from, to).isInside(p)).toList(), 0, out);
+            return out;
+        }
+
+        /** The box from {@code lo} to {@code hi}, all of whose {@code places} share their coordinates on the axes before {@code axis}. */
+        private void cut(BlockPos lo, BlockPos hi, List<BlockPos> places, int axis, List<Query> out) {
+            if (places.isEmpty()) {
+                out.add(new Query(dim, lo, hi, since, until, player, source));
+                return;
+            }
+            if (axis == AXES.length) return;
+            Direction.Axis a = AXES[axis];
+            int next = lo.get(a);
+            for (var at : places.stream().collect(Collectors.groupingBy(p -> p.get(a), TreeMap::new, Collectors.toList())).entrySet()) {
+                int here = at.getKey();
+                if (here > next) cut(with(lo, a, next), with(hi, a, here - 1), List.of(), axis, out);
+                cut(with(lo, a, here), with(hi, a, here), at.getValue(), axis + 1, out);
+                next = here + 1;
+            }
+            if (next <= hi.get(a)) cut(with(lo, a, next), hi, List.of(), axis, out);
+        }
+
+        private static BlockPos with(BlockPos p, Direction.Axis a, int v) {
+            return p.relative(a, v - p.get(a));
         }
 
         /** Whether one recorded change can be in both (whoever made it: the safe answer for {@code audit/HistoryUndo}). */

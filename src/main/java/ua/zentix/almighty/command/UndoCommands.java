@@ -33,9 +33,7 @@ public final class UndoCommands {
      * {@code 1h30m}, {@code 2d}) or the last {@code HH:MM} in the policy's timezone. Every change of that agent (or of
      * every agent) since then, newest first; one summary line when the last one ends.
      */
-    static int undoSince(CommandSourceStack source, String time, String agent, boolean force) {
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
+    static int undoSince(GmServer gm, CommandSourceStack source, String time, String agent, boolean force) {
         long since;
         java.time.Duration back = ua.zentix.almighty.policy.Roles.parse(time);
         if (back != null) {
@@ -73,9 +71,7 @@ public final class UndoCommands {
     }
 
     /** {@code /almighty cancel <job|all>}: the owner ends a job (any agent's) or every job now; its change closes. */
-    static int cancel(CommandSourceStack source, long job) {
-        GmServer gm = GmServer.of(source.getServer());
-        if (gm == null) return 0;
+    static int cancel(GmServer gm, CommandSourceStack source, long job) {
         if (job < 0) {
             int n = gm.cancelJobs(null, true);
             gm.audit().owner(source.getTextName(), "cancel", "all");

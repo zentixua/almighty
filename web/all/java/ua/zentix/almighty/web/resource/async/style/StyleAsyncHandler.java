@@ -551,6 +551,7 @@ public final class StyleAsyncHandler extends AbstractAsyncHandler<StyleAsyncHand
     private void rebuildCssCache(Document document, StyleHandle handle) {
         document.CSSCache.clear();
         document.CSSDebugRules.clear();
+        ua.zentix.almighty.web.style.Animation.read(document, true);
         int order = 0;
         Size viewport = new Size(
                 document.getViewport().layoutWidth(),

@@ -238,7 +238,7 @@ public class CanvasRenderingContext2D {
     }
 
     public void setShadowBlur(double shadowBlur) {
-        state.shadowBlur = Math.max(0, shadowBlur);
+        state.shadowBlur = Math.clamp(shadowBlur, 0, ua.zentix.almighty.web.resource.Pictures.SHADOW);
     }
 
     public double getShadowOffsetX() {
@@ -658,6 +658,7 @@ public class CanvasRenderingContext2D {
     }
 
     public void save() {
+        if (stack.size() >= 1024) throw new IllegalStateException("a canvas is saved at most 1024 times without a restore");
         stack.push(state.copy());
     }
 
@@ -820,6 +821,17 @@ public class CanvasRenderingContext2D {
     }
 
     private void renderShape(Graphics2D g, Shape shape, boolean fill) {
+        double[] dash = state.lineDash;
+        // Java works out every dash of the line, those beyond the canvas too.
+        if (!fill && dash.length > 0 && !ua.zentix.almighty.web.resource.Pictures.dashes(shape, dash, state.lineDashOffset)) state.lineDash = new double[0];
+        try {
+            paintShape(g, shape, fill);
+        } finally {
+            state.lineDash = dash;
+        }
+    }
+
+    private void paintShape(Graphics2D g, Shape shape, boolean fill) {
         if (shape == null) return;
         CanvasFilterSupport.renderWithFilter(canvas, state.filter, g, layer -> {
             drawShadowIfNeeded(layer, shape, fill);

@@ -217,6 +217,8 @@ class CeilingsTest {
             Map.entry("client/program/Box.MAX_EVENTS", BOX + " (events waiting for it)"),
             Map.entry("client/program/Box.MAX_CALLS_DEEP", BOX + " (its functions nested through the game)"),
             Map.entry("client/page/PageTree.MAX_NODES", BOX + " (elements of one page)"),
+            Map.entry("client/page/PageTree.MAX_DEEP", BOX + " (elements of a page one inside another, which the engine walks by recursion)"),
+            Map.entry("client/page/PageTree.MAX_PATH", BOX + " (steps of one path of a canvas)"),
             Map.entry("client/program/Programs.MAX", BOX + " (programs at once, 16 MiB each)"),
             Map.entry("client/program/Programs.MAX_NS", BOX + " (their time in one frame)"),
             Map.entry("client/program/Programs.MAX_LOG", OUTPUT + " (lines a one-time run's answer carries)"),

@@ -61,6 +61,7 @@ import ua.zentix.almighty.web.layout.LayoutLifecycle;
 import ua.zentix.almighty.web.layout.LayoutCommit;
 import ua.zentix.almighty.web.dom.TextNode;
 import ua.zentix.almighty.web.dom.MutationObserverManager;
+import ua.zentix.almighty.web.style.Animation;
 
 public class Document {
     private static final String MOUSE_EVENTS_META_NAME = "aui-mouse-events";
@@ -1027,6 +1028,7 @@ public class Document {
         Size viewport = new Size(
                 getViewport().layoutWidth(),
                 getViewport().layoutHeight());
+        ua.zentix.almighty.web.style.Animation.read(this, false);
         CSS.readCSS(css, CSSCache, CSSDebugRules, contextPath, orderStart, viewport);
         rebuildSelectorIndex();
         reapplyStylesFromCache();
@@ -1038,6 +1040,7 @@ public class Document {
         Size viewport = new Size(
                 getViewport().layoutWidth(),
                 getViewport().layoutHeight());
+        ua.zentix.almighty.web.style.Animation.read(this, false);
         CSS.readCSS(css, uaRules, CSSDebugRules, contextPath, -1000, viewport);
         Map<String, Map<String, CSS.Declaration>> merged = new LinkedHashMap<>();
         merged.putAll(uaRules);

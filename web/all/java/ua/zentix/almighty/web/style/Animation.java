@@ -8,6 +8,7 @@ package ua.zentix.almighty.web.style;
 
 import ua.zentix.almighty.web.layout.Box;
 import ua.zentix.almighty.web.layout.Size;
+import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.style.Style;
 
@@ -47,6 +48,31 @@ public class Animation {
     private static final TimingFunction EASE_IN_OUT_TIMING = new CubicBezierTiming(0.42, 0.0, 0.58, 1.0);
     private static final Map<String, PropIndex> PROP_INDEX = new HashMap<>();
 
+    /** The page whose styles are read now. */
+    private static Document reading;
+
+    public static void read(Document page, boolean anew) {
+        reading = page;
+        if (anew) forget(page);
+    }
+
+    public static void forget(Document page) {
+        String of = page.getUuid() + " ";
+        KEYFRAMES.keySet().removeIf(k -> k.startsWith(of));
+        KEYFRAME_PROPS.keySet().removeIf(k -> k.startsWith(of));
+        PROP_INDEX.clear();
+    }
+
+    /** The page's own of this name, else the engine's (a sprite's). */
+    private static String frames(Document page, String name) {
+        String own = page == null ? name : page.getUuid() + " " + name;
+        return KEYFRAMES.containsKey(own) ? own : name;
+    }
+
+    public static void registerPageKeyframe(String name, double percent, Map<String, String> props) {
+        if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+    }
+
     public static void registerKeyframe(String name, double percent, Map<String, String> props) {
         KEYFRAMES.computeIfAbsent(name, k -> new TreeMap<>()).put(percent, props);
         KEYFRAME_PROPS.computeIfAbsent(name, k -> new HashSet<>()).addAll(props.keySet());
@@ -72,27 +98,14 @@ public class Animation {
         return !"none".equals(s) && !"unset".equals(s);
     }
 
-    public static boolean affectsFilter(Style style) {
+    public static boolean affectsFilter(Document page, Style style) {
         if (!hasAnimationSpec(style)) return false;
         String spec = style.animation.trim();
         for (AnimationConfig config : resolve(spec, new AnimationState())) {
             if (config.name == null || config.name.isBlank() || "none".equals(config.name)) continue;
-            Set<String> props = KEYFRAME_PROPS.get(config.name);
+            Set<String> props = KEYFRAME_PROPS.get(frames(page, config.name));
             if (props == null || props.isEmpty()) continue;
             if (props.contains("filter") || props.contains("opacity")) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static boolean affectsTransform(Style style) {
-        if (!hasAnimationSpec(style)) return false;
-        String spec = style.animation.trim();
-        for (AnimationConfig config : resolve(spec, new AnimationState())) {
-            if (config.name == null || config.name.isBlank() || "none".equals(config.name)) continue;
-            Set<String> props = KEYFRAME_PROPS.get(config.name);
-            if (props != null && props.contains("transform")) {
                 return true;
             }
         }
@@ -126,7 +139,8 @@ public class Animation {
     }
 
     private static void apply(AnimationState state, Element element, Style style, AnimationConfig config, long now, List<String> live) {
-        if ("none".equals(config.name) || !KEYFRAMES.containsKey(config.name)) return;
+        String frames = frames(element.document, config.name);
+        if ("none".equals(config.name) || !KEYFRAMES.containsKey(frames)) return;
         if (!live.contains(config.name)) live.add(config.name);
 
         long start = state.starts.computeIfAbsent(config.name, k -> now);
@@ -149,14 +163,14 @@ public class Animation {
         double activeTime = elapsed - delay;
         if (activeTime < 0) {
             if (config.fill.equals("backwards") || config.fill.equals("both"))
-                renderFrame(element, style, config.name, 0.0, config.timingFunction, state.changes);
+                renderFrame(element, style, frames, 0.0, config.timingFunction, state.changes);
             return;
         }
 
         double count = config.iterationCount;
         if (activeTime >= dur * count) {
             if (config.fill.equals("forwards") || config.fill.equals("both"))
-                renderFrame(element, style, config.name, 100.0, config.timingFunction, state.changes);
+                renderFrame(element, style, frames, 100.0, config.timingFunction, state.changes);
             return;
         }
 
@@ -165,7 +179,7 @@ public class Animation {
         if (config.direction.startsWith("alternate") && iter % 2 != 0) progress = 1.0 - progress;
         else if (config.direction.equals("reverse")) progress = 1.0 - progress;
 
-        renderFrame(element, style, config.name, progress * 100.0, config.timingFunction, state.changes);
+        renderFrame(element, style, frames, progress * 100.0, config.timingFunction, state.changes);
     }
 
     private static void renderFrame(Element element, Style style, String name, double percent,

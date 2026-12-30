@@ -113,6 +113,7 @@ public class FilterRenderer {
         mainRenderTarget = AuiServices.render().getMainRenderTarget();
         poolPointer = 0;
         backdropPoolPointer = 0;
+        PageGuard.layers = 0;
         // The reference is a frame-scoped backdrop source. Holding an FBO
         // from the previous frame can sample a destroyed or resized target.
         compositingReference = null;
@@ -144,8 +145,9 @@ public class FilterRenderer {
 
         if (fboStack.isEmpty()) {
             mainRenderTarget = getCurrentTarget();
-            poolPointer = 0;
         }
+        PageGuard.layer(fboStack.size());
+        poolPointer = fboStack.size();
 
         FboHandle temp;
         double width = AuiServices.client().getWindowWidth();
@@ -393,6 +395,7 @@ public class FilterRenderer {
             restoreParentTarget(parentFbo, parentState);
             drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);
         } finally {
+            backdropPoolPointer = 0;
             restoreParentTarget(parentFbo, parentState);
         }
     }
@@ -420,6 +423,7 @@ public class FilterRenderer {
             restoreParentTarget(parent, parentState);
             drawBlend(source, backdrop, mode);
         } finally {
+            backdropPoolPointer = 0;
             restoreParentTarget(parent, parentState);
         }
     }
@@ -569,6 +573,7 @@ public class FilterRenderer {
             restoreParentTarget(destination, destinationState);
             drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);
         } finally {
+            backdropPoolPointer = 0;
             restoreParentTarget(destination, destinationState);
         }
     }
@@ -728,6 +733,7 @@ public class FilterRenderer {
     }
 
     private static FboHandle acquireBackdropTarget(int width, int height) {
+        PageGuard.layer(backdropPoolPointer);
         FboHandle target;
         if (backdropPoolPointer < backdropPool.size()) {
             target = backdropPool.get(backdropPoolPointer);

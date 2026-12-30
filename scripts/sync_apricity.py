@@ -98,6 +98,7 @@ DROP: dict[str, list[str]] = {
     "render/SampledDynamicTexture.java": ["?public void dump("],
     "platform/ItemRenderService.java": ["?private static final class EmptyDecorators"],
     "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
+    "style/Animation.java": ["public static boolean affectsTransform("],
 }
 FILES: dict[str, list[tuple[str, str, int]]] = {
     # How large a program's canvas, letter and picture may get (resource/Pictures).
@@ -106,7 +107,87 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                                     double width, double height, double scale, boolean preserveContent) {
         newBitmapWidth = com.sighs.apricityui.resource.Pictures.side(newBitmapWidth);
         newBitmapHeight = com.sighs.apricityui.resource.Pictures.side(newBitmapHeight);
+        com.sighs.apricityui.resource.Pictures.canvas(document, this, (long) newBitmapWidth * newBitmapHeight);
+""", 1),
+                            ("        if (surface == null) {\n            surface = new", "        if (surface == null) {\n            com.sighs.apricityui.resource.Pictures.canvas(document, this, (long) bitmapWidth * bitmapHeight);\n            surface = new", 1),
+                            ("    private void destroyTexture() {\n", """    /** It has left the page for good: its picture goes at once, not when Java comes to it. */
+    public void gone() {
+        finishOperationGraphics();
+        destroyTexture();
+        surface = null;
+        com.sighs.apricityui.resource.Pictures.canvas(document, this, 0);
+    }
+
+    private void destroyTexture() {
 """, 1)],
+    "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
+                                             ("        stack.push(state.copy());", "        if (stack.size() >= 1024) throw new IllegalStateException(\"a canvas is saved at most 1024 times without a restore\");\n        stack.push(state.copy());", 1),
+                                             ("    private void renderShape(Graphics2D g, Shape shape, boolean fill) {\n", """    private void renderShape(Graphics2D g, Shape shape, boolean fill) {
+        double[] dash = state.lineDash;
+        // Java works out every dash of the line, those beyond the canvas too.
+        if (!fill && dash.length > 0 && !com.sighs.apricityui.resource.Pictures.dashes(shape, dash, state.lineDashOffset)) state.lineDash = new double[0];
+        try {
+            paintShape(g, shape, fill);
+        } finally {
+            state.lineDash = dash;
+        }
+    }
+
+    private void paintShape(Graphics2D g, Shape shape, boolean fill) {
+""", 1)],
+    # A see-through or filtered element is drawn into a layer as large as the window: how many, and each given back once it is drawn.
+    "render/FilterRenderer.java": [("            mainRenderTarget = getCurrentTarget();\n            poolPointer = 0;\n        }\n", "            mainRenderTarget = getCurrentTarget();\n        }\n        PageGuard.layer(fboStack.size());\n        poolPointer = fboStack.size();\n", 1),
+                                   ("        backdropPoolPointer = 0;\n        // The", "        backdropPoolPointer = 0;\n        PageGuard.layers = 0;\n        // The", 1),
+                                   ("        FboHandle target;\n        if (backdropPoolPointer", "        PageGuard.layer(backdropPoolPointer);\n        FboHandle target;\n        if (backdropPoolPointer", 1),
+                                   ("            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n", "            drawWithShader(filteredFbo, shadowFbo, state, dynamicRangeLimit);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
+                                   ("            drawBlend(source, backdrop, mode);\n        } finally {\n", "            drawBlend(source, backdrop, mode);\n        } finally {\n            backdropPoolPointer = 0;\n", 1),
+                                   ("            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n", "            drawBackdropWithShader(source, shadowTarget, state, rect, layout[0], layout[1]);\n        } finally {\n            backdropPoolPointer = 0;\n", 1)],
+    # @keyframes are the page's that wrote them.
+    "style/Animation.java": [
+        ("    public static void registerKeyframe(String name, double percent, Map<String, String> props) {\n", """    /** The page whose styles are read now. */
+    private static Document reading;
+
+    public static void read(Document page, boolean anew) {
+        reading = page;
+        if (anew) forget(page);
+    }
+
+    public static void forget(Document page) {
+        String of = page.getUuid() + " ";
+        KEYFRAMES.keySet().removeIf(k -> k.startsWith(of));
+        KEYFRAME_PROPS.keySet().removeIf(k -> k.startsWith(of));
+        PROP_INDEX.clear();
+    }
+
+    /** The page's own of this name, else the engine's (a sprite's). */
+    private static String frames(Document page, String name) {
+        String own = page == null ? name : page.getUuid() + " " + name;
+        return KEYFRAMES.containsKey(own) ? own : name;
+    }
+
+    public static void registerPageKeyframe(String name, double percent, Map<String, String> props) {
+        if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+    }
+
+    public static void registerKeyframe(String name, double percent, Map<String, String> props) {
+""", 1),
+        ("affectsFilter(Style style)", "affectsFilter(Document page, Style style)", 1),
+        ("KEYFRAME_PROPS.get(config.name)", "KEYFRAME_PROPS.get(frames(page, config.name))", 1),
+        ('        if ("none".equals(config.name) || !KEYFRAMES.containsKey(config.name)) return;\n', '        String frames = frames(element.document, config.name);\n        if ("none".equals(config.name) || !KEYFRAMES.containsKey(frames)) return;\n', 1),
+        ("renderFrame(element, style, config.name,", "renderFrame(element, style, frames,", 3),
+        ("import com.sighs.apricityui.init.Element;\n", "import com.sighs.apricityui.init.Document;\nimport com.sighs.apricityui.init.Element;\n", 1)],
+    "render/Drawer.java": [("Animation.affectsFilter(style)", "Animation.affectsFilter(element.document, style)", 1)],
+    "parser/CSS.java": [("Animation.registerKeyframe(", "Animation.registerPageKeyframe(", 1)],
+    # What one page throws under the pointer or in its tick is that page's fault, not the others'.
+    "event/MouseEvent.java": [("    public static boolean tiggerEvent(MouseEvent event, Document document) {\n", """    public static boolean tiggerEvent(MouseEvent event, Document document) {
+        boolean[] consumed = {false};
+        com.sighs.apricityui.render.PageGuard.run(document, () -> consumed[0] = tell(event, document));
+        return consumed[0];
+    }
+
+    private static boolean tell(MouseEvent event, Document document) {
+""", 1)],
+    "task/FrameScheduler.java": [("            document.tickFrame();", "            com.sighs.apricityui.render.PageGuard.run(document, document::tickFrame);", 1)],
     "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
     "resource/Image.java": [("""        String fileName = cacheKey == null ? "" :""", """        if (!Pictures.fits(data)) {
@@ -150,7 +231,8 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                     AuiServices.script().eval(js, null, path + "#script");
                 }
 """, "", 1),
-        ("CSSCache.size(),\n                        JSCache.size()", "CSSCache.size(),\n                        0", 1)],
+        ("CSSCache.size(),\n                        JSCache.size()", "CSSCache.size(),\n                        0", 1),
+        ("        CSS.readCSS(", "        com.sighs.apricityui.style.Animation.read(this, false);\n        CSS.readCSS(", 2)],
     "element/Sprite.java": [("图片尺寸非法", "not a size of a picture", 1), ("推导后的帧尺寸非法", "not a size of a frame", 1),
                             ("Sprite 帧尺寸推导失败：{}，src={}，steps={}，direction={}，texture={}x{}", "a sprite's frame has no size: {}, src={}, steps={}, direction={}, texture={}x{}", 1)],
     "element/Input.java": [("            openFileDialog();\n", "            // A program's page has no files.\n", 1)],
@@ -178,8 +260,67 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             }
             return stream.readAllBytes();
         }
-""", "        return Loader.bytes(path);\n", 1), ("图片解码失败: ", "not a picture: ", 1), ("上传纹理失败: ", "no texture for ", 1)],
-    "resource/async/style/StyleAsyncHandler.java": [("""        if (Loader.isRemotePath(path)) {
+""", "        return Loader.bytes(path);\n", 1), ("图片解码失败: ", "not a picture: ", 1),
+        # What all pages' pictures may hold together, and what none asks for any more goes.
+        ("        if (handle.generation() != currentGeneration()) {\n", """        if (!handle.hold(Pictures.size(decodedImage))) {
+            decodedImage.close();
+            if (Pictures.tell()) ApricityUI.LOGGER.warn("[AUI Image] the pages' pictures hold over {} pixels together: {} is not shown", Pictures.ALL, AuiLog.source(handle.path()));
+            handle.markFailed(new IllegalStateException("too many pictures"), System.currentTimeMillis());
+            return;
+        }
+        if (handle.generation() != currentGeneration()) {
+""", 1),
+        ("    public ImageHandle request(String path) {\n", """    /** Lets go of the pictures no page has asked for lately: at once when they are many. */
+    public static void sweep() {
+        long idle = Pictures.many(HANDLES.size()) ? 2_000 : 30_000, now = System.currentTimeMillis();
+        HANDLES.values().removeIf(handle -> handle.idle(now) > idle && handle.leave());
+    }
+
+    public ImageHandle request(String path) {
+""", 1),
+        ("        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n",
+         "        long generation = currentGeneration();\n        long now = System.currentTimeMillis();\n        ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));\n        handle.asked(now);\n", 1),
+        ('image load/decode failed path={}", handle.path(), exception);', 'image load/decode failed path={}: {}", AuiLog.source(handle.path()), exception.toString());', 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1), ("上传纹理失败: ", "no texture for ", 1)],
+    "resource/async/image/ImageHandle.java": [
+        ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;
+    private volatile long asked;
+    private long held;
+
+    void asked(long now) {
+        asked = now;
+    }
+
+    long idle(long now) {
+        return now - asked;
+    }
+
+    /** Counts its pixels among all pages': false when there is no room. */
+    synchronized boolean hold(long pixels) {
+        if (!Pictures.hold(pixels)) return false;
+        held += pixels;
+        return true;
+    }
+
+    private void release() {
+        Pictures.release(held);
+        held = 0;
+    }
+
+    /** False while it is being read: then it goes the next time. */
+    synchronized boolean leave() {
+        if (state == AbstractAsyncHandler.AsyncState.LOADING || state == AbstractAsyncHandler.AsyncState.APPLYING) return false;
+        destroyTextureIfPresent();
+        state = AbstractAsyncHandler.AsyncState.STALE;
+        return true;
+    }
+""", 1),
+        ("        error = throwable;\n", "        release();\n        error = throwable;\n", 1),
+        ("    public synchronized void markStale() {\n", "    public synchronized void markStale() {\n        release();\n", 1),
+        ("    public synchronized void destroyTextureIfPresent() {\n", "    public synchronized void destroyTextureIfPresent() {\n        release();\n", 1),
+        ("import com.sighs.apricityui.resource.Image;\n", "import com.sighs.apricityui.resource.Image;\nimport com.sighs.apricityui.resource.Pictures;\n", 1)],
+    "resource/async/style/StyleAsyncHandler.java": [
+        ("        document.CSSDebugRules.clear();\n        int order = 0;\n", "        document.CSSDebugRules.clear();\n        com.sighs.apricityui.style.Animation.read(document, true);\n        int order = 0;\n", 1),("""        if (Loader.isRemotePath(path)) {
             return NetworkAsyncHandler.INSTANCE.fetchBytes(path, NetworkAsyncHandler.ResourceKind.ASSET);
         }
         try (InputStream stream = ClientLoader.getResourceStream(path)) {

@@ -52,7 +52,10 @@ import ua.zentix.almighty.web.model.ModelRenderService;
 import ua.zentix.almighty.web.render.Base;
 import ua.zentix.almighty.web.render.GuiItemDepths;
 import ua.zentix.almighty.web.render.PageGuard;
+import ua.zentix.almighty.web.resource.async.image.ImageAsyncHandler;
 import ua.zentix.almighty.web.spi.AuiServices;
+import ua.zentix.almighty.web.style.Animation;
+import ua.zentix.almighty.web.task.AbstractAsyncHandler;
 import ua.zentix.almighty.web.task.FrameScheduler;
 import ua.zentix.almighty.web.task.MouseMoveEngine;
 import ua.zentix.almighty.web.world.WorldWindow;
@@ -77,6 +80,8 @@ public final class Pages {
     private static final String BLANK = "<!doctype html><html><head><meta name=\"aui-viewport\" content=\"%s,user-scalable=no\"></head><body></body></html>";
 
     private static final List<Page> SHOWN = new ArrayList<>();
+    /** Every page that has a document, shown or not: a hidden one changes and is laid out as well. */
+    private static final List<Page> LIVE = new ArrayList<>();
     private static boolean started;
     private static @Nullable Size size;
 
@@ -101,7 +106,7 @@ public final class Pages {
         kinds.forEach((tag, make) -> Element.register(tag, (document, name) -> make.apply(document)));
         ItemElement.read = Pages::item;
         LayoutClock.late = document -> {
-            for (Page p : SHOWN) if (p.document() == document) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
+            for (Page p : LIVE) if (p.document() == document) p.fault("timeout: the page held the game too long: nest fewer flex boxes, show and change fewer elements");
         };
         PageGuard.fault = Pages::fault;
         HTML.putTemple(FLAT, BLANK.formatted("mode=gui,zoom=0.5"));
@@ -135,6 +140,17 @@ public final class Pages {
         WorldWindow window = new WorldWindow(path, Vec3.ZERO, 64);
         window.setDepthTest(true);
         return window;
+    }
+
+    static void live(Page page) {
+        LIVE.add(page);
+    }
+
+    /** The page is closed: what it had goes now. */
+    static void gone(Page page) {
+        LIVE.remove(page);
+        if (page.document() != null) Animation.forget(page.document());
+        if (LIVE.isEmpty() && started) AbstractAsyncHandler.clearAllAndBumpGeneration();
     }
 
     // ---- places
@@ -173,7 +189,7 @@ public final class Pages {
     // ---- the game's ticks and frames
 
     public static void tick() {
-        if (SHOWN.isEmpty()) return;
+        if (LIVE.isEmpty()) return;
         try {
             var w = Minecraft.getInstance().getWindow();
             Size now = new Size(w.getWidth() + w.getGuiScale() * 1e-3, w.getHeight());
@@ -184,11 +200,12 @@ public final class Pages {
                 SHOWN.forEach(Pages::resized);
             }
             FrameScheduler.tick();
-        } catch (RuntimeException | StackOverflowError | LinkageError | AssertionError e) {
+            ImageAsyncHandler.sweep();
+        } catch (RuntimeException | StackOverflowError | OutOfMemoryError | LinkageError | AssertionError e) {
             fault(null, e);
         }
         // Between frames: a program found at fault while its page was drawn ends here.
-        for (Page p : List.copyOf(SHOWN)) p.settle();
+        for (Page p : List.copyOf(LIVE)) p.settle();
     }
 
     private static void resized(Page page) {
@@ -200,7 +217,7 @@ public final class Pages {
     /** What the engine throws ends that page's program, not the game. */
     private static void fault(@Nullable Document document, Throwable e) {
         LOG.warn("Almighty: a program's page could not be shown", e);
-        for (Page p : List.copyOf(SHOWN)) if (document == null || p.document() == document) p.fault("error: its page could not be shown: " + e);
+        for (Page p : List.copyOf(LIVE)) if (document == null || p.document() == document) p.fault("error: its page could not be shown: " + e);
     }
 
     /** The pages over the game's picture. Under a program's window they are drawn with it. */
@@ -208,16 +225,22 @@ public final class Pages {
     /*public static void hud(GuiGraphicsExtractor g) {
     *///?} else
     public static void hud(GuiGraphics g) {
-        MouseMoveEngine.poll(Client::getMousePosition);
-        if (!SHOWN.isEmpty() && !(ClientMc.screen(Minecraft.getInstance()) instanceof PageScreen)) draw(g, null);
+        if (SHOWN.isEmpty()) return;
+        moved(null);
+        if (!(ClientMc.screen(Minecraft.getInstance()) instanceof PageScreen)) draw(g, null);
     }
 
     //? if >=26.1 {
     /*static void window(GuiGraphicsExtractor g, PageScreen screen) {
     *///?} else
     static void window(GuiGraphics g, PageScreen screen) {
-        MouseMoveEngine.poll(Client::getMousePosition);
+        moved(screen.page.document());
         draw(g, screen.page);
+    }
+
+    /** The pointer may have moved. Each page that hears of it is guarded by itself; what is left is the open window's. */
+    private static void moved(@Nullable Document window) {
+        PageGuard.run(window, () -> MouseMoveEngine.poll(Client::getMousePosition));
     }
 
     //? if >=26.1 {
@@ -269,10 +292,13 @@ public final class Pages {
     static ItemStack itemAt(Page page, double x, double y) {
         Document d = page.document();
         if (d == null) return ItemStack.EMPTY;
-        Element at = d.hitTestIfComplete(d.screenToDocumentPosition(new Position(x, y)));
-        if (at instanceof ItemElement i) return i.stack();
-        if (at != null) for (Element c : at.children) if (c instanceof ItemElement i) return i.stack();
-        return ItemStack.EMPTY;
+        ItemStack[] found = {ItemStack.EMPTY};
+        PageGuard.run(d, () -> {
+            Element at = d.hitTestIfComplete(d.screenToDocumentPosition(new Position(x, y)));
+            if (at instanceof ItemElement i) found[0] = i.stack();
+            else if (at != null) for (Element c : at.children) if (c instanceof ItemElement i) found[0] = i.stack();
+        });
+        return found[0];
     }
 
     static boolean hearsPointer(WorldWindow w) {

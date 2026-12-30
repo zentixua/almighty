@@ -31,7 +31,7 @@ public final class FrameScheduler {
         // 3) Document commit / style flush / layout + paint-list updates
         for (Document document : Document.getAll()) {
             if (document == null) continue;
-            document.tickFrame();
+            ua.zentix.almighty.web.render.PageGuard.run(document, document::tickFrame);
         }
         Window.window.tickResizeObservers();
     }

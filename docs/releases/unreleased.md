@@ -8,13 +8,23 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master knows where you stand and which block or creature you look at when you say "here" or "this", and sees
   the game you are in as one game instead of a list of its parts.
 - `/gm who` also shows what the game master is doing for you in the background ([/gm who](../reference/commands.md#gm-who)).
+- The game master builds a whole structure in one go, however many operations it takes: the limit of 10,000 is gone, and
+  one undo takes all of it back. `work.build_max_blocks` still bounds its size
+  ([Limits](../features/building.md#limits)).
 - The GM host acks a line exactly when the game master has read it, and a request ends as soon as the work for it does,
   also after a restart of the host. Long work of a helper stays cheaper, as its conversation is shortened by itself.
+- A boxed mind without the `web` right, or with a `[workspace] domains` list, keeps to that at the model's provider too;
+  only web search is not limited by the list ([GM host settings](../reference/gm-host.md)).
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
   Sonnet answers while the game master's own model is overloaded. A new model or effort works at once, and a server
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- The game master runs on Claude Code's default model and moves on to new ones by itself. If you want to choose, name a
+  family or a model, and which models stand in while it is overloaded, or none: `model` and `fallbackModel` in the new
+  `[claude_code]` table of `host.toml`, which passes any of Claude Code's own settings on to every mind
+  ([`[claude_code]`](../reference/gm-host.md#claude_code)). Your variables for limits (`CLAUDE_CODE_MAX_…`) and for a task
+  list now reach boxed minds too, and boxes start for a service whose bubblewrap is installed for its user only.
 - A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
   to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
   not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.
@@ -28,6 +38,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo right after a call's answer is no longer refused now and then as "still running".
 - Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer
   drops out of later rollbacks once another rollback over the same place is undone.
+- Rolling back, undoing that and rolling back again no longer leaves out torches and other blocks whose support the undo
+  took away first: they were logged as broken by the world, and the next rollback took them for changed since.
+  A large undo no longer drops such blocks as items either.
 - Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
   most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
   on disk shrink with the log.

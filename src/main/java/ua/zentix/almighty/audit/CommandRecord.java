@@ -96,7 +96,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
     /**
      * Whether an undo would put back the block at {@code pos}: the open change already recorded it (a build's or an
      * undo's write, an earlier command's), a running recorded command copied it, or a running revert will still write
-     * it (#587: it ends as it was before the change whether it popped off or not). Only such a block, broken by a
+     * it (#587: it ends as it was before the change whether it was broken or not). Only such a block, broken by a
      * knock-on update (a torch on a block a {@code fill … replace} removed), drops no item: an undo putting it back
      * beside its drop would duplicate it (N9). Any other block drops as vanilla's: nothing brings it back.
      */
@@ -110,7 +110,7 @@ public final class CommandRecord implements CommandRunner.Recorder {
 
     /**
      * Run {@code writes} with {@code covers} counted as what undo puts back ({@link #restores}): a revert's positions it
-     * has still to write, so a block that pops off there before its own turn drops nothing.
+     * has still to write, so a block that is broken there before its own turn drops nothing.
      */
     public static void writing(java.util.function.BiPredicate<ServerLevel, BlockPos> covers, Runnable writes) {
         WRITING.get().push(covers);

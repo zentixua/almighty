@@ -529,6 +529,16 @@ public final class Mc {
         //?}
     }
 
+    /** The block at {@code pos} hears that something beside it changed. */
+    public static void neighborChanged(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos pos,
+                                       net.minecraft.world.level.block.Block changed) {
+        //? if >=26.1 {
+        /*level.neighborChanged(pos, changed, null);
+        *///?} else {
+        level.neighborChanged(pos, changed, pos);
+        //?}
+    }
+
     /** The keys of a compound. */
     public static java.util.Set<String> keys(net.minecraft.nbt.CompoundTag tag) {
         //? if >=26.1 {

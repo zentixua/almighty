@@ -437,6 +437,7 @@ public final class Undo {
                 if (Journal.current() != null) Journal.current().keep();
             }
             List<Job> started = new ArrayList<>();
+            ua.zentix.almighty.building.BuildJob last = null;
             try {
                 for (Object[] part : pieces) {
                     String dim = (String) part[0];
@@ -448,8 +449,8 @@ public final class Undo {
                             (net.minecraft.world.level.block.state.BlockState[]) part[2], (net.minecraft.world.level.block.state.BlockState[]) part[3],
                             (net.minecraft.nbt.CompoundTag[]) part[4], (int) part[5], rec.contents().get(dim), 2400);
                     if (history != null) job.strict();
-                    if (!started.isEmpty()) job.after(started.get(started.size() - 1));
-                    started.add(jobs.submit(job));
+                    if (last != null) job.after(last);
+                    started.add(last = jobs.submit(job));
                 }
                 if (history != null && !edits.isEmpty()) {
                     // A rollback is of one dimension.

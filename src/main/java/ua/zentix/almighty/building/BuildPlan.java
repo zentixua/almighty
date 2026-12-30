@@ -32,8 +32,6 @@ import java.util.Map;
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
 public final class BuildPlan<B> {
-    static final int MAX_OPS = 10_000;
-
     @FunctionalInterface
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
@@ -155,9 +153,9 @@ public final class BuildPlan<B> {
         return false;
     }
 
-    /** Parse operations; heights within {@code [minY, maxY]}, at most {@code maxBlocks} positions. */
+    /** Parse operations; heights within {@code [minY, maxY]}, at most {@code maxBlocks} positions. How many operations there are is bounded by those positions and by the request. */
     public static <B> BuildPlan<B> parse(JsonArray json, Resolver<B> resolver, int minY, int maxY, long maxBlocks) throws RpcException {
-        if (json.isEmpty() || json.size() > MAX_OPS) throw RpcException.badRequest("ops: 1 to " + MAX_OPS + " operations");
+        if (json.isEmpty()) throw RpcException.badRequest("ops: at least one operation");
         Map<String, B> cache = new HashMap<>();
         Resolver<B> cached = new Resolver<>() {
             @Override
@@ -203,7 +201,7 @@ public final class BuildPlan<B> {
                 throw RpcException.badRequest("ops[" + i + "]: heights " + b[1] + ".." + b[4] + " are outside the world (" + minY + ".." + maxY + ")");
             }
             total += op.size();
-            if (total > maxBlocks) throw RpcException.badRequest("Build larger than " + maxBlocks + " positions: split it into parts");
+            if (total > maxBlocks) throw RpcException.badRequest("Build larger than " + maxBlocks + " positions, the most one build may have here (work.build_max_blocks, the server owner's setting)");
             if (op.size() > 0) ops.add(op);
         }
         if (ops.isEmpty()) throw RpcException.badRequest("The build covers no positions");

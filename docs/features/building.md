@@ -143,8 +143,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 ## Limits
 
-- One build: at most `work.build_max_blocks` positions (2,000,000). Plan a large structure as several builds, so one
-  part can be undone alone.
+- One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
+  whole structure as one build, so one undo takes all of it back.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

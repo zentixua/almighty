@@ -144,14 +144,18 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
-  on `system`. While a mind's model is overloaded or missing, Sonnet answers for it (`fallbackModel`; a mind on Sonnet has
-  no stand-in, and no weaker model ever acts with a mind's rights); each switch is in `host.jsonl` (`model_fallback`). A
-  new model, effort or token reaches the running session at once, background work included; a new brief, new powers, a
-  cleared model or a model after Sonnet (the stand-in is chosen at the start) restart it once it is idle. Owners pin models only with Claude Code's own settings in the host's environment: `ANTHROPIC_MODEL`,
-  `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and
-  `CLAUDE_CODE_SUBAGENT_MODEL` ([model configuration](https://code.claude.com/docs/en/model-config)); boxes get them
-  and Claude Code's other settings for models and requests (`ownerEnv` in `box.ts`). Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;
+  on `system`. While a mind's model is overloaded or missing, the owner's stand-ins answer for it (`fallbackModel` in
+  `[claude_code]`, Sonnet by default); each switch is in `host.jsonl` (`model_fallback`). A
+  new model, effort or token reaches the running session at once, background work included; a new brief, new powers or a
+  cleared model restart it once it is idle. Every choice of model is the owner's, through Claude Code's own variables in
+  the host's environment, which boxes get too (`ownerEnv` in `box.ts`), and its own settings below: the
+  [table](../../../docs/reference/gm-host.md#models). Effort comes from the mod, else `effort` (default `low`: measured on conversations, and calibrated per model;
   heavy work goes to the background).
+- **The owner's Claude Code settings.** `[claude_code]` in `host.toml` goes to every mind as Claude Code's settings, under
+  its own key names (`claude-code.ts`), so a setting Claude Code adds needs nothing here. The keys the host keeps are
+  listed there with their reasons, and one the owner sets is named at start. Claude Code drops all settings of a session
+  when it cannot read one of them, and says nothing, so the host asks it about each key at start (no model runs), leaves
+  out the one it cannot read, and says so. An update of Claude Code can make a key unreadable, so it never stops the host.
 
 ## The box
 
@@ -174,7 +178,15 @@ unattended runs.
 - **The door:** a relay per mind on `127.0.0.1` (`relay.ts`; the port is the mind's identity). `/mcp` and `/rpc` go
   to the bridge with the mind's token added; the model API's own paths (`/v1/messages`, `count_tokens`, `/v1/models`)
   go there with the host's credential and the owner's `ANTHROPIC_CUSTOM_HEADERS` added; anything else, an absolute target or a call without the box's key is
-  refused. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
+  refused. With `web` and no
+  `domains` list, model calls stream through, the provider's own tools included (they run there, as WebSearch does, and the
+  egress audit does not see them); only the beta for the provider's MCP servers is taken off. Without `web`, or with a
+  `domains` list, the relay takes each call in whole (64 MiB and two million values at most, 128 MiB for all unfinished calls of a box, a minute
+  each; past that a 503 with `retry-after`; the answer still streams) and fits it to that (`fitCall`). The mind's own tools
+  (`custom`) stay and, with `web`, the provider's web search, whether they are defined in `tools` or in a message; a tool of
+  another type is left out with what names it, and `host.jsonl` says so once per type (`tool_left_out`). A web address
+  for the provider to open passes when the box itself may reach its host (a redirect from there is the provider's to
+  follow), else the call is refused, as one with the provider's files or MCP servers is. The box holds neither secret: `ALMIGHTY_TOKEN` and the owner's credential variable (`ANTHROPIC_API_KEY`,
   `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever pays: Claude Code treats each its own way) hold the relay's random key inside,
   which the relay checks (so no other process on the machine can use the relay) and replaces. From the shell
   a mind calls the tools it knows, with the same names and arguments, through `$ALMIGHTY_URL/mcp` (`tools/call`; `/rpc`
@@ -184,7 +196,7 @@ unattended runs.
   only listed destination, and Claude Code's own telemetry, error reports and update checks are off
   (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`). With `web`, any public host (or only `[workspace] domains`); loopback, link-local, cloud
   metadata, private ranges and this machine's own addresses never. Without `web`, nothing else, and WebFetch and
-  WebSearch are denied (WebSearch runs at the provider, so only the tool list can stop it).
+  WebSearch are denied (WebSearch runs at the provider: the tool list and the relay decide it).
 - **Spend:** every model call from a box passes its relay, which reads the response's `usage`: a boxed mind's spend is
   what its relay counted (Claude Code's own calls and any script's), priced at the rates Claude Code's own results
   report per model (no price table in the host). It counts toward `budget_usd_per_hour`; while that is spent the relay
@@ -207,7 +219,7 @@ unattended runs.
 - **Lifetime:** the workspace lives as long as the mind (park, resume and host restarts keep it) and is deleted when
   the mind closes. It is scratch space, not backed up: what must last goes into the world or the `file` tree.
   Claude Code's transcripts move to `transcripts/<mind>-<closed at>` in `state_dir` (no box reads it) and are deleted
-  30 days after the mind closed.
+  30 days after the mind closed (`cleanupPeriodDays` in `[claude_code]`).
 - **Fail closed:** at start and in `--check` the host probes: Linux, not root, bubblewrap, socat, ripgrep, a user
   namespace made by bubblewrap, a canary box with the very boundary a mind's box gets (it must not read the token file, the config, the
   state file or `~/.claude/.credentials.json`, must not see the machine's `/tmp` unless `read_only` opens it, must have its own, must not reach another local port, must reach its relay and write its
@@ -220,7 +232,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#box
 
 ## Settings
 
-Every key of `host.toml` (`host.example.toml` lists them; an unknown key is an error), its environment
+Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is an error), its environment
 variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
 **Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)

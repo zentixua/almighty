@@ -6,6 +6,7 @@ import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { mindDirs } from './box-spec.js';
+import { mindSettings, ownEnv } from './claude-code.js';
 import { modelOption, type Config } from './config.js';
 import type { Msg } from './envelope.js';
 import type { MindInfo, Task } from './protocol.js';
@@ -66,10 +67,6 @@ function told(m: SDKMessage): Record<string, unknown> | undefined {
 /** The owner's account cannot be used: every retry fails the same way. */
 const ACCOUNT_ERRORS = new Set<string>(['authentication_failed', 'oauth_org_not_allowed', 'account_on_hold', 'verification_required',
   'billing_error', 'cloud_credential_error'] satisfies SDKAssistantMessageError[]);
-/** The model that answers when the mind's own is overloaded or gone: never a much weaker one, which would act with the
- * mind's rights. */
-const FALLBACK_MODEL = 'sonnet';
-const onSonnet = (model: string | null | undefined) => /sonnet/i.test(model ?? '');
 /** A retry this far off is a limit with a known end, not a moment's crowding. */
 const LONG_RETRY_MS = 30_000;
 /** A bridge call may take this long; the bridge's own waits end within 50 s, Claude Code's default within 60 s. */
@@ -117,17 +114,12 @@ export const ALWAYS_DENIED = [
 /** A mind without the full toolset: subagents and their control, skills; with `web`, WebSearch (it runs on the model
  * provider's side, so it reaches no host). */
 export const BRIDGE_TOOLS = ['Agent', 'TaskStop', 'SendMessage', 'Skill'];
+/** Claude Code's written task list. Newer models work without one, so Claude Code offers it there only when asked: by the
+ * owner's `CLAUDE_CODE_ENABLE_TODO_TOOLS`, or by naming the tools, which a list of tools must do. */
+const TODO_TOOLS = ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'TodoWrite'];
 /** What a mind without the full toolset must not get, in the session or a subagent. */
 const HOST_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'Monitor', 'PowerShell', 'WebFetch'];
 const WEB_TOOLS = ['WebFetch', 'WebSearch'];
-/** Environment variables an unboxed mind's process never gets (the host's own bridge credential). */
-// CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
-// effort setting included): effort comes from those, not from the operator's shell.
-// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION mark what a Claude Code shell starts; a mind is a session of its own, whose
-// notes Claude Code frames as scheduled runs only without them.
-const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL',
-  'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION'];
-
 /** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
 export interface Shape {
   boxed: boolean;
@@ -189,7 +181,8 @@ export function toolOptions(s: Shape): Pick<Options, 'tools' | 'allowedTools' | 
       allowDangerouslySkipPermissions: true,
     };
   }
-  const tools = [...BRIDGE_TOOLS, ...(s.web ? ['WebSearch'] : [])];
+  const todo = /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_ENABLE_TODO_TOOLS ?? '');
+  const tools = [...BRIDGE_TOOLS, ...(todo ? TODO_TOOLS : []), ...(s.web ? ['WebSearch'] : [])];
   return {
     tools,
     allowedTools: [...tools, 'mcp__almighty__*'],
@@ -267,8 +260,6 @@ export class Mind {
   private wasBusy = false;
   /** Calls to the bridge without a result yet, by id, the subagents' too: since when, and whether the turn made it. */
   private readonly bridgeCalls = new Map<string, { at: number; main: boolean }>();
-  /** The process was started with a model to stand in for its own. */
-  private standIn = false;
   private reconnecting?: Promise<boolean>;
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it (game 07.12). */
@@ -333,8 +324,6 @@ export class Mind {
     const q = this.query;
     if (!q) return true;   // the next start reads `info`
     if (changed.has('brief') || changed.has('powers') || (changed.has('model') && !this.info.model)) return false;
-    // The stand-in is chosen at the start, and a mind on Sonnet has none.
-    if (changed.has('model') && !this.standIn && !onSonnet(this.info.model)) return false;
     // Asked for together, so that all are on their way before the next message.
     return this.live('apply', () => Promise.all([
       changed.has('model') && q.setModel(this.info.model),
@@ -380,7 +369,6 @@ export class Mind {
     this.compacting = false;
     this.shape = shape;
     this.base = base;
-    this.standIn = !onSonnet(this.info.model);
     const d = mindDirs(this.store.dir, this.name);
     for (const p of [d.root, d.work, d.home, d.claude, d.tmp]) fs.mkdirSync(p, { recursive: true, mode: 0o700 });
     const resume = this.sessionId;
@@ -403,24 +391,18 @@ export class Mind {
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
-    let env: Record<string, string | undefined>;
-    if (box) env = sdkEnv;
-    else {
-      env = { ...process.env, ...sdkEnv };
-      for (const k of PRIVATE_ENV) delete env[k];
-    }
+    const env: Record<string, string | undefined> = box ? sdkEnv : { ...ownEnv(), ...sdkEnv };
     const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),
-      ...(this.standIn ? { fallbackModel: FALLBACK_MODEL } : {}),
       effort: this.effort,
       cwd: d.work,
       title: this.name,
       resume,
       settingSources: [],
-      // A mind's messages come from the mod, and its only MCP server is the bridge.
-      settings: { crossSessionInbound: 'refuse' },
+      settings: mindSettings(this.cfg.claude_code).settings,
       settingsDelivery: 'initialize',
+      // A mind's only MCP server is the bridge.
       strictMcpConfig: true,
       systemPrompt: { type: 'preset', preset: 'claude_code', snapshot: false, append },
       ...toolOptions(shape),

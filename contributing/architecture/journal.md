@@ -38,7 +38,16 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);
   elsewhere vanilla drops it (one thread-local read per `Block.dropResources` with no change open; NeoForge's `BlockDropsEvent` would serve
-  there, Fabric has no such event). The journal has no other hook on the game.
+  there, Fabric has no such event). `mixin/NeighborUpdaterMixin` (#817): a block a running revert has still to write
+  (`BuildJob.holdsBack`: in this piece or a later one, while the change's block stands there) hears neither shape updates
+  nor neighbour changes from the revert's writes, since between its first write and its last the revert's places stand
+  as they stood at no time: a torch popped off the floor that went first, and a logging mod recorded that as the
+  world's doing (Ledger's `gravity`), so the next rollback took the place for changed since. Its own write ends it as
+  recorded; where that write leaves it (a chest somebody filled), it hears then what it missed (`BuildJob.conflict`).
+  A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
+  nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:
+  what the world does between two ticks of a long revert is the world's. One field read per neighbour update of the game while no revert writes. The journal has no
+  other hook on the game.
 
 - Recorded at the operation (undo reverts exactly what the GM's own operations recorded, conflict-aware; nothing
   follows what the game does on its own): a build, undo or revert records each position it writes itself

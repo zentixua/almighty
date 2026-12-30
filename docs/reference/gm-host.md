@@ -28,7 +28,8 @@ macOS, which have no boxes, it says so and only names the credential.
 
 ## `host.toml`
 
-`host.example.toml` lists every key; an unknown key is an error.
+Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at; an
+unknown key is an error.
 
 | Key | Environment | Default | Description |
 |---|---|---|---|
@@ -48,8 +49,35 @@ macOS, which have no boxes, it says so and only names the credential.
 | `stub_claude` | | `0` | Test runs only: every mind is a stub that answers after this many ms, with no model. Never on a server people play on. |
 | `isolation` | | `box` | `box`: a box per mind where one can be built (Linux), elsewhere only the bridge; `none`: no boxes, the full toolset only for minds holding `engine`. |
 | `[workspace] mem_mb`, `disk_mb` | | `1024`, `2048` | One box's memory and folder caps, in MiB (0: none). |
-| `[workspace] domains` | | `[]` (any public host) | With the `web` right: the hosts a box may reach. |
+| `[workspace] domains` | | `[]` (any public host) | With the `web` right: the hosts a box may reach, also through the model's provider (web search is not limited by it). |
 | `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders outside the system's program folders that a box may read (a box has its own temp folder, so one in the machine's `/tmp` goes here too; `/tmp/claude` always stays closed). |
+| `[claude_code]` | | `fallbackModel = ["sonnet"]` | Claude Code's own settings for every mind ([below](#claude_code)). |
+
+### `[claude_code]`
+
+Any key of [Claude Code's settings](https://code.claude.com/docs/en/settings-reference), under its own name, reaches
+every mind, with and without a box. A settings file (`~/.claude/settings.json`) does not: that one is for your own
+work.
+
+```toml
+[claude_code]
+fallbackModel = ["sonnet", "haiku"]
+```
+
+| Key | Default here | Description |
+|---|---|---|
+| `fallbackModel` | `["sonnet"]` | The models that answer, in this order, while a mind's own is overloaded or missing: up to three aliases or full ids, `[]` for none. A mind's own model in the list is passed over. A stand-in acts with all the rights of the mind, so a much weaker model is a risk of mistakes in the world. |
+| `model` | Claude Code's | The model of a mind the server names none for. An `ANTHROPIC_MODEL` in the host's environment wins over it. |
+| `cleanupPeriodDays` | `30` | Days a closed mind's transcripts are kept. Minds without a box keep theirs in this user's `~/.claude/`, where Claude Code applies it to every transcript, your own too. |
+
+No secret belongs in this table: boxed minds get it too. The host keeps some keys to itself and says at start and in
+`--check` which of yours it does not use, and why: `env` and everything that makes credentials (`apiKeyHelper` and the
+like; set variables in the host's environment), `permissions`, `sandbox`, `hooks`, `disableAllHooks`,
+`crossSessionInbound`, `remoteControlAtStartup`, `autoUploadSessions`, `allowedMcpServers`, `deniedMcpServers`,
+`managedMcpServers`, `enabledPlugins`, `pluginConfigs`, `extraKnownMarketplaces`, `additionalMarketplaces`, `agent`,
+`autoMemoryEnabled` and `effortLevel` (use `effort`). A value Claude Code cannot read is left out alone, and the
+host says there, and in its log, what applies instead. A key it does not know has no effect, and Claude Code does not
+say so.
 
 ## Credentials
 
@@ -59,18 +87,32 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 ## Models
 
-The host has no model setting. A mind the server names no model for runs on Claude Code's default model; a model the
-server names (an alias such as `opus`, or a full id) goes to Claude Code as it is, and a name Claude Code refuses is
-reported to the game master as a limit on the `system` stream. While a mind's model is overloaded or missing, Sonnet
-answers for it; a mind already on Sonnet waits. To pin models, set Claude Code's own variables in the host's
-environment, boxed minds included: `ANTHROPIC_MODEL` (the default model), `ANTHROPIC_DEFAULT_OPUS_MODEL`,
-`ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` (what each alias means) and
-`CLAUDE_CODE_SUBAGENT_MODEL` ([Claude Code model configuration](https://code.claude.com/docs/en/model-config)).
-Claude Code's other variables for models and requests reach boxed minds the same way, for example
-`CLAUDE_CODE_SUBAGENT_EFFORT`, `CLAUDE_CODE_MAX_CONTEXT_TOKENS`, `ANTHROPIC_CUSTOM_HEADERS` for a gateway, or
-`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: with an API key it keeps a conversation cached through pauses of up to an hour, for
-dearer cache writes (a subscription has this by itself).
-Claude Code's default depends on the account it signs in with, and boxed minds reach the model through the host's
-relay, so set `ANTHROPIC_MODEL` if every mind must run on the same model.
+You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself, and Sonnet
+answers while it is overloaded or missing. What most owners choose is the [`effort`](#hosttoml).
+
+To choose the models yourself, name a family (`opus`, `sonnet`, `haiku`: always its newest model) or an exact model id:
+
+```toml
+[claude_code]
+model = "opus"
+fallbackModel = ["sonnet", "haiku"]
+```
+
+The game master may open a mind on another model; that name goes to Claude Code as it is, and one it refuses is reported
+to the game master on the `system` stream.
+
+### Helpers and limits
+
+Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the host's
+environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
+
+| What | How |
+|---|---|
+| One model for the background `worker` (Opus by default) and every other helper | `CLAUDE_CODE_SUBAGENT_MODEL` together with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| Another effort (`medium`) or compaction size (120,000 tokens) for the `worker` | Copy the plugin, change `agents/worker.md` in the copy and name the copy in `plugin_dir`; an update of the host does not touch it |
+| Limits on helpers at once, turns, retries, answer length | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
+| A written task list for long work, off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` |
+| With an API key, a conversation cached through pauses of up to an hour, for dearer cache writes | `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` (a subscription has this by itself) |
+| Headers for a gateway | `ANTHROPIC_CUSTOM_HEADERS` |
 
 See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

@@ -35,8 +35,8 @@ const FAILURES_TOLD = 3;
 const MEM_EVERY_MS = 5000;
 const DISK_EVERY_MS = 60_000;
 const EGRESS_EVERY_MS = 60_000;
-/** How long a closed mind's transcripts are kept (Claude Code's own default for transcripts, `cleanupPeriodDays`), and
- * how often older ones are looked for. */
+/** How long a closed mind's transcripts are kept unless the owner sets Claude Code's own `cleanupPeriodDays` (this is its
+ * default), and how often older ones are looked for. */
 const TRANSCRIPT_DAYS = 30;
 const TRANSCRIPT_EVERY_MS = 3_600_000;
 /** Distinct destinations kept per mind between reports (the rest are counted under "other"). */
@@ -96,6 +96,8 @@ export class Host implements MindEvents {
   private relays = new Map<string, Relay>();
   /** Model spend of the boxes, read at their relays (meter.ts). */
   private meter = new Meter();
+  /** What each boxed mind's model calls cost since its last result, for the log. */
+  private charged = new Map<string, number>();
   /** Destinations each box asked for since the last report. */
   private egress = new Map<string, Map<string, EgressCount>>();
   private intervals: NodeJS.Timeout[] = [];
@@ -314,6 +316,7 @@ export class Host implements MindEvents {
     this.readStops.delete(name);
     this.diskHeld.delete(name);
     this.refusedModels.delete(name);
+    this.charged.delete(name);
     for (const k of [...this.told]) if (k.endsWith(`:${name}`)) this.told.delete(k);
     const relay = this.relays.get(name);
     this.relays.delete(name);
@@ -514,7 +517,8 @@ export class Host implements MindEvents {
     if (!relay) {
       try {
         relay = await new Relay({
-          bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!,
+          bridgeUrl: this.cfg.url, token: () => m.info.token, auth: this.boxes.auth!, web: () => ({ open: !!m.shape?.web, domains: this.cfg.workspace.domains }),
+          leftOut: type => this.store.ev('tool_left_out', { mind: m.name, type }),
           meter: (model, u) => this.metered(m, model, u),
           allowModel: () => !this.budget.exceeded(this.now()),
         }).start();
@@ -672,13 +676,14 @@ export class Host implements MindEvents {
   }
 
   private dropOldTranscripts() {
+    const days = Number(this.cfg.claude_code.cleanupPeriodDays ?? TRANSCRIPT_DAYS);
     const kept = path.join(this.store.dir, 'transcripts');
     let old: string[] = [];
     try { old = fs.readdirSync(kept); } catch { /* none kept yet */ }
     for (const f of old) {
       const dir = path.join(kept, f);
       try {
-        if (this.now() - fs.lstatSync(dir).mtimeMs > TRANSCRIPT_DAYS * 86_400_000) removeTree(dir);
+        if (this.now() - fs.lstatSync(dir).mtimeMs > days * 86_400_000) removeTree(dir);
       } catch (e) {
         this.store.ev('transcripts_error', { dir: f, err: String(e).slice(0, 300) });
       }
@@ -870,9 +875,12 @@ export class Host implements MindEvents {
       this.budget.add(this.now(), spendUsd);
     }
     this.store.save();
+    // Of a boxed mind: with what its relay has charged, call by call, since the result before.
+    const sinceLast = spendUsd + (this.charged.get(m.name) ?? 0);
+    this.charged.delete(m.name);
     this.store.ev('result', {
       mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
-      spend_usd: spendUsd, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
+      spend_usd: sinceLast, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
     this.report(m);
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
@@ -884,7 +892,10 @@ export class Host implements MindEvents {
     if (usd <= 0) return;
     const wasOver = this.budget.exceeded(this.now());
     // A response that ends after its mind closed still counts toward the hourly budget, not toward a mind record.
-    if (this.minds.get(m.name) === m) this.store.mind(m.name).unreported_usd += usd;
+    if (this.minds.get(m.name) === m) {
+      this.store.mind(m.name).unreported_usd += usd;
+      this.charged.set(m.name, (this.charged.get(m.name) ?? 0) + usd);
+    }
     this.budget.add(this.now(), usd);
     this.store.save();
     if (!wasOver && this.budget.exceeded(this.now())) this.overBudget();
@@ -945,8 +956,8 @@ export class Host implements MindEvents {
       ? `Claude Code refused the model "${model}" (unknown, or not available to this account): set the mind's model `
         + 'to one Claude Code knows (an alias such as opus, sonnet or haiku, or a full model id), or open it without one '
         + 'for Claude Code\'s default'
-      : 'Claude Code refused its default model: the host\'s ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL names a model '
-        + 'this account cannot use') + (instead ? `; until then ${instead} answers` : ''));
+      : 'Claude Code refused its default model: the host\'s ANTHROPIC_MODEL or ANTHROPIC_DEFAULT_*_MODEL, or `model` in '
+        + 'its [claude_code], names a model this account cannot use') + (instead ? `; until then ${instead} answers` : ''));
   }
 
   ended(m: Mind, error: string | undefined) {

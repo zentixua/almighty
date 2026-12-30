@@ -110,6 +110,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   stopped before and after its first write, overlapping rollbacks, a container in an unloaded chunk) or found in review
   (a chest placed and broken in between, chests emptied or broken before the undo, rows the logger's own command
   turned, a logger that fails at the undo's end, an admin's own undo), `HistoryJournalTest` (cut off by a stop), and the robbery with the real mod in `GmLedgerGameTests`.
+  What an undo has still to write hears no neighbour (#817): `aSecondRollbackAfterAnUndoLeavesNothingOut` with the real mod,
+  `aTorchInALaterPieceWaitsForItsTurn`, `GmJournalGameTests.whatAChangeClearedAndPlacedAgainComesBackWhole`, `GmJournalGameTests.aPlaceTheUndoLeavesHearsWhatChangedBesideIt`.
 - Sable ship GameTest: `GmSableGameTests`: assemble with `sable assemble area`, a lease on its plot places no
   tickets, building there refuses immediately, releasing the lease leaves the live ship's chunk level unchanged;
   remove the ship with a lease active, then lease nearby again without a generation crash. Autopilot ship:

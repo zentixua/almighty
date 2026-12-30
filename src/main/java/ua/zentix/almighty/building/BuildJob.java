@@ -36,7 +36,8 @@ import java.util.Arrays;
  * of job with its own snapshot. Writes carry {@code UPDATE_SUPPRESS_DROPS}: a neighbour a write breaks (a door's
  * other half, a torch on a removed wall) drops no item (lead's F4); a block broken by the knock-on shape update of a
  * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
- * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}, lead's N9). Undo does not restore entities.
+ * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}, lead's N9). What an undo has still to write is not
+ * touched by such updates at all ({@link #holdsBack}). Undo does not restore entities.
  *
  * <p>A structure template's blocks ({@link Cell#state}) are written as an undo writes: exactly the state and data saved,
  * without shape updates among themselves, and only where the world differs. A box being saved ({@link Cell#save}) is read
@@ -144,40 +145,24 @@ public final class BuildJob extends Job {
      * the reverse order they were made (a block next to a piece edge may rewrite itself when its neighbour changes),
      * each bottom up ({@link Snapshot#bottomUp}).
      */
-    private ua.zentix.almighty.work.Job after;
+    private BuildJob after;
+    /** The piece that runs after this one ({@link #after}). */
+    private BuildJob next;
 
     /** Start only after {@code job} has finished, and fail if it did not complete (revert pieces in order). */
-    public void after(ua.zentix.almighty.work.Job job) {
+    public void after(BuildJob job) {
         this.after = job;
+        job.next = this;
     }
     /** The snapshot index being written now, and the revert's write order ({@link Snapshot#bottomUp}). */
     private int restoreAt, step;
     private int[] order;
-    /** For {@link #pending}: each position's first write in {@link #order}. */
-    private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap firstWrite;
-    /** Positions whose block popped off during this revert before their own write ({@link #pending}); null: none. */
+    /** For {@link #due}: the snapshot index of the next write at each position this revert has still to write. */
+    private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap pending;
+    /** By snapshot index: the write at the same position that follows it (an earlier one of the change); -1: none. */
+    private int[] following;
+    /** Positions whose block was broken during this revert before their own write ({@link #dropsNothing}); null: none. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet popped;
-    /** The positions an undo or revert writes, for {@link #partnerWritten}; built on first need. */
-    private it.unimi.dsi.fastutil.longs.LongOpenHashSet restored;
-
-    /** Whether {@code old} is one half of a door, bed or tall plant whose other half this undo or revert also writes. */
-    private boolean partnerWritten(BlockState old, BlockPos pos) {
-        BlockPos other;
-        if (old.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.DOUBLE_BLOCK_HALF)) {
-            other = old.getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.DOUBLE_BLOCK_HALF)
-                    == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER ? pos.above() : pos.below();
-        } else if (old.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.BED_PART)
-                && old.hasProperty(net.minecraft.world.level.block.state.properties.BlockStateProperties.HORIZONTAL_FACING)) {
-            other = pos.relative(net.minecraft.world.level.block.BedBlock.getConnectedDirection(old));
-        } else {
-            return false;
-        }
-        if (restored == null) {
-            restored = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(restore.size);
-            for (int i = 0; i < restore.size; i++) restored.add(restore.pos[i]);
-        }
-        return restored.contains(other.asLong());
-    }
 
     private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds, long timeoutTicks,
                      BuildPlan<Cell> plan, Snapshot restore) {
@@ -192,10 +177,11 @@ public final class BuildJob extends Job {
         this.total = plan != null ? plan.size() : restore.size;
         this.order = restore != null ? restore.bottomUp() : null;
         if (restore != null) {
-            firstWrite = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
-            firstWrite.defaultReturnValue(-1);
+            pending = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap(restore.size);
+            pending.defaultReturnValue(-1);
+            following = new int[restore.size];
             // A position written twice goes back through its latest write first (Snapshot.bottomUp).
-            for (int i = 0; i < restore.size; i++) firstWrite.put(restore.pos[i], i);
+            for (int i = 0; i < restore.size; i++) following[i] = pending.put(restore.pos[i], i);
         }
     }
 
@@ -356,24 +342,75 @@ public final class BuildJob extends Job {
         }
     }
 
+    /**
+     * The revert writing now, for {@link #holdsBack}; null outside a revert's portion. Server thread only, and set for no
+     * longer than one portion: a plain field, since every neighbour update of the game reads it.
+     */
+    private static BuildJob reverting;
+
     private void slices(Budget budget) {
-        if (plan != null) writeSlices(budget);
-        else ua.zentix.almighty.audit.CommandRecord.writing(this::pending, () -> writeSlices(budget));
+        if (plan != null) {
+            writeSlices(budget);
+            return;
+        }
+        reverting = this;
+        try {
+            ua.zentix.almighty.audit.CommandRecord.writing(this::dropsNothing, () -> writeSlices(budget));
+        } finally {
+            reverting = null;
+        }
     }
 
     /**
-     * Whether this revert has still to write {@code pos}, which holds what the change left there (#587): a block that
-     * pops off there (an undo removing a floor before the torch on it, bottom up) drops nothing, because its own write
-     * ends it as it was before the change anyway; its write then takes the air it left as the change's block
-     * ({@link #popped}). One hash lookup per drop while a revert runs; the map (position to its first write) is built
-     * with the job, linear in its positions, as the snapshot is.
+     * Whether the block at {@code pos} hears nothing of a neighbour's change (#817, {@code mixin/NeighborUpdaterMixin}): the
+     * running revert has still to write it. Between its first write and its last a revert's places stand as they stood
+     * at no time, some back and some not yet. A torch would pop off the floor that went first, sand would fall and water
+     * flow, and whoever logs the world would record that as something that happened there; the block's own write ends it
+     * as recorded anyway. If that write leaves it as it is, it hears then what it missed ({@link #conflict}); a revert cut
+     * off leaves it standing as the change left it, so the next one takes it back too.
+     * One hash lookup per neighbour update a revert causes, in the pieces whose box holds the place; one field read for
+     * any other update of the game.
      */
-    private boolean pending(ServerLevel at, BlockPos pos) {
-        if (at != level || firstWrite == null) return false;
-        int i = firstWrite.get(pos.asLong());
-        if (i < 0 || restore.expect != null && !holds(level.getBlockState(pos), restore.expect[i])) return false;
-        if (popped == null) popped = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        popped.add(pos.asLong());
+    public static boolean holdsBack(net.minecraft.world.level.LevelAccessor at, BlockPos pos) {
+        BuildJob job = reverting;
+        return job != null && at instanceof ServerLevel level && job.due(level, pos) != null;
+    }
+
+    /** The piece of this revert, this one or a later one, that has still to write {@code pos}, where the change's block still stands; null: none. */
+    private BuildJob due(ServerLevel at, BlockPos pos) {
+        for (BuildJob job = this; job != null; job = job.next) {
+            int i = job.nextWrite(at, pos);
+            if (i >= 0) return holds(at.getBlockState(pos), job.restore.expect[i]) ? job : null;
+        }
+        return null;
+    }
+
+    /** The snapshot index of this piece's next write at {@code pos}; -1: none left. */
+    private int nextWrite(ServerLevel at, BlockPos pos) {
+        int x = pos.getX(), z = pos.getZ();
+        return at != level || pending == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? -1 : pending.get(pos.asLong());
+    }
+
+    /**
+     * Whether this revert writes {@code pos} again after the write here: the change wrote it more than once, and what
+     * stands there until then stood between two of its writes. Nobody hears of that (the first half of a door already back
+     * would break beside the air the change once made of the other): only the last write speaks.
+     */
+    private boolean between(BlockPos pos) {
+        for (BuildJob job = this; job != null; job = job.next) if (job.nextWrite(level, pos) >= 0) return true;
+        return false;
+    }
+
+    /**
+     * Whether a block broken at {@code pos} by this revert's writes drops nothing (#587): its own write ends it as it was
+     * before the change anyway, and takes the air it left as the change's block ({@link #popped}). Neighbour updates do
+     * not get there ({@link #holdsBack}); a block that breaks another itself does (a piston's head its base).
+     */
+    private boolean dropsNothing(ServerLevel at, BlockPos pos) {
+        BuildJob job = due(at, pos);
+        if (job == null) return false;
+        if (job.popped == null) job.popped = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        job.popped.add(pos.asLong());
         return true;
     }
 
@@ -420,10 +457,12 @@ public final class BuildJob extends Job {
         if (step == order.length) return false;
         restoreAt = order[step++];
         pos.set(restore.pos[restoreAt]);
+        if (following[restoreAt] < 0) pending.remove(restore.pos[restoreAt]);
+        else pending.put(restore.pos[restoreAt], following[restoreAt]);
         return true;
     }
 
-    /** Place a position; true means the block changed (its neighbors need an update). */
+    /** Place a position; true means its neighbors need an update: the block changed, and this is its last write. */
     private boolean put(BlockPos pos) {
         done++;
         if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) {
@@ -451,7 +490,7 @@ public final class BuildJob extends Job {
         // Any state of the same block passes (wire power, a door opened), except where the state carries what a player
         // put in a block entity that is no container (a lectern's book, has_book): only the exact state passes there,
         // or the clear below would destroy it.
-        // A block that popped off during this revert (pending) left air where the change's block stood: that is still
+        // A block that was broken during this revert (dropsNothing) left air where the change's block stood: that is still
         // the change's block, so a player's block from before the change comes back (review of #600).
         boolean poppedHere = plan == null && old.isAir() && popped != null && popped.contains(pos.asLong());
         if (plan == null && restore.expect != null && !poppedHere && (!holds(old, restore.expect[restoreAt])
@@ -486,14 +525,10 @@ public final class BuildJob extends Job {
         if (strict && be instanceof net.minecraft.world.Container) boxesBack.add(pos.asLong());
         if (be instanceof Clearable container) container.clearContent();
         boolean changed;
-        // Lead's F4: replacing one half of a door, bed or tall plant breaks the other half through its shape update,
-        // with a drop (vanilla clears UPDATE_SUPPRESS_DROPS for neighbour updates). Without shape updates here the
-        // other half stays for its own write (both halves are in a build or a change), and nothing drops.
-        // Only in an undo or revert, and only when the other half is written by this job too (review of #101: a build
-        // over one half, or a revert of one half, keeps vanilla's shape update, or the other half would float).
         int flags = FLAGS;
+        boolean between = plan == null && between(pos);
         // A template's blocks are as they were saved: none of them reshapes another that is already back.
-        if (plan == null ? partnerWritten(old, pos) : cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
+        if (between || cell != null && cell.state() != null) flags |= Block.UPDATE_KNOWN_SHAPE;
         if (plan != null && cell.state() == null) {
             changed = cell.block().place(level, pos, flags);
             record(pos, old, oldTag);
@@ -526,7 +561,7 @@ public final class BuildJob extends Job {
         } else {
             unchanged++;
         }
-        return changed;
+        return changed && !between;
     }
 
     /**
@@ -553,7 +588,16 @@ public final class BuildJob extends Job {
         if (now != old || oldTag != null) jc.record(dim, pos, old, now, oldTag);
     }
 
+    /** Left as it is. Where that is still the change's block (a chest somebody filled), it hears what {@link #holdsBack} kept from it. */
     private void conflict(BlockPos pos) {
+        BlockState kept = level.getBlockState(pos);
+        if (holds(kept, restore.expect[restoreAt])) {
+            for (net.minecraft.core.Direction d : net.minecraft.core.Direction.values()) {
+                BlockPos beside = pos.relative(d);
+                Mc.shapeUpdate(level, d, pos, level.getBlockState(beside), beside, FLAGS & ~Block.UPDATE_SUPPRESS_DROPS);
+            }
+            Mc.neighborChanged(level, pos, kept.getBlock());
+        }
         conflicts++;
         if (conflictAt == null) conflictAt = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         conflictAt.add(pos.asLong());
@@ -581,7 +625,9 @@ public final class BuildJob extends Job {
         plan = null;
         restore = null;
         order = null;
-        firstWrite = null;
+        pending = null;
+        following = null;
+        next = null;
         popped = null;
     }
 

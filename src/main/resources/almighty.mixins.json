@@ -9,6 +9,7 @@
     "ChunkGeneratorMixin",
     "EntitySelectorAccess",
     "MinecraftServerMixin",
+    "NeighborUpdaterMixin",
     "PlayerListMixin",
     "PlayerMixin",
     "StoredUserEntryAccess",

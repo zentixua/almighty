@@ -185,7 +185,7 @@ again (a new click for `attack`/`use`).
   in another dimension or whom they follow is gone. Keys pressed meanwhile are sent once it is loaded, as a client does.
 - Teleports: reply with `ServerboundAcceptTeleportationPacket` to every `ClientboundPlayerPositionPacket`, or
   `isChangingDimension` stays set and the bot remains invulnerable after a dimension change. Acknowledgment moves
-  the player (`absMoveTo`), so send it only when the destination chunk is ready (`getChunkNow`, `loading` in `bot`):
+  the player (`absMoveTo`), so send it only when the chunks round its box are ready (`Controls.ready`, `loading` in `bot`):
   returning bots log in at their saved location, and login teleport acknowledgment occurs in the world. The block it stood
   on is forgotten then (`mainSupportingBlockPos`): the next step of its physics would read that place in the new level,
   outside what `Controls.ready` looked at, and wait for its chunk (#778).

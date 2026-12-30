@@ -850,12 +850,15 @@ public final class GmBotGameTests {
     /**
      * Someone comes to the Nether and is gone again before the worker threads have written down the first of it: the next
      * one to come to that place still gets its chunks ({@code PlayerTicketTrackerMixin}), and lands on the roof. The block
-     * it stood on in the Overworld, a chunk nobody has loaded here, is not read in its tick (#778).
+     * it stood on in the Overworld, a chunk nobody has loaded here, is not read in its tick (#778), nor a neighbour of the
+     * chunk it arrives in before that one is there.
      */
     @GameTest(template = "floor", batch = "gm_bot_next_there", timeoutTicks = 40000, skyAccess = true)
     public static void chunksComeForTheNextOneToo(GameTestHelper h) {
         ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
-        BlockPos at = h.absolutePos(new BlockPos(8, 0, 8)).offset(0, 0, 4000);
+        // The corner of a chunk: what the server reads round the one who arrives lies in four of them.
+        BlockPos near = h.absolutePos(new BlockPos(8, 0, 8)).offset(0, 0, 4000);
+        BlockPos at = new BlockPos(near.getX() & ~15, 0, near.getZ() & ~15);
         int cx = at.getX() >> 4, cz = at.getZ() >> 4, roof = 128;
         String go = "execute in minecraft:the_nether run tp %s " + at.getX() + " " + (roof + 20) + " " + at.getZ();
         Bot next = spawn(h, "GmTestNext", 10.5, 10.5, ",\"gamemode\":\"creative\"");

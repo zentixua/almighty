@@ -321,6 +321,79 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * {@code script {path, args}}: the file's text runs as sent code would, one file uses another's through
+     * {@code evaluate}, a missing file is the file tree's 404, a file changed since the caller's version does
+     * not run, and the audit names the path and version, not the text.
+     */
+    @GameTest(template = "floor", batch = "gm_script_path", timeoutTicks = 4000, skyAccess = true)
+    public static void aScriptRunsFromAFile(GameTestHelper h) throws RpcException {
+        GmServer gm = gm(h);
+        now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/lib.groovy\",\"text\":\"[twice: { it * 2 }]\"}")));
+        String version = now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/run.groovy\",\"text\":"
+                + "\"evaluate(gm.call('file', [action: 'read', path: 'games/gm-test-path/lib.groovy']).text).twice(args.n)\"}")))
+                .getAsJsonObject().get("version").getAsString();
+        try {
+            gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "script", params("{\"path\":\"games/gm-test-path/none.groovy\"}"));
+            throw new GameTestAssertException("a missing file ran");
+        } catch (RpcException e) {
+            check(e.status() == 404, "a missing file: " + e.status() + " " + e.getMessage());
+        }
+        check(rejected(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"code\":\"1\"}")).contains("exactly one"), "one source");
+        String run = "{\"path\":\"games/gm-test-path/run.groovy\"%s}";
+        check(rejected(h, "script", params(run, "")).contains("version"), "the caller names the version it knows");
+        now(call(h, "file", params("{\"action\":\"write\",\"path\":\"games/gm-test-path/run.groovy\",\"text\":\"'later'\"}")));
+        check(rejected(h, "script", params(run, ",\"version\":\"" + version + "\"")).contains("not run"), "somebody's later text does not run");
+        now(call(h, "file", params("{\"action\":\"undo\",\"path\":\"games/gm-test-path/run.groovy\"}")));
+        check(rejected(h, "script", params(run, ",\"version\":\"" + version.substring(0, 10) + "\"")).contains("not run"), "a part of the version pins nothing");
+        var f = call(h, "script", params("{\"path\":\"games/gm-test-path/run.groovy\",\"version\":\"" + version + "\",\"args\":{\"n\":21}}"));
+        h.succeedWhen(() -> {
+            GmGameTests.pace(5);
+            JsonObject r = answer(f);
+            check(r.get("ok").getAsBoolean() && r.get("value").getAsInt() == 42, "the file ran: " + r);
+            String rows = gm.audit().recent(50, e -> e.get("method").getAsString().equals("script") && e.toString().contains("gm-test-path/run.groovy")
+                    && e.get("outcome").getAsString().equals("ok")).toString();
+            check(rows.contains(version) && !rows.contains("evaluate("), "the audit names the path and version: " + rows);
+            for (String name : List.of("lib", "run")) now(call(h, "file", params("{\"action\":\"purge\",\"path\":\"games/gm-test-path/" + name + ".groovy\"}")));
+        });
+    }
+
+    /**
+     * {@code scripts.threads} counts scripts that compute: beside as many sleeping scripts as there are slots and one held
+     * by a pause before its next call, another starts and ends at once; and a stop ends the waiting ones.
+     */
+    @GameTest(template = "floor", batch = "gm_script_slots", timeoutTicks = 40_000, skyAccess = true)
+    public static void waitingScriptsTakeNoSlot(GameTestHelper h) {
+        GmServer gm = gm(h);
+        List<Long> waiting = new java.util.ArrayList<>();
+        for (int i = 0; i < ua.zentix.almighty.GmConfig.SCRIPTS_THREADS.get(); i++) {
+            waiting.add(now(call(h, "script", params("{\"code\":\"gm.sleep(600000)\",\"wait\":0,\"timeout_s\":120,\"scope\":\"gm-slots-asleep\"}")))
+                    .getAsJsonObject().get("id").getAsLong());
+        }
+        waiting.add(now(call(h, "script", params("{\"code\":\"while (true) gm.call('status', [:])\",\"wait\":0,\"timeout_s\":120,\"scope\":\"gm-slots-held\"}")))
+                .getAsJsonObject().get("id").getAsLong());
+        java.util.concurrent.CompletableFuture<?>[] quick = {null};
+        boolean[] stopped = {false};
+        h.succeedWhen(() -> {
+            GmGameTests.pace(5);
+            if (quick[0] == null) {
+                for (long id : waiting) {
+                    check(gm.jobs().get(id).state() == ua.zentix.almighty.work.Job.State.RUNNING, "it started: " + gm.jobs().get(id).describe());
+                }
+                now(call(h, "scope.pause", params("{\"name\":\"gm-slots-held\"}")));
+                quick[0] = script(h, "1 + 1", null, null);
+            }
+            check(quick[0].isDone(), "a script beside waiting ones has not answered yet");
+            check(((JsonElement) quick[0].join()).getAsJsonObject().get("value").getAsInt() == 2, "it ran: " + quick[0].join());
+            if (!stopped[0]) {
+                stopped[0] = true;
+                for (String scope : List.of("asleep", "held")) now(call(h, "scope.stop", params("{\"name\":\"gm-slots-" + scope + "\"}")));
+            }
+            check(Thread.getAllStackTraces().keySet().stream().noneMatch(t -> waiting.stream().anyMatch(id -> t.getName().equals("Almighty script #" + id))),
+                    "the stopped scripts' threads ended");
+        });
+    }
+
+    /**
      * P2: a stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
      * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
      */

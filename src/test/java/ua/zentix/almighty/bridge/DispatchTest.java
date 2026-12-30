@@ -60,6 +60,18 @@ class DispatchTest {
         assertTrue(heard.getFirst().contains("18 characters"), heard.getFirst());
     }
 
+    /** A script read from a file is audited by its path and version; its text is the file's. */
+    @Test
+    void aScriptFromAFileIsHeardByItsPathAndVersion() throws Exception {
+        Dispatch d = new Dispatch(Map.of("script", a -> CompletableFuture.completedFuture(a.raw())));
+        List<String> heard = new java.util.ArrayList<>();
+        d.listen((caller, method, params, text, result, error, nanos, change) -> heard.add(text));
+        d.invoke(gm, "script", json("{\"path\":\"games/x/a.groovy\",\"version\":\"abc123\",\"code\":\"'secret'\"}")).get();
+        assertTrue(heard.getFirst().contains("games/x/a.groovy") && heard.getFirst().contains("abc123") && !heard.getFirst().contains("secret"), heard.getFirst());
+        d.invoke(gm, "script", json("{\"code\":\"'sent'\"}")).get();
+        assertTrue(heard.get(1).contains("sent"), "sent code is heard: " + heard.get(1));
+    }
+
     @Test
     void retryWithKeyRunsOnce() throws Exception {
         assertEquals(1, dispatch.invoke(gm, "count", json("{\"x\":1}"), "k1").get().getAsInt());

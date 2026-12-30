@@ -95,6 +95,55 @@ public final class GmEffectsGameTests {
         h.succeed();
     }
 
+    /**
+     * Every command of this game version, a dedicated server's and a single-player world's, has its kind in a table: one that
+     * is missing would count as an unknown mod's command, which no role may run. A command is the game's own when the
+     * game's code runs it: the tree also holds this mod's, the loader's and other mods'.
+     */
+    @GameTest(template = "floor", batch = "gm_effects_vanilla")
+    public static void everyVanillaCommandHasItsKind(GameTestHelper h) {
+        //? if >=26.4 {
+        /*var dispatcher = new com.mojang.brigadier.CommandDispatcher<CommandSourceStack>();
+        net.minecraft.commands.Commands.registerVanillaCommands(dispatcher, net.minecraft.commands.Commands.CommandSelection.ALL,
+                net.minecraft.commands.CommandBuildContext.simple(h.getLevel().enabledFeatures()));
+        *///?} else {
+        var context = net.minecraft.commands.CommandBuildContext.simple(h.getLevel().registryAccess(), h.getLevel().enabledFeatures());
+        var dispatcher = new net.minecraft.commands.Commands(net.minecraft.commands.Commands.CommandSelection.ALL, context).getDispatcher();
+        //?}
+        java.util.Set<String> seen = new java.util.TreeSet<>(), missing = new java.util.TreeSet<>();
+        for (var root : dispatcher.getRoot().getChildren()) kinds(gm(h).effects().table(), root, List.of(), seen, missing);
+        check(seen.contains("give") && seen.contains("ban") && seen.contains("publish"), "the game's commands: " + seen);
+        check(missing.isEmpty(), "no entry in effects/vanilla.json: " + missing);
+        //? if >=26.3 {
+        /*// What writes into a block is read by its word, for the protected zones: item's new ones too.
+        var server = h.getLevel().getServer();
+        for (String word : new String[] {"replace", "fill", "override"}) {
+            var shape = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
+                    "item " + word + " block 1 2 3 container.0 with minecraft:stone", gm(h).effects().table());
+            check(shape != null && java.util.Arrays.equals(shape.lo(), new int[] {1, 2, 3}), "item " + word + " block edits that block");
+            var held = ua.zentix.almighty.policy.CommandZones.shape(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack(),
+                    "item " + word + " entity @a hotbar.0 with minecraft:stone", gm(h).effects().table());
+            check(held != null && held.lo() == null, "item " + word + " entity edits no block");
+        }
+        *///?}
+        h.succeed();
+    }
+
+    /** Collects the literal paths under {@code node} that the game's own code runs, and those of them no table names. An alias is its target's. */
+    private static void kinds(EffectTable table, com.mojang.brigadier.tree.CommandNode<CommandSourceStack> node, List<String> above,
+                              java.util.Set<String> seen, java.util.Set<String> missing) {
+        List<String> path = new java.util.ArrayList<>(above);
+        if (node instanceof com.mojang.brigadier.tree.LiteralCommandNode<CommandSourceStack> literal) path.add(literal.getLiteral());
+        // Sable (1.21.1's test server has it) puts its ships into the game's own /data: its way through it is not the game's.
+        if (path.contains("sub_level")) return;
+        // A lambda's class is named after the class that wrote it.
+        if (node.getRedirect() == null && node.getCommand() != null && node.getCommand().getClass().getName().startsWith("net.minecraft.")) {
+            seen.add(String.join(".", path));
+            if (table.lookup(path) == null) missing.add(String.join(".", path));
+        }
+        for (var child : node.getChildren()) kinds(table, child, path, seen, missing);
+    }
+
     @GameTest(template = "floor", batch = "gm_effects_read")
     public static void dataGetIsRead(GameTestHelper h) {
         GmServer gm = gm(h);

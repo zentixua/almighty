@@ -240,7 +240,7 @@ gets `requester` (UUID or null) and runs as the owner's code: its calls with the
 
 A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once with `state: off`; `rules {detail: true}` returns its script text to fix and add
 again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: its own work above `budget_ms` per tick on average
-over the last 20 ticks; one run over 20×`budget_ms` of it (at least 50 ms; the first such abort emits only `rule.error`);
+over the last 20 ticks for the third time, one run stopped at 20×`budget_ms` of it (at least 50 ms) counted as such a time;
 holding the tick past the window's budget without computing 10 times, never with 10 windows of runs within it in between;
 10 consecutive errors (`rule.error` at most once a second; its owning mind gets a note when the rule begins to fail or fails in another way,
 [at growing intervals](minds.md#the-servers-own-changes-to-a-minds-work): `GmMindGameTests.aRuleWhoseLogIsFullTellsItsMind`); over 200 events written in 20 ticks; an event off the
@@ -252,9 +252,13 @@ Own work is the thread's CPU time (`work/CpuTime`), not the wall clock, which al
 thread waiting for a core: one such pause used to switch a rule off. What a fire held beyond its CPU time is a wait of its
 own or such a pause, which the JVM does not tell apart for every kind of wait; a wait repeats and a pause does not, so
 `TimeBudget` turns the rule off only when it repeats. Open: a script that waits only in some of its own runs, less than
-once in 10 seconds. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
+once in 10 seconds. Own work turns it off at the third overrun (`TimeBudget.OVERRUNS`; within one window each further budget taken is one), never given back; what stays
+on past its budget (an owner's file, a guard) says `rule.slow` from that same overrun, and the window keeps its sum for `wholeTicks`: code that runs for the
+first time links Groovy's calls and loads classes on the rule's thread, 5–80 ms and more, and does so with each new way through the
+script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
+untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the
-wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not a switch-off. Where the JVM has no CPU time, the wall clock
+wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not an overrun. Where the JVM has no CPU time, the wall clock
 counts as before. What shares out or reports the tick itself stays on the wall clock: jobs, bots, `Pacer`,
 `script_overrun`, a scope's tick time.
 The owner's declarative rule files (`config/almighty/rules/`, datapacks, the shipped default route; not those with a

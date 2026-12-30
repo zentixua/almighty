@@ -647,6 +647,34 @@ public final class GmRuleGameTests {
     }
 
     /**
+     * Code that runs for the first time costs much more than later, and not only in a rule's first run: a fire that computes past
+     * the whole window's budget, the script stopped at its limit, does not turn the rule off. The loop on the thread's CPU
+     * time stands in for linking and loading, whose time depends on the machine.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_cold_start", timeoutTicks = 200)
+    public static void aColdStartDoesNotTurnARuleOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"cold-start\",\"persist\":false,\"budget_ms\":2.5,"
+                + "\"script\":\"state.coldRuns = (state.coldRuns ?: 0) + 1; long t = ua.zentix.almighty.work.CpuTime.nanos();"
+                + " while (state.coldRuns == 2 && ua.zentix.almighty.work.CpuTime.nanos() - t < 200_000_000L) {}\"}");
+        Runnable cleanup = () -> {
+            remove(gm, "cold-start");
+            gm.state().remove("coldRuns");
+        };
+        h.runAtTickTime(195, cleanup);
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.state().get("coldRuns") instanceof Integer n && n >= 40 || "off".equals(state(gm, "cold-start")), "still running"))
+                .thenExecute(() -> {
+                    try {
+                        check("on".equals(state(gm, "cold-start")), "turned off in run " + gm.state().get("coldRuns"));
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
      * A pause of the whole JVM inside a fire is not the rule's: longer than the rule's budget of the whole window and its
      * deadline of one run, it neither turns the rule off nor is its error. A collection the script asks for stands in for
      * one that comes by itself: every thread stands and this one uses no CPU.

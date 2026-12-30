@@ -244,6 +244,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   burning?") instead of writing a script. A picture from under water no longer paints the air above it blue.
 - A rule's script gets the whole numbers of a stream event and of its files whole (`5`, not `5.0`), and the first
   `gm.sync` after a server start is no longer cut short.
+- The game master hangs pictures on walls: every player sees them with nothing installed, they stay across restarts, and
+  one undo takes them down ([Hang a picture](../features/building.md#hang-a-picture)).
 - For agents: tools describe themselves shorter; `events` without a cursor shows the latest events, not the oldest, at
   most 12,000 characters a page; long job lists show the running and the newest jobs; `view blocks` and `build` write
   repeated layers once, with `times`; `view map` no longer takes `marks`, players and bots are still marked; `status` and

@@ -1,0 +1,12 @@
+# A planted slow mod for Almighty's tests (Gradle runs only).
+modLoader = "lowcodefml"
+loaderVersion = "[1,)"
+license = "GPL-3.0-only"
+
+[[mods]]
+modId = "slowmod"
+version = "0"
+displayName = "Slow mod"
+
+[[mixins]]
+config = "slowmod.mixins.json"

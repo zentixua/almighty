@@ -20,3 +20,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo right after a call's answer is no longer refused now and then as "still running".
 - Rolling back from the logging mod's history: a chest left alone by a redo, because somebody had used it since, no longer
   drops out of later rollbacks once another rollback over the same place is undone.
+- Busy bots no longer push what people said out of the server's log. Past `streams.max_events` the stream with the
+  most events loses its oldest, not whichever event is oldest; the count of missed events covers the gaps, and the files
+  on disk shrink with the log.

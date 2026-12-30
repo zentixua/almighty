@@ -30,7 +30,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Who asked: `AddressingTest` (router fixtures), `TicketsTest`, `IdentityTest`;
   GameTest `GmInboxGameTests` (identity and ticket on `/gm`, routing, chat addressing and conversation, flood limit).
 - Streams and deliveries: `StreamsTest` (one seq and the mod's stamps, patterns, limit and next, long-poll,
-  a reader's view, retention by count and age, restart keeps seq and events, old segments deleted, a lost tail),
+  a reader's view, retention by count and age, a noisy stream pushes out only itself, `dropped` with gaps, restart keeps seq and events, old segments cleaned up, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
   GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a selector audience, a
   game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.

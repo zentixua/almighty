@@ -255,7 +255,9 @@ export class Mind {
   private atWork = false;
   /** A turn runs: from its first sign (`init`, a message `started`, the main thread's output) to its result. */
   private inTurn = false;
-  /** This Claude Code says what becomes of each message; without it a result's own list says what its turn read. */
+  /** This Claude Code says what becomes of each message; without it a result's own list says what its turn read. The frames
+   * are not in the SDK's types, and an installed host updates the SDK every day without our tests: were they to go, no line
+   * would be acked. */
   private frames = true;
   /** What the running turn took from its queue: still being read, and done with (`command_lifecycle`). */
   private reading = new Set<Pending>();

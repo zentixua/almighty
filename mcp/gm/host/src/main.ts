@@ -40,7 +40,7 @@ async function main() {
   const configFile = given ?? await firstRun({ server: values.server, signIn: claudeSignIn,
     terminal: process.stdin.isTTY && process.stdout.isTTY ? terminal : null });
   const cfg = loadConfig(configFile);
-  const bridge = new Bridge(cfg.url, readToken(cfg), cfg.worker);
+  const bridge = new Bridge(cfg.url, readToken(cfg));
   const auth = authMode();
   const { ignored } = mindSettings(cfg.claude_code);
   let unreadable: Unreadable[] = [];

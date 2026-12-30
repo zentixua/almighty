@@ -18,8 +18,8 @@ code receives and no loader hands on:
 - **A resource pack loaded or not**: `game/pack` (`ResourcePackMixin`, `Packs.answered`), one event for each push, so a menu waits
   for its pictures. Only for packs the server sent that player.
 
-NBT an event carries (a dialog's payload, an item's mark) is read by its fields (`script/Json.data`), whole decimals as whole numbers: a
-slider sends 3 as 3.0. A click on something shown is no act in the world (`GameEvents.click`): a rule that cancels it and does anything
+NBT an event carries (a dialog's payload, an item's mark) is read by its fields (`script/Json.data`), the payload's whole decimals as whole numbers: a
+slider sends 3 as 3.0. A payload that fits no command is an error told, never counted toward turning the rule off: any client can send one. A click on something shown is no act in the world (`GameEvents.click`): a rule that cancels it and does anything
 else is not told to the player as having stopped them.
 
 Tests: `GmRuleGameTests.aDialogsButtonReachesARule`, `aClickInAWindowReachesARule`, `GmPacksGameTests.aPackFollowsItsDocument`.

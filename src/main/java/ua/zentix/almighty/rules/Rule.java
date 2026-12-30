@@ -615,6 +615,8 @@ final class Rule {
             // Unsafe names the field, never its value; why a cancel is refused quotes nobody.
             told = true;
             failure = e.getMessage();
+            // A client may put anything into a click: what fits no command is told, but its sender does not turn the rule off with it.
+            if (e instanceof Declarative.Unsafe && event != null && rules.bus.click(event)) errorsInRow = 0;
             error(e.getMessage(), e instanceof Declarative.Unsafe || current != null && current.kind().equals("cancel") ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in

@@ -57,13 +57,16 @@ dialog show Alex {type:"multi_action",title:"Smith",body:[{type:"item",item:{id:
 ```
 The button's rule: `on` `CustomClickActionEvent` (NeoForge) or `CustomClickCallback` (Fabric), `when` `{"identifier": "gm:shop"}`, then
 `{player.name}` and what was filled in: `{payload.n}`, `{payload.note}`, `{payload.metal}`, `{payload.shop}`; a tick box sends 1 or 0.
-Send it as one line. `dialog clear Alex` closes it.
+Send it as one line. `dialog clear Alex` closes it. The payload is what that player's client says, dialog open or not: check in `when` what
+you fill in (`"payload.n": {"gt": 0}`, `"payload.metal": {"in": ["iron", "gold"]}`), and take prices and balances from the server.
 
 ## A window of buttons (every version)
 Items in a chest window, each marked, fill every slot (an empty one takes a player's own item). A rule answers the mark, whatever the kind of click, and
 `cancel` keeps the item there: `on` `ContainerClickEvent` (NeoForge) or `ContainerClickCallback` (Fabric), `when`
 `{"itemStack.data.menu": "shop"}`, `then` `["cancel", {"command": "..."}]`, with `{entity.name}`, `{itemStack.data.buy}`, `{slot}`, `{type}`
-(`PICKUP`, `QUICK_MOVE` with shift, ...). For a real chest `pos` is the block. Opening one needs a script (owner's by default):
+(`PICKUP`, `QUICK_MOVE` with shift, ...). Without its rule the window gives its items away, and a rule with commands can be turned off: give
+it `priority: 10` and put a second rule with the same `when` and only `"cancel"` behind it, and show things worth nothing where you can. A real chest's
+click has its block in `pos` (a double chest's has none); below the owner a rule cancels only there. Opening one needs a script (owner's by default):
 ```groovy
 def json = { new com.google.gson.Gson().toJsonTree(it) }
 def old = gm.call('status', [detail: ['world']]).version.startsWith('1.21')

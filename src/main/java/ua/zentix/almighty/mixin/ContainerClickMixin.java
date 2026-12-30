@@ -34,8 +34,10 @@ abstract class ContainerClickMixin {
         // Outside the window (-999) there is no slot: the carried item is dropped or a drag begins.
         Slot slot = click.slot() < 0 ? null : menu.getSlot(click.slot());
         BlockPos pos = slot != null && slot.container instanceof BlockEntity block ? block.getBlockPos() : null;
-        if (!Platform.get().containerClick(player, pos, slot, click)) return;
+        boolean cancelled = Platform.get().containerClick(player, pos, slot, click);
+        // A rule that opened or closed a window: the slot's number means another one now.
+        if (!cancelled && player.containerMenu == menu) return;
         ci.cancel();
-        menu.sendAllDataToRemote();
+        player.containerMenu.sendAllDataToRemote();
     }
 }

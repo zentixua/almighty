@@ -289,7 +289,7 @@ public final class Json {
 
     private static void property(JsonObject out, String name, Object v, int depth, Size size, List<String> words) {
         Size own = new Size(0);
-        out.add(name, v instanceof Tag t ? data(t, own) : from(v, depth - 1, own));
+        out.add(name, v instanceof Tag t ? whole(data(t, own)) : from(v, depth - 1, own));
         if (!own.words || Platform.present() && Platform.get().events().names(name)) return;
         size.words = true;
         if (words != null) words.add(name);
@@ -367,7 +367,7 @@ public final class Json {
     private static JsonElement data(Tag tag, Size size) {
         size.words = true;
         return tag.sizeInBytes() > 4 * MAX_TEXT ? new JsonPrimitive(tag.sizeInBytes() + " bytes: too large to show")
-                : whole(net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag));
+                : net.minecraft.nbt.NbtOps.INSTANCE.convertTo(com.mojang.serialization.JsonOps.INSTANCE, tag);
     }
 
     /** A decimal without a fraction as a whole number: a dialog's slider sends 3 as 3.0, which no command takes for a count. */

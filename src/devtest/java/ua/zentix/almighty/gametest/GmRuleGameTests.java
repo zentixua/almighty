@@ -1266,6 +1266,14 @@ public final class GmRuleGameTests {
             Gt.clickSlot(p, 1, net.minecraft.world.inventory.ClickType.QUICK_MOVE);
             check(!gm.ruleActions().toldCanceled(p.getUUID(), "window-shop"), "a click that was answered is not called stopped");
             check(box.getItem(1).isEmpty() && p.getInventory().countItem(net.minecraft.world.item.Items.STICK) == 1, "an unmarked item moves");
+            // What a client sends cannot turn a rule off, however often it fits no command.
+            button.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("two words"));
+            call(gm, "rule.add", "{\"on\":\"" + Gt.CONTAINER_CLICK_EVENT + "\",\"name\":\"window-shop\",\"when\":{\"itemStack.data.menu\":\"shop\"},"
+                    + "\"then\":[\"cancel\",{\"command\":\"say {itemStack.name}\"}]}");
+            for (int i = 0; i < 12; i++) Gt.clickSlot(p, 0, net.minecraft.world.inventory.ClickType.PICKUP);
+            check(call(gm, "rule.list", "{}").toString().contains("\"window-shop\"") && box.getItem(0).is(net.minecraft.world.item.Items.PAPER)
+                    && p.containerMenu.getCarried().isEmpty(), "twelve bad clicks leave the rule on");
+            check(gm.streams().stream("system", after).stream().noneMatch(e -> e.toString().contains("rule.off")), "no rule.off");
         } finally {
             call(gm, "rule.remove", "{\"name\":\"window-shop\"}");
         }

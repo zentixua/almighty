@@ -310,10 +310,12 @@ public final class GmServer {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
                     // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
                     // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
-                    // under the ceiling, never in its own window, so a looping worker can be cancelled (game 08.12).
+                    // under the ceiling, never in its own window, so a looping worker can be cancelled (game 08.12). So
+                    // does the host protocol: one GM host speaks for every mind, a few calls a line, and its poll
+                    // refused for the rest of a minute left 50 talking players unheard for 25 s (#743).
                     if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
                         var limits = policies.current().limits();
-                        long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
+                        long own = PAUSE_ALLOWS.contains(method) || method.startsWith("host.") ? 0 : limits.callsPerMinute();
                         callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
                     }
                 }),

@@ -1073,4 +1073,15 @@ public final class GmMindGameTests {
         }
         h.succeed();
     }
+
+    /** One host speaks for every mind: its protocol never uses up the minute of a worker (#743); its other calls do. */
+    @GameTest(template = "floor", batch = "gm_mind_host_calls")
+    public static void hostProtocolHasNoMinuteOfItsOwn(GameTestHelper helper) {
+        GmServer gm = gm(helper);
+        Caller host = new Caller(AGENTS.get("gm"), "test", null, "host-743");
+        for (int i = 0; i <= 1200; i++) GmGameTests.now(as(gm, host, "host.minds", "{}"));
+        for (int i = 0; i < 1200; i++) GmGameTests.now(as(gm, host, "minds", "{}"));
+        check("rate".equals(refused(as(gm, host, "minds", "{}"), "a worker's call past its minute").code()), "a worker's own calls are still limited");
+        helper.succeed();
+    }
 }

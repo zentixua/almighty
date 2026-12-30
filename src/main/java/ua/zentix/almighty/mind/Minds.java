@@ -1000,7 +1000,6 @@ public final class Minds {
                 gone.add(c);
             });
             o.add("closed", gone);
-            o.add("host", host.json());
             return o;
         }
     }
@@ -1025,7 +1024,6 @@ public final class Minds {
                     }
                 }
             }
-            if (o.get("host") instanceof JsonObject h) host.load(h);
         }
     }
 

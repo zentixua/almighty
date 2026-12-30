@@ -1,7 +1,6 @@
 package ua.zentix.almighty.mind;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.bridge.RpcException;
@@ -23,8 +22,8 @@ import java.util.UUID;
  * {@code host.limit}).
  *
  * <p>The cursor: each item gets the next number; {@code host.poll {after}} forgets the items up to {@code after} (the
- * host saved past them) and answers the rest again, then new ones, so an answer lost on the way is sent again. The
- * mod keeps the host's last {@code after} with the registry (an {@code after} left out reads from there). A delivery
+ * host saved past them) and answers the rest again, then new ones, so an answer lost on the way is sent again. An
+ * {@code after} left out forgets none. A delivery
  * stays in its mind's inbox until {@code host.ack}; {@code host.minds} means the host (re)started: every unacked
  * delivery and every unconfirmed stop goes again (deliveries marked {@code redelivered}, with what calls made for them
  * already did).
@@ -51,7 +50,7 @@ public final class Host {
     private final List<JsonObject> control = new ArrayList<>();
     /** Numbered items the host has not passed yet ({@code after}): answered again by the next poll. */
     private final TreeMap<Long, JsonObject> sent = new TreeMap<>();
-    private long seq, cursor;
+    private long seq;
     private volatile long seenAt;
     /** {@code until}: when the host says the hold lifts (epoch ms), 0 when it does not know. */
     private record Limit(String reason, long at, long until) {
@@ -149,12 +148,9 @@ public final class Host {
         List<UUID> taken = new ArrayList<>();
         JsonObject out;
         synchronized (minds.lock) {
-            long from = after != null ? after : cursor;
-            if (from > seq) seq = from;   // a host ahead of a lost minds.json: number on from its cursor
-            sent.headMap(from, true).clear();
-            if (from != cursor) {
-                cursor = from;
-                minds.saveSoon();
+            if (after != null) {
+                if (after > seq) seq = after;   // the server restarted and the host did not: number on from its cursor
+                sent.headMap(after, true).clear();
             }
             JsonArray items;
             while (true) {
@@ -542,20 +538,6 @@ public final class Host {
         if (!cleared && ends > 0) e.addProperty("until", ends);
         minds.streams.append("system", new Streams.Source("agent", minds.hostAgent()), e);
         if (!cleared) minds.told.limits();
-    }
-
-    // ---- persistence ----
-
-    JsonObject json() {
-        JsonObject o = new JsonObject();
-        o.addProperty("seq", seq);
-        o.addProperty("cursor", cursor);
-        return o;
-    }
-
-    void load(JsonObject o) {
-        if (o.get("seq") instanceof JsonElement s) seq = s.getAsLong();
-        if (o.get("cursor") instanceof JsonElement c) cursor = c.getAsLong();
     }
 
     /** Under the lock: a live mind's token was minted again at a restart; the host learns it (also from {@code host.minds}). */

@@ -111,7 +111,10 @@ public final class Words {
 
     /** Actors as they are kept on an event. */
     private static JsonArray json(List<Actor> list) {
-        return JsonFile.GSON.toJsonTree(list, ACTORS.getType()).getAsJsonArray();
+        JsonArray out = JsonFile.GSON.toJsonTree(list, ACTORS.getType()).getAsJsonArray();
+        // Nearly every event has authors, and nearly none of them a limit: not said, as an absent one reads the same.
+        for (JsonElement actor : out) if (actor.getAsJsonObject().getAsJsonArray("drop").isEmpty()) actor.getAsJsonObject().remove("drop");
+        return out;
     }
 
     private static List<Actor> actors(JsonElement e) {

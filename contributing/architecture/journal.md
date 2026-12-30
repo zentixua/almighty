@@ -85,7 +85,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
   the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) is appended to
   `<world>/almighty/changes/<id>.bin` (header, block-state palette, position, state before and after, block entity
-  data before; the record types and the index lines are encoded in `audit/JournalFiles`), flushed every tick, so a crash
+  data before; the record types and the index lines are encoded in `audit/JournalFiles`), flushed every tick and after each turn between ticks (`flushRecords`: before a tick can save the blocks), so a crash
   mid-build leaves an undoable change (`index.json`, rebuilt from file headers after a crash: `interrupted`). Kept by age and bytes (E3.7, owner settings `journal.max_days` 30 and
   `journal.max_mb` 256: change files plus index entries; a safety cap of 20 000 changes, since restore lists, summon
   caps and `status` walk the index on the server thread, so one busy rule's minute changes keep about 14 days, not 17 h), oldest dropped first and counted (`status.gm.journal`: `bytes`, `max_bytes`, `oldest`,

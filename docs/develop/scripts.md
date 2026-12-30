@@ -60,8 +60,8 @@ Values in and out are maps, lists, strings, numbers and booleans. A refused call
 error with `status`, `code` and the message, which the script may catch.
 
 Every call goes through the same checks as the agent's own: the gate, the deny list, pause and the audit log. Calls
-touch the world on the server thread within the tick budget (`work.ms_per_tick`), so a long script never raises a tick
-above it.
+touch the world on the server thread in the time it would sleep between ticks, and in a tick only within the tick
+budget (`work.ms_per_tick`), so a long script never raises a tick above it.
 
 ### Game objects
 

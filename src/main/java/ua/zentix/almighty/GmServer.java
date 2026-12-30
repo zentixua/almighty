@@ -989,6 +989,28 @@ public final class GmServer {
         if (server.getTickCount() % 72_000 == 0) usage.prune();
     }
 
+    /**
+     * The server is about to sleep (between ticks: until its next one): true when the GM worked instead ({@link Ticks#idle}).
+     */
+    public boolean idle() {
+        return !stopped && !ticks.ticking() && ticks.idle(jobs);
+    }
+
+    /** A call that changes something ran since {@link #awake} was last asked (server thread). */
+    private boolean acted;
+
+    /**
+     * Whether the game master works here, so that an empty 26.x server does not count as empty ({@code
+     * mixin/MinecraftServerMixin}): something changed since the last asking, a job goes on, a call waits for ticks, chunks
+     * are held or still to be let go. Only a ticking server unloads the chunks the work loaded and saves its blocks. A call
+     * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
+     */
+    public boolean awake() {
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || consistency.settling() || areas.ticketed() > 0;
+        acted = false;
+        return now;
+    }
+
     private static long journalBytes() {
         return (long) GmConfig.JOURNAL_MAX_MB.get() << 20;
     }
@@ -1698,8 +1720,8 @@ public final class GmServer {
 
     /**
      * Call on the server thread; errors complete the future exceptionally. From another thread the call is queued and
-     * runs between ticks while this tick's GM budget (shared with jobs) lasts, else at tick end (at least one call per
-     * tick); on the server thread itself (GameTest, rules, commands) it runs at once.
+     * runs between ticks while this tick's GM budget (shared with jobs) lasts or the server is idle, else at tick end (at
+     * least one call per tick); on the server thread itself (GameTest, rules, commands) it runs at once.
      */
     public <T> CompletableFuture<T> onMain(MainCall<T> call) {
         CompletableFuture<T> out = new CompletableFuture<>();
@@ -1718,6 +1740,7 @@ public final class GmServer {
                 out.completeExceptionally(ua.zentix.almighty.scope.Scopes.refusal(change.scope));
                 return;
             }
+            if (change != null) acted = true;
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
@@ -1727,7 +1750,7 @@ public final class GmServer {
                     try {
                         Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
                     } finally {
-                        change.onServer(server.getTickCount(), System.nanoTime() - t0);
+                        change.onServer(server.getTickCount(), System.nanoTime() - t0, !ticks.idling());
                     }
                 } else {
                     Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));

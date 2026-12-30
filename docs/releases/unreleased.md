@@ -60,6 +60,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- **Large builds are several times faster**, as are undos and other work on the world: they use the time the server
+  would sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a
+  large build runs. On Minecraft 26.x an empty server that has paused itself answers the game master, wakes while the
+  game master works and pauses again afterwards ([Performance](../admin/performance.md#the-servers-tick)).
 - **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
   args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
   does not run. The audit names the file and its version.

@@ -54,7 +54,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 | Key | Default | Meaning |
 |---|---|---|
-| `work.ms_per_tick` | `3.0` | Time per server tick for builds, undos and pictures, in ms |
+| `work.ms_per_tick` | `3.0` | Time per server tick that builds, undos and pictures get however busy the server is, in ms |
 
 ## Limits
 

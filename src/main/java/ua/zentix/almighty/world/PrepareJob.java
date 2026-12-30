@@ -13,6 +13,12 @@ public final class PrepareJob extends Job {
         this.lease = lease;
     }
 
+    /** It loads nothing itself. */
+    @Override
+    protected boolean working() {
+        return false;
+    }
+
     @Override
     protected void step(Budget budget) {
         if (lease.released()) fail("Area #" + lease.id() + " was released before it loaded");

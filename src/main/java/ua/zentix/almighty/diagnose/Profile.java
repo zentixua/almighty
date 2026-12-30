@@ -65,6 +65,12 @@ public final class Profile implements AutoCloseable {
             lap.commit();
             lap = null;
         }
+
+        /** For a loop that is always in a lap: a client's frames. */
+        public void next() {
+            end();
+            start();
+        }
     }
 
     public static final Laps FRAMES = new Laps(), TICKS = new Laps();

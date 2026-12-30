@@ -1,5 +1,7 @@
 package ua.zentix.almighty.gametest;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -8,11 +10,16 @@ import slowmod.SlowMod;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.diagnose.Profile;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
+import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * {@link Profile} names a planted slow mod (src/slowmod, a mod of its own) however it is slow. On the server's thread: a
@@ -69,6 +76,21 @@ public class GmProfileGameTests {
             check(((Number) slow.get("count")).intValue() >= 2, "both freezes are slow ticks: " + r);
             first(slow.get("time"), "slowmod.SlowMod.work", r);
         });
+    }
+
+    /** As the note {@code diagnose} says it: from an owner's script, on the script's own thread. */
+    @GameTest(template = "floor", batch = "gm_profile_script", timeoutTicks = 1200)
+    public static void aScriptAsksAboutTheServer(GameTestHelper h) {
+        List<CompletableFuture<JsonElement>> answer = new ArrayList<>();
+        h.startSequence().thenExecute(() -> {
+            SlowMod.how = SlowMod.How.IN_MIXIN;
+            answer.add(call(h, "script", params("{\"code\":\"ua.zentix.almighty.diagnose.Profile.record('Server thread', 1)\"}")));
+        }).thenWaitUntil(() -> check(answer.getFirst().isDone(), "the script has not answered yet")).thenExecute(() -> {
+            SlowMod.how = SlowMod.How.OFF;
+            JsonObject r = now(answer.getFirst()).getAsJsonObject();
+            JsonObject first = r.getAsJsonObject("value").getAsJsonArray("time").get(0).getAsJsonObject();
+            check(first.get("mod").getAsString().equals("slowmod"), "slowmod first: " + r);
+        }).thenSucceed();
     }
 
     @GameTest(template = "floor", batch = "gm_profile_off", timeoutTicks = 1200)

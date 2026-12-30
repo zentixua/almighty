@@ -65,4 +65,4 @@ The same recorder reads the server's thread, from an owner's script; laps are ti
 script {"code": "ua.zentix.almighty.diagnose.Profile.record('Server thread', 10)"}
 ```
 
-Many entities or machines show as the game or the mod that owns them: find the place with `area` and `find`.
+Many mobs or items show as `minecraft`, with their class among the `methods`: `entities` tells where they are.

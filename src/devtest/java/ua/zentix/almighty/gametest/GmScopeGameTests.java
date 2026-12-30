@@ -31,7 +31,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 
 /**
- * The ownership tree (gm-sessions C2, the scope tool's description): a stop removes the subtree's rule, job, bot and
+ * The ownership tree (the scope tool's description): a stop removes the subtree's rule, job, bot and
  * area in one tick and leaves a sibling's; a call already in flight in a stopped scope places nothing; a pause freezes a
  * rule and a job until resume; a scope's undo reverts only its own changes; a person's {@code /gm stop} stops the
  * scopes that serve them and no one else's. Each test acts as its own agent: an agent's current scope is
@@ -181,7 +181,7 @@ public final class GmScopeGameTests {
     }
 
     /**
-     * Game 07.12: a call's own {@code scope} (a mind's host sets it per subagent) is where it acts. Two concurrent builds
+     * A call's own {@code scope} (a mind's host sets it per subagent) is where it acts. Two concurrent builds
      * in w/a and w/b each carry their own scope, a rule and a script job started in a join a, the script's own
      * {@code gm.call}s act in a too, and the principal's current scope never moves. {@code scope stop} of a cancels a's
      * build and removes a's rules in that tick while b's build runs on; a's later calls with effects are refused 409.
@@ -480,7 +480,7 @@ public final class GmScopeGameTests {
 
     /**
      * "A person's /gm stop stops every scope that serves them": Alex's companion's build stops and its next call meets
-     * the fence until the host confirms the companion read the stop (C5: Alex speaking again does not lift it before);
+     * the fence until the host confirms the companion read the stop (Alex speaking again does not lift it before);
      * Bob's companion goes on.
      */
     @GameTest(template = "floor", batch = "gm_scope_gmstop", timeoutTicks = 200, skyAccess = true)

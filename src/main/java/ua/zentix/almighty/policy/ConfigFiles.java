@@ -100,14 +100,36 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         return this;
     }
 
+    /** One file of the pack {@code text} from {@code offset} on, at most a file's length, with the pack's version. */
+    static JsonObject part(JsonObject out, String text, String inside, int offset) throws RpcException {
+        JsonObject files = com.google.gson.JsonParser.parseString(text).getAsJsonObject().getAsJsonObject("files");
+        if (files == null || !files.has(inside)) throw RpcException.notFound("No " + inside + " in this pack; read the pack for its files");
+        String all = files.get(inside).getAsString();
+        if (offset > all.length()) throw RpcException.badRequest("offset: the file has " + all.length() + " characters");
+        int end = Math.min(all.length(), offset + ua.zentix.almighty.documents.FileTree.MAX_CHARS);
+        // Never between the halves of one character.
+        if (end < all.length() && Character.isHighSurrogate(all.charAt(end - 1))) end--;
+        out.addProperty("version", ua.zentix.almighty.documents.FileTree.version(text));
+        out.addProperty("chars", all.length());
+        if (end < all.length()) out.addProperty("next_offset", end);
+        out.addProperty("text", all.substring(offset, end));
+        return out;
+    }
+
     /**
      * {@code file} on {@code datapacks/<name>} (E6.3): the pack as one document ({@code {"files": {"data/<ns>/…": text}}}),
      * read by any agent, written and walked back only by a holder of {@code almighty.packs.write} (the owner by
-     * default: a pack's functions run every tick at level 2); the fence refuses Almighty's own data.
+     * default: a pack's functions run every tick at level 2); the fence refuses Almighty's own data. {@code read} of
+     * {@code datapacks/<name>/data/<ns>/…} is one file of it, in parts from {@code offset}: a pack may be too long for
+     * one answer.
      */
     private JsonObject packFile(Args a, String action, String path) throws IOException, RpcException {
         if (dataPacks == null) throw RpcException.notFound("No datapacks on this server");
         String name = path.substring(ua.zentix.almighty.packs.DataPacks.DIR.length());
+        int slash = action.equals("read") ? name.indexOf('/') : -1;
+        String inside = slash < 0 ? null : name.substring(slash + 1);
+        if (slash >= 0) name = name.substring(0, slash);
+        if (inside == null && a.has("offset")) throw RpcException.badRequest("offset: for a file inside the pack (" + path + "/data/<namespace>/…)");
         String doc;
         try {
             doc = ua.zentix.almighty.packs.DataPacks.doc(name);
@@ -122,7 +144,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     if (!Files.isRegularFile(file)) throw RpcException.notFound("No pack " + name);
                     JsonObject out = new JsonObject();
                     out.addProperty("path", path);
-                    out.addProperty("text", Files.readString(file, StandardCharsets.UTF_8));
+                    String text = Files.readString(file, StandardCharsets.UTF_8);
+                    if (inside != null) return part(out, text, inside, a.integer("offset", 0, 0, Integer.MAX_VALUE));
+                    out.addProperty("text", text);
                     JsonObject kinds = dataPacks.kinds(name);
                     if (kinds != null) out.add("classified", kinds);
                     return out;

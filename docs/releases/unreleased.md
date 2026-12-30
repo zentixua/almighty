@@ -14,6 +14,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).
+- A large box of blocks, a resource pack's items or a long file reaches a game master as the mod sent it. Claude Code used
+  to save results over 50,000 characters to a file and show only their start, which a game master without file tools could
+  not open. A datapack too long for one answer comes as the list of its files, and the game master reads them one by one.
+- When two conversations change one long file, the later one is told to read it again, so it no longer merges from a
+  text with its middle missing.
 - Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
   chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
 - A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.

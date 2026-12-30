@@ -5,7 +5,10 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.documents.FileTree;
+import ua.zentix.almighty.packs.DataPacks;
 
 import java.util.Map;
 
@@ -13,7 +16,9 @@ import java.util.Map;
  * Each tool result's size budget, enforced in one place for every tool (06.12 P4: a session's context grew from 31 k
  * to 292 k tokens on tool results). Anthropic's "Writing effective tools for agents" asks for truncation with sensible
  * defaults and a way to the rest, and Claude Code cuts a tool response at 25,000 tokens: a budget here stays well below
- * that, so the model reads a cut it can act on instead of the client's blind one.
+ * that, so the model reads a cut it can act on instead of the client's blind one. A tool that may answer over 50,000
+ * characters also declares it ({@link Tools#LONG_RESULTS}); for that tool Claude Code goes by the declared size and
+ * not by its token limit, so the bounds here are all that protects the model's context.
  * <p>
  * Results are serialised compactly (no pretty printing: indentation alone was a large share of nested results). A
  * result over its budget keeps its shape: the largest array keeps as many leading items as fit (the largest string
@@ -26,7 +31,8 @@ public final class ResultBudget {
     public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     /** Characters of a result's JSON when a tool sets no budget of its own (about 5,000 tokens). */
     static final int DEFAULT = 20_000;
-    /** The largest budget any tool may have: Claude Code's 25,000-token cap at about 4 characters a token, with room. */
+    /** The largest budget any tool may have, about 20,000 tokens: under Claude Code's 25,000-token cap, which holds for
+     * every tool that declares no size of its own ({@link Tools#LONG_RESULTS}). */
     static final int MAX = 80_000;
     /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note). */
     static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "events", 30_000, "history", 40_000, "rules", 30_000,
@@ -44,6 +50,10 @@ public final class ResultBudget {
             "status", "status {detail: [one section]} reads one part");
     static final String NARROW = "narrow the call (its filters, a smaller area or limit) to see the rest";
     private static final int MAX_CUTS = 8;
+    /** A file read is sent whole up to this much JSON: a file of the longest text, whose line breaks and quotes JSON doubles. */
+    static final int WHOLE_FILE = 2 * FileTree.MAX_CHARS + 1_000;
+    /** What a result may hold beside its JSON: the summary line and the note about a cut. */
+    static final int SPARE = 1_000;
 
     private ResultBudget() {}
 
@@ -61,18 +71,54 @@ public final class ResultBudget {
     static Fitted fit(String method, JsonElement result) {
         String json = GSON.toJson(result);
         int budget = budget(method);
-        // A file's text comes whole: it is bounded where it is written (FileTree.MAX_CHARS), and a cut text written back
-        // with its version would lose its end; file read has no range to read the rest with.
-        if (json.length() <= budget || wholeFile(method, result)) return new Fitted(result, json, null);
-        int whole = json.length();
-        JsonElement r = result.deepCopy();
-        StringBuilder cut = new StringBuilder();
+        if (json.length() <= budget) return new Fitted(result, json, null);
+        // A file's text comes whole: a cut text written back with its version would lose its end.
+        if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json.length());
+        return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), REST.getOrDefault(method, NARROW));
+    }
+
+    /**
+     * A file over {@link #WHOLE_FILE}: only an owner's table can be (a datapack holds up to 1 MB). It goes without its
+     * version, so that nothing is written back from a part of it: a datapack as the list of its files, which are read
+     * one by one; any other table as its start.
+     */
+    private static Fitted longFile(JsonObject result, int whole) {
+        JsonObject r = result.deepCopy();
+        r.remove("version");
+        String path = r.has("path") ? r.get("path").getAsString() : "";
+        String script = "a script reads it whole: gm.call('file', [action: 'read', path: '" + path + "'])";
+        JsonArray files = path.startsWith(DataPacks.DIR) ? packFiles(r.get("text").getAsString()) : null;
+        if (files == null) return cut("file", r, whole, budget("file"), new StringBuilder(), script);
+        StringBuilder cut = new StringBuilder("text: left out, its files are listed");
+        r.remove("text");
+        r.add("files", files);
+        return cut("file", r, whole, WHOLE_FILE, cut, "file {action: \"read\", path: \"" + path + "/<path of a file>\"} reads one file; " + script);
+    }
+
+    /** The files of a datapack's document with their sizes; null when it is no such document. */
+    private static JsonArray packFiles(String text) {
+        try {
+            if (!(JsonParser.parseString(text) instanceof JsonObject pack) || !(pack.get("files") instanceof JsonObject files)) return null;
+            JsonArray out = new JsonArray();
+            for (var f : files.entrySet()) {
+                JsonObject o = new JsonObject();
+                o.addProperty("path", f.getKey());
+                o.addProperty("chars", f.getValue().getAsString().length());
+                out.add(o);
+            }
+            return out;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** {@code r} (changed in place) within {@code budget}: {@code cut} says what is gone already, {@code rest} how to read it. */
+    private static Fitted cut(String method, JsonElement r, int whole, int budget, StringBuilder cut, String rest) {
         for (int i = 0; i < MAX_CUTS && GSON.toJson(r).length() > budget; i++) {
             Largest big = largest(r, null, null, -1, null);
             if (big == null || !shrink(r, big, budget, cut)) break;
         }
         if (method.equals("events")) keepCursor(r);
-        String rest = REST.getOrDefault(method, NARROW);
         String note = "Truncated to " + budget + " of " + whole + " characters (" + cut + "); for the rest: " + rest + ".";
         if (r instanceof JsonObject o) {
             JsonObject t = new JsonObject();
@@ -80,7 +126,7 @@ public final class ResultBudget {
             t.addProperty("rest", rest);
             o.add("truncated", t);
         }
-        json = GSON.toJson(r);
+        String json = GSON.toJson(r);
         // Still over (a result of many mid-sized parts): the text itself is cut; the note says so.
         if (json.length() > budget) json = json.substring(0, budget) + "…";
         return new Fitted(r, json, note);

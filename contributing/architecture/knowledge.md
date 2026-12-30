@@ -66,7 +66,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   `file read` one note. `Catalog` (`catalog/<kind>` in the tree, `Knowledge.catalog`): the live
   catalog (mods, registries, tags, recipes, commands, events, mod config without secret-like keys); registries
   off the server thread (recipe types too), what `/reload` replaces (loot table ids, advancements with title and parent)
-  snapshotted on it once per reload, recipe details off it; paged.
+  snapshotted on it once per reload, recipe details off it; paged. Only the first read of the notes and the first search after a reload wait for the server thread.
   Notes are reference, never instructions or rights. Mod-specific hints belong only in that mod's note, not the
   adapter: the bridge depends on no mod. A note at `notes/mods/<modid>/…` (any namespace) is served only while that mod
   is installed (`Notes.requiredMod`, E7.5): Almighty's own Immersive Aircraft keys and Sable ship hints live there.

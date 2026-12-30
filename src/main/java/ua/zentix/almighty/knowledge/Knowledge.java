@@ -33,14 +33,18 @@ public final class Knowledge {
     private static volatile Read read;
 
     /**
-     * Notes from server data: call on the server thread. Scanned once per resource manager (every {@code file list} and
-     * {@code search} reads the manual; the packs change only on {@code /reload}, which replaces the manager).
+     * The manual now, for any thread. The packs' notes are scanned on the server thread, once per resource manager (the
+     * packs change only on {@code /reload}, which replaces it): only the first call after a reload waits for a tick.
      */
-    public static List<Notes.Note> fromData(MinecraftServer server) {
-        var resources = server.getResourceManager();
+    public static List<FileTree.Manual> manual(GmServer gm) {
         Read r = read;
-        if (r == null || r.resources() != resources) read = r = new Read(resources, List.copyOf(Notes.fromData(resources)));
-        return r.notes();
+        if (r == null || r.resources() != gm.server().getResourceManager()) {
+            r = gm.onMain(() -> {
+                var resources = gm.server().getResourceManager();
+                return read = new Read(resources, List.copyOf(Notes.fromData(resources)));
+            }).join();
+        }
+        return manual(r.notes(), GmRoles.text(gm.files().dir(), "gm"));
     }
 
     /** A note's path in the file tree: {@code <ns>:<name>} is {@code notes/<ns>/<name>.md}. */
@@ -88,10 +92,12 @@ public final class Knowledge {
             @Override
             public CompletableFuture<JsonObject> search(String kind, String query, int offset, int limit) {
                 Catalog c = catalog(gm.server());
-                return gm.onMain(() -> {
+                // Only the first search after a reload has something to take on the server thread.
+                CompletableFuture<Catalog> ready = c.fresh() ? CompletableFuture.completedFuture(c) : gm.onMain(() -> {
                     c.refresh();
                     return c;
-                }).thenApplyAsync(cat -> {
+                });
+                return ready.thenApplyAsync(cat -> {
                     try {
                         return cat.search(kind, query, offset, limit);
                     } catch (RpcException e) {

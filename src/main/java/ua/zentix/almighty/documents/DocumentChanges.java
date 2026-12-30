@@ -38,7 +38,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
     private final Object lock = new Object();
     /** The hash of a document that is not there. */
     private static final String NONE = DocumentStore.sha("");
-    /** How often texts no journal can name any more are dropped (ms). */
+    /** How often what no journal can name any more is dropped (ms): it lists the journal's whole folder, too much for every write. */
     private static final long CLEANUP_MS = 24L * 3600_000;
     /** When that was done last; 0: not since the start. */
     private long cleaned;
@@ -148,8 +148,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
                     return;
                 }
                 if (!grew) {
-                    store.keep(path, change.before());
-                    store.keep(path, change.after());
+                    store.keep(path, change.before(), change.beforeSha());
+                    store.keep(path, change.after(), change.afterSha());
                 }
                 JsonObject p = new JsonObject();
                 p.addProperty("root", store.root().toString());
@@ -161,9 +161,9 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 if (file != null) {
                     // The file's other half as it is now: a text's metadata, a metadata's text.
                     boolean text = path.startsWith(FileTree.DIR + "/");
-                    String other = text ? FileTree.metaDoc(file) : FileTree.doc(file), with = store.read(other);
-                    if (text) store.keep(other, with);
-                    p.addProperty("beside", DocumentStore.sha(with));
+                    String other = text ? FileTree.metaDoc(file) : FileTree.doc(file), with = store.read(other), sha = DocumentStore.sha(with);
+                    if (text) store.keep(other, with, sha);
+                    p.addProperty("beside", sha);
                 }
                 if (grew && !all.isEmpty() && goesOn(all.get(all.size() - 1).getAsJsonObject(), p)) {
                     all.get(all.size() - 1).getAsJsonObject().add("after", p.get("after"));
@@ -171,11 +171,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
                     all.add(p);
                 }
                 write(list, all.toString());
-                prune();
                 long now = System.currentTimeMillis();
                 if (now - cleaned >= CLEANUP_MS) {
                     cleaned = now;
-                    java.util.concurrent.CompletableFuture.runAsync(this::forgetTexts);
+                    java.util.concurrent.CompletableFuture.runAsync(this::cleanUp);
                 }
             }
             c.keep();
@@ -258,13 +257,20 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * Drops the texts beside the documents that are past the journal's age and that no change of this world names. They
-     * are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
+     * Drops the pointer lists of changes the journal no longer has, then the texts beside the documents that are past the
+     * journal's age and that no change of this world names. Those are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
      * a change whose text is gone, and its undo says so.
      */
-    void forgetTexts() {
+    void cleanUp() {
         long oldest = System.currentTimeMillis() - journal.maxAge();
         java.util.Set<String> named = new java.util.HashSet<>();
+        try {
+            synchronized (lock) {
+                prune();
+            }
+        } catch (IOException e) {
+            LOG.warn("Almighty documents: old changes' lists not cleaned up: {}", e.toString());
+        }
         try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
             for (Path f : s) {
                 JsonArray all;

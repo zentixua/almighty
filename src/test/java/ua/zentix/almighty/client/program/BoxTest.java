@@ -156,6 +156,43 @@ final class BoxTest {
         assertEquals("5000", new Run("let n = 0; for (let i = 0; i < 5000; i++) { await null; n++ } return n").result());
     }
 
+    /** The server's files by name: text, JSON, bytes as they are, and the reason of one that does not come; the largest is read within a turn. */
+    @Test
+    void readsTheServersFiles() {
+        byte[] all = new byte[MediaPart.MAX_READ];
+        for (int i = 0; i < all.length; i++) all[i] = (byte) i;
+        java.util.Map<String, byte[]> files = java.util.Map.of("media/a.json", "{\"é\": [1, 2]}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                "media/all.bin", all, "media/over.bin", new byte[all.length + 1],
+                "media/table.json", ("[" + "1234567,".repeat(all.length / 8 - 2) + "7]").getBytes());
+        MediaFiles.init(m -> {
+            var ask = JsonParser.parseString(m).getAsJsonObject();
+            byte[] file = files.get(ask.get("path").getAsString());
+            var o = new com.google.gson.JsonObject();
+            o.add("path", ask.get("path"));
+            if (file == null) o.addProperty("error", "there is none");
+            else {
+                o.addProperty("sha", ask.get("path").getAsString());
+                o.add("at", ask.get("at"));
+                o.addProperty("size", file.length);
+                o.addProperty("data", java.util.Base64.getEncoder().encodeToString(file));
+            }
+            CompletableFuture.runAsync(() -> MediaFiles.receive(new ua.zentix.almighty.ui.UiProtocol.Message("media.part", o)));
+        }, () -> false, () -> { });
+        try {
+            List<Function<Box, BoxPart>> parts = List.of(b -> new MediaPart());
+            assertEquals("[2,\"{\\\"é\\\": [1, 2]}\"]", new Run("return [(await media.json('media/a.json')).é[1], await media.text('media/a.json')]", parts).result());
+            assertEquals("[" + all.length + ",255,true]", new Run("const b = await media.bytes('media/all.bin'); return [b.length, b[511], b instanceof Uint8Array]", parts).result());
+            assertEquals("" + (all.length / 8 - 1), new Run("return (await media.json('media/table.json')).length", parts).result());
+            for (var no : java.util.Map.of("media/none.txt", "there is none", "media/over.bin", "split it", "options.txt", "under media/").entrySet()) {
+                String why = new Run("try { await media.text('" + no.getKey() + "') } catch (e) { return e.message }", parts).result();
+                assertTrue(why.contains(no.getValue()), why);
+            }
+        } finally {
+            MediaFiles.left();
+            ua.zentix.almighty.web.loader.Loader.media = null;
+        }
+    }
+
     @Test
     void dataIsLive() {
         Run r = new Run("on('data', d => emit(d)); emit('up')");

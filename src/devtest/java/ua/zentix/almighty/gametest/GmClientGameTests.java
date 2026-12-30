@@ -618,6 +618,109 @@ public final class GmClientGameTests {
                 .thenSucceed();
     }
 
+    private static JsonObject part(Wires w, ServerPlayer p) {
+        List<JsonObject> parts = w.sent.get(p.getUUID());
+        check(parts.stream().anyMatch(o -> o.get("type").getAsString().equals("media.part")) || parts.stream().anyMatch(o -> o.has("part")), "no part yet");
+        JsonObject o = parts.stream().anyMatch(x -> x.has("part")) ? w.whole(p) : parts.stream().filter(x -> x.get("type").getAsString().equals("media.part")).findFirst().orElseThrow();
+        parts.clear();
+        return o;
+    }
+
+    /**
+     * "Pictures and data by name": a file under media/ goes in parts to a client that asks and runs a program, never to one that
+     * runs none, nor one its readers leave out; a write, an undo of the call and a restart are those of any file, and the
+     * clients hear that it is another now.
+     */
+    @GameTest(template = "floor", batch = "gm_client_media", timeoutTicks = 200)
+    public static void aFileByNameReachesAClientThatRunsAProgram(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        h.runAtTickTime(190, w::close);
+        ServerPlayer ann = w.client("cm-ann", true), bob = w.client("cm-bob", true);
+        byte[] data = new byte[300 << 10];
+        new java.util.Random(5).nextBytes(data);
+        String b64 = java.util.Base64.getEncoder().encodeToString(data);
+        JsonObject first = done(tool(gm, GM, "file", "{'action':'write','path':'media/big.bin','text':{'base64':'" + b64 + "'}}"));
+        long change = change(gm, "file");
+        check(first.get("kind").getAsString().equals("data") && first.get("bytes").getAsInt() == data.length, "what came: " + first);
+        done(tool(gm, GM, "file", "{'action':'write','path':'media/hers.json','text':'[1]','readers':['someone']}"));
+        tool(gm, GM, "file", "{'action':'write','path':'client/md','text':{'players':['cm-ann'],'code':'1'}}");
+        w.sent.values().forEach(List::clear);
+        w.says(bob, "media.get", "{'path':'media/big.bin','at':0}");
+        w.says(ann, "media.get", "{'path':'media/big.bin','at':0}");
+        String[] sha = {null};
+        java.io.ByteArrayOutputStream got = new java.io.ByteArrayOutputStream();
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    JsonObject o = part(w, ann);
+                    sha[0] = o.get("sha").getAsString();
+                    check(o.get("size").getAsInt() == data.length && o.get("at").getAsInt() == 0, "the first part");
+                    got.writeBytes(java.util.Base64.getDecoder().decode(o.get("data").getAsString()));
+                    w.says(ann, "media.get", "{'path':'media/big.bin','at':" + got.size() + "}");
+                })
+                .thenWaitUntil(() -> {
+                    got.writeBytes(java.util.Base64.getDecoder().decode(part(w, ann).get("data").getAsString()));
+                    check(java.util.Arrays.equals(got.toByteArray(), data), "whole");
+                    w.says(ann, "media.get", "{'path':'media/big.bin','at':0,'have':'" + sha[0] + "'}");
+                })
+                .thenWaitUntil(() -> {
+                    check(part(w, ann).has("same"), "nothing sent twice");
+                    w.says(ann, "media.get", "{'path':'media/hers.json','at':0}");
+                })
+                .thenWaitUntil(() -> {
+                    check(part(w, ann).get("error").getAsString().contains("readers"), "a file with readers is theirs");
+                    w.says(ann, "media.get", "{'path':'memory/ann/likes.md','at':0}");
+                })
+                .thenWaitUntil(() -> {
+                    check(part(w, ann).has("error"), "only what lies under media/");
+                    check(w.sent.get(bob.getUUID()).isEmpty(), "a client without a program gets nothing");
+                    JsonObject undone = done(tool(gm, GM, "build", "{'undo_change':" + change + "}"));
+                    check(refused(tool(gm, GM, "file", "{'action':'read','path':'media/big.bin'}")) == 404, "undone: " + undone);
+                    check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.get("type").getAsString().equals("media.changed")), "told: " + w.sent.get(ann.getUUID()));
+                    done(tool(gm, GM, "file", "{'action':'undo','path':'media/big.bin'}"));
+                    w.sent.get(ann.getUUID()).clear();
+                    // Another start of the server reads the same folders.
+                    var next = new ua.zentix.almighty.documents.FileTree(gm.files().dir(), world(h), "world").media(new ua.zentix.almighty.documents.Media(world(h), a -> { }));
+                    try {
+                        check(java.util.Arrays.equals(next.bytes("media/big.bin", ua.zentix.almighty.documents.FileAccess.Who.SERVER), data), "kept with the world");
+                    } catch (RpcException e) {
+                        throw new GameTestAssertException("after a restart: " + e.getMessage());
+                    }
+                    for (String p : List.of("big.bin", "hers.json")) done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/" + p + "'}"));
+                    try (var left = java.nio.file.Files.list(world(h).resolve("media"))) {
+                        check(left.noneMatch(f -> f.getFileName().toString().equals(sha[0])), "a purge leaves no bytes");
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    w.close();
+                })
+                .thenSucceed();
+    }
+
+    /** "almighty.web, of whoever the call is for, beside the right to write the file": in a file's {url} and in a pack's. */
+    @GameTest(template = "floor", batch = "gm_client_media_rights")
+    public static void aWebAddressNeedsTheWebRight(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("cx-ann", true);
+            // The test's datapack asks a builder for it.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\""));
+            Nodes.refresh(h.getLevel().getServer());
+            String t = "'for':'" + ticket(h, gm, ann) + "'", write = "{'action':'write','path':'media/x.png','text':{'url':'https://10.0.0.1/x.png'}";
+            check(refused(tool(gm, GM, "file", write + "," + t + "}")) == 403, "a member without almighty.web");
+            done(tool(gm, GM, "file", "{'action':'write','path':'media/cx.txt','text':'theirs'," + t + "}"));
+            gm.policies().set(w.policy);
+            check(refused(tool(gm, GM, "file", write + "}")) == 400, "on the server's own thread, which would wait");
+            String pack = "{'action':'write','path':'packs/cx','text':'{\\'players\\':\\'all\\',\\'files\\':{\\'a.txt\\':{%s}}}'}";
+            check(refused(tool(gm, GM, "file", pack.formatted("\\'url\\':\\'https://10.0.0.1/x\\'"))) == 400, "a pack's as well");
+            done(tool(gm, GM, "file", pack.formatted("\\'file\\':\\'media/cx.txt\\'")));
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'packs/cx'}")).toString().contains("theirs"), "a pack takes a file by its name");
+            done(tool(gm, GM, "file", "{'action':'write','path':'packs/cx','text':''}"));
+            done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/cx.txt'}"));
+        }
+        h.succeed();
+    }
+
     /** The world keeps them: a server that starts reads the programs of its world, removed ones to undo too. */
     @GameTest(template = "floor", batch = "gm_client_restart")
     public static void aRestartKeepsThePrograms(GameTestHelper h) {

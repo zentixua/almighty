@@ -1,0 +1,154 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HexFormat;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Files under {@code media/}: what a write answers, bytes apart from the text, and the tree's own readers, undo and purge. */
+class MediaTest {
+    private static final FileAccess.Who GM = new FileAccess.Who(false, null, "gm", null, false), OTHER = new FileAccess.Who(false, null, "other", null, false),
+            ANN = new FileAccess.Who(false, null, null, "Ann", false);
+    static final byte[] PNG = head("89504e470d0a1a0a0000000d4948445200000040000000300806000000", 60);
+
+    @TempDir
+    Path root;
+    private FileTree tree;
+    private Media media;
+
+    @BeforeEach
+    void tree() {
+        media = new Media(root, a -> {
+            throw new RpcException(403, "policy", "no web");
+        });
+        tree = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100).media(media);
+    }
+
+    private static byte[] head(String hex, int length) {
+        return Arrays.copyOf(HexFormat.of().parseHex(hex), length);
+    }
+
+    private JsonObject call(FileAccess.Who who, String action, String path, String more) throws Exception {
+        try {
+            return tree.call(new Args(JsonParser.parseString("{\"action\":\"" + action + "\",\"path\":\"" + path + "\"" + more + "}").getAsJsonObject()), who).join().getAsJsonObject();
+        } catch (java.util.concurrent.CompletionException e) {
+            throw e.getCause() instanceof RpcException r ? r : e;
+        }
+    }
+
+    private JsonObject put(String path, byte[] bytes, String more) throws Exception {
+        return call(GM, "write", path, ",\"text\":{\"base64\":\"" + Base64.getEncoder().encodeToString(bytes) + "\"}" + more);
+    }
+
+    private String refused(String path, String text) {
+        return assertThrows(RpcException.class, () -> call(GM, "write", path, ",\"text\":" + text)).getMessage();
+    }
+
+    private long stored() throws IOException {
+        try (var s = Files.list(root.resolve("media"))) {
+            return s.count();
+        }
+    }
+
+    @Test
+    void whatAPictureIs() {
+        assertEquals(new Picture("png", 64, 48), Picture.of(PNG));
+        assertEquals(new Picture("gif", 320, 200), Picture.of(head("4749463839614001c800", 20)));
+        // A JPEG with a segment before its frame: 2448 x 1016.
+        assertEquals(new Picture("jpeg", 2448, 1016), Picture.of(head("ffd8ffe000044a46ffc2001108" + "03f8" + "0990", 40)));
+        assertEquals(new Picture("webp", 550, 368), Picture.of(head("5249464600000000574542505650382000000000000000" + "9d012a" + "26027001", 40)));
+        assertEquals(new Picture("webp", 400, 301), Picture.of(head("5249464600000000574542505650385800000000" + "00000000" + "8f0100" + "2c0100", 40)));
+        for (byte[] none : new byte[][] {{}, {1}, "BMW is no picture, nor is this line of text".getBytes(), head("ffd8ffe00004", 6), head("89504e47", 30)}) assertNull(Picture.of(none));
+    }
+
+    /** "The answer says at once what came"; a read says it too and never carries the bytes. */
+    @Test
+    void aWriteSaysWhatCame() throws Exception {
+        JsonObject w = put("media/map.png", PNG, "");
+        assertEquals("png", w.get("kind").getAsString());
+        assertEquals(64, w.get("width").getAsInt());
+        assertEquals(PNG.length, w.get("bytes").getAsInt());
+        assertEquals("written", w.get("done").getAsString());
+        JsonObject read = call(GM, "read", "media/map.png", "");
+        assertTrue(read.get("text").getAsString().contains("\"height\":48") && read.toString().length() < 400, read::toString);
+        assertArrayEquals(PNG, tree.bytes("media/map.png", GM));
+        assertEquals("text", call(GM, "write", "media/track.json", ",\"text\":\"[1,2]\"").get("kind").getAsString());
+        assertEquals("[1,2]", new String(tree.bytes("media/track.json", GM)));
+        assertTrue(refused("media/a.png", "\"<!DOCTYPE html><title>Sign in</title>\"").contains("Sign in"));
+        assertTrue(refused("media/a.png", "{\"base64\":\"\"}").contains("0 bytes"));
+        assertTrue(refused("media/a.bin", "{\"base64\":\"?\"}").contains("base64"));
+        assertTrue(refused("media/a.bin", "{\"base64\":\"AAAA\",\"url\":\"https://x.example\"}").contains("{\"url\""));
+        assertTrue(refused("media/a.bin", "{\"url\":\"https://x.example\"}").contains("no web"));
+        assertTrue(refused("notes/a.md", "{\"base64\":\"AAAA\"}").contains("text"));
+        assertThrows(RpcException.class, () -> call(GM, "append", "media/track.json", ",\"text\":\"x\""));
+        assertThrows(RpcException.class, () -> put("media/over.bin", new byte[Media.MAX_BYTES + 1], ""));
+        assertNotNull(put("media/full.bin", new byte[Media.MAX_BYTES], ""));
+    }
+
+    @Test
+    void versionsAndPurge() throws Exception {
+        put("media/a.png", PNG, "");
+        byte[] second = PNG.clone();
+        second[59] = 7;
+        put("media/a.png", second, "");
+        put("media/copy.png", PNG, "");
+        assertEquals(2, stored(), "the same bytes once");
+        call(GM, "undo", "media/a.png", "");
+        assertArrayEquals(PNG, tree.bytes("media/a.png", GM));
+        call(GM, "write", "media/a.png", ",\"text\":\"\"");
+        assertEquals(404, assertThrows(RpcException.class, () -> tree.bytes("media/a.png", GM)).status());
+        media.sweep();
+        assertEquals(2, stored(), "a removed file's versions may come back");
+        call(FileAccess.Who.SERVER, "purge", "media/a.png", "");
+        media.sweep();
+        assertEquals(1, stored(), "purged: what another file names stays");
+        assertArrayEquals(PNG, tree.bytes("media/copy.png", GM));
+    }
+
+    /** "The server gives a file never one its readers keep from them", nor any file elsewhere in the tree. */
+    @Test
+    void whomItIsFor() throws Exception {
+        put("media/open.png", PNG, "");
+        put("media/ann.png", PNG, ",\"readers\":[\"Ann\"]");
+        put("media/secret.png", PNG, ",\"readers\":[\"owner\"]");
+        assertNotNull(tree.served("media/open.png", ANN));
+        assertNotNull(tree.served("media/ann.png", ANN));
+        assertNull(tree.served("media/ann.png", new FileAccess.Who(false, null, null, "Bob", false)));
+        assertNull(tree.served("media/secret.png", ANN));
+        assertNull(tree.served("media/none.png", ANN));
+        assertThrows(RpcException.class, () -> tree.bytes("media/secret.png", OTHER));
+        call(GM, "write", "memory/ann/likes.md", ",\"text\":\"tea\"");
+        assertThrows(RpcException.class, () -> tree.bytes("memory/ann/likes.md", GM));
+    }
+
+    @Test
+    void partsMakeTheWhole() throws Exception {
+        byte[] file = new byte[1000];
+        new java.util.Random(1).nextBytes(file);
+        put("media/x.bin", file, "");
+        Media.Named named = Media.named(tree.served("media/x.bin", ANN));
+        assertEquals(1000, named.bytes());
+        assertArrayEquals(Arrays.copyOfRange(file, 900, 1000), media.part(named, 900, 300));
+        assertEquals(0, media.part(named, 1000, 300).length);
+        assertThrows(IOException.class, () -> Media.named("by hand"));
+        assertFalse(Files.exists(root.resolve("config/files/media")), "it goes with the world");
+    }
+}

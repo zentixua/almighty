@@ -128,6 +128,7 @@ public final class Clients implements UiChannel.Programs {
     private final Map<UUID, Allowance> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
+    private final MediaParts media;
     private long revs, starts, ids;
     /** The program being written: its document need not be read again. */
     private Program writing;
@@ -139,6 +140,7 @@ public final class Clients implements UiChannel.Programs {
     public Clients(GmServer gm, Path worldAlmighty) {
         this.gm = gm;
         this.store = DocumentStore.at(worldAlmighty);
+        this.media = new MediaParts(gm);
         try {
             // Removed ones too: an undo after a restart puts them back through this reloader.
             List<String> docs = new ArrayList<>(store.removed(Program.DIR));
@@ -216,6 +218,13 @@ public final class Clients implements UiChannel.Programs {
     /** Every tick: what did not fit into the last one goes on. */
     public void tick() {
         if (more) sync();
+        media.tick();
+    }
+
+    /** The file under {@code media/} is another now (null: any may be). Every client hears of it, also one that runs nothing just now and keeps what it was given. */
+    public void mediaChanged(String path) {
+        String word = Wire.mediaChanged(path);
+        for (ServerPlayer p : Logins.players(gm.server())) if (clients.containsKey(p.getUUID())) UiChannel.send(p, word);
     }
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
@@ -292,6 +301,7 @@ public final class Clients implements UiChannel.Programs {
     public void left(ServerPlayer p) {
         forget(p.getUUID(), "the player left");
         rates.remove(p.getUUID());
+        media.left(p.getUUID());
         started();
     }
 
@@ -305,6 +315,11 @@ public final class Clients implements UiChannel.Programs {
     public void receive(ServerPlayer p, UiProtocol.Message m) {
         Map<String, Sent> sent = clients.get(p.getUUID());
         if (sent == null) return;
+        if (m.type().equals(UiProtocol.MEDIA_GET)) {
+            // For a program's sake, never for a client that runs none.
+            if (sent.values().stream().anyMatch(s -> s.state != State.ENDED) || runs.values().stream().anyMatch(r -> r.player().equals(p.getUUID()))) media.ask(p, m);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;

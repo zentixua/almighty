@@ -109,13 +109,14 @@ public final class UiChannel {
 
     /** The player's login is done: a hello that came before it is answered now. */
     public static void arrived(ServerPlayer player) {
-        if (GREETED.contains(player.getUUID())) greet(player, Voice.of(Mc.server(player)));
+        if (GREETED.contains(player.getUUID())) greet(player, Voice.of(Mc.server(player)), true);
     }
 
-    private static void greet(ServerPlayer player, Voice voice) {
+    /** {@code fresh}: the client offers programs anew; a hello said again does not send them all once more. */
+    private static void greet(ServerPlayer player, Voice voice, boolean fresh) {
         send(player, welcome(player, voice));
         Programs p = programs;
-        if (p != null && runsPrograms(player)) p.ready(player);
+        if (fresh && p != null && runsPrograms(player)) p.ready(player);
     }
 
     static String welcome(ServerPlayer player, Voice voice) {
@@ -157,10 +158,11 @@ public final class UiChannel {
                 GREETED.add(player.getUUID());
                 if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
                 else COMPOSES.remove(player.getUUID());
-                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_PROGRAM)) RUNS.add(player.getUUID());
+                boolean fresh = false;
+                if (UiProtocol.features(m).contains(UiProtocol.FEATURE_PROGRAM)) fresh = RUNS.add(player.getUUID());
                 else RUNS.remove(player.getUUID());
                 // A client says hello once, as it joins: before the login is done it is answered by arrived.
-                if (Logins.here(player)) greet(player, voice);
+                if (Logins.here(player)) greet(player, voice, fresh);
             }
             case UiProtocol.ASK -> {
                 // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).

@@ -1,7 +1,8 @@
 // The box's own words. What is not defined here, by a part or by JavaScript itself does not exist for a program.
 // Java answers one question at a time (Box.java): ask({...}) -> {v} | {err} | {ev}, or first {cb} to call a function.
 (() => {
-  const invoke = java_invoke, { parse, stringify } = JSON;
+  // What a program may replace is taken here first: this file goes on with the engine's own.
+  const invoke = java_invoke, { parse, stringify } = JSON, { entries, fromEntries, freeze, create, assign } = Object, list = Array.from, Text = String;
   for (const n of ['java_invoke', 'quickjs4j_engine', 'Javy', 'plugin', 'console']) delete globalThis[n];
 
   // Functions Java holds, and Java's objects the program holds. Java says when either is let go.
@@ -11,8 +12,8 @@
   const enc = (v, part, deep = 0) => {
     if (v === undefined || v === null || typeof v === 'symbol') return null;
     if (typeof v === 'string' || typeof v === 'boolean') return v;
-    if (typeof v === 'number') return Number.isFinite(v) ? v : { n: String(v) };
-    if (typeof v === 'bigint') return { i: String(v) };
+    if (typeof v === 'number') return Number.isFinite(v) ? v : { n: Text(v) };
+    if (typeof v === 'bigint') return { i: Text(v) };
     if (ids.has(v)) return { h: ids.get(v) };
     if (typeof v === 'function') {
       let id = part.functions.get(v);
@@ -20,21 +21,21 @@
       return { f: id };
     }
     if (deep > 60) throw new TypeError('nested too deep');
-    if (Array.isArray(v)) return Array.from(v, (x) => enc(x, part, deep + 1));
+    if (Array.isArray(v)) return list(v, (x) => enc(x, part, deep + 1));
     if (typeof v.toJSON === 'function') return enc(v.toJSON(), part, deep + 1);
-    return { o: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x, part, deep + 1)])) };
+    return { o: fromEntries(entries(v).map(([k, x]) => [k, enc(x, part, deep + 1)])) };
   };
   const dec = (v, part) => {
     if (v === null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map((x) => dec(x, part));
-    if (v.o) return Object.fromEntries(Object.entries(v.o).map(([k, x]) => [k, dec(x, part)]));
+    if (v.o) return fromEntries(entries(v.o).map(([k, x]) => [k, dec(x, part)]));
     if (v.n) return Number(v.n);
     if (v.i) return BigInt(v.i);
     if (v.f) return functions.get(v.f)?.fn;
     if (v.p) return new Promise((ok, no) => promises.set(v.p, { ok, no, part }));
     let o = objects.get(v.h);
     if (!o) {
-      const token = Object.freeze(Object.create(null));
+      const token = freeze(create(null));
       ids.set(token, v.h);
       o = part.call.wrap ? part.call.wrap(token) : token;
       ids.set(o, v.h);
@@ -45,19 +46,22 @@
   // An error for whoever wrote the program: its text and its own lines, without this file's (one engine, one file name).
   const ours = /^\s*at (ask|raw|enc|dec|plain|emit|log|on|timer|setTimeout|setInterval|event|due|run|part|call|native)\b|\(native\)|\(function\.mjs:1:48\)$/;
   const text = (e) => e instanceof Error ? [`${e.name}: ${e.message}`,
-    ...String(e.stack ?? '').split('\n').filter((l) => l.trim() && !ours.test(l)).slice(0, 8)].join('\n').replaceAll('function.mjs:', 'line ') : String(e);
+    ...String(e.stack ?? '').split('\n').filter((l) => l.trim() && !ours.test(l)).slice(0, 8)].join('\n').replaceAll('function.mjs:', 'line ') : Text(e);
   // A value on its way to the server: JSON, an object of the game as its text.
   const plain = (v) => stringify(v, (k, x) => {
-    if (x !== null && (typeof x === 'object' || typeof x === 'function') && ids.has(x)) { try { return String(x); } catch { return '[object]'; } }
+    if (x !== null && (typeof x === 'object' || typeof x === 'function') && ids.has(x)) { try { return Text(x); } catch { return '[object]'; } }
     if (typeof x === 'bigint') return Number(x);
     if (x instanceof Error) return text(x);
-    return x instanceof Map ? Object.fromEntries(x) : x instanceof Set ? [...x] : x;
+    return x instanceof Map ? fromEntries(x) : x instanceof Set ? [...x] : x;
   }) ?? 'null';
 
+  let gone;
   const raw = (m) => {
+    gone?.forEach((id) => objects.delete(id));
     const r = parse(invoke('box', 'ask', stringify(m)));
     r.free?.forEach((id) => { const f = functions.get(id); if (f) { functions.delete(id); f.part.functions.delete(f.fn); } });
-    r.drop?.forEach((id) => objects.delete(id));
+    // Those let go with this answer may stand in it: they go before the next question.
+    gone = r.drop;
     return r;
   };
   const ask = (m) => {
@@ -82,12 +86,12 @@
   const merge = (t, p) => {
     if (p === null || typeof p !== 'object' || Array.isArray(p)) return p;
     if (t === null || typeof t !== 'object' || Array.isArray(t)) t = {};
-    for (const [k, v] of Object.entries(p)) if (v === null) delete t[k]; else t[k] = merge(t[k], v);
+    for (const [k, v] of entries(p)) if (v === null) delete t[k]; else t[k] = merge(t[k], v);
     return t;
   };
   const on = (event, fn) => {
     if (typeof fn !== 'function') throw new TypeError('on(event, fn): fn is not a function');
-    event = String(event);
+    event = Text(event);
     if (!handlers.has(event)) { ask({ on: event }); handlers.set(event, []); }
     handlers.get(event).push(fn);
   };
@@ -102,7 +106,7 @@
   const setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
   const setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
   const clearTimeout = (id) => { timers.delete(id); }, clearInterval = clearTimeout;
-  Object.assign(globalThis, { on, emit, console, setTimeout, setInterval, clearTimeout, clearInterval });
+  assign(globalThis, { on, emit, console, setTimeout, setInterval, clearTimeout, clearInterval });
 
   const event = ([name, ...args]) => {
     if (name === 'promise') {
@@ -128,7 +132,7 @@
 
   const part = (name) => {
     const p = { functions: new Map() };
-    const call = (op, ...args) => dec(ask({ part: name, op: String(op), a: args.map((x) => enc(x, p)) }).v, p);
+    const call = (op, ...args) => dec(ask({ part: name, op: Text(op), a: args.map((x) => enc(x, p)) }).v, p);
     p.call = call;
     return p;
   };

@@ -41,7 +41,8 @@ gm.sync { server ->
 
 
 def script(token, code):
-    body = json.dumps({"method": "script", "params": {"code": code, "wait": 20}}).encode()
+    # A block's first run loads its classes: the longest cap there is, not the default 50 ms.
+    body = json.dumps({"method": "script", "params": {"code": code, "wait": 20, "sync_ms": 1000}}).encode()
     request = urllib.request.Request(URL, body, {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     # Loopback: no proxy of the environment.
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=60) as r:

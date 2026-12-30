@@ -148,7 +148,16 @@ public final class Forgery {
         int a = end;
         while (a < text.length() && blank(text.charAt(a))) a++;
         if (a >= text.length() || text.charAt(a) == '\n') return true;
-        return word(text.charAt(a)) && a + 1 < text.length() && word(text.charAt(a + 1));
+        return a + 1 < text.length() && word(text.charAt(a)) && (word(text.charAt(a + 1)) || number(text, a));
+    }
+
+    /** A number with a point at {@code at}: a version ("Almighty 1.0.0"). A lone digit may be drawn as a bracket, this not. */
+    private static boolean number(String text, int at) {
+        return at + 2 < text.length() && digit(text.charAt(at)) && text.charAt(at + 1) == '.' && digit(text.charAt(at + 2));
+    }
+
+    private static boolean digit(char c) {
+        return c >= '0' && c <= '9';
     }
 
     /** A space or tab on the same line. */

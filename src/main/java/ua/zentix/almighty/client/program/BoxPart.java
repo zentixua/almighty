@@ -6,9 +6,11 @@ import java.util.List;
  * One ability of a program: what {@code name.fn(...)} in the box does. One instance per running program, made by its line
  * in {@link BoxParts} as the program starts and closed with it.
  *
- * <p><b>Thread.</b> The constructor, {@link #call} and {@link #close} run on the client thread, between frames, while the
- * program waits for the answer: a part reads and changes the game directly and needs no way onto that thread. So a call
- * must be short. The box serves a program's calls for a share of each frame and leaves the rest for the next one; a call
+ * <p><b>Thread.</b> The constructor, {@link #call} and {@link #close} run on the client thread: a part reads and changes the game
+ * directly and needs no way onto that thread. During a call the program waits for the answer. Calls come before a frame is
+ * drawn, with two exceptions: while the game itself runs a {@link BoxFunction} (in a listener, in the middle of drawing), the
+ * calls that function makes come right there; and a call that runs a function of the program can so be nested in another.
+ * {@link #close} comes at any moment between calls, also while the program still computes. A call must be short. The box serves a program's calls for a share of each frame and leaves the rest for the next one; a call
  * itself cannot be cut. Slow work (a file, a profile, the network) goes to a thread of the part's own: return a
  * {@link java.util.concurrent.CompletionStage}, and the program gets a promise. A part's own events, from any thread:
  * {@link Box#event}.

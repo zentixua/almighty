@@ -82,12 +82,13 @@ function walk(name) {
   const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   const step = () => {
     const b = bots[name];
-    if (!b || !b.entity) return;
+    if (!names.has(name)) return;
+    setTimeout(step, 1000 + next() * 2000);
+    if (!b || !b.entity) return;   // between a kick and the next login
     b.look(next() * 2 * Math.PI, 0, true);
     b.setControlState('forward', true);
     b.setControlState('sprint', next() < 0.5);
     b.setControlState('jump', next() < 0.2);
-    setTimeout(step, 1000 + next() * 2000);
   };
   step();
 }

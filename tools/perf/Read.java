@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 public class Read {
     private static final String MOD = "ua.zentix.almighty.";
 
-    /** Samples of one kind on one side: all of them, those inside the server's tick, and the mod's by package and by method. */
+    /** Samples of one kind on one side: all of them, those inside the server's tick, and the mod's by package and by line of code. */
     private static final class Sum {
         double all, ticking;
         final Map<String, Double> packages = new HashMap<>(), methods = new HashMap<>();
@@ -34,6 +34,8 @@ public class Read {
             if (e.getStackTrace().getFrames().stream().anyMatch(f -> f.getMethod().getName().equals("tickServer"))) ticking += weight;
             for (RecordedFrame f : e.getStackTrace().getFrames()) {
                 String cls = f.getMethod().getType().getName(), method = f.getMethod().getName(), pkg;
+                // Our wrapper round the encoder of every packet: what it encodes is the game's.
+                if (method.contains("almighty$encode") || cls.endsWith(".platform.PacketText") && method.equals("encode")) continue;
                 if (cls.startsWith(MOD)) {
                     String rest = cls.substring(MOD.length());
                     pkg = rest.contains(".") ? rest.substring(0, rest.indexOf('.')) : "(root)";
@@ -43,13 +45,13 @@ public class Read {
                     continue;
                 }
                 packages.merge(pkg, weight, Double::sum);
-                methods.merge(cls.substring(cls.lastIndexOf('.') + 1).replaceAll("\\$\\$Lambda.*", "") + "." + method + ":" + f.getLineNumber(), weight, Double::sum);
+                methods.merge(cls.substring(cls.lastIndexOf('.') + 1).replaceAll("\\$\\$Lambda.*", "") + "." + method + " (line " + f.getLineNumber() + ")", weight, Double::sum);
                 return;
             }
         }
 
         String json() {
-            return "{\"all\":" + all + ",\"ticking\":" + ticking + ",\"packages\":" + map(packages, 100) + ",\"methods\":" + map(methods, 25) + "}";
+            return "{\"all\":" + all + ",\"ticking\":" + ticking + ",\"packages\":" + map(packages, 100) + ",\"methods\":" + map(methods, 40) + "}";
         }
 
         private static String map(Map<String, Double> m, int most) {

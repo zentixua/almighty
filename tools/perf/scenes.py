@@ -13,13 +13,14 @@ OWN = [f"perf_{k:02d}" for k in range(1, 31)]
 
 
 def every(seconds, until, act):
-    """Runs `act(k)` at a fixed pace: a slower build must not make a scene ask for less."""
+    """Runs `act(k)` at a fixed pace until `until`, always the whole time: an act that takes longer than its turn delays the next."""
     k, due = 0, time.time()
     while due < until:
         time.sleep(max(0, due - time.time()))
         act(k)
         k += 1
-        due = max(due + seconds, time.time() - seconds)
+        due = max(due + seconds, time.time())
+    time.sleep(max(0, until - time.time()))
 
 
 def together(*acts):
@@ -75,7 +76,7 @@ def game_load(p, until):
     def follow():
         after = p.tool("events", {"streams": ["chat", "game/*"], "limit": 1})["next"]
         while time.time() < until:
-            after = p.tool("events", {"streams": ["chat", "game/*"], "after": after, "wait": 5}, timed=False)["next"]
+            after = p.tool("events", {"streams": ["chat", "game/*"], "after": after, "wait": min(5, max(1, int(until - time.time())))}, timed=False)["next"]
     together(follow, lambda: every(0.5, until, lambda k: p.bots.chat(
         PLAYERS[k % 20], "ready" if k % 10 == 0 else f"line {k} of the evening")))
 
@@ -111,7 +112,7 @@ def bots_prepare(p):
 
 # What game masters called in the real game of 29.12.2026 (their transcripts: 3,970 calls), rounded to a burst of 50.
 MIX = [
-    (15, "file", lambda r, k: {"action": "write", "path": f"notes/perf-{k % 8}.md", "text": f"# Note {k}\n" + "What the players agreed on, and where.\n" * 9}),
+    (14, "file", lambda r, k: {"action": "write", "path": f"notes/perf-{k % 8}.md", "text": f"# Note {k}\n" + "What the players agreed on, and where.\n" * 9}),
     (3, "file", lambda r, k: {"action": "read", "path": f"notes/perf-{k % 8}.md"}),
     (1, "file", lambda r, k: {"action": "list", "path": "notes/"}),
     (1, "file", lambda r, k: {"action": "search", "query": "agreed"}),
@@ -119,6 +120,7 @@ MIX = [
     (3, "events", lambda r, k: {"streams": ["chat", "game/*"], "limit": 50}),
     (2, "view", lambda r, k: {"kind": "blocks", "start": [k % 200, Y - 2, 0], "end": [k % 200 + 15, Y + 3, 15]}),
     (1, "view", lambda r, k: {"kind": "map", "center": [r.randrange(300), 0], "size": 64}),
+    (1, "view", lambda r, k: {"kind": "eye", "eye": [r.randrange(200), Y + 40, 0], "yaw": 0, "pitch": 30}),
     (2, "script", lambda r, k: {"code": "def n = 0; (1..50).each { n += it }; gm.call('status', [player: 'lt_01']); n", "wait": 10}),
     (3, "rule", lambda r, k: {"action": "list", "detail": True}),
     (2, "job", lambda r, k: {}),

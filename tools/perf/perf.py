@@ -114,6 +114,12 @@ class Rig:
         r = self.rpc.call(method, {})
         return r if isinstance(r, list) else r[method]
 
+    def working(self):
+        """What of a scene's load is there: its rules that are on, its scripts and its bots' programs that run."""
+        return (sum(r["name"].startswith("perf-") and r["state"] == "on" for r in self.listed("rules")),
+                sum(j["kind"] == "script" and j["state"] == "running" for j in self.listed("jobs")),
+                sum(b.get("programs_queued", 0) > 0 for b in self.listed("bots")))
+
     def clear(self):
         """Nothing of a scene goes on in the next one."""
         online = list(self.bots.online())
@@ -128,7 +134,11 @@ class Rig:
         for b in self.listed("bots"):
             self.rpc.call("bot.remove", {"name": b["name"]})
         self.common.clear_world_files(self.rpc)
-        self.rpc.call("command", {"commands": ["kill @e[type=!player]"]})
+        for _ in range(2):                             # the second time what the first left lying
+            self.rpc.call("command", {"commands": ["kill @e[type=!player]"]})
+        for lease in self.listed("areas"):
+            if lease.get("agent"):
+                self.rpc.call("area.release", {"id": lease["id"]})
         time.sleep(5)
 
 
@@ -199,8 +209,8 @@ def run(a):
         f.write("[bots]\n\tmax = 40\n")
     bots = None
     result = {"jar": os.path.basename(a.jar), "seconds": a.seconds, "scenes": {}}
-    subprocess.run(live + ["start"], check=True)
     try:
+        subprocess.run(live + ["start"], check=True)
         import scenes
         bots = subprocess.Popen(["node", os.path.join(LIVE, "bots.js")], stdout=open(os.path.join(out, "bots.out"), "w"), stderr=subprocess.STDOUT,
                                 env=dict(os.environ, MC_PORT=str(MC_PORT), BOTS_PORT=str(BOTS_PORT)))
@@ -216,7 +226,10 @@ def run(a):
                 prepare, load = scenes.SCENES[name]
                 prepare(p)
                 load(p, time.time() + WARMUP)
+                before = p.working()
                 result["scenes"][name] = p.record(name, lambda: load(p, time.time() + a.seconds))
+                if p.working() != before:
+                    raise RuntimeError(f"{name} is void: rules, scripts and programs {before} at its start, {p.working()} at its end")
             json.dump(result, open(os.path.join(out, "result.json"), "w"), indent=1)
             p.clear()
     finally:
@@ -238,7 +251,7 @@ def wait_bots(p):
 # ---- reading --------------------------------------------------------------------------------------------------------
 
 def load(run_dir):
-    return json.load(open(os.path.join(run_dir, "result.json")))["scenes"]
+    return json.load(open(os.path.join(run_dir, "result.json")))
 
 
 def cells(values, form):
@@ -250,7 +263,10 @@ def cells(values, form):
 
 
 def table(a):
-    runs = [load(r) for r in a.runs]
+    results = [load(r) for r in a.runs]
+    if len({(r["seconds"], tuple(r["scenes"])) for r in results}) > 1:
+        print("NOT TO BE COMPARED: the runs played other scenes or for another time, so the JVM was warm to another degree.\n")
+    runs = [r["scenes"] for r in results]
     names = [n for n in SCENE_NAMES if all(n in r for r in runs)]
     print("| Scene | Tick, ms | Almighty, ms per tick | Almighty KB per tick | Other threads, ms per tick | By package, ms per tick |")
     print("|---|---|---|---|---|---|")
@@ -265,7 +281,7 @@ def table(a):
         for label in runs[0][n]["calls"]:
             c = [r[n]["calls"].get(label) for r in runs]
             if None not in c:
-                print(f"| {label} | {n} | {c[-1]['n']} | {cells([x['p50'] for x in c], '{:.1f}')} | {cells([x['p95'] for x in c], '{:.1f}')} | "
+                print(f"| {label} | {n} | {' -> '.join(str(x['n']) for x in c)} | {cells([x['p50'] for x in c], '{:.1f}')} | {cells([x['p95'] for x in c], '{:.1f}')} | "
                       + (cells([x["chars"] for x in c], "{:.0f}") if c[0]["chars"] is not None else "") + " |")
     if "minds" in names:
         g = [r["minds"]["gate"] for r in runs]
@@ -274,10 +290,10 @@ def table(a):
 
 
 def hot(a):
-    for n, s in load(a.run).items():
+    for n, s in load(a.run)["scenes"].items():
         if a.scene in (None, n):
             for kind, unit in (("hot_ms", "ms"), ("hot_kb", "KB")):
-                print(f"\n{n}, {unit} per tick on the server thread, by the innermost Almighty method")
+                print(f"\n{n}, {unit} per tick on the server thread, by the innermost Almighty line")
                 for k, v in list(s[kind].items())[:15]:
                     print(f"  {v:9.4f}  {k}")
 
@@ -292,7 +308,8 @@ def main():
     src.add_argument("--installer")
     src.add_argument("--install-from")
     r.add_argument("--scenes", default=",".join(SCENE_NAMES))
-    r.add_argument("--seconds", type=int, default=60)
+    r.add_argument("--seconds", type=int, default=60, choices=range(10, 76), metavar="10..75",
+                   help="a scene's recorded time; the bots' programs last for 90 s")
     t = sub.add_parser("table")
     t.add_argument("runs", nargs="+")
     h = sub.add_parser("hot")

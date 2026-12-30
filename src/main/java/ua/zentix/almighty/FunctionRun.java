@@ -13,7 +13,6 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
-import ua.zentix.almighty.policy.Policies;
 import ua.zentix.almighty.policy.effect.EffectDecisions;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
@@ -41,9 +40,8 @@ final class FunctionRun extends Job {
     private final GmServer gm;
     private final Begun begun;
     private final Args a;
-    /** Read again when a right, role or policy changes: a ceiling lowered meanwhile holds for the lines still to come. */
+    /** Read again each tick: a role or ceiling lowered meanwhile holds for the lines still to come. */
     private Gate.Rights r;
-    private long changes = Policies.CHANGES.get();
     private final List<String> lines;
     /** Each line's result; the call that waited takes them as the run ends. */
     private JsonArray results = new JsonArray();
@@ -159,9 +157,7 @@ final class FunctionRun extends Job {
         running();
         try {
             begun.within(() -> {
-                long now = Policies.CHANGES.get();
-                if (now != changes) r = gm.gate().rights(a.caller(), a.raw());
-                changes = now;
+                r = gm.gate().rights(a.caller(), a.raw());
                 go(budget);
                 return null;
             });

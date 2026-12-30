@@ -1373,6 +1373,54 @@ public final class GmDecideGameTests {
         });
     }
 
+    /** Who loses a right while their function runs loses it for the lines still to come (an admin by their op level, taken from them). */
+    @GameTest(template = "floor", batch = "gm_decide_long_function_right", timeoutTicks = 100_000)
+    public static void aRightLostHalfwayEndsALongFunction(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-lost", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Gt.op(server, alex.getGameProfile(), 3);
+        ua.zentix.almighty.policy.Nodes.refresh(server);
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            Gt.deop(server, alex.getGameProfile());
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove gmdc_lost");
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(99_999, end);
+        int all = 9000;
+        JsonArray lines = new JsonArray();
+        for (int i = 0; i < all; i++) lines.add("scoreboard players set @s gmdc_lost " + (i + 1));
+        JsonObject call = commands(ticket(h, gm, alex, "count for me"));
+        call.remove("commands");
+        call.add("lines", lines);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives add gmdc_lost dummy");
+        var score = server.getScoreboard().getOrCreatePlayerScore(alex, server.getScoreboard().getObjective("gmdc_lost"));
+        var answer = later(gm, call);
+        boolean[] taken = {false};
+        h.onEachTick(() -> {
+            if (taken[0] || answer.isDone() || score.get() == 0) return;
+            taken[0] = true;
+            Gt.deop(server, alex.getGameProfile());
+        });
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(answer.isDone(), "running");
+            try {
+                check(taken[0], "it ran over ticks: " + answer.handle((v, e) -> e != null ? e.toString() : v.toString().substring(0, 200)).join());
+                JsonObject out = answer.join().getAsJsonObject();
+                check(!out.get("ok").getAsBoolean() && out.has("stopped"), "the rest did not run");
+                JsonObject stopped = out.getAsJsonObject("stopped");
+                int ran = stopped.get("ran_lines").getAsInt();
+                check(stopped.get("status").getAsInt() == 403 && ran == score.get() && ran < all, "refused for the right, naming what ran: " + stopped);
+            } finally {
+                end.run();
+            }
+        });
+    }
+
     /** A function call as the bridge makes it, from a thread of its own. */
     private static java.util.concurrent.CompletableFuture<JsonElement> later(GmServer gm, JsonObject p) {
         return java.util.concurrent.CompletableFuture.supplyAsync(() -> {

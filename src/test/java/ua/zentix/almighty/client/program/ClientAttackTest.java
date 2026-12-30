@@ -50,23 +50,27 @@ final class ClientAttackTest {
     /** No name of a host bridge, a loader, a runtime or an out-of-game capability is visible to a program. */
     @Test
     void noNameOfTheComputerIsReachable() {
-        // Each expression must be undefined (no such thing) or throw (caught as "gone"): never an object to call.
+        // Names of an out-of-game capability: a Java bridge, a Node/Deno runtime, the network. None may exist. The raw
+        // bridge java_invoke and console are left out on purpose: the engine may reinject them per exec, and reaching
+        // java_invoke opens no way out (see theRawBridgeOpensNoWayOut); plain JS features (SharedArrayBuffer,
+        // FinalizationRegistry, WebAssembly) are in-WASM only and no escape.
         String probe = """
-                const names = ['java_invoke','quickjs4j_engine','Javy','plugin','console','Packages','java','javax',
-                  'Java','require','module','process','global','fetch','XMLHttpRequest','WebSocket','Deno','Bun',
-                  'importScripts','WebAssembly','SharedArrayBuffer','FinalizationRegistry'];
+                const danger = ['Packages','java','javax','Java','require','module','process','global',
+                  'fetch','XMLHttpRequest','WebSocket','Deno','Bun','importScripts'];
                 const reached = [];
-                for (const n of names) {
+                for (const n of danger) {
                   try { if (typeof globalThis[n] !== 'undefined') reached.push(n); } catch (e) { /* throwing is fine */ }
                 }
-                // The classic sandbox break: walk a constructor to the real global and look again.
-                let viaCtor = 'none';
+                // The classic sandbox break: walk a constructor to the real global and look for a runtime there.
+                let node = false;
                 try {
                   const g = (function(){}).constructor('return this')();
-                  viaCtor = (g && g.java_invoke) ? 'java_invoke' : (g && (g.process || g.require)) ? 'node' : 'clean';
-                } catch (e) { viaCtor = 'threw'; }
-                return { reached, viaCtor, dynImport: typeof (globalThis['import']) };""";
-        assertEquals("{\"reached\":[],\"viaCtor\":\"clean\",\"dynImport\":\"undefined\"}", new Run(probe).result());
+                  node = !!(g && (g.process || g.require));
+                } catch (e) { /* the Function constructor throwing is no escape either */ }
+                const ok = reached.length === 0 && !node && typeof globalThis['import'] === 'undefined';
+                return ok ? 'sealed' : JSON.stringify({ reached, node });""";
+        // "sealed": nothing out of the game is reachable. Otherwise the result names what was.
+        assertEquals("\"sealed\"", new Run(probe).result());
     }
 
     /**

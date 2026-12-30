@@ -1281,9 +1281,61 @@ public final class GmDecideGameTests {
             GmGameTests.inRealTime(second[0].isDone(), "cancelling");
             JsonObject out = ((JsonElement) second[0].join()).getAsJsonObject();
             end.run();
-            int ran = out.get("ran_lines").getAsInt();
-            check(out.get("state").getAsString().equals("cancelled") && !out.get("ok").getAsBoolean() && ran > 0 && ran < all
+            int ran = out.getAsJsonObject("stopped").get("ran_lines").getAsInt();
+            check(out.getAsJsonObject("stopped").get("error").getAsString().equals("Cancelled") && !out.get("ok").getAsBoolean() && ran > 0 && ran < all
                     && out.getAsJsonArray("results").size() == ran, "cancelled between two lines, saying what ran: " + ran);
+        });
+    }
+
+    /**
+     * A line that breaks past the call's own tick (a mod's command that throws an error) ends the function, never the server,
+     * and says what ran; one undo takes back the lines of the call's tick and those of the job.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_long_function_breaks", timeoutTicks = 20_000)
+    public static void aLongFunctionThatBreaksIsOneChange(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-alex-breaks", UUID.randomUUID());
+        byEffect(h, gm, "survival-friends", UUID.randomUUID());
+        Runnable end = () -> {
+            if (gm.policies().current() == before) return;
+            restore(h, gm, before);
+            remove(h, alex);
+        };
+        h.runAtTickTime(19_999, end);
+        Gt.command(h.getLevel().getServer(), net.minecraft.commands.Commands.literal("gm_test_breaks").executes(c -> {
+            throw new NoSuchMethodError("gm_test_breaks");
+        }));
+        JsonArray lines = new JsonArray();
+        lines.add("give @s minecraft:bread");
+        for (int i = 0; i < 2000; i++) lines.add("time query daytime");
+        lines.add("give @s minecraft:bread");
+        lines.add("gm_test_breaks");
+        lines.add("give @s minecraft:bread");
+        JsonObject p = commands(ticket(h, gm, alex, "break it"));
+        p.remove("commands");
+        p.add("lines", lines);
+        long mark = gm.journal().list(Integer.MAX_VALUE, e -> true).asList().stream().mapToLong(e -> e.getAsJsonObject().get("id").getAsLong()).max().orElse(0);
+        var call = later(gm, p);
+        boolean[] undone = {false};
+        java.util.concurrent.CompletableFuture<?>[] undo = {null};
+        h.succeedWhen(() -> {
+            GmGameTests.inRealTime(call.isDone(), "running");
+            try {
+                if (!undone[0]) {
+                    JsonObject stopped = call.join().getAsJsonObject().getAsJsonObject("stopped");
+                    check(stopped.get("ran_lines").getAsInt() == 2002 && stopped.get("line").getAsString().equals("gm_test_breaks"), "said what ran: " + stopped);
+                    check(alex.getInventory().countItem(Items.BREAD) == 2, "both before it: " + alex.getInventory().countItem(Items.BREAD));
+                    JsonArray made = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark && e.get("method").getAsString().equals("function"));
+                    check(made.size() == 1, "one change: " + made);
+                    undo[0] = gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d,\"wait\":0}", made.get(0).getAsJsonObject().get("id").getAsLong()));
+                    undone[0] = true;
+                }
+            } catch (Exception e) {
+                throw e instanceof RuntimeException r ? r : new GameTestAssertException(e.toString());
+            }
+            GmGameTests.inRealTime(alex.getInventory().countItem(Items.BREAD) == 0, "one undo takes both back: " + undo[0].handle((v, e) -> e != null ? e : v).getNow(null));
+            end.run();
         });
     }
 

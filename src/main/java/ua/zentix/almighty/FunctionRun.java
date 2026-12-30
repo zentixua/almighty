@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.logging.LogUtils;
+import org.slf4j.Logger;
 import ua.zentix.almighty.act.Begun;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
@@ -11,6 +13,7 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Policies;
 import ua.zentix.almighty.policy.effect.EffectDecisions;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
@@ -33,13 +36,22 @@ final class FunctionRun extends Job {
     /** How long the call waits for the rest, as the other tools' default wait; then it answers with the job. */
     private static final int WAIT_SECONDS = 30;
 
+    private static final Logger LOG = LogUtils.getLogger();
+
     private final GmServer gm;
     private final Begun begun;
     private final Args a;
-    private final Gate.Rights r;
+    /** Read again when a right, role or policy changes: a ceiling lowered meanwhile holds for the lines still to come. */
+    private Gate.Rights r;
+    private long changes = Policies.CHANGES.get();
     private final List<String> lines;
-    private final JsonArray results = new JsonArray();
+    /** Each line's result; the call that waited takes them as the run ends. */
+    private JsonArray results = new JsonArray();
+    private JsonObject answer;
     private boolean ok = true;
+    /** The first lines that failed, which its description keeps. */
+    private static final int FAILED = 10;
+    private final JsonArray failed = new JsonArray();
     private int ran;
     private long volume;
     /** The refusal that ended it, or null. */
@@ -57,12 +69,14 @@ final class FunctionRun extends Job {
     /** Runs {@code lines}, those of a function that run a command, for its caller. Server thread. */
     static CompletableFuture<JsonElement> run(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         FunctionRun run = new FunctionRun(gm, begun, a, r, lines);
-        // A call made on the server thread (GameTest, gm.sync) has the tick to itself and could not wait for the next one.
-        boolean waits = begun.thread() != gm.server();
+        // A call made on the server thread (GameTest, gm.sync) could not wait for the next tick: it runs whole. An approved
+        // one is begun there by the yes, and whoever asked hears of its end when it comes.
+        boolean waits = begun.thread() != gm.server() || begun.approved() != null;
         run.go(new Budget(System::nanoTime, waits ? gm.ticks().budgetNanos() : Long.MAX_VALUE / 2));
         if (run.over()) return CompletableFuture.completedFuture(run.result());
+        // Not refused for the number of its jobs: its first lines ran.
         gm.jobs().submit(run);
-        return gm.await(run, WAIT_SECONDS).thenApply(job -> run.state() == State.DONE ? run.result() : job);
+        return gm.await(run, WAIT_SECONDS).thenApply(job -> run.answer != null ? run.answer : job);
     }
 
     private boolean over() {
@@ -75,18 +89,28 @@ final class FunctionRun extends Job {
             String line = lines.get(ran);
             try {
                 line(line);
-            } catch (RpcException e) {
-                e.detail("ran_lines", new JsonPrimitive(ran));
-                e.detail("line", new JsonPrimitive(line));
+            } catch (RpcException | RuntimeException | LinkageError | StackOverflowError e) {
+                // What ran stands, whatever stopped the next line: a refusal, or a mod's command that broke.
+                if (e instanceof RpcException refusal) {
+                    refusal.detail("ran_lines", new JsonPrimitive(ran));
+                    refusal.detail("line", new JsonPrimitive(line));
+                }
                 if (ran == 0) throw e;
-                stopped = e.details().deepCopy();
-                stopped.addProperty("status", e.status());
-                stopped.addProperty("error", e.getMessage());
+                if (!(e instanceof RpcException)) LOG.warn("GM: a function stopped at /{}", line, e);
+                stop(line, e);
                 return;
             }
             ran++;
             if (!budget.left()) return;
         }
+    }
+
+    private void stop(String line, Throwable e) {
+        stopped = e instanceof RpcException refusal && refusal.details() != null ? refusal.details().deepCopy() : new JsonObject();
+        stopped.addProperty("ran_lines", ran);
+        if (line != null) stopped.addProperty("line", line);
+        stopped.addProperty("status", e instanceof RpcException refusal ? refusal.status() : 500);
+        stopped.addProperty("error", e instanceof RpcException ? e.getMessage() : e.toString());
     }
 
     private void line(String line) throws RpcException {
@@ -105,7 +129,9 @@ final class FunctionRun extends Job {
         ApiCommands.undoable(decided.effects(), one);
         for (JsonElement result : one) {
             results.add(result);
-            if (!result.getAsJsonObject().get("ok").getAsBoolean()) ok = false;
+            if (result.getAsJsonObject().get("ok").getAsBoolean()) continue;
+            ok = false;
+            if (failed.size() < FAILED) failed.add(result);
         }
     }
 
@@ -133,11 +159,14 @@ final class FunctionRun extends Job {
         running();
         try {
             begun.within(() -> {
+                long now = Policies.CHANGES.get();
+                if (now != changes) r = gm.gate().rights(a.caller(), a.raw());
+                changes = now;
                 go(budget);
                 return null;
             });
         } catch (RpcException e) {
-            throw new IllegalStateException(e);   // only a first line's, which ran in the call
+            stop(null, e);   // the caller may do nothing here any more: a first line's refusal was the call's
         }
         if (over()) finish();
     }
@@ -154,12 +183,12 @@ final class FunctionRun extends Job {
     }
 
     @Override
-    public double progress() {
-        return (double) ran / lines.size();
+    protected void release() {
+        if (!over()) stop(null, RpcException.conflict("Cancelled"));
+        // Thousands of results are for the call that waits, not for the list of jobs or the feed.
+        if (!unwatched()) answer = result();
+        results = null;
     }
-
-    @Override
-    protected void release() {}
 
     /** The answer of the call that waited has it all; only a call that gave up waiting is told by the feed. */
     @Override
@@ -169,14 +198,15 @@ final class FunctionRun extends Job {
 
     @Override
     protected List<String> quotes() {
-        return List.of("results", "stopped");
+        return List.of("stopped", "failed");
     }
 
     @Override
     protected void details(JsonObject out) {
         out.addProperty("function", lines.size() + " lines");
         out.addProperty("ran_lines", ran);
-        // Thousands of results are for the one who asked how it ended, not for every look at the jobs meanwhile.
-        if (state().finished()) result().asMap().forEach((k, v) -> out.add(k, v.deepCopy()));
+        out.addProperty("ok", ok && stopped == null);
+        if (stopped != null) out.add("stopped", stopped.deepCopy());
+        if (!failed.isEmpty()) out.add("failed", failed.deepCopy());
     }
 }

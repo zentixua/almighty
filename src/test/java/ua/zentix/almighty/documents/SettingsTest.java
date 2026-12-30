@@ -48,4 +48,11 @@ class SettingsTest {
         assertEquals(java.util.List.of("bridge.host"), Settings.machineKeys("[bridge]\nhost = \"0.0.0.0\"\n[journal]\nmax_days = 9\n"),
                 "a text naming the machine's keys is told they were kept");
     }
+
+    /** A dot inside a quoted key makes no section: the loader reads no setting from it, so it is refused, not taken for one. */
+    @Test
+    void aQuotedDotIsNoSection() {
+        assertTrue(Settings.error("\"journal.max_days\" = 60\n", GmConfig.ALL).contains("sections"));
+        assertTrue(Settings.applied("\"journal.max_days\" = 60\n", null).contains("\"journal.max_days\""));
+    }
 }

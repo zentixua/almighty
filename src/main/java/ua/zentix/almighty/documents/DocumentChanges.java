@@ -152,12 +152,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 all.add(p);
                 write(list, all.toString());
                 prune();
-                // The texts beside the documents are every world's: only their age tells that no journal names them.
                 long now = System.currentTimeMillis();
                 if (now - cleaned >= CLEANUP_MS) {
                     cleaned = now;
-                    long oldest = now - journal.maxAge();
-                    java.util.concurrent.CompletableFuture.runAsync(() -> DocumentStore.forgetAll(oldest));
+                    java.util.concurrent.CompletableFuture.runAsync(this::forgetTexts);
                 }
             }
             c.keep();
@@ -232,6 +230,31 @@ public final class DocumentChanges implements DocumentStore.Listener {
         return out;
     }
 
+    /**
+     * Drops the texts beside the documents that are past the journal's age and that no change of this world names. They
+     * are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
+     * a change whose text is gone, and its undo says so.
+     */
+    void forgetTexts() {
+        long oldest = System.currentTimeMillis() - journal.maxAge();
+        java.util.Set<String> named = new java.util.HashSet<>();
+        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
+            for (Path f : s) {
+                JsonArray all;
+                synchronized (lock) {
+                    all = read(f);
+                }
+                for (var e : all) for (String k : new String[] {"before", "after", "beside"}) {
+                    if (e.getAsJsonObject().has(k)) named.add(e.getAsJsonObject().get(k).getAsString());
+                }
+            }
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+            LOG.warn("Almighty documents: old texts not cleaned up: {}", e.toString());
+            return;
+        }
+        DocumentStore.forgetAll(oldest, named);
+    }
+
     /** Puts one file of the tree back to before one step ({@code text}, {@code meta}: its pointers, null for a half it left alone), if both halves still are as the step left them. */
     private static void revertFile(String file, JsonObject text, JsonObject meta, JsonArray restored, JsonArray conflicts) throws IOException {
         JsonObject any = text != null ? text : meta;
@@ -243,11 +266,9 @@ public final class DocumentChanges implements DocumentStore.Listener {
         String why = null;
         String textThen = text == null ? null : st.kept(doc, text.get("before").getAsString());
         String metaThen = meta == null ? null : st.kept(metaDoc, meta.get("before").getAsString());
-        if (!left(text, meta).equals(DocumentStore.sha(st.read(doc))) || !left(meta, text).equals(DocumentStore.sha(st.read(metaDoc)))) why = "changed since";
-        else if (text != null && textThen == null || meta != null && metaThen == null) why = "its earlier text is gone";
+        if (text != null && textThen == null || meta != null && metaThen == null) why = "its earlier text is gone";
         try {
-            if (why == null && text != null) st.write(doc, textThen, text.get("after").getAsString(), null);
-            if (why == null && meta != null) st.write(metaDoc, metaThen, meta.get("after").getAsString(), null);
+            if (why == null) FileTree.land(st, file, textThen, left(text, meta), metaThen, left(meta, text));
         } catch (DocumentStore.Conflict e) {
             why = "changed since";
         } catch (DocumentStore.Invalid e) {

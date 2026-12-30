@@ -266,17 +266,25 @@ public final class Portable {
             }
             imported.add((String) b[2]);
         }
-        // A file's text before its metadata, so the text it replaces is kept with the readers it had (DocumentStore.folder).
-        todo.sort(java.util.Comparator.comparing((String[] t) -> java.util.Objects.requireNonNullElse(FileTree.fileOf(t[1]), ""))
-                .thenComparing(t -> t[1].startsWith(FileTree.META + "/")));
-        for (int i = 0; i < todo.size(); ) {
-            String file = FileTree.fileOf(todo.get(i)[1]);
-            int first = i++;
-            while (file != null && i < todo.size() && file.equals(FileTree.fileOf(todo.get(i)[1]))) i++;
-            List<String[]> one = todo.subList(first, i);
-            if (tree == null || file == null) put(one, roots);
-            else tree.whole(() -> put(one, roots));
-            for (String[] t : one) imported.add(t[0] + "/" + t[1]);
+        Map<String, String[]> files = new LinkedHashMap<>();   // a file of the tree: its root, path, text, metadata
+        for (String[] t : todo) {
+            String file = FileTree.fileOf(t[1]);
+            if (file == null) {
+                put(() -> DocumentStore.at(roots.get(t[0])).write(t[1], t[2]), t[0] + "/" + t[1]);
+                imported.add(t[0] + "/" + t[1]);
+                continue;
+            }
+            files.computeIfAbsent(t[0] + "/" + file, k -> new String[] {t[0], file, null, null})[t[1].startsWith(FileTree.META + "/") ? 3 : 2] = t[2];
+        }
+        for (String[] t : files.values()) {
+            // The metadata of a file removed there says nothing of the text that may be here.
+            if (t[2] == null) continue;
+            String label = t[0] + "/" + FileTree.doc(t[1]);
+            Write land = () -> FileTree.land(DocumentStore.at(roots.get(t[0])), t[1], t[2], null, t[3], null);
+            if (tree == null) put(land, label);
+            else tree.whole(() -> put(land, label));
+            imported.add(label);
+            if (t[3] != null) imported.add(t[0] + "/" + FileTree.metaDoc(t[1]));
         }
         JsonObject out = new JsonObject();
         out.add("imported", imported);
@@ -286,15 +294,16 @@ public final class Portable {
         return out;
     }
 
-    private static Void put(List<String[]> documents, Map<String, Path> roots) throws IOException {
-        for (String[] t : documents) {
-            try {
-                DocumentStore.at(roots.get(t[0])).write(t[1], t[2]);
-            } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
-                throw new IOException(t[0] + "/" + t[1] + ": " + e.getMessage());
-            }
+    private interface Write {
+        DocumentStore.Result run() throws IOException, DocumentStore.Invalid, DocumentStore.Conflict;
+    }
+
+    private static DocumentStore.Result put(Write write, String label) throws IOException {
+        try {
+            return write.run();
+        } catch (DocumentStore.Invalid | DocumentStore.Conflict e) {
+            throw new IOException(label + ": " + e.getMessage());
         }
-        return null;
     }
 
     static String sha1(byte[] bytes) {

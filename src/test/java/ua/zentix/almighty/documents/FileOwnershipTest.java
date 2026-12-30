@@ -1,0 +1,221 @@
+package ua.zentix.almighty.documents;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.Set;
+import java.util.concurrent.CompletionException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Who a file belongs to and which text its metadata is for, through writes, undos, imports and purges
+ * ({@code FileTree.standing}, {@code FileTree.land}): the memory page's "Private files" and "What a player can do about their own".
+ */
+class FileOwnershipTest {
+    @TempDir Path root;
+    Journal journal;
+    DocumentChanges changes;
+    static final FileAccess.Who HOST = new FileAccess.Who(false, "raid-host", "gm", null, false);
+    static final FileAccess.Who OTHER = new FileAccess.Who(false, "companion-bob", "gm", null, false);
+    static final FileAccess.Who BOB = new FileAccess.Who(false, "companion-bob", "gm", "Bob", false);
+
+    @BeforeEach void journal() {
+        journal = new Journal(root.resolve("a/changes"));
+        changes = new DocumentChanges(journal, root.resolve("a/changes"), Runnable::run, () -> true);
+        DocumentStore.listen(changes);
+    }
+    @AfterEach void off() { DocumentStore.listen(null); }
+
+    FileTree tree() { return new FileTree(root.resolve("config"), root.resolve("a"), "world").maxFiles(() -> 5000); }
+
+    static JsonObject call(FileTree t, FileAccess.Who w, String json) throws RpcException {
+        try { return t.call(new Args(JsonParser.parseString(json).getAsJsonObject(), Caller.INTERNAL), w).join().getAsJsonObject(); }
+        catch (CompletionException e) { throw (RpcException) e.getCause(); }
+    }
+    interface Work { void run() throws Exception; }
+    /** Runs work as one journal change, as a bridge call does; its id. */
+    long change(Work w) throws Exception {
+        Journal.Change c = journal.begin("gm", "file", null);
+        Exception[] bad = new Exception[1];
+        Journal.with(c, () -> { try { w.run(); } catch (Exception e) { bad[0] = e; } return null; });
+        c.release();
+        if (bad[0] != null) throw bad[0];
+        return c.id;
+    }
+    /** undo {change} as Undo.revert does it. */
+    JsonObject undo(FileTree t, long id, FileAccess.Who who) throws Exception {
+        t.mayRevert(id, changes.treeFiles(id), who);
+        JsonObject[] out = new JsonObject[1];
+        change(() -> out[0] = t.whole(() -> changes.revert(id)));
+        return out[0];
+    }
+
+    private static int status(Work w) {
+        return assertThrows(RpcException.class, w::run).status();
+    }
+
+    /** The subject of a file somebody else made is not a writer's to name, and so neither is its purge, in one step or in several. */
+    private static void keepsItsOwner(FileTree t, String path) throws Exception {
+        call(t, BOB, "{'action':'write','path':'" + path + "','text':'x'}");
+        assertFalse(call(t, BOB, "{'action':'read','path':'" + path + "'}").toString().contains("companion-bob"), "a later writer is not its creator");
+        assertEquals(403, status(() -> call(t, BOB, "{'action':'write','path':'" + path + "','text':'x','subject':'Bob'}")));
+        assertEquals(403, status(() -> call(t, BOB, "{'action':'purge','path':'" + path + "'}")));
+    }
+
+    private Path byHand(String path, String text) throws Exception {
+        Path f = root.resolve("config/files").resolve(path);
+        Files.createDirectories(f.getParent());
+        return Files.writeString(f, text);
+    }
+
+    @Test
+    void aFilePutThereByHandHasNoCreator() throws Exception {
+        byHand("notes/house.md", "The house rules.");
+        keepsItsOwner(tree(), "notes/house.md");
+    }
+
+    @Test
+    void aFileWhoseCreationWasUndoneKeepsItsCreator() throws Exception {
+        FileTree t = tree();
+        long made = change(() -> call(t, HOST, "{'action':'write','path':'notes/raid.md','text':'How we raid.'}"));
+        undo(t, made, BOB);
+        keepsItsOwner(t, "notes/raid.md");
+        call(t, HOST, "{'action':'write','path':'notes/raid.md','text':'x','subject':'Ann'}");
+    }
+
+    /** As a removed private file: it is still private, and nobody else learns whom it is about. */
+    @Test
+    void aPrivateFileWhoseCreationWasUndoneStaysPrivate() throws Exception {
+        FileTree t = tree();
+        long made = change(() -> call(t, HOST, "{'action':'write','path':'notes/wolf.md','text':'x','readers':['raid-host'],'subject':'Ann'}"));
+        undo(t, made, HOST);
+        for (String more : new String[] {"", ",'subject':'Bob'"}) {
+            RpcException e = assertThrows(RpcException.class, () -> call(t, BOB, "{'action':'write','path':'notes/wolf.md','text':'y'" + more + "}"));
+            assertEquals(403, e.status());
+            assertFalse((e.getMessage() + e.details()).contains("Ann"), e.getMessage());
+        }
+        for (String action : new String[] {"read", "history", "undo", "purge"}) {
+            RpcException e = assertThrows(RpcException.class, () -> call(t, OTHER, "{'action':'" + action + "','path':'notes/wolf.md'}"));
+            assertEquals(404, e.status(), action);
+            assertFalse(e.getMessage().contains("Ann"), e.getMessage());
+        }
+        call(t, HOST, "{'action':'write','path':'notes/wolf.md','text':'y'}");
+        assertEquals("Ann", call(t, HOST, "{'action':'read','path':'notes/wolf.md'}").get("subject").getAsString());
+        assertEquals(404, status(() -> call(t, OTHER, "{'action':'read','path':'notes/wolf.md'}")));
+    }
+
+    /** An export carries the metadata of a removed file without a text: it is not for the text that is here. */
+    @Test
+    void anImportBringsMetadataOnlyWithItsText() throws Exception {
+        FileTree a = new FileTree(root.resolve("o/config"), root.resolve("o/w"), "world").maxFiles(() -> 100);
+        for (String text : new String[] {"old", ""}) call(a, HOST, "{'action':'write','path':'notes/quest.md','text':'" + text + "'}");
+        Path zip = root.resolve("e.zip");
+        Portable.export(root.resolve("o/config"), root.resolve("o/w"), "online", Set.of("gm"), zip);
+        FileTree t = tree();
+        call(t, HOST, "{'action':'write','path':'notes/quest.md','text':'x','readers':['raid-host']}");
+        JsonObject done = Portable.importFrom(zip, root.resolve("config"), root.resolve("a"), "online", Set.of("gm"), t);
+        assertFalse(done.get("imported").toString().contains("quest"), done.toString());
+        assertEquals(404, status(() -> call(t, OTHER, "{'action':'read','path':'notes/quest.md'}")));
+    }
+
+    /** {@code memory/<person>/} is about that person also when nobody wrote it down. */
+    @Test
+    void aMindUndoesItsOwnChangeOfAPersonsFilePutThereByHand() throws Exception {
+        byHand("memory/steve/likes.md", "Steve likes boats.");
+        FileTree t = tree();
+        long id = change(() -> call(t, HOST, "{'action':'write','path':'memory/steve/likes.md','text':'Trains.'}"));
+        assertEquals(0, undo(t, id, HOST).getAsJsonArray("conflicts").size());
+        assertEquals("Steve likes boats.", call(t, HOST, "{'action':'read','path':'memory/steve/likes.md'}").get("text").getAsString());
+    }
+
+    /** The journal keeps its newest change however old it is; the texts that change names stay, others of that age go. */
+    @Test
+    void theTextsOfAChangeTheJournalStillKeepsStay() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{'action':'write','path':'notes/a.md','text':'one'}");
+        long id = change(() -> call(t, HOST, "{'action':'write','path':'notes/a.md','text':'two'}"));
+        DocumentStore st = DocumentStore.at(root.resolve("config"));
+        st.keep("files/notes/a.md", "named by no change");
+        FileTime old = FileTime.fromMillis(System.currentTimeMillis() - journal.maxAge() - 86_400_000L);
+        try (var s = Files.walk(root.resolve("config"))) {
+            for (Path p : s.filter(p -> p.getParent().endsWith("texts")).toList()) Files.setLastModifiedTime(p, old);
+        }
+        assertNotNull(journal.describe(id));
+        changes.forgetTexts();
+        assertEquals(null, st.kept("files/notes/a.md", DocumentStore.sha("named by no change")));
+        JsonObject r = undo(t, id, HOST);
+        assertEquals(0, r.getAsJsonArray("conflicts").size(), r.toString());
+    }
+
+    /** Create, rewrite, open, undo each, redo: each step gives back the text and its readers together. */
+    @Test
+    void aWalkOfUndosAndARedo() throws Exception {
+        FileTree t = tree();
+        String p = "'path':'memory/steve/likes.md'";
+        long c1 = change(() -> call(t, HOST, "{'action':'write'," + p + ",'text':'one','readers':['raid-host']}"));
+        long c2 = change(() -> call(t, HOST, "{'action':'write'," + p + ",'text':'two','readers':['all']}"));
+        long c3 = change(() -> { call(t, HOST, "{'action':'write'," + p + ",'text':'three'}"); call(t, HOST, "{'action':'write'," + p + ",'text':'four','writers':['raid-host']}"); });
+        assertEquals(403, assertThrows(RpcException.class, () -> undo(t, c2, OTHER)).status());
+        assertEquals(0, undo(t, c3, HOST).getAsJsonArray("conflicts").size());
+        assertEquals("two", call(t, OTHER, "{'action':'read'," + p + "}").get("text").getAsString());
+        assertEquals(0, undo(t, c2, HOST).getAsJsonArray("conflicts").size());
+        assertThrows(RpcException.class, () -> call(t, OTHER, "{'action':'read'," + p + "}"));
+        assertEquals("one", call(t, HOST, "{'action':'read'," + p + "}").get("text").getAsString());
+        long last = c1;
+        assertEquals(0, undo(t, last, HOST).getAsJsonArray("conflicts").size());
+        assertThrows(RpcException.class, () -> call(t, HOST, "{'action':'read'," + p + "}"));
+        long redo = Long.parseLong(Files.list(root.resolve("a/changes")).map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".files.json"))
+                .map(n -> n.substring(0, n.indexOf('.'))).max(java.util.Comparator.comparingLong(Long::parseLong)).get());
+        assertEquals(0, undo(t, redo, HOST).getAsJsonArray("conflicts").size());
+        assertThrows(RpcException.class, () -> call(t, OTHER, "{'action':'read'," + p + "}"), "back as private");
+        assertEquals("one", call(t, HOST, "{'action':'read'," + p + "}").get("text").getAsString());
+    }
+
+    /** A file is read whole while it is written, undone, listed and cleaned up at once, and nothing waits for ever. */
+    @Test
+    void aFileIsReadWholeWhileItChanges() throws Exception {
+        FileTree t = tree();
+        for (int i = 0; i < 300; i++) {
+            call(t, HOST, "{'action':'write','path':'notes/n" + i + ".md','text':'n'}");
+            if (i % 2 == 0) call(t, HOST, "{'action':'write','path':'notes/n" + i + ".md','text':''}");
+        }
+        call(t, HOST, "{'action':'write','path':'q/quest.md','text':'open'}");
+        var stop = new java.util.concurrent.atomic.AtomicBoolean();
+        var bad = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(5);
+        Runnable reader = () -> { while (!stop.get()) try {
+            JsonObject r = call(t, OTHER, "{'action':'read','path':'q/quest.md'}");
+            if (r.get("text").getAsString().startsWith("closed")) bad.add(r.toString());
+        } catch (RpcException e) { if (e.status() != 404) bad.add(e.toString()); } };
+        pool.submit(reader); pool.submit(reader);
+        pool.submit(() -> { while (!stop.get()) try { call(t, OTHER, "{'action':'list','path':''}"); } catch (Exception e) { bad.add("list " + e); } });
+        pool.submit(() -> { while (!stop.get()) try { DocumentStore.forgetAll(System.currentTimeMillis() - 1000L * 3600, Set.of()); } catch (Exception e) { bad.add("forget " + e); } });
+        pool.submit(() -> { int i = 0; while (!stop.get()) try { call(t, HOST, "{'action':'write','path':'x/new" + (i++ % 50) + ".md','text':'t" + i + "'}"); } catch (Exception e) { bad.add("write " + e); } });
+        for (int i = 0; i < 60; i++) {
+            int n = i;
+            long id = change(() -> call(t, HOST, "{'action':'write','path':'q/quest.md','text':'closed" + n + "','readers':['raid-host']}"));
+            JsonObject r = undo(t, id, HOST);
+            if (r.getAsJsonArray("conflicts").size() > 0) bad.add(r.toString());
+        }
+        stop.set(true);
+        pool.shutdown();
+        assertTrue(pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS), "deadlock");
+        assertTrue(bad.isEmpty(), bad.stream().limit(5).toList().toString());
+    }
+}

@@ -26,11 +26,11 @@ export and import).
 - The `RightsTableDiffTest` zero-diff gate guards the table against the decisions before it.
 - The file tree (`documents/FileTree`, `FileAccess`; [documents.md](../../contributing/architecture/documents.md#the-file-tree)):
   who reads a file comes from `GmServer.who` (the request), never from parameters; an unreadable file answers exactly
-  like a missing one (404, no name in `list` or `search`). Whom a name in a file means is `FileAccess.Name` alone: never
-  compare a metadata name as text elsewhere. Owner tables stay `ConfigFiles` paths with their own rows: a
-  new owner table is a `FileTree.table` prefix, not a world file. Every write of a file goes
-  through the store, so the call's change lists it, its text before its metadata, so the store keeps each earlier text
-  with the readers it had; whatever gives out an earlier text asks `FileTree.couldRead`.
+  like a missing one (404, no name in `list` or `search`). Owner tables stay `ConfigFiles` paths with their own rows: a
+  new owner table is a `FileTree.table` prefix, not a world file. A decision
+  about a file asks `FileTree.standing`, never its metadata document, and whom a name in it means `FileAccess.Name`
+  alone, never the text of the name; whatever writes a file's text or metadata does it
+  through `FileTree.land`, inside `FileTree.whole`; whatever gives out an earlier text asks `FileTree.couldRead`.
 - Consent grants (`policy/Grants`, `rights/grants/<person>/`; [policy-gate.md](../../contributing/architecture/policy-gate.md#consent-grants)):
   only the person's own act (`FileAccess.Who.own`, a click ticket) or the owner writes, undoes or removes one; a
   new path that changes a grant's file must check `FileAccess.mayWriteGrant` and announce the change (or mark

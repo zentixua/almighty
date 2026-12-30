@@ -51,8 +51,9 @@ Which files agents may change, friction by origin, the document store with histo
   point at document history (E4.3, `documents/DocumentChanges`): every document write the store makes inside a journal
   change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once
   each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them; a text
-  last named longer ago than `journal.max_days` goes, once a day (`DocumentStore.forget`): every world's journal drops its
-  changes by that age, so none can still ask for it) and keeps the change though it wrote no block; a write outside any change (the console, an
+  last named longer ago than `journal.max_days` goes, once a day, unless a change of the open world names it
+  (`DocumentChanges.forgetTexts`). A world that is not open cannot be asked: one not played for longer than that may still list
+  a change whose text is gone, and its undo says so) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the
   reloaders run (`rules.json`, written by an import: the persisted rules re-created on the server thread, declared by
@@ -137,11 +138,11 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   mind's `file:` drop hides a table from `read`, the root `list` and `search` alike. The root `list` names the
   tables (`settings.toml`, the mod's settings file, among them), so "search, else list" never answers a false
   "nowhere" (game 07.12: the GM searched for a setting and concluded it was out of reach).
-- **Versions.** A version is the first 10 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
+- **Versions.** A version is the first 32 hex characters of the text's SHA-256 (`new` for no file); `base` (6+
   characters of it, or `new`) makes a write compare-and-set: a stale one is 409 `conflict` with the version and the
-  current text, or past `MAX_CONFLICT_TEXT` the word to read the file again. Empty `text` removes the file (history
-  kept); a removed file with a `subject` stays in `list`, `removed: true`, for who may purge it (`DocumentStore.removed`),
-  else "forget everything" would miss it. At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
+  current text, or past `MAX_CONFLICT_TEXT` the word to read the file again. Empty `text` removes the file (history kept); a
+  removed file with a `subject` stays in `list`, `removed: true`, for who may purge it (`DocumentStore.removed`), else
+  "forget everything" would miss it. At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
 - **Access** (`FileAccess`). The caller's `Who` comes from the request (`GmServer.who`: its mind, agent, the ticket's
   person and whether they are an owner); the console and in-process calls are the server. With no metadata limits
   every mind and agent reads and writes, a person only as subject. With `readers`, only its creator, its subject and
@@ -163,7 +164,13 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   undo` and `undo {change}` give it only to who could read it then (`FileTree.couldRead`), which is why a write, an undo, a
   revert and an import change the text before the metadata, under the tree's lock (`FileTree.whole`). `undo {change}` puts a
   file back whole, only while both its text and its metadata are as the change left them (`DocumentChanges.revertFile`). `subject` of an existing file is
-  changed by whoever may purge it, or set by its creator while there is none (`FileAccess.maySetSubject`; an undo that would change it as well). `purge` (file, history and metadata,
+  changed by whoever may purge it, or set by its creator while there is none (`FileAccess.maySetSubject`; an undo that would
+  change it as well). Two places decide the rest. `FileTree.standing` says who a file belongs to and who may read it, for every
+  action: its metadata; of a file whose creation was undone, that of its last kept text, so it stays what it was, as a removed
+  one does; of a file put there by hand, no creator, and in `memory/<person>/` that person as subject. Only where nothing is
+  there and nothing is kept is a writer the creator. `FileTree.land` writes a file's halves for a write, an undo, a revert and
+  an import: metadata lands only with its text or on the text it names, so an import leaves out the metadata of a file removed
+  on the other server (`FileOwnershipTest`). `purge` (file, history and metadata,
   from any world, since the texts lie beside the file; `undoable: none`) is for the subject, an owner or the server. `FileTree.hide` is the hook for
   per-mind hiding (a mind's drop `file:<path>`, [minds](minds.md)).
 - **Journal and announcements.** Every write is declared to the store's listener, so `DocumentChanges` lists it

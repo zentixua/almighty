@@ -260,6 +260,14 @@
       "type": "string",
       "description": "Groovy source; the last expression is the result"
      },
+     "path": {
+      "type": "string",
+      "description": "Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
+     },
+     "version": {
+      "type": "string",
+      "description": "With path: the file's version you wrote or read (file write and file read answer it), whole; a file changed since is not run (409)"
+     },
      "name": {
       "type": "string",
       "description": "Run the owner-approved config/almighty/scripts/<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester)"
@@ -1027,7 +1035,7 @@
      },
      "subject": {
       "type": "string",
-      "description": "write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it)"
+      "description": "write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody)"
      },
      "query": {
       "type": "string",

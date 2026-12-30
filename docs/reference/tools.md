@@ -76,6 +76,8 @@ Run Groovy on its own thread, never the server's: the world keeps ticking howeve
 | Parameter | Type | Notes |
 |---|---|---|
 | `code` | string | Groovy source; the last expression is the result |
+| `path` | string | Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version |
+| `version` | string | With path: the file's version you wrote or read (file write and file read answer it), whole; a file changed since is not run (409) |
 | `name` | string | Run the owner-approved config/almighty/scripts/\<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester) |
 | `args` | object | Values the script reads as args |
 | `wait` | integer | default `30`; Seconds to wait for the result; past it the running job comes back (it goes on) |
@@ -247,6 +249,6 @@ Durable, versioned files: everything that must outlive this conversation, since 
 | `base` | string | write: the version you read (compare-and-set); "new": only if the file does not exist yet |
 | `readers` | array | write: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent. A name new to the file means whoever has it as you write, and stays theirs when written again: a player by their account, also after a rename; a mind (open it first) only until it closes, a file you made included (a person's companion stays theirs), so what must outlive a mind also names a person or "owner" |
 | `writers` | array | write: who may change it (as readers; a writer must be a reader) |
-| `subject` | string | write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it) |
+| `subject` | string | write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody) |
 | `query` | string | search: words |
 | `offset` | integer | list or search under catalog/: skip this many entries; read of a file inside a datapack (datapacks/\<name>/data/…): skip this many characters (each the next_offset of the answer before) |

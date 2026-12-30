@@ -78,10 +78,10 @@ public final class DocumentStore {
     }
 
     /** {@link #forget} in every store of this server. */
-    static void forgetAll(long time) {
+    static void forgetAll(long time, java.util.Set<String> named) {
         for (DocumentStore st : STORES.values()) {
             try {
-                st.forget(time);
+                st.forget(time, named);
             } catch (IOException e) {
                 org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: old texts in {} not cleaned up: {}", st.root, e.toString());
             }
@@ -411,16 +411,17 @@ public final class DocumentStore {
     }
 
     /**
-     * Drops the texts last kept before {@code time} (epoch ms): the journal of no world still has a change that names
-     * them, since each drops its changes by the same age. The documents' own history is not touched.
+     * Drops the texts last kept before {@code time} (epoch ms), but those whose hash is in {@code named}. The documents' own
+     * history is not touched.
      */
-    void forget(long time) throws IOException {
+    void forget(long time, java.util.Set<String> named) throws IOException {
         histories(root, h -> {
             Path dir = h.resolve("texts");
             if (!Files.isDirectory(dir)) return;
             try (DirectoryStream<Path> texts = Files.newDirectoryStream(dir)) {
                 for (Path f : texts) {
                     synchronized (lock) {
+                        if (named.contains(f.getFileName().toString().replaceFirst("\\..*", ""))) continue;
                         if (Files.exists(f) && Files.getLastModifiedTime(f).toMillis() < time) Files.deleteIfExists(f);
                     }
                 }
@@ -462,7 +463,7 @@ public final class DocumentStore {
         Path h = historyDir(path);
         Files.createDirectories(h);
         String ext = ext(path);
-        // One order for every entry of the store, also within a millisecond: FileTree matches a file's texts with its metadata.
+        // One order for every entry of the store, also within a millisecond.
         long t = Math.max(System.currentTimeMillis(), stamp + 1);
         // Never before the newest entry (a clock that went back would misorder the walk), never two in one name.
         for (Path q : history(path)) {

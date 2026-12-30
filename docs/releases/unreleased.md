@@ -22,7 +22,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   text with its middle missing.
 - Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
   chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
-- A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
+- A bot's first moments after a teleport no longer hold the server up to load the chunks around it.
 - On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
   is still loading.
 - An undo right after a call's answer is no longer refused now and then as "still running".
@@ -39,6 +39,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
+  args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
+  does not run. The audit names the file and its version.
+- **Code a script loads while it runs is checked too.** Text run with `evaluate`, such as a skill's helpers, now passes
+  the same accident guard, has the same imports and stops when the script is stopped. `GroovyShell`, `GroovyClassLoader`,
+  `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
+- **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
+  another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.
 - Hardens the game master's files: an earlier version keeps the readers it had, only the person a file is about or the
   owner changes whom it is about, and a mind told to leave a folder alone gets no news of it
   ([Private files](../features/memory.md#private-files)).
@@ -53,6 +61,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
   in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
   do with several maps is in [Before you update](../install/updating.md#before-you-update).
-- Old copies of file texts kept for undo go when no change can need them any more (`journal.max_days`); a file's own
-  versions stay. Changing only who may read a file keeps the note that it was written in another world.
+- Old copies of file texts kept for undo go after `journal.max_days`; a file's own versions stay. On a map not played
+  for longer than that, undoing an old change of a file may say that its earlier text is gone. Changing only who may
+  read a file keeps the note that it was written in another world.
 - After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.

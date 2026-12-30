@@ -331,7 +331,8 @@ public final class RenderService implements AuiRenderService {
 
     @Override
     public void enablePolygonOffset() {
-        polygonOffset = true;
+        // Text and pictures have pipelines of their own, which a depth bias does not reach: with it, fills hide them.
+        polygonOffset = false;
     }
 
     @Override

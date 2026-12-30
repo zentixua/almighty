@@ -138,6 +138,29 @@ final class PageScriptTest implements Box.Out {
         box.stop("done");
     }
 
+    /** A field that comes back in a later turn is a new one to the game, and what is drawn on a canvas that is out waits for it. */
+    @Test
+    void whatComesBackIsToldAgain() {
+        Box box = run("""
+                const field = document.createElement('input'), c = document.createElement('canvas');
+                document.body.append(field, c);
+                field.value = 'kept';
+                c.getContext('2d').fillRect(1, 1, 1, 1);
+                page.window();
+                field.remove(); c.remove();
+                setTimeout(() => {
+                  c.getContext('2d').fillRect(7, 7, 7, 7);
+                  document.body.append(field, c);
+                  page.hud();
+                  emit('done');
+                }, 1);
+                """, b -> !emitted.isEmpty() || b.ended() != null);
+        assertNull(box.ended());
+        String all = String.join("\n", asked), later = all.substring(all.lastIndexOf("\"element\":\"input\""));
+        assertTrue(later.contains("\"=value\",[\"kept\"]") && later.contains("[\"fillRect\",7,7,7,7]"), all);
+        box.stop("done");
+    }
+
     @Test
     void aProgramWithoutAPagePaysNothing() {
         Box box = run("return typeof html + typeof page", b -> b.result() != null || b.ended() != null);

@@ -17,6 +17,8 @@ import ua.zentix.almighty.client.AlmightyClient;
 import ua.zentix.almighty.client.ClientHooks;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.StatusLine;
+import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.program.ProgramsScreen;
 import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiPayload;
 
@@ -58,6 +60,12 @@ public final class AlmightyFabricClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> AlmightyClient.tick());
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> AlmightyClient.joined());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(AlmightyClient::left));
+        // Its frames: MinecraftMixin.
+        ScreenEvents.BEFORE_INIT.register((client, screen, width, height) -> Programs.opening(screen));
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            var button = screen instanceof PauseScreen ? ProgramsScreen.button(screen) : null;
+            if (button != null) net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(screen).add(button);
+        });
         // Esc while talking cancels the message; Fabric API cannot stop the pause menu opening, so it closes at once.
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
             if (screen instanceof PauseScreen && ClientMc.screen(client) == screen && ClientMc.escapeDown() && AlmightyClient.escape()) {

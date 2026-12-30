@@ -23,6 +23,8 @@ import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientHooks;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.StatusLine;
+import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.program.ProgramsScreen;
 import ua.zentix.almighty.ui.UiPayload;
 
 /**
@@ -77,6 +79,13 @@ public final class AlmightyNeoForgeClient {
         bus.addListener((ClientTickEvent.Post e) -> AlmightyClient.tick());
         bus.addListener((ClientPlayerNetworkEvent.LoggingIn e) -> AlmightyClient.joined());
         bus.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> AlmightyClient.left());
+        bus.addListener((net.neoforged.neoforge.client.event.RenderFrameEvent.Pre e) -> Programs.frame());
+        bus.addListener((ScreenEvent.Init.Pre e) -> Programs.opening(e.getScreen()));
+        bus.addListener((ScreenEvent.Init.Post e) -> {
+            if (!(e.getScreen() instanceof PauseScreen)) return;
+            var button = ProgramsScreen.button(e.getScreen());
+            if (button != null) e.addListener(button);
+        });
         // Esc while talking cancels the message instead of opening the pause menu (a pause on lost focus still opens).
         bus.addListener((ScreenEvent.Opening e) -> {
             if (e.getNewScreen() instanceof PauseScreen && ClientMc.escapeDown() && AlmightyClient.escape()) e.setCanceled(true);

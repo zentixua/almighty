@@ -141,16 +141,18 @@
     // behind in the box's memory, and 16 MiB fill within minutes.
     async run(data, main) {
       globalThis.data = data;
+      let rounds = 0;
       busy++;
       main().then((v) => { busy--; ask({ done: plain(v) }); }).catch(end);
       for (;;) {
-        // Promises of the program run between its turns; how many are waiting cannot be asked. An async function that waits
-        // for nothing we know of is probably under way: it gets more steps, and the next turn soon.
-        const under = busy > 0 && !timers.size && !promises.size;
-        for (let i = under ? 1000 : 32; i > 0; i--) await null;
-        let wake = under ? 50 : -1;
+        // Promises of the program run between its turns; how many wait cannot be asked. An async function that waits for
+        // nothing we know of is probably under way: it gets more steps, and the next turn soon; after some rounds, rarely.
+        const under = () => busy > 0 && !timers.size && !promises.size;
+        for (let i = 0; i < 32 || i < 1000 && under(); i++) await null;
+        let wake = under() ? (++rounds < 50 ? 0 : 1000) : -1;
         if (timers.size) wake = Math.max(0, Math.min(...[...timers.values()].map((t) => t.at)) - Date.now());
         const { ev } = ask({ next: wake });
+        if (ev.length) rounds = 0;
         try { ev.forEach(event); due(); } catch (e) { end(e); }
       }
     },

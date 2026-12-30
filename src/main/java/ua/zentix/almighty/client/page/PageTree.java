@@ -126,12 +126,16 @@ final class PageTree {
             }
             case 3 -> attribute(element(about), r.get(2).getAsString(), r.size() > 3 ? r.get(3) : JsonNull.INSTANCE);
             case 4 -> {
+                // Gone from the page meanwhile: as in a browser, nothing happens to it.
+                if (!nodes.containsKey(about)) return;
                 String name = r.get(2).getAsString();
                 if (!DO.contains(name)) throw new IllegalArgumentException("a page has no " + name);
                 call(element(about), name, r.get(3).getAsJsonArray());
             }
             case 5 -> listen(about);
-            case 6 -> draw(element(about), r.get(2).getAsJsonArray());
+            case 6 -> {
+                if (nodes.containsKey(about)) draw(element(about), r.get(2).getAsJsonArray());
+            }
             default -> throw new IllegalArgumentException("not a record");
         }
     }

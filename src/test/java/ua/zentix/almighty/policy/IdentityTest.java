@@ -33,28 +33,19 @@ class IdentityTest {
     /** With online-mode=false auto trusts exactly the server that checks: a login mod's players while it is there, nobody without it. */
     @Test
     void autoFollowsALoginMod() {
-        Logins.Mod mod = new Logins.Mod() {
-            @Override
-            public void vouch(net.minecraft.network.Connection connection, com.mojang.authlib.GameProfile profile) {}
-
-            @Override
-            public boolean pending(net.minecraft.server.level.ServerPlayer player) {
-                return false;
-            }
-        };
         Identity.Mode before = Identity.mode();
         try {
             Identity.onlineMode(false);
             Identity.mode(Identity.Mode.AUTO);
             assertFalse(Identity.verified(OFFLINE) || Identity.verified(MOJANG));
-            Logins.use(mod);
+            Identity.loginMod(true);
             assertTrue(Identity.verified(OFFLINE) && Identity.verified(MOJANG));
             Identity.mode(Identity.Mode.MOJANG);
             assertFalse(Identity.verified(OFFLINE));
             Identity.mode(Identity.Mode.PROXY);
             assertFalse(Identity.verified(OFFLINE), "proxy keeps its meaning");
         } finally {
-            Logins.use(null);
+            Identity.loginMod(false);
             Identity.mode(before);
             Identity.onlineMode(true);
         }

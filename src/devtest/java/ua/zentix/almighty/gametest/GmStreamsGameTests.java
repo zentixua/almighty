@@ -410,17 +410,17 @@ public final class GmStreamsGameTests {
                     // Understood whole: known by its shape.
                     "gmt_enter " + secret, "gmt_enter " + secret + " " + secret, "gmt_e " + secret, "execute as @s run gmt_enter " + secret,
                     "gmt_account change " + secret + " \"" + secret + " and more\"", "gmt_account pay 12 " + secret,
-                    "me said " + secret, "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
+                    "kick @a[name=nobody-here] " + secret, "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
                     // Mistyped, one argument short, one too many: whatever stands there may be the password.
                     "gmt_entre " + secret, "gmt_account change " + secret, "gmt_account change a b " + secret, "gmt_account pay " + secret,
                     // A player's private words, as ever.
                     "msg typed-ann " + secret)) {
-                server.getCommands().performPrefixedCommand(ua.zentix.almighty.platform.Mc.withLevel(p.createCommandSourceStack(), 2), typed);
+                server.getCommands().performPrefixedCommand(ua.zentix.almighty.platform.Mc.withLevel(p.createCommandSourceStack(), 4), typed);
             }
             List<String> seen = new ArrayList<>();
             for (JsonElement e : read(gm, after, "game/command")) seen.add(e.getAsJsonObject().get("command").getAsString());
             List<String> shown = List.of("gmt_enter <password>", "gmt_enter <password>", "gmt_e <password>", "execute as @s run gmt_enter <password>",
-                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "me <action>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
+                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "kick @a[name=nobody-here] <reason>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
             check(seen.equals(shown), "commands as the game master reads them: " + seen);
             //? if neoforge {
             List<String> filled = new ArrayList<>();

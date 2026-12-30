@@ -32,8 +32,15 @@ public final class Identity {
     /** Whether the server checks accounts with Mojang ({@code online-mode}); without it a client can claim any UUID. */
     private static volatile boolean onlineMode = true;
 
+    /** Whether a login mod checks who the players are where the server does not ({@link Logins}). */
+    private static volatile boolean loginMod;
+
     public static void onlineMode(boolean on) {
         onlineMode = on;
+    }
+
+    public static void loginMod(boolean on) {
+        loginMod = on;
     }
 
     private Identity() {}
@@ -57,7 +64,7 @@ public final class Identity {
      */
     public static boolean verified(UUID id) {
         Mode m = mode;
-        if (!onlineMode && m == Mode.AUTO) return Logins.checked();
+        if (!onlineMode && m == Mode.AUTO) return loginMod;
         if (!onlineMode && m == Mode.MOJANG) return false;
         return verified(id, m);
     }

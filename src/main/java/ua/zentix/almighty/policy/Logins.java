@@ -43,9 +43,10 @@ public final class Logins {
     /** A server starts: a login mod is at work only where the server itself does not ask Mojang. */
     public static void start(MinecraftServer server) {
         use(server.usesAuthentication() ? null : Compat.loginMod());
+        Identity.loginMod(checked());
     }
 
-    /** GameTest: a login mod of the test's own; null: none. */
+    /** GameTest: a login mod of the test's own, which changes nothing of who counts as verified. */
     public static void use(Mod installed) {
         WAITING.clear();
         mod = installed;

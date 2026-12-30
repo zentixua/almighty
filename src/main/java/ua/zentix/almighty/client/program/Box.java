@@ -148,8 +148,13 @@ public final class Box {
     static synchronized void warm() {
         if (warm != null) return;
         Thread t = new Thread(() -> {
-            try (Engine e = engine(a -> new JsonObject())) {
-                e.exec(e.compileRaw((PRELUDE + "for (let i = 0; i < 3000; i++) emit({ i, text: 'x' });").getBytes(StandardCharsets.UTF_8)));
+            long[] n = {0};
+            try (Engine e = engine(a -> {
+                JsonObject o = new JsonObject();
+                o.add("v", special("h", ++n[0]));
+                return o;
+            })) {
+                e.exec(e.compileRaw((PRELUDE + WARM).getBytes(StandardCharsets.UTF_8)));
             } catch (Throwable x) {
                 LOG.warn("Almighty: the engine of client programs did not start", x);
             }
@@ -802,6 +807,15 @@ public final class Box {
     }
 
     private static final String PRELUDE = read();
+    /** Questions as a program's are, until a round of 1,500 takes less than 0.3 s, 10 s at most. */
+    private static final String WARM = """
+            __box.part('warm', () => undefined);
+            for (const end = Date.now() + 10000; Date.now() < end;) {
+              const from = Date.now();
+              for (let i = 0; i < 500; i++) { const o = warm.it({ i, text: ['x'] }); warm.it(o, 'y'); emit({ i }); }
+              if (Date.now() - from < 300) break;
+            }
+            """;
 
     private static String read() {
         try (InputStream in = Box.class.getResourceAsStream("/almighty/program.js")) {

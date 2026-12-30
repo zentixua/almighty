@@ -398,7 +398,7 @@ final class BoxTest {
         r.box.event("x", cyclic);
         assertTrue(r.end().contains("nested too deep"), r.box.ended());
         // An object let go meanwhile, answered to the game.
-        Run late = withProbe("const t = probe.fresh(); probe.keep(() => t); let n = 0; const i = setInterval(() => { for (let k = 0; k < 3000; k++) probe.fresh(); if (++n === 6) { clearInterval(i); emit(1) } }, 1)", p);
+        Run late = withProbe("const t = probe.fresh(); probe.keep(() => t); let n = 0; const i = setInterval(() => { for (let k = 0; k < 1000; k++) probe.fresh(); if (++n === 18) { clearInterval(i); emit(1) } }, 1)", p);
         late.until(() -> !late.emitted.isEmpty());
         assertNull(((BoxFunction) p[0].kept.get(0)).call());
         assertTrue(late.box.ended().contains("let go"), late.box.ended());

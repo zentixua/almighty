@@ -19,8 +19,8 @@ import net.minecraft.world.level.levelgen.structure.StructureCheck;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Areas;
@@ -224,10 +224,9 @@ public final class Searches {
         }
 
         /** Before any line runs: whether the caller may have one more job, if a line searches. */
-        public void admit(CommandSourceStack source, List<String> commands) throws RpcException {
-            var dispatcher = CommandTree.of(gm.server());
-            for (String c : commands) {
-                if (!asked(dispatcher, dispatcher.parse(CommandWalk.unslash(c), source))) continue;
+        public void admit(List<Effect> effects) throws RpcException {
+            for (Effect e : effects) {
+                if (e.path().size() < 2 || !COMMANDS.contains(e.path().subList(0, 2))) continue;
                 gm.jobs().admit();
                 return;
             }

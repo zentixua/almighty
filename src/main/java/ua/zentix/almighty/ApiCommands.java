@@ -58,7 +58,10 @@ final class ApiCommands {
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
                 gm.effectDecisions().commandZone(a, as, false);
-                if (decided != null) Landings.loaded(server, begun, decided.effects());
+                if (decided != null) {
+                    searches.admit(decided.effects());
+                    Landings.loaded(gm, begun, decided.effects());
+                }
                 // Box holds and the global lane (VISION V22): refused where another request's work is held, before anything is charged.
                 var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, as), lines, r == null || r.owner());
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
@@ -99,7 +102,6 @@ final class ApiCommands {
         if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
-        searches.admit(CommandRunner.sourceFor(gm.server(), a, as), lines);
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
         JsonArray out = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
         searches.submit();

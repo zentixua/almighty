@@ -288,6 +288,7 @@ public final class GmSearchGameTests {
         String t = GmDecideGameTests.ticket(h, gm, alex, "far away, please");
         var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", GmDecideGameTests.commands(t, "tp @s 60000 100 60000", "tp @s ~ 101 ~"));
         check(!answer.isDone() && alex.getX() < 4000, "nothing ran in the call's tick");
+        check(gm.areas().describe().toString().contains("\"owner\":\"teleport\""), "held as a counted lease, so letting go never takes another's chunk: " + gm.areas().describe());
         int asked = server.getTickCount();
         h.succeedWhen(() -> {
             inRealTime(answer.isDone(), "loading");

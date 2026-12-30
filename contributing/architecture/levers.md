@@ -50,7 +50,8 @@ The levers that act on the server as a whole.
 - Teleports (`act/Landings`): on NeoForge an entity moved into a chunk that is not loaded loads it there and then
   (`Entity.setPosRaw`): 1.1-3.5 s of the server thread measured where nobody had been. A `command` call that was allowed
   such a `teleport` waits for the place as it does for names, after the decision (`Dispatch` starts it over, at most once
-  for names and once for places), with the chunk held for 10 s; 503 past 30 s. The place comes from the decided `Effect`.
+  for names and once for places), held with its ring as a counted lease until 10 s after it loaded; 503 past 20 s. A place
+  that moved on meanwhile, or that the areas have no room for, is run as vanilla runs it. The place comes from the decided `Effect`.
   Not covered: an `execute`'s other forks, a function, a rule's or script's teleport, a call in-process, and
   `spreadplayers`, which picks its places as it runs (1.8-2.5 s measured where nothing is generated)
   (`GmSearchGameTests.aTeleportWaitsForItsPlaceOffTheTick`).

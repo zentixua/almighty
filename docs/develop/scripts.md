@@ -184,7 +184,7 @@ their fields.
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
 | `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
-| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual or people's grants) |
+| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual, people's grants or `media/`: a rule changes a client program's `data` through `client/<name>`) |
 
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
 commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as

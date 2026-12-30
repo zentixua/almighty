@@ -529,7 +529,7 @@ public final class Tools {
      * friction, as when it was called by name), or null for an ordinary file:
      * <ul>
      * <li>{@code packs/<name>}: a resource pack sent to players ({@code pack}); write the text
-     * {@code {"files": {path: text or {"base64": ..}} | "zip_base64": .., "keep"? (add to the pack, null takes a
+     * {@code {"files": {path: text or {"url" | "file" | "base64": ..}} | "zip_base64": .., "keep"? (add to the pack, null takes a
      * file out), "players"?: "all" or names, "required"?, "prompt"?}}, an empty text removes it; read shows its files, list the packs.</li>
      * <li>{@code rights/roles/<player>}: a player's role ({@code role}); write {@code {"role", "duration"? | "until"?}},
      * an empty text clears it. As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
@@ -543,7 +543,8 @@ public final class Tools {
     private static Call fileLever(String action, A a) throws ToolError {
         String path = a.has("path") ? a.get("path").getAsString().strip() : "";
         if (path.startsWith(CLIENT) || path.equals("client")) return client(action, a, path);
-        if (a.has("text") && !a.get("text").isJsonPrimitive()) throw new ToolError("file: text is a text (an object only under " + CLIENT + ")");
+        String media = ua.zentix.almighty.documents.Media.DIR;
+        if (a.has("text") && !a.get("text").isJsonPrimitive() && !path.startsWith(media)) throw new ToolError("file: text is a text (an object only under " + CLIENT + " and " + media + ")");
         String lever = path.startsWith(PACKS) || path.equals("packs") ? PACKS : path.startsWith(ROLES) ? ROLES : path.startsWith(LIFTS) ? LIFTS : null;
         if (lever == null) return null;
         String name = path.length() > lever.length() ? path.substring(lever.length()) : "";

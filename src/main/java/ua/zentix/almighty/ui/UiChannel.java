@@ -73,7 +73,7 @@ public final class UiChannel {
         /** This player's client runs programs, and their login is done: send what should run there. */
         void ready(ServerPlayer player);
 
-        /** A {@code program.*} message from that client: only what a player's hand could have sent, never proof. */
+        /** A {@code program.*} or {@code media.get} message from that client: only what a player's hand could have sent, never proof. */
         void receive(ServerPlayer player, UiProtocol.Message message);
     }
 
@@ -181,7 +181,7 @@ public final class UiChannel {
                 if (voice != null && Logins.here(player)) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN),
                         m.number("first_partial_ms", -1), m.string("outcome"), m.number("text_length", 0));
             }
-            case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT -> {
+            case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT, UiProtocol.MEDIA_GET -> {
                 Programs p = programs;
                 if (p != null && RUNS.contains(player.getUUID()) && Logins.here(player)) p.receive(player, m);
             }

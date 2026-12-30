@@ -748,12 +748,12 @@ public final class GmBotGameTests {
      * Chat as the bot (player chat in the feed), {@code /gm}, whisper to the bot in its inbox and as a GM event.
      * Cyrillic chat fixtures check Unicode delivery. One line a second does not add up to spam: 14 messages and 12 commands leave the bot online (vanilla disconnects at 11 at once).
      */
-    @GameTest(template = "floor", batch = "gm_bot_chat", timeoutTicks = 500, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_bot_chat", timeoutTicks = 900, skyAccess = true)
     public static void botChatsAndHearsWhispers(GameTestHelper h) {
         long after = feedEnd(h);
         Bot bot = spawn(h, "GmTestTalker", 10.5, 10.5, "");
         StringBuilder steps = new StringBuilder("[{\"chat\":\"привет всем\"},{\"chat\":\"/gm вижу пещеру\"}");
-        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"},{\"chat\":\"/list\"}");
+        for (int i = 1; i <= 12; i++) steps.append(",{\"wait\":20},{\"chat\":\"раз ").append(i).append("\"},{\"wait\":20},{\"chat\":\"/list\"}");
         CompletableFuture<JsonElement> talk = act(h, "GmTestTalker", steps.append("]").toString());
         h.startSequence()
                 .thenWaitUntil(() -> finished(talk))

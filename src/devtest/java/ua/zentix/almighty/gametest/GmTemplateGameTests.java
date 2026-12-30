@@ -184,6 +184,21 @@ public final class GmTemplateGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Chunks load by the clock: ticks that race past (/tick sprint, this very test server) do not end a build's wait for them.
+     * Here thousands go by before the first chunk can come, since it needs the server thread.
+     */
+    @GameTest(template = "floor", batch = "gm_build_ticks_race", timeoutTicks = 200_000, skyAccess = true)
+    public static void racingTicksDoNotEndAWaitForChunks(GameTestHelper h) {
+        BlockPos far = h.absolutePos(new BlockPos(3, 2, 3)).offset(3000, 0, 3000);
+        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + xyz(far) + ",\"block\":\"stone\"}");
+        for (int i = 0; i < 3000; i++) gm(h).jobs().tick(0);
+        h.startSequence()
+                .thenWaitUntil(() -> done(f))
+                .thenExecute(() -> check(done(f).get("changed").getAsInt() == 1, "built once its chunks were there: " + done(f)))
+                .thenSucceed();
+    }
+
     private static final long SEED = 42;
 
     private static void unopened(GameTestHelper h, BlockPos p, String what) {

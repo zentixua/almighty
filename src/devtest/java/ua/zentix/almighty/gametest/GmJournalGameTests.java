@@ -628,6 +628,28 @@ public final class GmJournalGameTests {
     }
 
     /**
+     * A piston an undo brings back hears the power that came beside its place since, whatever is told after it: what it
+     * does then happens at its own position.
+     */
+    @GameTest(template = "floor", batch = "gm_journal_piston_back", timeoutTicks = 300)
+    public static void aPistonComesBackAndWorks(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos piston = h.absolutePos(new BlockPos(4, 2, 4)), hi = piston.offset(2, 1, 0);
+        for (BlockPos p : BlockPos.betweenClosed(piston, hi)) h.getLevel().setBlock(p, Blocks.STONE.defaultBlockState(), 2);
+        h.getLevel().setBlock(piston, Blocks.PISTON.defaultBlockState().setValue(net.minecraft.world.level.block.DirectionalBlock.FACING, net.minecraft.core.Direction.NORTH), 2);
+        gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air\"]}",
+                piston.getX(), piston.getY(), piston.getZ(), hi.getX(), hi.getY(), hi.getZ())).join();
+        long id = newest(gm);
+        h.getLevel().setBlock(piston.west(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 2);
+        gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0}", id));
+        h.succeedWhen(() -> {
+            check(gm.journal().describe(id).has("undone_by"), "undone");
+            var now = h.getLevel().getBlockState(piston);
+            check(now.is(Blocks.PISTON) && now.getValue(net.minecraft.world.level.block.piston.PistonBaseBlock.EXTENDED), "the piston is out: " + now);
+        });
+    }
+
+    /**
      * #817: a place an undo has still to write hears no neighbour change, but one it then leaves (a hopper a player put
      * something in) hears what it missed: the redstone block that held it still is gone, so it works again.
      */

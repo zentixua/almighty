@@ -46,7 +46,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   recorded. One already back came off because what holds it comes later at the same height (a vine beside its wall, a rail
   on a slope). What a place missed is kept, a byte each, and told once everything is written (`BuildJob.settle`, a last pass of the last
   piece, in portions like the writes), also to a place the revert left (a chest somebody filled, `BuildJob.conflict`). The pieces
-  before the last keep their places and chunks until then. A revert cut off tells nothing; the next one goes on from there.
+  before the last keep their places and chunks until then, so a wide undo counts against `work.max_chunks` in full to its end.
+  A revert cut off between its writes tells nothing, and the next one goes on from there; cut off in the last pass, the
+  places not yet told hear with the next change beside them.
   A place the change wrote more than once speaks only at its last write (`BuildJob.between`): the state in between breaks
   nothing already back. Blocks outside the revert hear everything else. It reaches as far as the portion being written:
   what the world does between two ticks of a long revert is the world's. One field read per neighbour update of the game while no revert writes. The journal has no

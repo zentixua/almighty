@@ -126,15 +126,13 @@ public final class BuildJob extends Job {
     /*private BlockState lastOld;*/
     private final Areas areas;
     private final int[] bounds;
-    private final long timeoutTicks;
     /** Build uses a plan; a revert uses the snapshot it restores ({@link Snapshot#bottomUp}). Both are released when the job ends. */
     private BuildPlan<Cell> plan;
     private Snapshot restore;
     private final long total;
     private final BuildPlan.Placement<Cell> cursor = new BuildPlan.Placement<>();
     private Areas.Lease lease;
-    /** When its wait for chunks began ({@link #ticks}). */
-    private long waitingSince;
+    private ChunkWait wait = new ChunkWait();
     private long placed, unchanged, kept, done, conflicts;
     /** The journal change this job reverts (0: none). */
     private long revertOf;
@@ -174,14 +172,13 @@ public final class BuildJob extends Job {
     /** Positions whose block was broken during this revert before their own write ({@link #dropsNothing}); null: none. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet popped;
 
-    private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds, long timeoutTicks,
+    private BuildJob(String kind, ServerLevel level, Areas areas, int[] bounds,
                      BuildPlan<Cell> plan, Snapshot restore) {
         super(kind);
         this.level = level;
         this.dim = Mc.id(level.dimension()).toString();
         this.areas = areas;
         this.bounds = bounds;
-        this.timeoutTicks = timeoutTicks;
         this.plan = plan;
         this.restore = restore;
         this.total = plan != null ? plan.size() : restore.size;
@@ -205,9 +202,8 @@ public final class BuildJob extends Job {
      * Build from a plan; acquire chunks immediately (no lease capacity is a call error). {@code saves}: the templates its
      * {@code save} operations read into; {@code entitiesLeft}: entities in the templates it lays down.
      */
-    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.List<TemplateSave> saves, int entitiesLeft,
-                                 long timeoutTicks) throws RpcException {
-        BuildJob job = new BuildJob("build", level, areas, plan.bounds(), timeoutTicks, plan, null);
+    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, java.util.List<TemplateSave> saves, int entitiesLeft) throws RpcException {
+        BuildJob job = new BuildJob("build", level, areas, plan.bounds(), plan, null);
         job.saves = saves;
         job.entitiesLeft = entitiesLeft;
         job.lease(areas);
@@ -221,7 +217,7 @@ public final class BuildJob extends Job {
      * ({@code contents}, the journal's record by position; null: none), otherwise it is a conflict and left.
      */
     public static BuildJob revert(ServerLevel level, Areas areas, long change, long[] pos, BlockState[] before, BlockState[] after,
-                                  CompoundTag[] tags, int n, it.unimi.dsi.fastutil.longs.Long2IntMap contents, long timeoutTicks) throws RpcException {
+                                  CompoundTag[] tags, int n, it.unimi.dsi.fastutil.longs.Long2IntMap contents) throws RpcException {
         Snapshot s = new Snapshot();
         int[] b = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
@@ -242,7 +238,7 @@ public final class BuildJob extends Job {
                 b[a + 3] = Math.max(b[a + 3], c[a]);
             }
         }
-        BuildJob job = new BuildJob("revert", level, areas, b, timeoutTicks, null, s);
+        BuildJob job = new BuildJob("revert", level, areas, b, null, s);
         job.revertOf = change;
         job.lease(areas);
         return job;
@@ -304,15 +300,15 @@ public final class BuildJob extends Job {
                 return;
             }
             after = null;
-            waitingSince = ticks();
+            wait = new ChunkWait();
         }
         if (state() == State.WAITING) {
             if (!lease.isReady()) {
                 String refusal = lease.refusal();
                 if (refusal != null) {
                     fail(refusal);
-                } else if (ticks() - waitingSince > timeoutTicks) {
-                    fail("Chunks did not load within " + timeoutTicks + " ticks: " + lease.ready() + " of " + lease.chunks() + " ready");
+                } else if (wait.over()) {
+                    fail("Chunks did not load within " + ChunkWait.TICKS + " ticks: " + lease.ready() + " of " + lease.chunks() + " ready");
                 }
                 return;
             }
@@ -383,7 +379,7 @@ public final class BuildJob extends Job {
      * flow, and whoever logs the world would record that as something that happened there; its own write ends it as
      * recorded anyway. One already back (#859) would come off because what holds it comes later: a vine beside its wall, a
      * rail on the slope beside it. It hears what it missed once every place is back ({@link #settle}), as does one the
-     * revert leaves as it is ({@link #conflict}). A revert cut off leaves both standing, so the next one goes on from there.
+     * revert leaves as it is ({@link #conflict}). A revert cut off between its writes leaves both standing, and the next one goes on from there.
      *
      * <p>{@code side}: where the changed block is, for a shape update; null for a neighbour change. A hash lookup or two per
      * update a revert causes, in the pieces whose box holds the place; one field read for any other update of the game.
@@ -429,7 +425,6 @@ public final class BuildJob extends Job {
 
     /** Every place of the whole revert hears what it missed, in portions; the job ends with the last one. */
     private void settle(Budget budget) {
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         do {
             for (int k = 0; k < UNIT; k++) {
                 BuildJob piece = first;
@@ -438,7 +433,7 @@ public final class BuildJob extends Job {
                     finish();
                     return;
                 }
-                pos.set(piece.missed.firstLongKey());
+                BlockPos pos = BlockPos.of(piece.missed.firstLongKey());
                 piece.hear(pos, piece.missed.removeFirstByte());
             }
         } while (budget.left());
@@ -489,7 +484,8 @@ public final class BuildJob extends Job {
             boolean more = true;
             // Lead's N9: a block this change recorded and a knock-on update breaks drops nothing (mixin/BlockMixin).
             for (int k = 0; k < UNIT && (more = advance(pos)); k++) {
-                if (put(pos)) {
+                // Its own position: a block may keep the one it is given (a piston's block event).
+                if (put(pos.immutable())) {
                     //? if >=26.1
                     /*before[n] = lastOld;*/
                     updated[n++] = pos.asLong();

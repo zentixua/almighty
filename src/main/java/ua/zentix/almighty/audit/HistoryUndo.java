@@ -57,8 +57,6 @@ public final class HistoryUndo {
     private static final long LIMIT_MS = 30_000;
     /** How often it is asked whether it has written it. */
     private static final long ASK_MS = 250;
-    /** Ticks a piece waits for its chunks, as an undo's. */
-    static final long CHUNK_WAIT_TICKS = 2400;
 
     private final GmServer gm;
     private final long limitMs;
@@ -360,7 +358,7 @@ public final class HistoryUndo {
         try {
             gm.jobs().admit();
             for (Piece p : r.blocks()) {
-                BuildJob job = BuildJob.revert(level, gm.areas(), 0, p.pos(), p.before(), p.after(), p.data(), p.pos().length, null, CHUNK_WAIT_TICKS)
+                BuildJob job = BuildJob.revert(level, gm.areas(), 0, p.pos(), p.before(), p.after(), p.data(), p.pos().length, null)
                         .strict();
                 if (!pieces.isEmpty()) job.after(pieces.getLast());
                 pieces.add(gm.jobs().submit(job));

@@ -31,7 +31,8 @@ with `Job.ticks`, say in `Job.working` when a step has nothing to do); world acc
   immediately (`Lease.refusal`, `refused` and `refusal` in `areas`).
 - Block writes read neighbors (neighbor shapes, neighbor updates, Sable up to two blocks): leases require the
   neighbor ring, or a neighboring chunk not fully loaded would load synchronously. Jobs wait until every leased
-  chunk is full (`getChunkNow`), at most 2400 ticks.
+  chunk is full (`getChunkNow`), at most 2400 ticks and two minutes, both
+  (`Job.ChunkWait`: chunks load by the clock, and ticks may race).
 - Release at most 64 chunks per tick (vanilla unloads over 2000 holders at once in a tick). Server shutdown releases
   all at once in `ServerStoppingEvent` at normal priority, before mods waiting for generation at `LOWEST`
   (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (1500), including rings.

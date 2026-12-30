@@ -57,13 +57,15 @@ final class PageTreeTest {
         }).getMessage().contains("letters together"));
     }
 
+    /** On a page of its own: one that held the game for a second, as the first drawing does on a slow machine, is over, and hears no further step. */
     private void draw(String steps) {
+        page();
+        tree.apply("[" + insert(0, "c", "canvas", "\"width\":\"600\",\"height\":\"300\"") + "]", true);
         tree.apply("[[6,\"c\",[" + steps + "]]]", true);
     }
 
     @Test
     void aStepOfACanvasHasAnEnd() {
-        tree.apply("[" + insert(0, "c", "canvas", "\"width\":\"600\",\"height\":\"300\"") + "]", true);
         // An unlabelled chart writes nothing at all, and a line of two thousand points is a chart as well.
         draw("[\"fillText\",null,1,1],[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(4_000) + ",[\"stroke\"]");
         assertThrows(IllegalStateException.class, () -> draw("[\"beginPath\"],[\"moveTo\",0,0]" + ",[\"lineTo\",5,5]".repeat(19_000) + ",[\"stroke\"]"));

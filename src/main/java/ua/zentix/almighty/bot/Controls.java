@@ -452,7 +452,8 @@ final class Controls {
         // A client does not tick the player until the chunk below arrives (LocalPlayer.tick); the bot waits for chunks
         // its tick will touch: player physics reads blocks and fluids underfoot, and an unready chunk would load synchronously.
         if (!p.isPassenger() && !ready(p)) {
-            track(p);
+            // Its tickets are what it waits for: named anew once a second, whatever took them (a game rule, another mod).
+            track(p, bot.ticks() % 20 == 0);
             return;
         }
         //? if >=26.1 {
@@ -485,7 +486,7 @@ final class Controls {
         if (p.isRemoved()) return;
         if (riding && p.isPassenger()) p.absMoveTo(before.x, before.y, before.z, p.getYRot(), p.getXRot());
         Vec3 d = p.position().subtract(before);
-        track(p);
+        track(p, false);
         if (!riding && !p.isPassenger()) {
             //? if >=26.4 {
             /*p.updateFallDistanceAndCheckFallDamageForClientControlledEntity(d, p.onGround());
@@ -500,10 +501,12 @@ final class Controls {
     /**
      * Moves the player's chunk tickets and works out anew who sees whom, when the bot has come into another section or
      * turned to or from a spectator. A real client's every movement packet does this, and each time it goes over every
-     * tracked entity of the world; tickets change only here, and at section borders vanilla sees to mobs too.
+     * tracked entity of the world; tickets change only here, and at section borders vanilla sees to mobs too. In between a
+     * bot may be paired late with what came into its range: nothing reads that, since it hears by distance and sees the
+     * world itself.
      */
-    private void track(ServerPlayer p) {
-        if (spectator == p.isSpectator() && SectionPos.of(p).equals(p.getLastSectionPos())) return;
+    private void track(ServerPlayer p, boolean anyway) {
+        if (!anyway && spectator == p.isSpectator() && SectionPos.of(p).equals(p.getLastSectionPos())) return;
         spectator = p.isSpectator();
         Mc.level(p).getChunkSource().move(p);
     }

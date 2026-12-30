@@ -9,7 +9,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 06.12 P1: held work is told once per scope and person, while any of theirs is held there. */
+/** Held work is told once per scope and person, while any of theirs is held there. */
 class HeldTest {
     @Test
     void heldWorkIsToldOncePerScopeAndPerson() {

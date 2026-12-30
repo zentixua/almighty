@@ -152,8 +152,8 @@ again (a new click for `attack`/`use`).
   complete the promise (`trySuccess`) and release the message: protocol changes wait for writes with
   `syncUninterruptibly`, otherwise deadlocking the server thread. Packet queue: at most 20000, discard oldest entries.
 - Bot connections are not in `ServerConnectionListener`, so nothing ticks them; `Bots.tick` (start of the mod's
-  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` in turns (`Turns`, #654: 100 moving bots, each `chunkSource.move` scanning every tracked
-  entity, held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
+  `ServerTickEvent.Post`) calls `doTick` and steps itself. All bots' ticks share `bots.ms_per_tick` in turns (`Turns`,
+  #654: 100 moving bots held the server thread until the watchdog stopped it): at least one bot per server tick, the rest while the
   budget lasts, round robin, so a bot left out goes first next tick, like a player on a slow connection. Bots skip `ServerGamePacketListenerImpl.tick` (keepalive,
   idle kick, position reset to client coordinates with `absMoveTo`); vanilla `disconnect` still calls
   `handleDisconnection` via `executeBlocking`. That tick also reduces spam counters (chat and commands +20 per
@@ -162,7 +162,7 @@ again (a new click for `attack`/`use`).
 - After movement, reproduce the movement handler: `chunkSource.move` (`Controls.track`), only when the bot comes into
   another section or turns to or from a spectator. `ChunkMap.move` goes over every tracked entity of the world: called at
   each step, as a client's packets do, it was 87 % of what walking bots cost (10 bots, 2,400 entities). Tickets change
-  only at section borders, and vanilla works out who sees a mob there too.
+  only at section borders, and vanilla works out who sees a mob there too. A bot waiting for chunks calls it once a second.
   Also `doCheckFallDamage`, player movement (`setKnownMovement`, added to projectiles: bow, trident,
   pearl), statistics and hunger (`checkMovementStatistics`). `ServerPlayer.checkFallDamage` is empty; fall damage
   requires this path.

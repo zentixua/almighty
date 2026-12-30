@@ -58,7 +58,7 @@ FILES = {
         # Each tick upstream measured the distance to every step of the path: only a body off its present step can be off the path.
         ("= closestPathPos(path);", "= movement.getValidPositions().contains(whereAmI) ? new Pair<>(0.0, whereAmI) : closestPathPos(path);", 1),
         # What is to be broken and placed was worked out twice a tick for twenty steps, for a client to draw: a bot draws
-        # nothing, and only these steps are asked about (sprint jumps, which look further, are off).
+        # nothing, and only these steps are asked about (sprint jumps look further: widen this if sprintJumping is ever turned on).
         ("        for (int i = pathPosition - 10; …Recalculating break and place took …}*/\n",
          """        for (int i = pathPosition; i < Math.min(pathPosition + 3, path.movements().size()); i++) {
             Movement m = (Movement) path.movements().get(i);

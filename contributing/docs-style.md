@@ -138,7 +138,8 @@ back to English silently. A third language would be a new `docs/<lang>/` folder 
 A change that alters what an owner, a player or an agent sees (a command, a setting, a default, a message, a right,
 a requirement, a limit) updates in the same pull request the page that explains it and its reference row, in English
 and Russian, and adds one line to `docs/releases/unreleased.md` and its Russian twin. A pull request with no visible
-change says `Changelog: none` in its body; a docs fix in one language only says `Docs-twin: none`. The reviewer reads
+change says `Changelog: none` in its body; one into a branch other than `main` writes its line in its body, for the pull
+request that brings that branch into `main`; a docs fix in one language only says `Docs-twin: none`. The reviewer reads
 the docs diff against the code diff: a visible change with no docs change, or a page that now states something
 false, blocks.
 

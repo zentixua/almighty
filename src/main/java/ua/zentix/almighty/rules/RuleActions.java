@@ -211,7 +211,7 @@ public final class RuleActions implements Guard {
             case "file" -> {
                 ua.zentix.almighty.documents.FileAccess.Meta meta = event.get("meta") instanceof JsonObject m
                         ? ua.zentix.almighty.documents.FileAccess.Meta.parse(m.toString()) : null;
-                yield ua.zentix.almighty.documents.FileAccess.mayRead(new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), false), meta);
+                yield gm.fileTree().mayRead(new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent(), c.name(), false), stream.substring(5), meta);
             }
             default -> true;
         };

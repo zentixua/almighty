@@ -67,6 +67,11 @@ public final class Journal {
         this.maxAgeMs = Math.max(1, maxAgeMs);
     }
 
+    /** How old a change may grow before it is dropped (ms). */
+    public long maxAge() {
+        return maxAgeMs;
+    }
+
     /** Changes open on any thread ({@code status}). */
     private static final java.util.concurrent.atomic.AtomicInteger open = new java.util.concurrent.atomic.AtomicInteger();
     private static final ThreadLocal<Change> CURRENT = new ThreadLocal<>();

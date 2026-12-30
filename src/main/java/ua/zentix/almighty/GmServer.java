@@ -526,6 +526,7 @@ public final class GmServer {
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
                 .minds(minds::openedAt);
+        if (fileTree.unmoved() != null) LOG.warn("Almighty: {}. This world's folder: {}", fileTree.unmoved(), worldAlmighty);
         this.grants = new ua.zentix.almighty.policy.Grants(fileTree.dir(), System::currentTimeMillis);
         grants.reload();
         // WP4: leaving a game or mind also ends the claims its rules have on the person's lines (idempotent: it may fire twice).

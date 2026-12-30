@@ -77,6 +77,8 @@ public final class FileTree {
 
     /** A path segment: lowercase letters, digits, {@code _ - .}, not starting with a dot. */
     private static final Pattern SEGMENT = Pattern.compile("[a-z0-9_-][a-z0-9_.-]{0,63}");
+    /** Never a file's name: a file while it is written, or what a crash left of it ({@code AtomicFiles}): it has a file's text and none of its metadata. */
+    private static final Pattern HALF = Pattern.compile("\\.tmp$");
     /** Windows device names: a file named so would be a device on a Windows server. */
     private static final Pattern RESERVED = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     /** The owner's single-file tables, in the order the root hint names them. */
@@ -121,6 +123,7 @@ public final class FileTree {
     private final DocumentStore server, world;
     private final String worldName;
     private String worldId;
+    private final boolean unmoved;
     private final Object lock = new Object();
     private volatile Tables tables;
     private volatile java.util.function.Supplier<CompletableFuture<List<Manual>>> manual = () -> CompletableFuture.completedFuture(List.of());
@@ -136,6 +139,35 @@ public final class FileTree {
         this.server = DocumentStore.at(server);
         this.world = DocumentStore.at(world);
         this.worldName = worldName;
+        for (DocumentStore part : List.of(this.server, this.world)) {
+            part.folder(DIR + "/", d -> metaDoc(d.substring(DIR.length() + 1))).folder(META + "/", null);
+        }
+        this.unmoved = findUnmoved();
+    }
+
+    /** Whether files lie in the world's folder that only the server's is read for (from before they were the server's). */
+    private boolean findUnmoved() {
+        // changes/files: the journal's copies of file texts, all of them from before.
+        for (String part : List.of(DIR, META, "changes/files")) {
+            Path dir = world.file(part);
+            if (!Files.isDirectory(dir)) continue;
+            try (Stream<Path> all = Files.walk(dir)) {
+                if (all.filter(Files::isRegularFile).map(p -> dir.relativize(p).toString().replace('\\', '/')).anyMatch(p -> !ofWorld(p))) return true;
+            } catch (IOException | java.io.UncheckedIOException e) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What to tell of files left in the world's folder by an update, or null when there are none (looked for once, at the start). */
+    public String unmoved() {
+        return !unmoved ? null : "Files from before an update of Almighty may lie unread in this world's folder (almighty/files/, almighty/files.meta/, "
+                + "almighty/changes/files/), and erasing does not reach them: the owner moves or deletes them (" + ua.zentix.almighty.Docs.url("install/updating.md", null) + ")";
+    }
+
+    private RpcException missing(String what) {
+        return RpcException.notFound(unmoved ? what + ". " + unmoved() : what);
     }
 
     /** Whether a file is about this world and goes with it; any other is the server's. */
@@ -268,6 +300,7 @@ public final class FileTree {
         if (dot <= 0 || dot == last.length() - 1) {
             throw RpcException.badRequest("path: \"" + path + "\" needs an extension (.md for text, .json for data)");
         }
+        if (HALF.matcher(last).find()) throw RpcException.badRequest("path: \"" + path + "\": .tmp names a file half written, take another extension");
     }
 
     /** {@code file {action, path, text, base, readers, writers, subject, query}} for {@code who}. Bridge thread. */
@@ -371,15 +404,21 @@ public final class FileTree {
 
     // ---- the game masters' files --------------------------------------------------------------------------------------
 
-    private static String doc(String path) {
+    static String doc(String path) {
         return DIR + "/" + path;
     }
 
-    private static String metaDoc(String path) {
+    /** The file of the tree whose text or metadata the document {@code doc} is; null for any other document. */
+    static String fileOf(String doc) {
+        if (doc.startsWith(DIR + "/")) return doc.substring(DIR.length() + 1);
+        return doc.startsWith(META + "/") && doc.endsWith(".json") ? doc.substring(META.length() + 1, doc.length() - ".json".length()) : null;
+    }
+
+    static String metaDoc(String path) {
         return META + "/" + path + ".json";
     }
 
-    /** The file's metadata, null when it has none (the default). */
+    /** The file's metadata document, null when it has none; a decision asks {@link #standing}. */
     FileAccess.Meta meta(String path) throws IOException {
         return FileAccess.Meta.parse(store(path).read(metaDoc(path)));
     }
@@ -388,33 +427,159 @@ public final class FileTree {
      * An undo of change {@code id} puts back {@code paths} (files of the tree it wrote, {@code DocumentChanges.treeFiles}) only
      * for a caller who may change each now: the journal's undo is no way around a file's readers and writers (an earlier
      * metadata may be public; putting it back would open a private file to whoever undoes). 403 otherwise, naming no
-     * private file.
+     * private file. Nor around who may change whom a file is about.
      */
-    public void mayRevert(long id, java.util.Collection<String> paths, FileAccess.Who who) throws RpcException {
+    public void mayRevert(long id, java.util.Map<String, DocumentChanges.Back> files, FileAccess.Who who) throws RpcException {
         if (who.server()) return;
-        for (String path : paths) {
+        for (var file : files.entrySet()) {
+            String path = file.getKey();
             FileAccess.Meta meta;
+            boolean then = true;
             try {
-                meta = meta(path);
+                meta = standing(path);
+                for (String beside : file.getValue().readers()) then &= couldRead(who, path, beside);
+                for (String back : file.getValue().metas()) then &= mayChangeSubject(who, meta, described(path, back).subject());
             } catch (IOException e) {
                 throw new RpcException(500, "io", e.getMessage());
             }
-            if (writable(who, path, meta) && mayRead(who, path, meta)) continue;
+            if (then && writable(who, path, meta) && mayRead(who, path, meta)) continue;
             boolean seen = mayRead(who, path, meta);
             throw new RpcException(403, "policy", "Change " + id + " wrote " + (seen ? path : "a file that is not yours")
                     + ": putting it back needs one of its writers (its readers and writers say who), or the owner's console");
         }
     }
 
-    private boolean mayRead(FileAccess.Who who, String path, FileAccess.Meta meta) {
+    /** Whether {@code who} may read the file at {@code path} with {@code meta} (its events too): its readers, and no drop of the mind's. */
+    public boolean mayRead(FileAccess.Who who, String path, FileAccess.Meta meta) {
         return FileAccess.mayRead(who, meta) && (who.server() || !hide.hidden(who, path));
     }
 
-    private JsonElement read(String path, FileAccess.Who who) throws IOException, RpcException {
+    /**
+     * Whether {@code who} could read an earlier text while it was the file's: {@code beside} is its metadata of then. When
+     * that was not kept (null), under every metadata still kept of the file.
+     */
+    private boolean couldRead(FileAccess.Who who, String path, String beside) throws IOException {
+        if (beside != null) return mayRead(who, path, described(path, beside));
+        for (Path m : store(path).history(metaDoc(path))) {
+            if (!mayRead(who, path, described(path, Files.readString(m, StandardCharsets.UTF_8)))) return false;
+        }
+        return true;
+    }
+
+    /** Whether {@code who} may make an existing file, with the metadata {@code was}, about {@code subject} (null: nobody). */
+    private static boolean mayChangeSubject(FileAccess.Who who, FileAccess.Meta was, String subject) {
+        String now = was == null || was.subject() == null ? "" : was.subject();
+        return now.equalsIgnoreCase(subject == null ? "" : subject) || FileAccess.maySetSubject(who, was);
+    }
+
+    /**
+     * Who a file belongs to and who may read it: every decision about a file asks here, never its metadata document. It
+     * outlives the text: of a file whose creation was undone it is what its last kept text had. A text written there next
+     * is a new one over the kept ones: neither side owns the other's ({@link #over}). Of a file nobody described (put there by hand) it names no creator. Null: nothing is there
+     * and nothing is kept, and only then the writer of a file is its creator.
+     */
+    private FileAccess.Meta standing(String path) throws IOException {
         FileAccess.Meta meta = meta(path);
-        String text = store(path).read(doc(path));
+        DocumentStore store = store(path);
+        if (meta != null) return meta;
+        if (!store.knows(doc(path))) return null;
+        if (!Files.exists(store.file(doc(path)))) {
+            for (Path e : store.history(doc(path)).reversed()) {
+                FileAccess.Meta then = FileAccess.Meta.parse(store.beside(doc(path), e));
+                if (then != null) return then;
+            }
+            for (Path m : store.history(metaDoc(path)).reversed()) {
+                FileAccess.Meta then = FileAccess.Meta.parse(Files.readString(m, StandardCharsets.UTF_8));
+                if (then != null) return then;
+            }
+        }
+        return described(path, null);
+    }
+
+    /**
+     * The metadata of a new text written by {@code who} where the text of a file with {@code was} is gone. Its creator goes on
+     * as before. For anyone else the file has no creator from now on: the old one has no claim on the new text, nor the
+     * writer on the kept ones (each keeps the metadata it had).
+     */
+    private static FileAccess.Meta over(FileAccess.Meta was, FileAccess.Who who) {
+        return who.principal().equalsIgnoreCase(was.createdBy()) ? was : new FileAccess.Meta(was.readers(), was.writers(), was.subject(), null, null, null);
+    }
+
+    /** A creator is always let in; in a file with none, a list the writer gives has the writer itself in it, whoever it writes for. */
+    private static FileAccess.Meta letIn(FileAccess.Meta meta, FileAccess.Who who, boolean readers, boolean writers) {
+        if (who.server() || meta.createdBy() != null) return meta;
+        FileAccess.Who alone = new FileAccess.Who(false, who.mind(), who.agent(), null, false);
+        if (readers && !FileAccess.mayRead(alone, meta)) meta = meta.with(with(meta.readers(), who.principal()), null, null);
+        if (writers && !FileAccess.mayWrite(alone, meta)) meta = meta.with(null, with(meta.writers(), who.principal()), null);
+        return meta;
+    }
+
+    private static List<String> with(List<String> names, String more) {
+        List<String> out = new ArrayList<>(names);
+        out.add(more);
+        return out;
+    }
+
+    /** The metadata {@code text} as a decision reads it; a file with none is about the person whose folder it is in. */
+    private static FileAccess.Meta described(String path, String text) {
+        FileAccess.Meta meta = FileAccess.Meta.parse(text);
+        return meta != null ? meta : new FileAccess.Meta(null, null, about(path), null, null, null);
+    }
+
+    /** Whom a file is about by its path: {@code memory/<person>/}, {@code rights/grants/<person>/}; null for any other. */
+    private static String about(String path) {
+        for (String folder : List.of("memory/", ua.zentix.almighty.policy.Grants.DIR)) {
+            int end = path.indexOf('/', folder.length());
+            if (path.startsWith(folder) && end > folder.length()) return path.substring(folder.length(), end);
+        }
+        return null;
+    }
+
+    /**
+     * The one way a file's halves land: a write, an undo, a revert and an import all come here. {@code text}, {@code meta}:
+     * what each half becomes, null to leave it; {@code textNow}, {@code metaNow}: the hash each must have now, null for
+     * any. Metadata says who may read one text, so it lands only with that text or on it ({@code textNow} names it).
+     * {@link DocumentStore.Conflict} when a half is another one than named, and nothing is written. The text first: the
+     * one it replaces is kept with the metadata it had.
+     */
+    static DocumentStore.Result land(DocumentStore st, String path, String text, String textNow, String meta, String metaNow)
+            throws IOException, DocumentStore.Invalid, DocumentStore.Conflict {
+        if (text == null && textNow == null) throw new IllegalArgumentException(path + ": metadata without the text it is for");
+        if (textNow != null && !textNow.equals(DocumentStore.sha(st.read(doc(path)))) || metaNow != null && !metaNow.equals(DocumentStore.sha(st.read(metaDoc(path))))) {
+            throw new DocumentStore.Conflict(path + " changed after it was read: not written; read it again");
+        }
+        DocumentStore.Result r = text == null ? null : st.write(doc(path), text, textNow, null);
+        if (meta != null) st.write(metaDoc(path), meta, metaNow, null);
+        return r;
+    }
+
+    /** Work on files, for {@link #whole}. */
+    public interface Change<T, X extends Exception> {
+        T run() throws IOException, X;
+    }
+
+    /** Runs {@code change}, a text and its metadata one after the other, so that nobody reads one without the other. */
+    public <T, X extends Exception> T whole(Change<T, X> change) throws IOException, X {
+        synchronized (lock) {
+            return change.run();
+        }
+    }
+
+    /** A file's text and metadata, of one moment. */
+    private record Held(FileAccess.Meta meta, String text) {}
+
+    private Held held(String path) throws IOException {
+        synchronized (lock) {
+            return new Held(standing(path), store(path).read(doc(path)));
+        }
+    }
+
+    private JsonElement read(String path, FileAccess.Who who) throws IOException, RpcException {
+        Held held = held(path);
+        FileAccess.Meta meta = held.meta();
+        String text = held.text();
         // Unreadable reads as missing: the name of a private file is not told either.
-        if (text.isEmpty() || !mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read); file {action: \"list\"}");
+        if (text.isEmpty() || !mayRead(who, path, meta)) throw missing("No " + path + " (or not yours to read); file {action: \"list\"}");
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
         out.addProperty("version", version(text));
@@ -471,12 +636,15 @@ public final class FileTree {
         boolean removed, metaChanged;
         DocumentStore.Result r;
         DocumentStore store = store(path);
+        // Counted before the lock, which the server thread may wait for: the count walks both trees.
+        int files = !text.isEmpty() && store.read(doc(path)).isEmpty() ? count() : 0;
         synchronized (lock) {
+            FileAccess.Meta was = standing(path);
             meta = meta(path);
             String now = store.read(doc(path));
             boolean exists = !now.isEmpty();
             if (grant) {
-                if (!FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
+                if (!FileAccess.mayWriteGrant(who, was)) throw grantRefusal(was);
                 if (!text.isEmpty()) {
                     // The grantor is whoever writes it (from the request), never a name in the text; the console names one.
                     var written = consent(text, who);
@@ -489,7 +657,7 @@ public final class FileTree {
                     writers = List.of(written.grantor(), FileAccess.OWNER);
                     subject = written.grantor();
                 }
-            } else if ((exists || meta != null) && !FileAccess.mayWrite(who, meta) || !mayRead(who, path, meta)) {
+            } else if (was != null && !FileAccess.mayWrite(who, was) || !mayRead(who, path, was)) {
                 throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)")
                         .detail("who_can_allow", "its writers, or the owner by purging it");
             }
@@ -500,34 +668,41 @@ public final class FileTree {
                     throw changed(path, base, now);
                 }
             }
-            if (!exists && !text.isEmpty() && count() >= maxFiles.getAsInt()) {
+            if (!exists && !text.isEmpty() && files >= maxFiles.getAsInt()) {
                 int max = maxFiles.getAsInt();
                 throw new RpcException(429, "limit", "The game masters already keep " + max + " files ([defaults] max_files in policy.toml, the owner's): "
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
-            next = meta;
+            if (!grant && subject != null && was != null && !mayChangeSubject(who, was, subject)) {
+                String may = was.subject() != null ? was.subject() + " (with for)" : was.createdBy() != null ? "its creator, " + was.createdBy() : null;
+                throw new RpcException(403, "policy", "subject: its subject may erase " + path + ", so whom it is about is changed only by "
+                        + (may == null ? "" : may + ", or ") + "the owner").detail("who_can_allow", (may == null ? "" : may + ", or ") + "the owner");
+            }
+            next = was;
             if (grant && subject != null) {
                 // A grant's file is its grantor's: readers and writers fixed each write (a rewrite by the owner hands it over).
                 next = new FileAccess.Meta(readers, writers, subject, "person:" + subject,
-                        meta != null && subject.equalsIgnoreCase(meta.subject()) ? meta.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
-            } else if (meta == null && (exists || !text.isEmpty())) {
+                        was != null && subject.equalsIgnoreCase(was.subject()) ? was.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
+            } else if (was != null && !exists && !text.isEmpty()) {
+                next = letIn(over(was, who).with(readers, writers, subject), who, readers != null, writers != null);
+                String about = subject != null ? subject : about(path);
+                if (readers != null && next.createdBy() == null && next.subject() != null && !next.subject().equalsIgnoreCase(about)) {
+                    throw new RpcException(403, "policy", "Earlier versions of " + path + " are about " + next.subject()
+                            + ", who would read this text too: give the file another name, or say subject: \"" + next.subject() + "\"")
+                            .detail("who_can_allow", "the owner by purging it");
+                }
+            } else if (was != null) {
+                next = letIn(was.with(readers, writers, subject), who, readers != null, writers != null);
+            } else if (!text.isEmpty()) {
                 // A new file records who made it, when, and (under memory/<person>/) whom it is about.
-                String about = subject;
-                if (about == null && path.startsWith("memory/") && path.indexOf('/', 7) > 7) about = path.substring(7, path.indexOf('/', 7));
+                String about = subject != null ? subject : about(path);
                 next = new FileAccess.Meta(readers, writers, about == null || about.isEmpty() ? null : about, who.principal(),
                         Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null);
-            } else if (meta != null && (readers != null || writers != null || subject != null)) {
-                next = meta.with(readers, writers, subject);
             }
-            if (next != null && !ofWorld(path) && !text.isEmpty()) next = next.in(here());
+            if (next != null && !ofWorld(path) && !text.isEmpty() && !text.equals(now)) next = next.in(here());
             try {
-                store.declare(doc(path), true);
-                r = store.write(doc(path), text, base == null ? null : DocumentStore.sha(now), null);
-                metaChanged = next != null && !next.equals(meta);
-                if (metaChanged) {
-                    store.declare(metaDoc(path), true);
-                    store.write(metaDoc(path), next.json().toString());
-                }
+                metaChanged = next != null && !next.equals(meta) && (meta != null || exists || !text.isEmpty());
+                r = land(store, path, text, base == null ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
             } catch (DocumentStore.Conflict e) {
@@ -541,6 +716,8 @@ public final class FileTree {
         out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : "written");
         out.addProperty("version", version);
         if (next != null && next.restricted()) out.addProperty("private", true);
+        // Its subject reads it, private or not: also one it has from earlier texts.
+        if (next != null && next.subject() != null) out.addProperty("subject", next.subject());
         out.addProperty("undo", "file {action: \"undo\", path: \"" + path + "\"} goes back one version");
         if (r.changed() || metaChanged) announce(path, removed ? "remove" : "write", version, who, next);
         return out;
@@ -611,22 +788,25 @@ public final class FileTree {
 
     private JsonElement undo(String path, FileAccess.Who who) throws IOException, RpcException {
         DocumentStore.Result r;
-        FileAccess.Meta meta;
+        FileAccess.Meta next;
         DocumentStore store = store(path);
         synchronized (lock) {
-            meta = meta(path);
+            FileAccess.Meta meta = standing(path);
             if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours)");
             if (ua.zentix.almighty.policy.Grants.isGrant(path) && !FileAccess.mayWriteGrant(who, meta)) throw grantRefusal(meta);
             if (!writable(who, path, meta)) throw new RpcException(403, "policy", path + " is not yours to write (its readers and writers say who may)");
             try {
                 List<Path> earlier = store.history(doc(path));
-                String then = earlier.isEmpty() || meta == null ? null : worldAt(path, meta, earlier.getLast());
+                String beside = earlier.isEmpty() ? null : store.beside(doc(path), earlier.getLast());
+                if (!earlier.isEmpty() && !couldRead(who, path, beside)) {
+                    throw new RpcException(403, "policy", "The version before was not yours to read: one of its readers of then puts it back")
+                            .detail("who_can_allow", "its readers of then, or the owner's console");
+                }
+                FileAccess.Meta then = FileAccess.Meta.parse(beside);
                 r = store.undo(doc(path));
                 // The earlier text comes back with its own world; its readers and writers stay as they are now.
-                if (r != null && meta != null && !java.util.Objects.equals(then, meta.world())) {
-                    store.declare(metaDoc(path), true);
-                    store.write(metaDoc(path), meta.in(then).json().toString());
-                }
+                next = meta == null ? null : meta.in(then == null ? null : then.world());
+                if (r != null && next != null && !next.equals(meta(path))) land(store, path, null, r.after(), next.json().toString(), null);
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
             } catch (DocumentStore.Conflict e) {
@@ -639,23 +819,8 @@ public final class FileTree {
         out.addProperty("path", path);
         out.addProperty("done", "undone");
         out.addProperty("version", version);
-        announce(path, "undo", version, who, meta);
+        announce(path, "undo", version, who, next);
         return out;
-    }
-
-    /**
-     * The world of the text kept as {@code entry}: that of the metadata in force when it was replaced, which is the first
-     * metadata replaced since (entries are named by their time), or today's when none was. A hint: after an {@code undo {change}}, which puts the
-     * two back in the other order, it may name the other world.
-     */
-    private String worldAt(String path, FileAccess.Meta now, Path entry) throws IOException {
-        String name = entry.getFileName().toString(), at = name.substring(0, name.indexOf('.'));
-        for (Path m : store(path).history(metaDoc(path))) {
-            if (m.getFileName().toString().compareTo(at) < 0) continue;
-            FileAccess.Meta then = FileAccess.Meta.parse(Files.readString(m, StandardCharsets.UTF_8));
-            return then == null ? null : then.world();
-        }
-        return now.world();
     }
 
     private JsonElement purge(String path, FileAccess.Who who) throws IOException, RpcException {
@@ -663,11 +828,14 @@ public final class FileTree {
         boolean any;
         DocumentStore store = store(path);
         synchronized (lock) {
-            meta = meta(path);
-            boolean exists = Files.exists(store.file(doc(path))) || !store.history(doc(path)).isEmpty() || meta != null;
-            if (!exists) throw RpcException.notFound("No " + path);
-            if (!FileAccess.mayPurge(who, meta)) {
-                throw new RpcException(403, "policy", path + " is purged only by its subject" + (meta != null && meta.subject() != null
+            meta = standing(path);
+            boolean may = FileAccess.mayPurge(who, meta);
+            if (meta == null || !may && !mayRead(who, path, meta)) {
+                if (unmoved) throw RpcException.conflict("No " + path + " (or not yours to read): nothing erased. " + unmoved());
+                throw RpcException.notFound("No " + path + " (or not yours to read)");
+            }
+            if (!may) {
+                throw new RpcException(403, "policy", path + " is purged only by its subject" + (meta.subject() != null
                         ? " (" + meta.subject() + ", with for)" : "") + " or the owner").detail("who_can_allow", "the owner");
             }
             any = store.purge(doc(path));
@@ -677,18 +845,24 @@ public final class FileTree {
         out.addProperty("path", path);
         out.addProperty("done", any ? "purged" : "nothing to purge");
         out.addProperty("undoable", "none");
+        if (unmoved) out.addProperty("note", unmoved());
         announce(path, "purge", NEW, who, meta);
         return out;
     }
 
     private JsonElement history(String path, FileAccess.Who who) throws IOException, RpcException {
-        FileAccess.Meta meta = meta(path);
-        if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
-        return history(store(path), doc(path), path);
+        return this.<JsonElement, RpcException>whole(() -> readableHistory(path, who));
     }
 
-    static JsonElement history(DocumentStore st, String doc, String path) throws IOException, RpcException {
-        List<Path> h = st.history(doc);
+    private JsonElement readableHistory(String path, FileAccess.Who who) throws IOException, RpcException {
+        FileAccess.Meta meta = standing(path);
+        if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
+        List<Path> readable = new ArrayList<>();
+        for (Path e : store(path).history(doc(path))) if (couldRead(who, path, store(path).beside(doc(path), e))) readable.add(e);
+        return history(store(path), doc(path), path, readable);
+    }
+
+    static JsonElement history(DocumentStore st, String doc, String path, List<Path> h) throws IOException, RpcException {
         String now = st.read(doc);
         if (h.isEmpty() && now.isEmpty()) throw RpcException.notFound("No " + path);
         JsonArray versions = new JsonArray();
@@ -716,14 +890,10 @@ public final class FileTree {
         List<String> out = new ArrayList<>();
         for (DocumentStore part : List.of(server, world)) {
             Path dir = part.file(DIR);
-            Path start = folder.isEmpty() ? dir : dir.resolve(folder);
-            if (!Files.isDirectory(start)) continue;
-            try (Stream<Path> w = Files.walk(start, 9)) {
-                w.filter(Files::isRegularFile).map(p -> dir.relativize(p).toString().replace('\\', '/'))
-                        .filter(p -> treePath(p) && store(p) == part).forEach(out::add);
-            } catch (java.io.UncheckedIOException e) {
-                throw e.getCause();
-            }
+            DocumentStore.walk(folder.isEmpty() ? dir : dir.resolve(folder), f -> {
+                String p = dir.relativize(f).toString().replace('\\', '/');
+                if (treePath(p) && store(p) == part) out.add(p);
+            }, history -> {});
         }
         out.sort(null);
         return out;
@@ -731,7 +901,7 @@ public final class FileTree {
 
     private static boolean treePath(String rel) {
         for (String s : rel.split("/")) if (s.endsWith(".history") || !SEGMENT.matcher(s).matches()) return false;
-        return true;
+        return !HALF.matcher(rel).find();
     }
 
     private int count() throws IOException {
@@ -772,13 +942,15 @@ public final class FileTree {
         }
         for (String p : files(folder)) {
             if (seen.contains(p)) continue;
-            FileAccess.Meta meta = meta(p);
+            Held held = held(p);
+            FileAccess.Meta meta = held.meta();
             if (!mayRead(who, p, meta)) continue;
             if (out.size() >= MAX_LISTED) {
                 more++;
                 continue;
             }
-            String text = store(p).read(doc(p));
+            String text = held.text();
+            if (text.isEmpty()) continue;   // removed since it was found
             JsonObject f = new JsonObject();
             f.addProperty("path", p);
             f.addProperty("first", first(text));
@@ -789,9 +961,31 @@ public final class FileTree {
             out.add(f);
         }
         JsonObject res = new JsonObject();
+        int removed = 0;
+        // A removed file about a person keeps its versions: listed to whoever may purge it, so "forget everything" finds it.
+        for (DocumentStore part : List.of(server, world)) {
+            for (String d : part.removed(doc(folder))) {
+                String p = d.substring(DIR.length() + 1);
+                FileAccess.Meta meta = held(p).meta();
+                if (store(p) != part || meta == null || meta.subject() == null || !FileAccess.mayPurge(who, meta)
+                        || !who.server() && hide.hidden(who, p)) continue;
+                if (out.size() >= MAX_LISTED) {
+                    more++;
+                    removed++;
+                    continue;
+                }
+                JsonObject f = new JsonObject();
+                f.addProperty("path", p);
+                f.addProperty("removed", true);
+                f.addProperty("first", "removed; its earlier versions are kept until it is purged");
+                out.add(f);
+            }
+        }
         res.addProperty("path", folder);
         res.add("files", out);
-        if (more > 0) res.addProperty("more", more + " more: list a narrower folder or search");
+        if (more > 0) res.addProperty("more", more + " more" + (removed > 0 ? " (" + removed + " of them removed files about people, kept until purged)" : "")
+                + ": list a narrower folder or search");
+        if (unmoved) res.addProperty("note", unmoved());
         if (folder.isEmpty()) {
             res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, "
                     + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
@@ -824,9 +1018,10 @@ public final class FileTree {
         }
         for (String p : files(folder)) {
             if (seen.contains(p)) continue;
-            FileAccess.Meta meta = meta(p);
+            Held held = held(p);
+            FileAccess.Meta meta = held.meta();
             if (!mayRead(who, p, meta)) continue;
-            JsonObject hit = hit(p, store(p).read(doc(p)), words);
+            JsonObject hit = hit(p, held.text(), words);
             if (hit == null) continue;
             String other = elsewhere(meta);
             if (other != null) hit.addProperty("world", other);

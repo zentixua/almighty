@@ -55,3 +55,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
 - **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
   another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.
+- Hardens the game master's files: an earlier version keeps the readers it had, only the person a file is about or the
+  owner changes whom it is about, and a mind told to leave a folder alone gets no news of it
+  ([Private files](../features/memory.md#private-files)).
+- "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie
+  in the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to
+  do with several maps is in [Before you update](../install/updating.md#before-you-update).
+- Old copies of file texts kept for undo go after `journal.max_days`; a file's own versions stay. On a map not played
+  for longer than that, undoing an old change of a file may say that its earlier text is gone. Changing only who may
+  read a file keeps the note that it was written in another world.
+- After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.

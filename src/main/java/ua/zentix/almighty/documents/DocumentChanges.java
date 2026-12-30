@@ -19,7 +19,8 @@ import java.util.concurrent.Executor;
  * makes inside a journal change ({@link Journal#current()}: a bridge call with effects, a world task it runs) is listed
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
  * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
- * so a purge there leaves nothing for the journal of any world to bring back. A write outside any change
+ * so a purge there leaves nothing for the journal of any world to bring back, for as long as a journal keeps a change
+ * ({@link DocumentStore#forget}). A write outside any change
  * (the console, an owner's command) opens a change of its own, so it is undoable too. {@code undo {change}} restores
  * the files newest first through the store, each only while it still holds that change's text (else a conflict: a
  * hand edit or a later write stays), and the document's reloader runs. The document's own history
@@ -34,6 +35,12 @@ public final class DocumentChanges implements DocumentStore.Listener {
     private final Executor serverThread;
     private final java.util.function.BooleanSupplier onServerThread;
     private final Object lock = new Object();
+    /** The hash of a document that is not there. */
+    private static final String NONE = DocumentStore.sha("");
+    /** How often texts no journal can name any more are dropped (ms). */
+    private static final long CLEANUP_MS = 24L * 3600_000;
+    /** When that was done last; 0: not since the start. */
+    private long cleaned;
 
     /** {@code dir}: the journal's folder; {@code serverThread}: where a change of its own is released. */
     public DocumentChanges(Journal journal, Path dir, Executor serverThread, java.util.function.BooleanSupplier onServerThread) {
@@ -83,23 +90,37 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * The tree's files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
-     * wrote: an undo puts each back only for a caller who may change it now ({@link FileTree#mayRevert}).
+     * What an undo of a change would put back of one file of the tree: the metadata its texts had ({@code readers}) and
+     * the metadata that would be the file's again ({@code metas}), as texts; null for one that is not known.
      */
-    public java.util.Set<String> treeFiles(long id) throws IOException {
-        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+    public record Back(java.util.List<String> readers, java.util.List<String> metas) {}
+
+    /**
+     * The tree's files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
+     * wrote: an undo puts each back only for a caller who may change it now and could read then what comes back
+     * ({@link FileTree#mayRevert}).
+     */
+    public java.util.Map<String, Back> treeFiles(long id) throws IOException {
+        java.util.Map<String, Back> out = new java.util.LinkedHashMap<>();
         Path list = dir.resolve(id + ".files.json");
         if (!Files.isRegularFile(list)) return out;
         JsonArray all;
         synchronized (lock) {
             all = read(list);
         }
+        String made = null;
         for (var e : all) {
-            String path = e.getAsJsonObject().get("path").getAsString();
-            if (path.startsWith(FileTree.DIR + "/")) out.add(path.substring(FileTree.DIR.length() + 1));
-            else if (path.startsWith(FileTree.META + "/") && path.endsWith(".json")) {
-                out.add(path.substring(FileTree.META.length() + 1, path.length() - ".json".length()));
-            }
+            JsonObject p = e.getAsJsonObject();
+            String path = p.get("path").getAsString(), file = FileTree.fileOf(path);
+            if (file == null) continue;
+            Back back = out.computeIfAbsent(file, k -> new Back(new java.util.ArrayList<>(), new java.util.ArrayList<>()));
+            boolean text = path.startsWith(FileTree.DIR + "/"), none = p.get("before").getAsString().equals(NONE);
+            if (text) made = none ? file : null;
+            // Nothing there before: undoing it removes the file, with its metadata, which gives nothing out.
+            if (none && (text || file.equals(made))) continue;
+            DocumentStore st = DocumentStore.at(Path.of(p.get("root").getAsString()));
+            if (!text) back.metas().add(st.kept(path, p.get("before").getAsString()));
+            else back.readers().add(p.has("beside") ? st.kept(FileTree.metaDoc(file), p.get("beside").getAsString()) : null);
         }
         return out;
     }
@@ -120,9 +141,22 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 p.addProperty("path", path);
                 p.addProperty("before", DocumentStore.sha(before));
                 p.addProperty("after", DocumentStore.sha(after));
+                String file = FileTree.fileOf(path);
+                if (file != null) {
+                    // The file's other half as it is now: a text's metadata, a metadata's text.
+                    boolean text = path.startsWith(FileTree.DIR + "/");
+                    String other = text ? FileTree.metaDoc(file) : FileTree.doc(file), with = store.read(other);
+                    if (text) store.keep(other, with);
+                    p.addProperty("beside", DocumentStore.sha(with));
+                }
                 all.add(p);
                 write(list, all.toString());
                 prune();
+                long now = System.currentTimeMillis();
+                if (now - cleaned >= CLEANUP_MS) {
+                    cleaned = now;
+                    java.util.concurrent.CompletableFuture.runAsync(this::forgetTexts);
+                }
             }
             c.keep();
         } catch (IOException e) {
@@ -143,8 +177,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * Restores what change {@code id} wrote, newest first; {@code {restored: [root:path], conflicts: [...]}}, or null
-     * when it wrote no document. Runs the documents' reloaders (rules on the server thread: call it there).
+     * Restores what change {@code id} wrote, newest first; {@code {restored: [root:path], conflicts: [...]}}, or null when
+     * it wrote no document. A file of the tree goes back whole, its text with the metadata it had, or not at all: a text
+     * never comes under other readers, nor other readers over a text written since. Runs the
+     * documents' reloaders (rules on the server thread: call it there).
      */
     public JsonObject revert(long id) throws IOException {
         Path list = dir.resolve(id + ".files.json");
@@ -156,6 +192,20 @@ public final class DocumentChanges implements DocumentStore.Listener {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray();
         for (int i = all.size() - 1; i >= 0; i--) {
             JsonObject p = all.get(i).getAsJsonObject();
+            String file = FileTree.fileOf(p.get("path").getAsString());
+            if (file != null) {
+                // A write changes the text, then the metadata: the two halves of one step.
+                JsonObject meta = p.get("path").getAsString().startsWith(FileTree.META + "/") ? p : null, text = meta == null ? p : null;
+                if (meta != null && i > 0) {
+                    JsonObject q = all.get(i - 1).getAsJsonObject();
+                    if (q.get("path").getAsString().equals(FileTree.doc(file)) && q.get("root").equals(p.get("root"))) {
+                        text = q;
+                        i--;
+                    }
+                }
+                revertFile(file, text, meta, restored, conflicts);
+                continue;
+            }
             String path = p.get("path").getAsString();
             DocumentStore st = DocumentStore.at(Path.of(p.get("root").getAsString()));
             String label = st.root().getFileName() + ":" + path;
@@ -178,6 +228,59 @@ public final class DocumentChanges implements DocumentStore.Listener {
         out.add("restored", restored);
         out.add("conflicts", conflicts);
         return out;
+    }
+
+    /**
+     * Drops the texts beside the documents that are past the journal's age and that no change of this world names. They
+     * are every world's, and one that is not open cannot be asked: a map not played for longer than the age may still list
+     * a change whose text is gone, and its undo says so.
+     */
+    void forgetTexts() {
+        long oldest = System.currentTimeMillis() - journal.maxAge();
+        java.util.Set<String> named = new java.util.HashSet<>();
+        try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*.files.json")) {
+            for (Path f : s) {
+                JsonArray all;
+                synchronized (lock) {
+                    all = read(f);
+                }
+                for (var e : all) for (String k : new String[] {"before", "after", "beside"}) {
+                    if (e.getAsJsonObject().has(k)) named.add(e.getAsJsonObject().get(k).getAsString());
+                }
+            }
+        } catch (IOException | java.nio.file.DirectoryIteratorException e) {
+            LOG.warn("Almighty documents: old texts not cleaned up: {}", e.toString());
+            return;
+        }
+        DocumentStore.forgetAll(oldest, named);
+    }
+
+    /** Puts one file of the tree back to before one step ({@code text}, {@code meta}: its pointers, null for a half it left alone), if both halves still are as the step left them. */
+    private static void revertFile(String file, JsonObject text, JsonObject meta, JsonArray restored, JsonArray conflicts) throws IOException {
+        JsonObject any = text != null ? text : meta;
+        DocumentStore st = DocumentStore.at(Path.of(any.get("root").getAsString()));
+        String doc = FileTree.doc(file), metaDoc = FileTree.metaDoc(file), label = st.root().getFileName() + ":";
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        if (text != null) labels.add(label + doc);
+        if (meta != null) labels.add(label + metaDoc);
+        String why = null;
+        String textThen = text == null ? null : st.kept(doc, text.get("before").getAsString());
+        String metaThen = meta == null ? null : st.kept(metaDoc, meta.get("before").getAsString());
+        if (text != null && textThen == null || meta != null && metaThen == null) why = "its earlier text is gone";
+        try {
+            if (why == null) FileTree.land(st, file, textThen, left(text, meta), metaThen, left(meta, text));
+        } catch (DocumentStore.Conflict e) {
+            why = "changed since";
+        } catch (DocumentStore.Invalid e) {
+            why = e.getMessage();
+        }
+        for (String l : labels) (why == null ? restored : conflicts).add(why == null ? l : l + " (" + why + ")");
+    }
+
+    /** The hash a step left one half of a file with: what it wrote there ({@code own}), else what stood beside the half it wrote. */
+    private static String left(JsonObject own, JsonObject other) {
+        if (own != null) return own.get("after").getAsString();
+        return other.has("beside") ? other.get("beside").getAsString() : "";
     }
 
     /** Pointer lists of changes the journal no longer has go (their documents keep their own history). */

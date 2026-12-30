@@ -1013,7 +1013,7 @@
      },
      "text": {
       "type": "string",
-      "description": "write: the whole new text (JSON as text for data); empty removes the file (its history stays)"
+      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge)"
      },
      "base": {
       "type": "string",
@@ -1035,7 +1035,7 @@
      },
      "subject": {
       "type": "string",
-      "description": "write: the person the file is about (they may read and purge it)"
+      "description": "write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody)"
      },
      "query": {
       "type": "string",

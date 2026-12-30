@@ -315,7 +315,7 @@ public final class Undo {
             }
             // The game masters' files (WP5) come back only for a caller who may change each now: an undo never widens a file's
             // readers, nor reverts a private file, for someone outside its writers (a mind included).
-            java.util.Set<String> tree;
+            java.util.Map<String, ua.zentix.almighty.documents.DocumentChanges.Back> tree;
             try {
                 tree = documents.treeFiles(id);
             } catch (java.io.IOException e) {
@@ -472,7 +472,7 @@ public final class Undo {
             // Documents it wrote, newest first, each only while it still holds what the change left (E4.3).
             if (only == null) {
                 try {
-                    JsonObject files = documents.revert(id);
+                    JsonObject files = documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null;
                     if (files != null) others.add("files", files);
                 } catch (java.io.IOException | RuntimeException e) {
                     JsonObject files = new JsonObject();

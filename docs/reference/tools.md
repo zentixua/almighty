@@ -245,10 +245,10 @@ Durable, versioned files: everything that must outlive this conversation, since 
 |---|---|---|
 | `action` | string | one of `read`, `write`, `list`, `search`, `history`, `undo`, `purge`; default `"list"` |
 | `path` | string | A file, or a folder for list and search (empty: the root) |
-| `text` | string | write: the whole new text (JSON as text for data); empty removes the file (its history stays) |
+| `text` | string | write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge) |
 | `base` | string | write: the version you read (compare-and-set); "new": only if the file does not exist yet |
 | `readers` | array | write: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent |
 | `writers` | array | write: who may change it (as readers; a writer must be a reader) |
-| `subject` | string | write: the person the file is about (they may read and purge it) |
+| `subject` | string | write: the person the file is about (they may read and purge it; of an existing file only they or the owner change it, or its creator while it is about nobody) |
 | `query` | string | search: words |
 | `offset` | integer | list or search under catalog/: skip this many entries; read of a file inside a datapack (datapacks/\<name>/data/…): skip this many characters (each the next_offset of the answer before) |

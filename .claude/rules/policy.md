@@ -27,8 +27,9 @@ export and import).
 - The file tree (`documents/FileTree`, `FileAccess`; [documents.md](../../contributing/architecture/documents.md#the-file-tree)):
   who reads a file comes from `GmServer.who` (the request), never from parameters; an unreadable file answers exactly
   like a missing one (404, no name in `list` or `search`). Owner tables stay `ConfigFiles` paths with their own rows: a
-  new owner table is a `FileTree.table` prefix, not a world file. Every world write goes through `store.declare` so the
-  call's change lists it; a new action that changes files must keep that.
+  new owner table is a `FileTree.table` prefix, not a world file. A decision
+  about a file asks `FileTree.standing`, never its metadata document; whatever writes a file's text or metadata does it
+  through `FileTree.land`, inside `FileTree.whole`; whatever gives out an earlier text asks `FileTree.couldRead`.
 - Consent grants (`policy/Grants`, `rights/grants/<person>/`; [policy-gate.md](../../contributing/architecture/policy-gate.md#consent-grants)):
   only the person's own act (`FileAccess.Who.own`, a click ticket) or the owner writes, undoes or removes one; a
   new path that changes a grant's file must check `FileAccess.mayWriteGrant` and announce the change (or mark

@@ -175,6 +175,11 @@ public final class FileAccess {
         return who.server || who.owner || subject(who, meta);
     }
 
+    /** Whether {@code who} may say whom an existing file is about: whoever may purge it, since that person may from then on, or its creator while it is about nobody. */
+    public static boolean maySetSubject(Who who, Meta meta) {
+        return mayPurge(who, meta) || meta != null && meta.subject == null && creator(who, meta);
+    }
+
     private static boolean subject(Who who, Meta meta) {
         return meta != null && meta.subject != null && who.person != null && who.person.equalsIgnoreCase(meta.subject);
     }

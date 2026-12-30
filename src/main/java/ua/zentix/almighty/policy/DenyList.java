@@ -291,14 +291,13 @@ public final class DenyList {
         Map<String, Double> numbers = new HashMap<>();
         List<Vec3> places = new ArrayList<>();
         for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (!p.literal() && !ContentLimits.sendable(registries, p.text(), p.value())) return shown + TEXT_WHY;
             if (p.restarts()) {
                 path.clear();
                 numbers.clear();
                 places.clear();
             } else if (p.literal()) {
                 path.add(p.name());
-            } else if (!ContentLimits.sendable(registries, p.text(), p.value())) {
-                return shown + TEXT_WHY;
             // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
             } else if (p.value() instanceof Coordinates co && !p.name().equals("rotation") && !p.name().equals("rot")) {
                 Vec3 v = co.getPosition(at);

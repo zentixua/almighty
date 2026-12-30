@@ -169,6 +169,32 @@ public final class GmEffectsGameTests {
         h.succeed();
     }
 
+    /** A mod's command that runs another after an argument ({@code sudo <player> …}): the one that runs is what every check reads. */
+    @GameTest(template = "floor", batch = "gm_effects_read")
+    public static void aCommandBehindAModsArgumentIsRead(GameTestHelper h) {
+        var source = h.getLevel().getServer().createCommandSourceStack();
+        var mods = new com.mojang.brigadier.CommandDispatcher<CommandSourceStack>();
+        var word = com.mojang.brigadier.arguments.StringArgumentType.word();
+        mods.register(net.minecraft.commands.Commands.literal("reload").executes(c -> 1));
+        mods.register(net.minecraft.commands.Commands.literal("function").then(net.minecraft.commands.Commands.argument("name", word).executes(c -> 1)));
+        mods.register(net.minecraft.commands.Commands.literal("execute").then(net.minecraft.commands.Commands.literal("at")
+                .then(net.minecraft.commands.Commands.argument("who", word).executes(c -> 1))));
+        mods.register(net.minecraft.commands.Commands.literal("sudo").then(net.minecraft.commands.Commands.argument("player", word).redirect(mods.getRoot())));
+        var off = mods.parse("sudo Bob reload", source);
+        check(ua.zentix.almighty.policy.CommandWalk.path(off).equals(List.of("reload")), "path: " + ua.zentix.almighty.policy.CommandWalk.path(off));
+        check(ua.zentix.almighty.policy.CommandWalk.roots(off).equals(List.of("sudo", "reload")), "roots: " + ua.zentix.almighty.policy.CommandWalk.roots(off));
+        check(ua.zentix.almighty.policy.DenyList.command(mods, source, "sudo Bob reload") != null, "the deny list reads it");
+        for (String c : List.of("sudo Bob execute at Bob", "sudo Bob function f")) {
+            try {
+                ua.zentix.almighty.policy.CommandZones.check(mods.parse(c, source), (node, dim, lo, hi) -> {});
+                check(false, "not refused: " + c);
+            } catch (ua.zentix.almighty.bridge.RpcException e) {
+                check(e.getMessage().startsWith("Not run: "), c + ": " + e.getMessage());
+            }
+        }
+        h.succeed();
+    }
+
     /** Collects the literal paths under {@code node} that the game's own code runs, and those of them no table names. An alias is its target's. */
     private static void kinds(EffectTable table, com.mojang.brigadier.tree.CommandNode<CommandSourceStack> node, List<String> above,
                               java.util.Set<String> seen, java.util.Set<String> missing) {

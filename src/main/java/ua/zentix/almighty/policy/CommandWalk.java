@@ -71,7 +71,7 @@ public final class CommandWalk {
     public record Walked(String text, ParseResults<CommandSourceStack> parsed, List<String> literals, int start,
                          CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources) {
         /**
-         * The root literal of the command that finally runs: after the last literal that redirects to the dispatcher's
+         * The root literal of the command that finally runs: after the last part that redirects to the dispatcher's
          * root ({@code execute … run}, {@code return run}); for a bare execute, {@code execute} itself.
          */
         public String root() {
@@ -155,23 +155,30 @@ public final class CommandWalk {
         boolean inExecute;
         int start;
 
-        String add(CommandDispatcher<CommandSourceStack> dispatcher, LiteralCommandNode<CommandSourceStack> l) {
+        String add(LiteralCommandNode<CommandSourceStack> l) {
             String lit = l.getLiteral();
             // An alias (tp → teleport, xp → experience, tell → msg) names the command it redirects to.
             if (l.getRedirect() instanceof LiteralCommandNode<CommandSourceStack> to && !inExecute) lit = to.getLiteral();
-            boolean restart = l.getRedirect() == dispatcher.getRoot();
             if (lit.equals("execute") && list.size() == start) inExecute = true;
-            else if (restart) inExecute = false;
             list.add(lit);
-            // A literal that redirects to the root (execute … run, return run) starts the command that runs.
-            if (restart) start = list.size();
             return lit;
+        }
+
+        /**
+         * Whether the command that runs starts after {@code node}: it redirects to the root, as {@code execute … run} and
+         * {@code return run} do, or a mod's argument ({@code sudo <player> …}).
+         */
+        boolean restart(ParseResults<CommandSourceStack> parsed, ParsedCommandNode<CommandSourceStack> node) {
+            if (node.getNode().getRedirect() != parsed.getContext().getDispatcher().getRoot()) return false;
+            inExecute = false;
+            start = list.size();
+            return true;
         }
     }
 
     /**
-     * One part of a parse as {@link #parts} reads it: a literal (aliases named by their target; {@code restarts}: the command
-     * that runs begins after it) or an argument with its parsed value; {@code text}: the part as it was typed.
+     * One part of a parse as {@link #parts} reads it: a literal (aliases named by their target) or an argument with its parsed
+     * value; {@code text}: the part as it was typed; {@code restarts}: the command that runs begins after it.
      */
     public record Part(boolean literal, String name, Object value, String text, boolean inExecute, boolean restarts) {}
 
@@ -181,7 +188,6 @@ public final class CommandWalk {
      * vanilla read before it stopped.
      */
     public static List<Part> parts(ParseResults<CommandSourceStack> parsed) {
-        var dispatcher = parsed.getContext().getDispatcher();
         String text = parsed.getReader().getString();
         Literals lits = new Literals();
         List<Part> out = new ArrayList<>();
@@ -189,12 +195,14 @@ public final class CommandWalk {
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 String typed = n.getRange().get(text);
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    String lit = lits.add(dispatcher, l);
-                    out.add(new Part(true, lit, null, typed, lits.inExecute, l.getRedirect() == dispatcher.getRoot()));
+                    String lit = lits.add(l);
+                    boolean restarts = lits.restart(parsed, n);
+                    out.add(new Part(true, lit, null, typed, lits.inExecute, restarts));
                     continue;
                 }
                 ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
-                if (a != null) out.add(new Part(false, n.getNode().getName(), a.getResult(), typed, lits.inExecute, false));
+                boolean inExecute = lits.inExecute, restarts = lits.restart(parsed, n);
+                if (a != null) out.add(new Part(false, n.getNode().getName(), a.getResult(), typed, inExecute, restarts));
             }
         }
         return out;
@@ -213,9 +221,8 @@ public final class CommandWalk {
         List<String> out = new ArrayList<>();
         boolean next = true;
         for (Part p : parts(parsed)) {
-            if (!p.literal()) continue;
-            if (next) out.add(p.name());
-            next = p.restarts();
+            if (next && p.literal()) out.add(p.name());
+            next = p.restarts() || next && !p.literal();
         }
         return out;
     }
@@ -275,7 +282,6 @@ public final class CommandWalk {
      */
     public static Walked walk(ParseResults<CommandSourceStack> parsed, Visitor... visitors) throws RpcException {
         if (!complete(parsed)) return null;
-        var dispatcher = parsed.getContext().getDispatcher();
         String text = parsed.getReader().getString();
         Literals lits = new Literals();
         List<CommandSourceStack> sources = List.of(parsed.getContext().getSource());
@@ -286,16 +292,19 @@ public final class CommandWalk {
             String sub = null;
             for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
                 if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) {
-                    String lit = lits.add(dispatcher, l);
+                    String lit = lits.add(l);
+                    lits.restart(parsed, n);
                     if (sub == null && lits.inExecute && !lit.equals("execute")) sub = lit;
                     Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
                     for (Visitor v : visitors) v.literal(lit, step);
                     continue;
                 }
                 ParsedArgument<CommandSourceStack, ?> a = c.getArguments().get(n.getNode().getName());
-                if (a == null) continue;
-                Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
-                for (Visitor v : visitors) v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
+                if (a != null) {
+                    Step step = new Step(lits.inExecute, List.copyOf(lits.list), sources);
+                    for (Visitor v : visitors) v.argument(n.getNode().getName(), a.getResult(), n.getRange(), step);
+                }
+                lits.restart(parsed, n);
             }
             if (sub == null || !lits.inExecute || c.getChild() == null) continue;
             if (sub.equals("summon")) {

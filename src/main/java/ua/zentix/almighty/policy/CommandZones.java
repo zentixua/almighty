@@ -81,18 +81,16 @@ public final class CommandZones {
         boolean moved = false;
         for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
             if (p.literal()) literals.add(p.name());
+            else if (p.value() instanceof Coordinates co) points.add(block(co.getPosition(source)));
             if (p.restarts()) {
                 path.clear();
                 runText.clear();
                 continue;
             }
             runText.add(p.text());
-            if (p.literal()) {
-                path.add(p.name());
-                moved |= p.inExecute() && MOVES.contains(p.name());
-            } else if (p.value() instanceof Coordinates co) {
-                points.add(block(co.getPosition(source)));
-            }
+            if (!p.literal()) continue;
+            path.add(p.name());
+            moved |= p.inExecute() && MOVES.contains(p.name());
         }
         int[] lo = null, hi = null;
         // item fill is no fill: it edits a block only where it names one, as item's other words do.
@@ -147,7 +145,10 @@ public final class CommandZones {
         if (shape == null) return;
         boolean first = true, cloning = false;
         for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
-            if (!p.literal()) continue;
+            if (!p.literal()) {
+                first |= p.restarts();
+                continue;
+            }
             String lit = p.name();
             if (p.inExecute() && MOVES.contains(lit)) {
                 throw new RpcException(403, "policy", "Not run: execute " + lit + " moves where the command runs, and zones "

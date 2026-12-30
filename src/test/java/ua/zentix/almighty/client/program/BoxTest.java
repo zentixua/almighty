@@ -314,8 +314,8 @@ final class BoxTest {
                 const own = new Uint8Array(6 << 20)
                 let n = 0
                 const i = setInterval(() => {
-                  for (let k = 0; k < 500; k++) { const e = game('x'); e.a(); e.b(); e.c(); e.d(); e.e(); e.f() }
-                  if ((n += 500) > %d) { clearInterval(i); emit(own.length) }
+                  for (let k = 0; k < 50; k++) { const e = game('x'); e.a(); e.b(); e.c(); e.d(); e.e(); e.f() }
+                  if ((n += 50) > %d) { clearInterval(i); emit(own.length) }
                 }, 1)""".formatted(2 * Box.MAX_HANDLES);
         Run r = new Run(code, List.of(b -> new BoxPart() {
             @Override

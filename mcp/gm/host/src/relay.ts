@@ -87,6 +87,8 @@ export interface Usage {
   cacheWrite: number;
   cacheWrite1h?: number;
   cacheRead: number;
+  /** Web searches the provider made, which cost a fee each. */
+  searches?: number;
 }
 
 export interface RelayOptions {
@@ -227,6 +229,8 @@ export class Relay {
   private server: http.Server;
   private readonly told = new Set<string>();
   private held = 0;
+  /** Metered answers under way. */
+  private readonly answers = new Set<Promise<void>>();
 
   constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
@@ -241,9 +245,11 @@ export class Relay {
     return this;
   }
 
+  /** Ends every call; the meter has been told by then what each had used. */
   async close() {
     this.server.closeAllConnections();
     await new Promise<void>(r => this.server.close(() => r()));
+    await Promise.all(this.answers);
   }
 
   private refuse(res: http.ServerResponse, code: number, why: string, headers: http.OutgoingHttpHeaders = {}) {
@@ -304,7 +310,11 @@ export class Relay {
     const lib = target.protocol === 'https:' ? https : http;
     const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
-      if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
+      if (metered) {
+        tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
+        const over = new Promise<void>(done => r.once('close', done)).then(() => { this.answers.delete(over); });
+        this.answers.add(over);
+      }
       r.pipe(res);
     });
     up.on('error', e => {
@@ -383,6 +393,8 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
     u.cacheRead = n('cache_read_input_tokens') ?? u.cacheRead;
     const hour = (x.cache_creation as { ephemeral_1h_input_tokens?: number } | undefined)?.ephemeral_1h_input_tokens;
     if (hour) u.cacheWrite1h = hour;
+    const searches = (x.server_tool_use as { web_search_requests?: number } | undefined)?.web_search_requests;
+    if (searches) u.searches = searches;
   };
   const sse = type.includes('text/event-stream');
   let buf = '';

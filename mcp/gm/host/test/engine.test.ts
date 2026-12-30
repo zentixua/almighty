@@ -168,11 +168,27 @@ test('an overloaded model: people hear at once, and Sonnet answers', async () =>
   assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to) && e.why === 'overloaded'));
 });
 
+test('without a setting a subscription token\'s minds run on Sonnet and Opus stands in; the owner\'s model = "opus" keeps Opus, and Sonnet stands in', async () => {
+  for (const [claude_code, own, other] of [[{}, 'sonnet', 'opus'], [{ model: 'opus' }, 'opus', 'sonnet']] as const) {
+    let overloaded = false;
+    const { model, bridge, acked } = await setup(r => (overloaded && r.model.includes(own) ? { status: 529 } : undefined), {},
+      { claude_code: { ...defaults().claude_code, ...claude_code } }, [], { boxes: unwalled({ CLAUDE_CODE_OAUTH_TOKEN: 'owner-secret' }) });
+    bridge.minds[0].model = undefined;
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.match(model.requests.at(-1)!.model, new RegExp(own));
+    overloaded = true;
+    bridge.push(line('d2', 'and now?'));
+    await acked('d2');
+    assert.match(model.requests.at(-1)!.model, new RegExp(other));
+  }
+});
+
 test('a full relay (503) holds one turn up, with a stand-in or without: it is answered, and nobody hears of a limit', async () => {
-  for (const name of ['opus', 'sonnet']) {
+  for (const fallbackModel of [['sonnet'], []]) {
     let full = 2;
-    const { bridge, acked } = await setup(() => (full-- > 0 ? { status: 503, headers: { 'retry-after': '1' } } : { text: 'here I am' }));
-    bridge.minds[0].model = name;
+    const { bridge, acked } = await setup(() => (full-- > 0 ? { status: 503, headers: { 'retry-after': '1' } } : { text: 'here I am' }), {}, { claude_code: { fallbackModel } });
+    const name = fallbackModel.join() || 'none';
     bridge.push(line('d1', 'hello'));
     await acked('d1');
     assert.equal(bridge.of('host.ack')[0].reply, 'here I am', name);
@@ -296,8 +312,8 @@ test('one unreadable key of the owner\'s is left out alone: the others and the h
   const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
   const owner = { cleanupPeriodDays: 0, model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
   const read = await readable(query, owner, defaults().claude_code, { env });
-  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
-  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
+  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet', 'opus'] }]);
+  assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet', 'opus'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
   assert.ok(!('cleanupPeriodDays' in read.owner), 'the host keeps transcripts for its own time');
   // Claude Code itself, started with what is left, has the owner's key and the host's.
   const { model, bridge, acked } = await setup(undefined, {}, { claude_code: read.owner });
@@ -366,6 +382,42 @@ test('a boxed mind\'s spend: each result\'s line says it, together they are the 
   }
   await waitFor(() => capped.bridge.of('host.limit').some(l => l.reason === 'budget'), 'the budget', SLOW);
   assert.equal(capped.model.requests.length, 2, 'the third turn does not start');
+});
+
+test('a boxed mind\'s spend follows the session\'s cost when an answer mostly reads the cache or searches the web', async () => {
+  const uses = [
+    { cache_creation_input_tokens: 9000, cache_creation: { ephemeral_5m_input_tokens: 9000, ephemeral_1h_input_tokens: 0 } },
+    { cache_read_input_tokens: 9000, output_tokens: 20 },
+    { cache_read_input_tokens: 9000, input_tokens: 4000, output_tokens: 300, server_tool_use: { web_search_requests: 2 } },
+  ];
+  for (const name of ['opus', 'sonnet']) {
+    let n = 0;
+    const { bridge, dir, acked } = await setup(() => ({ text: 'ok', usage: uses[n++] }), {}, {}, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+    bridge.minds[0].model = name;
+    const lines = () => log(dir).filter(e => e.kind === 'result');
+    let before = 0;
+    for (const i of uses.keys()) {
+      bridge.push(line(`d${i}`, 'hello'));
+      await acked(`d${i}`);
+      await waitFor(() => lines().length === i + 1, 'the result', SLOW);
+      const { spend_usd, cost_total } = lines()[i];
+      assert.ok(Math.abs(spend_usd / (cost_total - before) - 1) < 0.03, `${name}, answer ${i + 1}: counted ${spend_usd}, cost ${cost_total - before}`);
+      before = cost_total;
+    }
+  }
+});
+
+test('a host that stops in the middle of an answer counts what that had used', async () => {
+  const { model, bridge, host, dir, acked } = await setup(r => (said(r).includes('delivery d2') ? { text: 'ok', delay: 20_000, usage: { input_tokens: 100_000 } } : undefined),
+    {}, {}, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  bridge.push(line('d2', 'and now?'));
+  await waitFor(() => model.holding('delivery d2').length, 'the call', SLOW);
+  await new Promise(r => setTimeout(r, 200));   // its first event is on the way
+  await host.shutdown();
+  const { spend } = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'host-state.json'), 'utf8')) as { spend: [number, number][] };
+  assert.ok(spend.at(-1)![1] > 100 * spend[0][1], JSON.stringify(spend));
 });
 
 test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {

@@ -55,7 +55,7 @@ set limits with its maker.
 - Long work goes to the background `worker` helper of the Almighty plugin (Opus at medium effort), so the conversation
   stays free to answer; it is paid like the mind that started it. For another model set `CLAUDE_CODE_SUBAGENT_MODEL` and
   `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`.
-- While a mind's model is overloaded, Sonnet answers for it; you may name others or none
+- While a mind's model is overloaded, Sonnet answers for it, or Opus where that is Sonnet; you may name others or none
   ([`fallbackModel`](../reference/gm-host.md#claude_code)).
 
 Every key: [GM host settings](../reference/gm-host.md).

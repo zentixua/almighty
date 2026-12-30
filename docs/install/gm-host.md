@@ -90,10 +90,11 @@ asked for, and not saved either: set it for every start.
 The minds are Claude Code processes and sign in exactly as Claude Code does for the user the host runs as. In Claude
 Code's order: a cloud provider (`CLAUDE_CODE_USE_BEDROCK=1` …), a gateway token (`ANTHROPIC_AUTH_TOKEN`), an API key
 (`ANTHROPIC_API_KEY`, Claude Console credits), a subscription token (`CLAUDE_CODE_OAUTH_TOKEN` from
-`claude setup-token`), then that user's `claude auth login`. Boxed minds need one the host can add for them:
-`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (no box ever holds it). The host's first log
-line says which one applies, never the secret. Which to choose: [Who
-pays](../admin/costs.md#choose-how-to-pay-for-the-model).
+`claude setup-token`), then that user's `claude auth login`. With a token from `claude setup-token` minds run on Sonnet
+unless you write `model = "opus"` in `[claude_code]` ([Models](../reference/gm-host.md#models)). Boxed minds need one
+the host can add for them: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `CLAUDE_CODE_OAUTH_TOKEN` (no box ever holds
+it). The host's first log line says which one applies, never the secret. Which to choose:
+[Who pays](../admin/costs.md#choose-how-to-pay-for-the-model).
 
 ## Run it as a service
 

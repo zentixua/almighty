@@ -32,13 +32,13 @@ test('the owner\'s Claude Code settings go to every mind, over the defaults key 
   // As Claude Code gets them, in JSON.
   const minds = (toml: string): ReturnType<typeof mindSettings> => JSON.parse(JSON.stringify(mindSettings(loadConfig(tmp('host.toml', toml), {}).claude_code)));
   const own = { crossSessionInbound: 'refuse' };
-  assert.deepEqual(minds(''), { settings: { fallbackModel: ['sonnet'], ...own }, ignored: [] });
+  assert.deepEqual(minds(''), { settings: { fallbackModel: ['sonnet', 'opus'], ...own }, ignored: [] });
   assert.deepEqual(minds('[claude_code]\nfallbackModel = []\n').settings, { fallbackModel: [], ...own }, 'no stand-in');
   assert.deepEqual(minds('[claude_code]\nfallbackModel = ["haiku", "opus"]\nidleCompaction = false\nkeyOfNextYear = 1\n[claude_code.skillOverrides]\nx = "off"\n').settings,
     { fallbackModel: ['haiku', 'opus'], idleCompaction: false, keyOfNextYear: 1, skillOverrides: { x: 'off' }, ...own });
   const kept = minds('[claude_code]\nautoCompactWindow = 200000\ncrossSessionInbound = "accept"\napiKeyHelper = "x"\nawsAuthRefresh = "x"\neffortLevel = "max"\n'
     + 'disableAllHooks = true\nautoUploadSessions = true\n[claude_code.pluginConfigs]\nx = {}\n[claude_code.managedMcpServers]\nx = {}\n[claude_code.env]\nANTHROPIC_BASE_URL = "x"\n[claude_code.permissions]\nallow = ["Bash"]\n[claude_code.sandbox]\nenabled = false\n');
-  assert.deepEqual(kept.settings, { fallbackModel: ['sonnet'], autoCompactWindow: 200_000, ...own });
+  assert.deepEqual(kept.settings, { fallbackModel: ['sonnet', 'opus'], autoCompactWindow: 200_000, ...own });
   assert.deepEqual(kept.ignored.map(i => i.key).sort(),
     ['apiKeyHelper', 'autoUploadSessions', 'awsAuthRefresh', 'crossSessionInbound', 'disableAllHooks', 'effortLevel', 'env', 'managedMcpServers', 'permissions',
       'pluginConfigs', 'sandbox']);

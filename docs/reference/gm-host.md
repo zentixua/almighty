@@ -51,7 +51,7 @@ unknown key is an error.
 | `[workspace] mem_mb`, `disk_mb` | | `1024`, `2048` | One box's memory and folder caps, in MiB (0: none). |
 | `[workspace] domains` | | `[]` (any public host) | With the `web` right: the hosts a box may reach, also through the model's provider (web search is not limited by it). |
 | `[workspace] deny_read`, `read_only` | | `[]` | More paths no box may read; folders outside the system's program folders that a box may read (a box has its own temp folder, so one in the machine's `/tmp` goes here too; `/tmp/claude` always stays closed). |
-| `[claude_code]` | | `fallbackModel = ["sonnet"]` | Claude Code's own settings for every mind ([below](#claude_code)). |
+| `[claude_code]` | | `fallbackModel = ["sonnet", "opus"]` | Claude Code's own settings for every mind ([below](#claude_code)). |
 
 ### `[claude_code]`
 
@@ -66,7 +66,7 @@ fallbackModel = ["sonnet", "haiku"]
 
 | Key | Default here | Description |
 |---|---|---|
-| `fallbackModel` | `["sonnet"]` | The models that answer, in this order, while a mind's own is overloaded or missing: up to three aliases or full ids, `[]` for none. A mind's own model in the list is passed over. A stand-in acts with all the rights of the mind, so a much weaker model is a risk of mistakes in the world. |
+| `fallbackModel` | `["sonnet", "opus"]` | The models that answer, in this order, while a mind's own is overloaded or missing: up to three aliases or full ids, `[]` for none. A mind's own model in the list is passed over. A stand-in acts with all the rights of the mind, so a much weaker model is a risk of mistakes in the world. |
 | `model` | Claude Code's | The model of a mind the server names none for. An `ANTHROPIC_MODEL` in the host's environment wins over it. |
 | `cleanupPeriodDays` | `30` | Days a closed mind's transcripts are kept. Minds without a box keep theirs in this user's `~/.claude/`, where Claude Code applies it to every transcript, your own too. |
 
@@ -87,8 +87,12 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 ## Models
 
-You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself, and Sonnet
-answers while it is overloaded or missing. What most owners choose is the [`effort`](#hosttoml).
+You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself. While it is
+overloaded or missing, Sonnet answers for Opus and Opus for Sonnet. What most owners choose is the [`effort`](#hosttoml).
+
+[Which model is the default](https://code.claude.com/docs/en/model-config#default-model-setting) depends on how you pay.
+With an API key or a `claude auth login` it is Opus today. With a token from `claude setup-token` it is Sonnet, because
+Claude Code cannot see the plan behind such a token. If you want Opus there, write `model = "opus"` in `[claude_code]`.
 
 To choose the models yourself, name a family (`opus`, `sonnet`, `haiku`: always its newest model) or an exact model id:
 

@@ -251,6 +251,7 @@ public final class Programs {
     public static void frame() {
         // The game draws a frame of its own within some calls: the programs wait for the outer one.
         if (framing) return;
+        ua.zentix.almighty.diagnose.Profile.FRAMES.next();
         framing = true;
         try {
             serve();

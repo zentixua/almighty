@@ -55,6 +55,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Idle time: unit `JobsTest` (what only waits looks every tick and is no work; waits count ticks), GameTest `GmIdleGameTests`
   (calls and a build between two ticks, every block in the journal's file after each turn, chunks that load late, nothing to
   do, what keeps an empty server awake, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.
+- What makes a game slow: GameTest `GmProfileGameTests` over `src/slowmod`, a planted slow mod of its own; unit `ProfileTest`
+  (which events, no file left), `DiagnoseInBoxTest` (as a program asks).
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,

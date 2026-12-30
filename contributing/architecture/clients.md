@@ -18,7 +18,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
   program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
 - **Limits.** A turn computes for 2 s at most; its waits do not count. Together the programs get a fifth of a frame's time, 1 to
-  10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events a second go out. At most 16
+  10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
 - **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
@@ -33,7 +33,29 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **The player's say**: `programs.from_servers` in `almighty-client.toml`. Off, the client's `hello` leaves out `program` and
   everything ends. The pause menu lists what runs, each with a Stop (`ProgramsScreen`).
 - **Messages in pieces.** A payload holds 8192 characters; a longer message travels in several (`UiProtocol.pieces`, `Pieces`), up to
-  1 MiB to a client and 256 KiB to the server. Nesting over 100 deep is refused before it is parsed: Gson writes and copies by recursion.
+  1 MiB to a client and 256 KiB to the server. `UiProtocol.json` reads both directions strictly and refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
   more file there; its first comments say how it must end.
+
+## What makes a game slow (`diagnose/`, `client/diagnose/`)
+
+- `diagnose/Profile` records one thread with Java's own recorder (`RecordingStream`) and answers plain maps: laps (a
+  client's frames, a server's ticks), time, slow laps and garbage by mod, memory, processor load. `diagnose/Blame` turns a
+  stack into a mod: the innermost method that belongs to one answers, the mods around it are the `chain`. A class goes to
+  its mod by `Platform.modOf` (NeoForge: the loader's scan data by package; Fabric: which mod holds the class file); a method a
+  mixin put into another class carries Mixin's mark `@MixinMerged` with the mixin's name, and the mixin goes to its mod.
+- **What is recorded is fixed in `Profile`**, no caller chooses: Java's ready `profile` set also records environment variables
+  (`ProfileTest.recordsTheseEventsAlone`). The JVM's command door (`DiagnosticCommand`, `jcmd`) is not used and never passed
+  through: it loads native agents and writes files.
+- The recorder works through a folder of its own under the temporary folder: its file goes when the recording ends
+  (`ProfileTest.leavesNoFile`), the empty folder when the game ends. Nothing is uploaded. A killed game may leave the file.
+- A thread's first allocation sample carries everything it allocated before, so it is left out.
+- Limits: 64 stack frames (Java's default, set only at launch), so a deep chain may lose its outermost mods; Java and native code are
+  sampled apart, so percentages are rough while the order holds.
+- `client/diagnose/DiagnosePart` is the box's `diagnose`: `profile(seconds)` for the render thread and `system()`, the game's own
+  crash-report system section, the person's home folder shortened to `~`.
+- The server: a script calls `Profile.record("Server thread", seconds)`. `/jfr` writes a file no agent can read, spark's profiler
+  has no interface and uploads its result.
+- Tests: `src/slowmod` is a planted slow mod, a mod of its own on every loader: GameTest `GmProfileGameTests` (its own code, a
+  mixin, garbage, freezes, nothing). A client with it: `./gradlew :<node>:runClient -Pslow=IN_MIXIN`.

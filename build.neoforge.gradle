@@ -15,9 +15,11 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(java_version as int)
 apply from: rootProject.file('gradle/adventure.gradle')
 
 // GameTest is for Gradle runs only; not included in the jar.
+// slowmod: a planted slow mod, a mod of its own (diagnose/).
 sourceSets {
+    slowmod
     devtest {
-        compileClasspath += sourceSets.main.output
+        compileClasspath += sourceSets.main.output + sourceSets.slowmod.output
         runtimeClasspath += sourceSets.main.output
     }
 }
@@ -64,6 +66,9 @@ neoForge {
             sourceSet(sourceSets.main)
             sourceSet(sourceSets.devtest)
         }
+        slowmod {
+            sourceSet(sourceSets.slowmod)
+        }
     }
     // Parameter names on 1.21.1; the game ships unobfuscated with its own names from 26.1.
     if (project.hasProperty('parchment_mappings_version')) {
@@ -84,10 +89,15 @@ neoForge {
             client()
             gameDirectory = rootProject.file("run/${project.name}/client")
             if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
+            // -Pslow=IN_MIXIN: with the planted slow mod, slow in that way (slowmod/SlowMod).
+            if (project.hasProperty('slow')) {
+                loadedMods = [mods.almighty, mods.slowmod]
+                systemProperty 'slowmod', project.slow
+            }
         }
         gameTestServer {
             type = 'gameTestServer'
-            loadedMods = [mods.almightyWithGameTests]
+            loadedMods = [mods.almightyWithGameTests, mods.slowmod]
             // Companion mods (IA planes) come from devtestRuntimeOnly.
             sourceSet = sourceSets.devtest
             gameDirectory = rootProject.file("run/${project.name}/gametest")
@@ -100,6 +110,7 @@ neoForge {
     }
 }
 neoForge.addModdingDependenciesTo(sourceSets.devtest)
+neoForge.addModdingDependenciesTo(sourceSets.slowmod)
 // 26.x game classes read the loader while initializing (SharedConstants asks FMLEnvironment): unit tests there run
 // with FML loaded, as moddev's unit-test support sets it up. 1.21.1 classes need no loader in plain JUnit.
 if (!minecraft_version.startsWith('1.21.1')) {

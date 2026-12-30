@@ -168,6 +168,18 @@ test('an overloaded model: people hear at once, and Sonnet answers', async () =>
   assert.ok(log(dir).some(e => e.kind === 'model_fallback' && /sonnet/.test(e.to) && e.why === 'overloaded'));
 });
 
+test('a full relay (503) holds one turn up, with a stand-in or without: it is answered, and nobody hears of a limit', async () => {
+  for (const name of ['opus', 'sonnet']) {
+    let full = 2;
+    const { bridge, acked } = await setup(() => (full-- > 0 ? { status: 503, headers: { 'retry-after': '1' } } : { text: 'here I am' }));
+    bridge.minds[0].model = name;
+    bridge.push(line('d1', 'hello'));
+    await acked('d1');
+    assert.equal(bridge.of('host.ack')[0].reply, 'here I am', name);
+    assert.deepEqual(bridge.of('host.limit').filter(l => l.reason !== 'workspace'), [], name);
+  }
+});
+
 test('a model the provider has not: Sonnet answers and the mod hears once', async () => {
   const { bridge, acked } = await setup(r => (r.model.includes('sonnet') ? undefined : { status: 404 }));
   bridge.push(line('d1', 'hello'));

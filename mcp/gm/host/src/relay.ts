@@ -66,8 +66,12 @@ const DROP = new Set([...HOP, 'authorization', 'x-api-key']);
  * owner's account is reachable) and the bridge's MCP endpoint and `/rpc`. */
 const MODEL_PATHS: Record<string, string[]> = { '/v1/messages': ['POST'], '/v1/messages/count_tokens': ['POST'], '/v1/models': ['GET'] };
 const BRIDGE_PATHS: Record<string, string[]> = { '/mcp': ['GET', 'POST', 'DELETE'], '/rpc': ['POST'] };
-/** The largest model call taken in, in bytes: the Messages API's own limit is 32 MB. */
+/** The largest model call taken in, in bytes: far above a full context, below what the host can read at once with
+ * little memory (the Messages API itself takes 128 MB). */
 const MAX_CALL = 64 << 20;
+/** The most values in one (`structure`): what bytes turn into when read. A full context of a million tokens holds half a
+ * million at the very most, a real one far fewer; two million take a quarter of a second. */
+const MAX_VALUES = 2_000_000;
 /** Methods that carry no body: one that arrives with a body is refused, so no bytes follow a request upstream. */
 const BODYLESS = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS']);
 /** No connection reuse upstream: each box request gets a connection of its own, so nothing it sends can be read
@@ -182,6 +186,21 @@ export function fitCall(call: unknown, web: WebPolicy): { refused?: string; left
   // A choice needs a tool to choose, and the one it names.
   if (left.length && (!kept.size || (isObject(choice) && choice.type === 'tool' && !kept.has(choice.name)))) delete call.tool_choice;
   return { refused, left };
+}
+
+/** How many values a JSON text holds at most: its opening brackets and commas outside strings, in one pass. */
+export function structure(json: Buffer): number {
+  let n = 0;
+  let text = false;
+  for (let i = 0; i < json.length; i++) {
+    const c = json[i];
+    if (text) {
+      if (c === 0x5c) i++;                       // a backslash and what it escapes
+      else if (c === 0x22) text = false;
+    } else if (c === 0x22) text = true;
+    else if (c === 0x7b || c === 0x5b || c === 0x2c) n++;
+  }
+  return n;
 }
 
 /** `list` without what `keep` turns down; the list itself when that is nothing. */
@@ -313,8 +332,8 @@ export class Relay {
       this.held += c.length;
       parts.push(c);
       if (size > MAX_CALL) stop(413, `a model call is at most ${MAX_CALL >> 20} MiB`);
-      // Claude Code waits and tries again by itself on this code.
-      else if (this.held > this.limits.held) stop(529, 'too many model calls of this box at once', { 'retry-after': '5' });
+      // Claude Code tries again by itself. Not a 529: that is the provider's overload, which every mind waits out.
+      else if (this.held > this.limits.held) stop(503, 'too many model calls of this box at once', { 'retry-after': '5' });
     });
     req.on('end', () => {
       clearTimeout(late);
@@ -322,7 +341,9 @@ export class Relay {
       // The box is not trusted: a call too deep to walk or write again is refused like one that is no JSON.
       let body: Buffer, fit: ReturnType<typeof fitCall>;
       try {
-        const call: unknown = JSON.parse(Buffer.concat(parts).toString('utf8'));
+        const whole = Buffer.concat(parts);
+        if (structure(whole) > MAX_VALUES) return stop(413, `a model call holds at most ${MAX_VALUES} values`);
+        const call: unknown = JSON.parse(whole.toString('utf8'));
         drop();
         fit = fitCall(call, this.o.web());
         body = Buffer.from(JSON.stringify(call));

@@ -16,7 +16,7 @@ import { allowedBy, buildSpec, CLOSED_ROOT, closedCanary, hostTmp, mindDirs, pro
 import { defaults } from '../src/config.js';
 import { Meter, weight } from '../src/meter.js';
 import { waitFor } from './fakes.js';
-import { fitCall, modelAuth, Relay, type Usage } from '../src/relay.js';
+import { fitCall, modelAuth, Relay, structure, type Usage } from '../src/relay.js';
 
 /** The box is Linux's; elsewhere the host never builds one (box.ts, probe), so what draws its boundary has no meaning. */
 const BOX = { skip: process.platform === 'win32' && 'no boxes on Windows: their paths are POSIX paths' };
@@ -637,6 +637,11 @@ test('where web is limited, the relay takes in a model call whole, passes on wha
 
     assert.equal((await post('not json')).status, 400);
     assert.equal((await post(`{"messages":${'['.repeat(1e6)}${']'.repeat(1e6)}}`)).status, 400, 'too deep to walk');
+    const values = (n: number) => `{"messages":[${Array(n / 2).fill('{}').join()}]}`;
+    assert.equal((await post(values(1_900_000))).status, 200);
+    seen.pop();
+    assert.equal((await post(values(2_100_000))).status, 413, 'few bytes that hold too many values');
+    assert.equal(structure(Buffer.from('{"a,[{":["\\\\",",\\",[",1]}')), 4, 'text is no structure');
     assert.equal((await post('{}', { 'content-encoding': 'gzip' })).status, 415);
     assert.equal(await new Promise(r => {
       const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } }, a => r(a.statusCode));
@@ -664,7 +669,7 @@ test('where web is limited, the relay holds only so much of unfinished model cal
     const first = open(2 << 20);
     await new Promise(r => setTimeout(r, 200));
     const over = await open(2 << 20).answer;
-    assert.deepEqual([over.statusCode, over.headers['retry-after']], [529, '5'], 'Claude Code tries again by itself');
+    assert.deepEqual([over.statusCode, over.headers['retry-after']], [503, '5'], 'Claude Code tries again by itself');
     assert.equal((await post('{}')).status, 200, 'what is over gives its room back');
     assert.equal((await first.answer).statusCode, 408, 'a call that does not end');
     const gone = open(2 << 20);

@@ -385,6 +385,6 @@
   "almighty.programs.allow": "Программы от серверов",
   "almighty.programs.stop": "Остановить: %s",
   "almighty.configuration.programs": "Программы",
-  "almighty.configuration.programs_from_servers": "Программы от серверов",
-  "almighty.configuration.programs_from_servers.tooltip": "Гейм-мастер сервера может запускать программы в вашей игре: окна, эффекты, помощь с настройками. Им доступна только игра, не компьютер; при выходе с сервера они заканчиваются."
+  "almighty.configuration.from_servers": "Программы от серверов",
+  "almighty.configuration.from_servers.tooltip": "Мастер игры на сервере может запускать программы в вашей игре: окна, эффекты, помощь с настройками. Им доступна только игра, не компьютер; при выходе с сервера они заканчиваются."
 }

@@ -380,6 +380,6 @@
   "almighty.programs.allow": "Programs from servers",
   "almighty.programs.stop": "Stop: %s",
   "almighty.configuration.programs": "Programs",
-  "almighty.configuration.programs_from_servers": "Programs from servers",
-  "almighty.configuration.programs_from_servers.tooltip": "A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave."
+  "almighty.configuration.from_servers": "Programs from servers",
+  "almighty.configuration.from_servers.tooltip": "A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave."
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The development server and client of one node start, and the client joins the server: ./gradlew :<node>:runServer up to the
 # open bridge, which comes after every mod's own start (#857), then :<node>:runClient into that server's world. GameTest
-# starts neither: a client that cannot load the mod is seen only here. The game exits with 0 after a crash too, so the
+# starts neither: a client that cannot load the mod is seen only here. Then hostile programs run on that client, and it must
+# play on (tools/client/programs.py). The game exits with 0 after a crash too, so the
 # logs decide. The client needs a screen: without one it runs in Xvfb, drawn by Mesa on the processor.
 # Then the tests on a client with the jar players get (src/clienttest: programs, the door into the game and its guard).
 # Usage: scripts/check_dev_runs.sh <node> [tests]   (tests: without the development client)
@@ -46,6 +47,9 @@ mkdir -p "$server" "$client"
 # without accounts or a whitelist (the development client is in neither), and the client past its first-start screen.
 [ -f "$server/eula.txt" ] || echo 'eula=true' > "$server/eula.txt"
 [ -f "$server/server.properties" ] || printf 'server-ip=127.0.0.1\nonline-mode=false\nwhite-list=false\nlevel-type=minecraft\\:flat\ndifficulty=peaceful\n' > "$server/server.properties"
+# The programs are sent by a script of the server's agent, which the server's owner may run: the agent of this check too.
+[ -f "$server/config/almighty/policy.toml" ] || { mkdir -p "$server/config/almighty"
+  printf 'preset = "friends"\n[agents.gm]\nceiling = "owner"\nfloor = "owner"\n' > "$server/config/almighty/policy.toml"; }
 [ -f "$client/options.txt" ] || printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\n' > "$client/options.txt"
 
 start "$logs/server" ./gradlew ":$node:runServer"
@@ -58,8 +62,11 @@ screen=()
 if [ "${2:-}" != tests ]; then
   start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
   await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"
-  kill -- "-$!"
+  client_run=$!
   echo "$node: the client starts and joins"
+  python3 tools/client/programs.py "$server" || fail "a program harmed the client" "$logs/client"
+  echo "$node: hostile programs are held"
+  kill -- "-$client_run"
 fi
 
 tests=run/$node/clienttest

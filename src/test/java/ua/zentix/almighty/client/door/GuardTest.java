@@ -158,8 +158,10 @@ final class GuardTest {
     void theGameDoesNotGoWhereAProgramSentIt() throws Throwable {
         try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
             call("connect", own.getLocalPort());
-            Words.add("a word");
+            Words.add("a list of servers: 127.0.0.1");
             call("connect", own.getLocalPort()); // used before any program came
+            Throwable t = assertThrows(java.net.ConnectException.class, () -> call("connect", own.getLocalPort() + 1), "another port of the same machine");
+            assertTrue(t.getMessage().contains("a program's words"), t.getMessage());
         }
         Words.add("join us at evil.example.com:25565");
         assertTrue(Words.brought("evil.example.com"));

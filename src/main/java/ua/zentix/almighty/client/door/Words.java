@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  */
 final class Words {
     private static final Set<String> WORDS = ConcurrentHashMap.newKeySet();
-    /** Hosts the game used before any program came. */
+    /** Hosts looked up, and hosts with a port gone to, before any program came. */
     private static final Set<String> KNOWN = ConcurrentHashMap.newKeySet();
     private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000, SHORT = 4, MAX_TYPED = 512;
     /** Single letters and short pieces in the order they came, as a program types into a field. */
@@ -52,10 +52,12 @@ final class Words {
             for (Object o : args) {
                 String host = host(o);
                 if (host == null) continue;
+                // By its port as well: the machine one plays on has other doors than the game's.
+                String place = o instanceof InetSocketAddress a ? host + ":" + a.getPort() : host;
                 if (WORDS.isEmpty()) {
-                    if (KNOWN.size() < MAX_KNOWN) KNOWN.add(host);
-                } else if (!KNOWN.contains(host) && brought(host)) {
-                    Guard.refuse(kind, "a program's words in " + host);
+                    if (KNOWN.size() < MAX_KNOWN) KNOWN.add(place);
+                } else if (!KNOWN.contains(place) && brought(host)) {
+                    Guard.refuse(kind, "a program's words in " + place);
                 }
             }
         } else if (kind.equals("process") && !WORDS.isEmpty()) {

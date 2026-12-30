@@ -96,6 +96,9 @@ class Bots:
     def online(self):
         return http(BOTS + "/online")
 
+    def walk(self, names):
+        http(BOTS + "/walk", {"names": names})
+
     def quit(self, names):
         http(BOTS + "/quit", {"names": names})
 

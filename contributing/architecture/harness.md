@@ -148,3 +148,7 @@ again after a restart is counted apart), replies not from the stub, MSPT and the
 unsent or missing line, a double answer, a foreign reply, a host not on the stub, a mind failure the host told, a
 kicked bot, a killed host not started again, TPS below 18, or against the last release's gate file (`loadtest.json` on its release) a first
 answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.
+
+`tools/perf/` (README) measures what the mod costs a server: one command plays fixed scenes on a real NeoForge 1.21.1
+server from a built jar (`tools/live`'s server, players and load gate; no model) and gives time and allocations per tick by
+package and the time of calls. A change made for speed shows its scene before and after in the PR.

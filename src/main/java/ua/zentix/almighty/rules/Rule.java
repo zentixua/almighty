@@ -127,6 +127,9 @@ final class Rule {
             if (!mayStill(tick)) return Fired.SKIPPED;
             // A stream event only as the creator could read it with events (C3's reader).
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
+        } else if (heldFor != null && !heldSticky) {
+            // The owner's again: the right is back, whether or not this fire's commands still wait for them.
+            unhold();
         }
         if (event != null && (spec.scripts() ? spec.decl().needsFields() : true)) {
             // A command the game master may not know of (TypedCommand) never reaches a rule through a loader's command

@@ -347,6 +347,37 @@ public final class GmHistoryUndoGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * #817: what a later piece of the same undo has still to write hears nothing from the earlier ones. The floor goes in
+     * the first piece, the torch on it in the last: it stands until its own turn, drops nothing and is no conflict.
+     */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aTorchInALaterPieceWaitsForItsTurn(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos floor = h.absolutePos(new BlockPos(3, 3, 3)), torch = floor.above(), far = floor.offset(300, 0, 0);
+        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) level.getChunk((far.getX() >> 4) + i, (far.getZ() >> 4) + j);
+        BlockState air = Blocks.AIR.defaultBlockState(), planks = Blocks.OAK_PLANKS.defaultBlockState(), rubble = Blocks.COBBLESTONE.defaultBlockState();
+        level.setBlock(torch, rubble, Block.UPDATE_CLIENTS);
+        // Oldest first: the rollback runs from the last row's piece back, its undo the other way.
+        log.block(floor, planks, air, null);
+        log.block(far, planks, air, null);
+        log.block(torch, Blocks.TORCH.defaultBlockState(), rubble, null);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, new BlockPos(far.getX(), log.hi.getY(), log.hi.getZ()), 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(level.getBlockState(floor) == planks && level.getBlockState(torch).is(Blocks.TORCH) && level.getBlockState(far) == planks,
+                    "rolled back: " + f.getLast().join());
+            f.add(undoChange(gm, done(f.getLast()).get("change").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(level.getBlockState(floor).isAir() && level.getBlockState(far).isAir() && level.getBlockState(torch) == rubble,
+                    "undone, the torch's place too: " + level.getBlockState(torch) + " " + f.getLast().join());
+            var items = level.getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new net.minecraft.world.phys.AABB(torch).inflate(3));
+            check(items.isEmpty(), "no torch from nothing: " + items);
+        }).thenSucceed();
+    }
+
     /** Rule 7: the logger fills a double chest from its first slot, so the undo must know both halves. */
     @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
     public static void bothHalvesOfADoubleChestAreUndone(GameTestHelper h) {

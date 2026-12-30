@@ -208,6 +208,60 @@ public final class GmLedgerGameTests {
         }).thenSucceed();
     }
 
+    /** One row of a collapse, through Ledger's API as the mod that made it would log it. */
+    private static void collapsed(ServerLevel level, BlockPos p, net.minecraft.world.level.block.Block before, net.minecraft.world.level.block.Block after) {
+        var row = new BlockChangeActionType();
+        row.setTimestamp(java.time.Instant.now());
+        row.setPos(p);
+        row.setWorld(net.minecraft.resources.ResourceLocation.parse(ua.zentix.almighty.world.Dims.id(level)));
+        row.setOldObjectIdentifier(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(before));
+        row.setObjectIdentifier(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(after));
+        row.setSourceName("collapse");
+        Ledger.getApi().logAction(row);
+    }
+
+    /**
+     * #817, docs/features/building.md: undoing a rollback takes the floor from under the torches it put back. Ledger logs a
+     * block that loses its support ("gravity"), and one the undo was still to write would stand in its log as broken by
+     * the world: the next rollback then took that place for changed since. Rolled back, undone, rolled back: all is there.
+     */
+    @GameTest(template = "floor", batch = "gm_ledger", timeoutTicks = LONG)
+    public static void aSecondRollbackAfterAnUndoLeavesNothingOut(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        BlockPos lo = h.absolutePos(new BlockPos(1, 3, 1)), hi = lo.offset(4, 1, 4);
+        List<BlockPos> floor = new ArrayList<>();
+        for (BlockPos p : BlockPos.betweenClosed(lo, hi.below())) floor.add(p.immutable());
+        for (BlockPos p : floor) {
+            level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(p.above(), Blocks.COBBLESTONE.defaultBlockState(), 2);
+            collapsed(level, p.above(), Blocks.TORCH, Blocks.AIR);
+            collapsed(level, p, Blocks.OAK_PLANKS, Blocks.AIR);
+            collapsed(level, p.above(), Blocks.AIR, Blocks.COBBLESTONE);
+        }
+        String back = String.format(Locale.ROOT, "{\"history\":{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"since\":600},\"wait\":50}",
+                lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ());
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(undo(gm, back));
+        Runnable stands = () -> {
+            JsonObject o = f.getLast().join().getAsJsonObject();
+            for (BlockPos p : floor) {
+                check(level.getBlockState(p).is(Blocks.OAK_PLANKS) && level.getBlockState(p.above()).is(Blocks.TORCH),
+                        "as it stood at " + p + ": " + level.getBlockState(p.above()) + " " + o);
+            }
+            check(!o.getAsJsonObject("blocks").has("changed_since"), "nothing left out: " + o);
+        };
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(f.getLast().isDone(), "rolling back")).thenExecute(() -> {
+            stands.run();
+            f.add(undo(gm, "{\"change\":" + f.getLast().join().getAsJsonObject().get("change").getAsLong() + ",\"wait\":50}"));
+        }).thenWaitUntil(() -> GmGameTests.inRealTime(f.getLast().isDone(), "undoing")).thenExecute(() -> {
+            for (BlockPos p : floor) {
+                check(level.getBlockState(p).isAir() && level.getBlockState(p.above()).is(Blocks.COBBLESTONE), "as the collapse left it: " + f.getLast().join());
+            }
+            f.add(undo(gm, back));
+        }).thenWaitUntil(() -> GmGameTests.inRealTime(f.getLast().isDone(), "rolling back again")).thenExecute(stands).thenSucceed();
+    }
+
     private static int count(ServerLevel level, net.minecraft.world.item.Item item, BlockPos... at) {
         int n = 0;
         for (BlockPos p : at) if (level.getBlockEntity(p) instanceof net.minecraft.world.Container c) n += c.countItem(item);

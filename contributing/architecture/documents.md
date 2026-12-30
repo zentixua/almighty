@@ -52,8 +52,7 @@ Which files agents may change, friction by origin, the document store with histo
   change is listed in `changes/<id>.files.json` (`root`, `path`, `before`/`after` hashes; the texts once
   each beside the document, `<name>.history/texts/<sha>.<ext>`, `DocumentStore.keep`, where its purge reaches them; a text
   last named longer ago than `journal.max_days` goes, once a day, unless a change of the open world names it
-  (`DocumentChanges.cleanUp`, which also drops the lists of changes the journal no longer has: a write itself never lists the
-  journal's folder, whose thousands of files cost each write 2.3 ms after a thousand changes). A world that is not open cannot be asked: one not played for longer than that may still list
+  (`DocumentChanges.cleanUp`; the list of a change goes when the journal drops that change, `audit/JournalStore`). A world that is not open cannot be asked: one not played for longer than that may still list
   a change whose text is gone, and its undo says so) and keeps the change though it wrote no block; a write outside any change (the console, an
   owner command) opens a change of its own. `undo {change}` restores its files newest first through the store, each
   only while it still holds that change's text (else `files.conflicts`: a hand edit or a later write stays), and the

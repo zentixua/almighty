@@ -31,6 +31,25 @@ class BuildPlanTest {
         }, -64, 319, max);
     }
 
+    /**
+     * One building is one call (docs/features/building.md, Limits): no count of operations refuses a plan, only its
+     * positions do, and that refusal names the owner's setting and never tells anyone to cut the building up.
+     */
+    @Test
+    void onlyPositionsBoundAPlan() throws Exception {
+        StringBuilder ops = new StringBuilder("[");
+        for (int i = 0; i < 50_000; i++) {
+            ops.append(i == 0 ? "" : ",").append("{\"op\":\"set\",\"pos\":[").append(i % 250).append(",0,").append(i / 250).append("],\"block\":\"stone\"}");
+        }
+        String json = ops.append("]").toString();
+        BuildPlan<String> plan = plan(json, 50_000);
+        assertEquals(50_000, plan.size());
+        assertEquals(50_000, drain(plan, new ArrayList<>()).size());
+        RpcException e = assertThrows(RpcException.class, () -> plan(json, 49_999));
+        assertTrue(e.getMessage().contains("49999") && e.getMessage().contains("work.build_max_blocks"), e.getMessage());
+        assertFalse(e.getMessage().matches("(?i).*(split|parts|several|pieces).*"), e.getMessage());
+    }
+
     /** All positions: "x,y,z" to block (+ "!" for keep). */
     private static Map<String, String> drain(BuildPlan<String> plan, List<String> order) {
         Map<String, String> out = new HashMap<>();

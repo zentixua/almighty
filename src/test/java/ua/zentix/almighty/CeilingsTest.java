@@ -84,7 +84,6 @@ class CeilingsTest {
             Map.entry("bridge/Dispatch.MAX_KEYS", HEAP + " (idempotency keys kept)"),
             Map.entry("bridge/Dispatch.MAX_KEYS_PER_AGENT", HEAP + " (idempotency keys kept per agent)"),
             Map.entry("bridge/Dispatch.MAX_PARAMS_TEXT", INPUT + " (parameters before the parse)"),
-            Map.entry("building/BuildPlan.MAX_OPS", INPUT + " (operations in one build call)"),
             Map.entry("building/BuildPlan.MAX_SIDE", INPUT + " (blocks along a template's side: what a position in it can hold)"),
             Map.entry("client/voice/VoiceSession.MAX_TEXT", INPUT + " (one spoken line)"),
             Map.entry("compat/sable/SableShips.MAX_CHUNKS", TICK + " (chunks one ship lookup visits)"),

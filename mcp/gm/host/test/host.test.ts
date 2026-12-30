@@ -1293,13 +1293,66 @@ test('new powers restart the mind once idle in its new shape; egress is reported
   fs.chmodSync(path.join(root, 'work', 'shut'), 0o500);
   fs.chmodSync(path.join(root, 'claude', 'projects'), 0o500);
   bridge.push({ kind: 'close', mind: 'alex' });
-  await waitFor(() => !fs.existsSync(root), 'workspace removed', 6000);
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 0, 'workspace removed', 6000);
   // What the mind thought outlives it (game 29.12: the first world's transcripts were gone when they were needed).
   const kept = fs.readdirSync(path.join(dir, 'transcripts'));
   assert.equal(kept.length, 1);
   assert.match(kept[0], /^alex-20/);
   assert.equal(fs.readFileSync(path.join(dir, 'transcripts', kept[0], 'w', 's1.jsonl'), 'utf8'), 'said');
   await stopAll();
+});
+
+test('a mind opened under the name of a closed one gets a folder of its own, however the earlier one closed', async () => {
+  const work = (dir: string) => path.join(dir, 'minds', 'alex', 'work');
+  const spoke = async (s: Awaited<ReturnType<typeof setup>>, id: string) => {
+    s.bridge.push(line('alex', id, 'hi'));
+    await waitFor(() => s.bridge.of('host.ack').some(x => x.delivery === id), id);
+  };
+  const leave = (dir: string, whose: string) => {
+    fs.writeFileSync(path.join(work(dir), whose), whose);
+    const said = path.join(dir, 'minds', 'alex', 'claude', 'projects', 'w');
+    fs.mkdirSync(said, { recursive: true });
+    fs.writeFileSync(path.join(said, whose), whose);
+  };
+  const { boxes } = fakeBoxes();
+  const powers = ['workspace'];
+  const first = await setup({ boxes, minds: [info('alex', { opened: 1, powers })] });
+  const { bridge, dir } = first;
+  await spoke(first, 'd1');
+  leave(dir, 'one');
+
+  // Closed and opened again at once.
+  bridge.push({ kind: 'close', mind: 'alex' }, { kind: 'open', ...info('alex', { opened: 2, powers }) });
+  await spoke(first, 'd2');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'two');
+
+  // Another world while the host runs: it hears of the new mind from the list, never of a close.
+  bridge.minds = [info('alex', { opened: 3, powers })];
+  await gap(bridge);
+  await spoke(first, 'd3');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'three');
+
+  // Another world while the host is away.
+  bridge.minds = [info('alex', { opened: 4, powers })];
+  await first.halt();
+  const second = await setup({ boxes, bridge, dir });
+  await spoke(second, 'd4');
+  assert.deepEqual(fs.readdirSync(work(dir)), []);
+  leave(dir, 'four');
+
+  // The same mind keeps its folder over a restart.
+  await second.halt();
+  const third = await setup({ boxes, bridge, dir });
+  await spoke(third, 'd5');
+  assert.deepEqual(fs.readdirSync(work(dir)), ['four']);
+
+  // The folders set aside go, those a host left behind too, and each mind's transcripts are kept on their own.
+  await waitFor(() => fs.readdirSync(path.join(dir, 'minds')).length === 1, 'set aside and removed', 6000);
+  const kept = fs.readdirSync(path.join(dir, 'transcripts')).map(t => fs.readdirSync(path.join(dir, 'transcripts', t, 'w')).join());
+  assert.deepEqual(kept.sort(), ['one', 'three', 'two']);
+  await third.stopAll();
 });
 
 test('a closed mind\'s transcripts go after 30 days', async () => {

@@ -27,9 +27,9 @@ EN_ONLY pages have no twin. Checks:
   literals in the mod's source, and github.com/zentixua/almighty/blob/main/ URLs in src/, mcp/, plugin/, .github/
   and the store descriptions;
 - with --pr: a pull request that changes one twin changes the other, unless its body (environment PR_BODY) has
-  the line "Docs-twin: none" (a typo fixed in one language); and a pull request that changes the mod, the GM host or
-  the plugin (CHANGELOG_SOURCES) adds its line to both unreleased.md files, unless its body has the line
-  "Changelog: none" (no change an owner, a player or an agent sees).
+  the line "Docs-twin: none" (a typo fixed in one language); and a pull request into main (environment PR_INTO)
+  that changes the mod, the GM host or the plugin (CHANGELOG_SOURCES) adds its line to both unreleased.md files, unless
+  its body has the line "Changelog: none" (no change an owner, a player or an agent sees).
 What it cannot check (said here, as the review round reads it): whether the text is true and the translation
 faithful.
 """
@@ -365,10 +365,10 @@ def check_code_links() -> list:
     return errors
 
 
-def check_changelog(changed, body: str) -> list:
-    """A pull request changing the mod, the host or the plugin adds its line to both unreleased.md files, or says
-    "Changelog: none"."""
-    if re.search(r"^Changelog: none\s*$", body or "", re.M):
+def check_changelog(changed, body: str, into: str = "main") -> list:
+    """A pull request into main changing the mod, the host or the plugin adds its line to both unreleased.md files, or says
+    "Changelog: none". One into another branch does not: that branch joins main as a whole, with its lines."""
+    if into != "main" or re.search(r"^Changelog: none\s*$", body or "", re.M):
         return []
     sources = sorted(f for f in changed if f.startswith(CHANGELOG_SOURCES) or CHANGELOG_FILES.match(f))
     if not sources:
@@ -406,7 +406,7 @@ def main(argv) -> int:
                               text=True, check=True)
         changed = diff.stdout.split()
         errors += check_pr(changed, os.environ.get("PR_BODY", ""))
-        errors += check_changelog(changed, os.environ.get("PR_BODY", ""))
+        errors += check_changelog(changed, os.environ.get("PR_BODY", ""), os.environ.get("PR_INTO", "main"))
     for e in errors:
         print(f"docs: {e}", file=sys.stderr)
     if not errors:

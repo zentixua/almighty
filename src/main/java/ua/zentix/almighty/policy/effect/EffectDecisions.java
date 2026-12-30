@@ -454,7 +454,7 @@ public final class EffectDecisions {
      * tree and the scope it was opened in (a game's mind acts for that game).
      */
     private List<String> acting(String mind, String here) {
-        return Grants.acting(mind, here, m -> gm.minds().scoped().get(m));
+        return Grants.acting(mind, here, gm.minds()::scope);
     }
 
     /**

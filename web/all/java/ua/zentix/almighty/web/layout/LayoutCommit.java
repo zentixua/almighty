@@ -217,7 +217,7 @@ public final class LayoutCommit {
             slice.scrollPass.publish();
             boolean firstLayout = lifecycle.markFirstLayoutCommitForTiming();
             if (firstLayout) {
-                ApricityUI.LOGGER.info("[AUI Layout] first commit path={} generation={} elements={} total={}ms",
+                ApricityUI.LOGGER.debug("[AUI Layout] first commit path={} generation={} elements={} total={}ms",
                         document.getPath(), document.getRefreshGeneration(), slice.targets.size(),
                         (System.nanoTime() - slice.startNs) / 1_000_000L);
             }
@@ -266,7 +266,7 @@ public final class LayoutCommit {
             long elapsedNs = startedNs == 0L ? 0L : System.nanoTime() - startedNs;
             if (opening != null) opening.layoutWork(elapsedNs, false);
             if (firstLayout) {
-                ApricityUI.LOGGER.info(
+                ApricityUI.LOGGER.debug(
                         "[AUI Layout] first commit path={} generation={} elements={} total={}ms",
                         document.getPath(),
                         document.getRefreshGeneration(),
@@ -275,7 +275,7 @@ public final class LayoutCommit {
                 );
             }
             if (trace) {
-                ApricityUI.LOGGER.info("[AUI Layout] commit path={} reason={} elements={} elapsed={}ms",
+                ApricityUI.LOGGER.debug("[AUI Layout] commit path={} reason={} elements={} elapsed={}ms",
                         document.getPath(), actualReason, targets.size(), (System.nanoTime() - startedNs) / 1_000_000.0d);
             }
         }

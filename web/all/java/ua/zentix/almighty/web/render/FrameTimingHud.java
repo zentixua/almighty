@@ -95,7 +95,7 @@ public final class FrameTimingHud {
         }
         fontStatsWindowStartNanos = now;
         fontStatsFrames = 0;
-        ApricityUI.LOGGER.info(
+        ApricityUI.LOGGER.debug(
                 RenderBatchStats.fontStatsLine(averageFrameMillis(), avgWallMillis));
     }
 

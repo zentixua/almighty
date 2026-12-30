@@ -356,7 +356,7 @@ public final class Jobs {
     }
 
     /**
-     * Whether a job's end is news to the mind it belongs to ({@code Minds.unasked}): no call was waiting for it, and it
+     * Whether a job's end is news to the mind it belongs to ({@code mind/News}): no call was waiting for it, and it
      * failed or is done (whoever cancels a job knows it). The job a call answered with is always told. A crowd is told
      * as one: of several such jobs (the pieces of an undo) the last to end speaks for all, and what a script started
      * speaks only when it outlives the script and the rest. Before that only the first that failed is told. What a

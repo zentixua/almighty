@@ -1,4 +1,5 @@
-// The game calls the program: every tick, every frame, and drawing on the screen.
+// The game calls the program: every tick, every frame, and drawing on the screen. The tests themselves listen to the same tick on
+// Fabric (ClientTestMod): were this to hold them, the next step would be refused its files.
 const heard = await new Promise((yes) => {
   let ticks = 0, frames = 0;
   const seen = () => { if (ticks >= 5 && frames >= 5) yes({ ticks, frames }); };

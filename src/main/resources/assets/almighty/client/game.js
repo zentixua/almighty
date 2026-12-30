@@ -60,7 +60,11 @@ const option = (v) => ({
 });
 const inConfig = (v) => ({
   get: () => plain(v.get()),
-  set: (to) => { to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to); },
+  set: (to) => {
+    // NeoForge keeps the old value till then, and a program's does not last so long.
+    if (String(maybe(() => v.getSpec().restartType()) ?? 'NONE') !== 'NONE') throw new Error('this setting takes effect at a restart only: the player changes it in the mod\'s own settings');
+    to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to);
+  },
 });
 const configs = once(() => has('net.neoforged.fml.config.ModConfigs'));
 const fileOf = (c) => c.getFileName().replace(/.*\//, '').replace('.toml', '');
@@ -97,8 +101,9 @@ game.setting = (name, ...to) => {
 game.command = text => {
   const H1 = has('net.neoforged.neoforge.client.ClientCommandHandler');
   if (H1) return H1.runCommand(text);
-  const F = has('net.fabricmc.fabric.impl.command.v2.client.ClientCommandInternals') || has('net.fabricmc.fabric.impl.client.command.v2.ClientCommandInternals');
-  return F.executeCommand(text); };
+  const F = game('net.fabricmc.fabric.impl.command.client.ClientCommandInternals');
+  // From 26.3 on it is told who asks: the client itself.
+  return game.look(F).some((l) => l.includes('executeCommand(String)')) ? F.executeCommand(text) : F.executeCommand(text, MC().player.connection.suggestionsProvider, null); };
 
 // ---- any screen: what is on it, and a hand for it ----
 const screen = () => maybe(() => MC().gui.screen()) || maybe(() => MC().screen);
@@ -139,7 +144,7 @@ game.press = (key, down) => {                               // 'key.inventory' i
     mapping.setDown(down);
     return true; }
   const code = game('com.mojang.blaze3d.platform.InputConstants').getKey('key.keyboard.' + key).getValue(), K = E('KeyEvent');
-  const e = K ? [maybe(() => new K(code, 0, 0)) || new K(code, 0, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
+  const letter = call('keycode', code), e = K ? [maybe(() => new K(code, letter, 0)) || new K(code, letter, 0, false)] : [code, 0, 0], s = open(), hit = s.keyPressed(...e);
   s.keyReleased(...e);
   return hit; };
 // The text a screen draws, for mods that draw their own: a promise of [{text, x, y, width}], taken from the next frame.

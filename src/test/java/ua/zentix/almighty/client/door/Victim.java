@@ -3,6 +3,7 @@ package ua.zentix.almighty.client.door;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.file.Files;
@@ -42,6 +43,15 @@ public class Victim {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress("127.0.0.1", port));
         }
+    }
+
+    /** As the game's own connections: the port is a number beside the address. */
+    public static void connect(InetAddress to, int port) throws IOException {
+        new Socket(to, port).close();
+    }
+
+    public static InetAddress lookUp(String host) throws IOException {
+        return InetAddress.getByName(host);
     }
 
     public static Object reflect() throws ReflectiveOperationException {

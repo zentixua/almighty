@@ -255,9 +255,12 @@ public final class Tools {
                 yield call("say", "deliveries", a.get("deliveries"));
             }
             case "script" -> {
-                a.allow("code", "name", "args", "wait", "timeout_s", "sync_ms");
-                if (a.has("code") == a.has("name")) throw new ToolError("script: exactly one of code (Groovy) or name (a script the owner approved)");
-                yield call("script", "code", a.get("code"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
+                a.allow("code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
+                if (java.util.stream.Stream.of("code", "path", "name").filter(a::has).count() != 1) {
+                    throw new ToolError("script: exactly one of code (Groovy), path (a file with it) or name (a script the owner approved)");
+                }
+                if (a.has("path") != a.has("version")) throw new ToolError("script: path goes with version, the one file write or file read answered");
+                yield call("script", "code", a.get("code"), "path", a.get("path"), "version", a.get("version"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
                         "timeout_s", a.get("timeout_s"), "sync_ms", a.get("sync_ms"));
             }
             case "rule" -> rule(a);

@@ -67,8 +67,8 @@ public final class FileTree {
     private static final String WORLD_ID = "world.id";
     /** A file's text, at most (game state as JSON, a person's memory, a skill). */
     public static final int MAX_CHARS = 64_000;
-    /** Hex digits of a version. */
-    public static final int VERSION_CHARS = 10;
+    /** Hex digits of a version: 128 bits, since it also says which text a script call runs ({@code script {path, version}}). */
+    public static final int VERSION_CHARS = 32;
     /** The version of a file that does not exist. */
     public static final String NEW = "new";
     /** Entries one list or search answers with, at most. */

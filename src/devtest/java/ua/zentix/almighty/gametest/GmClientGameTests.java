@@ -394,7 +394,8 @@ public final class GmClientGameTests {
             check(stream(gm, "pages", after).get(0).getAsJsonObject("page").toString().equals("{\"pictures\":[{\"picture\":\"a.webp\",\"reason\":\"WebP\"}]}"), "alone: " + stream(gm, "pages", after));
             r = done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}"));
             check(r.getAsJsonArray("not_shown").get(0).getAsJsonObject().get("reason").getAsString().equals("no picture a.webp: WebP"), "in the answer: " + r);
-            for (int i = 0; i < 30; i++) w.says(ann, "program.state", of + "{'pictures':[{'picture':'" + "p".repeat(5000) + i + "','reason':'" + "r".repeat(1000) + "'}]}}");
+            // Less than one client may say in a second: past that nothing is read (aFloodCostsNextToNothing).
+            for (int i = 0; i < 5; i++) w.says(ann, "program.state", of + "{'pictures':[{'picture':'" + "p".repeat(5000) + i + "','reason':'" + "r".repeat(1000) + "'}]}}");
             check(done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).get("not_shown").toString().length() < 1000, "bounded, and the newest word alone");
             w.says(ann, "program.state", of + "{'pictures':[]}}");
             check(!done(tool(gm, GM, "file", "{'action':'read','path':'client/pages'}")).has("not_shown"), "they came after all");

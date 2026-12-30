@@ -275,6 +275,9 @@ class JobsTest {
         for (int i = 0; i < 100; i++) assertTrue(!jobs.work(2_000_000L), "a sleeping script and a paused build are no work");
         assertEquals(1, sleeping.steps);
         assertEquals(0, frozen.done);
+        assertTrue(jobs.goingOn(), "the script goes on");
+        jobs.cancel(sleeping.id());
+        assertTrue(!jobs.goingOn(), "a frozen build keeps no server awake");
         Units build = jobs.submit(new Units(t, 4), "a", null);
         assertTrue(jobs.work(2_000_000L));
         assertEquals(2, build.done);

@@ -58,10 +58,12 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs that have work, take a turn
   of at most 2 ms, and the server looks at its own tasks again; no turn starts within 2 ms of the next tick (one call or
   one portion of a job is not cut short). Nothing to do: the server sleeps. Each turn flushes the journal, since the next tick
-  may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. An empty 26.x server that paused
-  itself goes round without ticks: each round then runs `GmServer.passedTick` (calls, jobs, scripts, leases, settles; no
-  rules, bots or anything told to players), and `Ticks.count` counts it, which waits, leases and settles go by. A paused
-  single-player game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
+  may save the chunks. The tick's share stays as it is: the floor on a server with no idle time. A paused single-player
+  game stays still. Tests: `JobsTest`, `GmIdleGameTests`.
+- An empty 26.x server pauses itself: vanilla then neither ticks, unloads nor saves chunks. While the game master works
+  (`GmServer.awake`: a call changed something, a job goes on, a call waits for ticks) the server does not count as empty,
+  so it ticks, and pauses again `pause-when-empty-seconds` after the last work, saving the world as it does. A call that
+  only reads is answered in the paused server's idle time and wakes nothing.
 
 - Server-thread budget (`work/Ticks`: the budget, the world-call queue, pacing, the `lag` event, the measured tick rate
   and the jobs' clock; `GmServer.tickEnd` runs the tick's other work around it): `GmServer.onMain` from another thread queues the

@@ -17,6 +17,9 @@ them, and all bots together take at most `bots.ms_per_tick` (10 ms) of a tick: p
 the measured tick rate and tick time as information. Keys: [Configuration](../reference/configuration.md) and
 [`[defaults]`](../reference/policy.md#defaults).
 
+A Minecraft 26.x server without players pauses itself (`pause-when-empty-seconds`); it wakes while the game master
+changes something, builds or runs a script, and pauses again afterwards.
+
 ## How many players
 
 A measured figure, not a promise: with the [GM host](../install/gm-host.md) (its prototype: one Claude Code session

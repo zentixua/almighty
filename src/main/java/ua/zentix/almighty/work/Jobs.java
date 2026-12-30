@@ -273,6 +273,12 @@ public final class Jobs {
         return !working.isEmpty();
     }
 
+    /** Whether any job goes on; a frozen one stands still until somebody acts. */
+    public boolean goingOn() {
+        for (Job job : active) if (!frozen(job)) return true;
+        return false;
+    }
+
     private void run(Job job, Budget budget) {
         long start = System.nanoTime();
         ua.zentix.almighty.audit.Journal.with(job.change, () -> {

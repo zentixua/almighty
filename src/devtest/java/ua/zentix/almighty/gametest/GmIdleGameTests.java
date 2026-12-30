@@ -31,8 +31,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /**
  * World calls and jobs in the time the server would sleep ({@code work/Ticks.idle}). The GameTest server never sleeps, so
- * these tests ask as {@code mixin/MinecraftServerMixin} does, many times within one tick; the first time in a tick is what an
- * empty 26.x server does that paused itself: a round without a tick of its own.
+ * these tests ask as {@code mixin/MinecraftServerMixin} does, many times within one tick. That an empty 26.x server does not
+ * pause itself meanwhile needs a real one (the GameTest server never pauses).
  */
 @GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
@@ -57,7 +57,7 @@ public class GmIdleGameTests {
 
     /** The GameTest server ticks without pauses and so runs ahead of its schedule; behind it (a slow start) it has no idle time. */
     private static void ahead(GmServer gm) {
-        inRealTime(gm.server().getNextTickTime() - System.nanoTime() > 5_000_000_000L, "the server has time to spare");
+        inRealTime(gm.server().getNextTickTime() - ua.zentix.almighty.platform.Mc.nanos() > 5_000_000_000L, "the server has time to spare");
     }
 
     /** One turn, as {@code GmServer.idle} gives it between ticks. */
@@ -69,8 +69,8 @@ public class GmIdleGameTests {
         return gm.jobs().active().getLast();
     }
 
-    /** An empty 26.x server that paused itself (#823): without one server tick, calls are answered and a build is finished. */
-    @GameTest(template = "floor", batch = "gm_idle_paused", timeoutTicks = 6000, skyAccess = true)
+    /** Between two ticks calls are answered and a build is finished: no tick is needed for either. */
+    @GameTest(template = "floor", batch = "gm_idle_between", timeoutTicks = 6000, skyAccess = true)
     public static void callsAndABuildEndWithoutATick(GameTestHelper h) {
         h.startSequence().thenWaitUntil(() -> ahead(gm(h))).thenExecute(() -> withoutATick(h)).thenSucceed();
     }
@@ -160,8 +160,6 @@ public class GmIdleGameTests {
         boolean[] checked = {false};
         h.onEachTick(() -> {
             if (checked[0] || script.state() != Job.State.RUNNING) return;
-            // The first is this tick's own round.
-            idle(gm);
             checked[0] = !idle(gm);
         });
         h.runAtTickTime(5900, () -> {
@@ -170,6 +168,7 @@ public class GmIdleGameTests {
         });
         h.succeedWhen(() -> {
             inRealTime(checked[0], "the script starts, and nothing else runs");
+            check(gm.awake(), "the script goes on, so the server is not empty");
             check(build.progress() == 0, "the paused build stood still: " + build.describe());
             gm.pause().resume(agent);
             gm.jobs().cancel(script.id());

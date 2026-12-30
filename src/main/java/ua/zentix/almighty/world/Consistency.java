@@ -465,7 +465,7 @@ public final class Consistency {
                 later.completeExceptionally(x);
             }
         };
-        settling.add(new Settle(gm.ticks().count() + ticks, caller.requester(), read));
+        settling.add(new Settle(gm.server().getTickCount() + ticks, caller.requester(), read));
         return later;
     }
 
@@ -474,9 +474,14 @@ public final class Consistency {
     /** Settles waiting for their tick: added from any thread, run at tick end on the server thread ({@link #tick}). */
     private final java.util.concurrent.ConcurrentLinkedQueue<Settle> settling = new java.util.concurrent.ConcurrentLinkedQueue<>();
 
+    /** Whether a call waits for its settle. */
+    public boolean settling() {
+        return !settling.isEmpty();
+    }
+
     /** Tick end (server thread): settles whose tick has come answer. */
     public void tick() {
-        int now = gm.ticks().count();
+        int now = gm.server().getTickCount();
         for (var it = settling.iterator(); it.hasNext(); ) {
             Settle s = it.next();
             if (s.due() > now || testSettling != null && s.requester() != null && testSettling.contains(s.requester())) continue;

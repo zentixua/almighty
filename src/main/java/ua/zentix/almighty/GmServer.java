@@ -955,7 +955,7 @@ public final class GmServer {
         if (server.getTickCount() % 100 == 0) profile();
         ticks.runGmWork(jobs);
         scriptWorkers.tick();
-        areas.tick(ticks.count());
+        areas.tick(server.getTickCount());
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
         closeRuleChanges(false);
@@ -996,16 +996,19 @@ public final class GmServer {
         return !stopped && !ticks.ticking() && ticks.idle(jobs);
     }
 
+    /** A call that changes something ran since {@link #awake} was last asked (server thread). */
+    private boolean acted;
+
     /**
-     * What {@link #tickEnd} does for calls and jobs, for a tick an empty server passed over: they are answered and end as
-     * on a running one. Rules, bots and what is told to players wait for the world to go on.
+     * Whether the game master works here, so that an empty 26.x server does not count as empty ({@code
+     * mixin/MinecraftServerMixin}): something changed since the last asking, a job goes on, a call waits for its turn or for
+     * ticks. Only a ticking server unloads the chunks the work loaded and saves its blocks. A call that only reads is
+     * answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
-    public void passedTick() {
-        ticks.runGmWork(jobs);
-        scriptWorkers.tick();
-        areas.tick(ticks.count());
-        journal.flush();
-        consistency.tick();
+    public boolean awake() {
+        boolean now = acted || ticks.queued() || jobs.goingOn() || bots.arriving() || consistency.settling();
+        acted = false;
+        return now;
     }
 
     private static long journalBytes() {
@@ -1736,6 +1739,7 @@ public final class GmServer {
                 out.completeExceptionally(ua.zentix.almighty.scope.Scopes.refusal(change.scope));
                 return;
             }
+            if (change != null) acted = true;
             try {
                 // Completed inside the caller's scope: continuations that run here (thenCompose on the server thread)
                 // still act as this caller, so a job they submit is tagged with the right agent.
@@ -1745,7 +1749,7 @@ public final class GmServer {
                     try {
                         Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));
                     } finally {
-                        change.onServer(ticks.count(), System.nanoTime() - t0, !ticks.idling());
+                        change.onServer(server.getTickCount(), System.nanoTime() - t0, !ticks.idling());
                     }
                 } else {
                     Dispatch.as(caller, () -> Journal.with(change, () -> out.complete(call.run())));

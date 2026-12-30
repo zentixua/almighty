@@ -6,6 +6,7 @@ import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.platform.Mc;
 
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -33,9 +34,7 @@ public final class Ticks {
     private final java.util.concurrent.atomic.AtomicBoolean drainQueued = new java.util.concurrent.atomic.AtomicBoolean();
     /** World-call time spent since this tick started (server thread only). */
     private long usedThisTick;
-    /** The GM's own count of ticks: the server's, and those an empty 26.x server passes over once it paused itself ({@link #passed}). */
-    private volatile int count;
-    /** When the next server tick was due as the GM last worked at a tick's end: another time means that a tick passed without one. */
+    /** When the next server tick is due, as last seen between ticks. */
     private long nextTickAt;
     /** From a tick's start to the GM's work at its end: a server that waits then (a reload) has no idle time. */
     private boolean ticking = true;
@@ -115,7 +114,6 @@ public final class Ticks {
 
     /** Tick start: a pause longer than {@code lag_ms} since the previous tick emits a {@code lag} event. */
     public void start() {
-        count++;
         ticking = true;
         usedThisTick = 0;
         tickStartNanos = System.nanoTime();
@@ -153,11 +151,6 @@ public final class Ticks {
         ticking = false;
     }
 
-    /** Ticks so far, those a paused server passed over included: what waits, leases and settles are counted in. Any thread. */
-    public int count() {
-        return count;
-    }
-
     /**
      * The server has nothing to do before its next tick and is about to sleep ({@code mixin/MinecraftServerMixin}): queued
      * world calls, then jobs that have work, take one turn instead, never into the time of the next tick. True: something
@@ -168,14 +161,16 @@ public final class Ticks {
         if (idling || server.isPaused()) return false;
         idling = true;
         try {
-            if (server.getNextTickTime() != nextTickAt) {
-                passed();
-                return true;
+            long due = server.getNextTickTime();
+            if (due != nextTickAt) {
+                nextTickAt = due;
+                // The server went round without a tick, an empty 26.x one that paused itself: its next tick is no lag.
+                lastTick = System.nanoTime();
             }
-            long start = System.nanoTime(), left = Math.min(SLICE, nextTickAt - MARGIN - start);
+            long start = Mc.nanos(), left = Math.min(SLICE, due - MARGIN - start);
             if (left <= 0) return false;
             boolean called = runWorldCalls(left, false);
-            left -= System.nanoTime() - start;
+            left -= Mc.nanos() - start;
             if (left <= 0 || !jobs.work(left)) return called;
             // The next tick may save the chunks: what was written there is in the journal's files first.
             gm.journal().flushRecords();
@@ -193,15 +188,6 @@ public final class Ticks {
     /** Whether the GM works in the server's idle time now: that takes nothing from a tick. Server thread. */
     public boolean idling() {
         return idling;
-    }
-
-    /** The server went round without a tick (an empty 26.x server): the GM's own tick runs here, so calls and jobs go on. */
-    private void passed() {
-        count++;
-        usedThisTick = 0;
-        // A pause is no lag.
-        lastTick = System.nanoTime();
-        gm.passedTick();
     }
 
     /** Ticks started per second over the last {@code window} nanoseconds (NaN before two ticks); any thread. */
@@ -224,6 +210,11 @@ public final class Ticks {
         }
     }
 
+    /** Whether calls wait for their turn. Server thread. */
+    public boolean queued() {
+        return !worldCalls.isEmpty();
+    }
+
     /** Run every queued world call now (server stop). */
     public void runQueued() {
         for (Runnable call; (call = worldCalls.poll()) != null; ) call.run();
@@ -238,14 +229,14 @@ public final class Ticks {
     private boolean runWorldCalls(long nanos, boolean atLeastOne) {
         if (worldCalls.isEmpty() || (!atLeastOne && nanos <= 0)) return false;
         long start = System.nanoTime();
-        if (paced && !pacer.ready(count)) return false;
+        if (paced && !pacer.ready(server.getTickCount())) return false;
         long tick = server.tickRateManager().nanosecondsPerTick();
         Runnable call;
         while ((call = worldCalls.poll()) != null) {
             long t = System.nanoTime();
             call.run();
             long end = System.nanoTime();
-            long wait = paced ? pacer.ran(t, end, tick, count) : 0;
+            long wait = paced ? pacer.ran(t, end, tick, server.getTickCount()) : 0;
             if (end - t >= 1_000_000_000L) {
                 LOG.info("Almighty: a call held the server thread {} ms; queued calls wait {} ticks so the server catches up",
                         (end - t) / 1_000_000L, wait);
@@ -261,6 +252,8 @@ public final class Ticks {
     /** Between ticks: answer queued calls at once while this tick's budget lasts; the rest wait for tick end. */
     private void drainBetweenTicks() {
         drainQueued.set(false);
+        // Come while a call in idle time waits for the server: the next turn takes it.
+        if (idling) return;
         runWorldCalls(budgetNanos() - usedThisTick, false);
     }
 }

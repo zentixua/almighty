@@ -48,8 +48,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
 - Idle time: unit `JobsTest` (what only waits looks every tick and is no work; waits count ticks), GameTest `GmIdleGameTests`
-  (calls and a build without a tick, every block in the journal's file after each turn, chunks that load late, nothing to
-  do, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`).
+  (calls and a build between two ticks, every block in the journal's file after each turn, chunks that load late, nothing to
+  do, a script beside a busy job). The GameTest server never sleeps, so they ask for turns themselves (`Ticks.idle`), nor pauses: that needs a real 26.x server.
 - Unit tests (`src/test`): loopback HTTP bridge (per-agent callers, origin rule, lockout, long polls do not starve
   calls, full pool → 503), agents (add, revoke, remove, reload), failed-auth backoff, token, feed, PNG (read by a
   standard decoder), build plan, macro parameters, event list, notes (`NotesTest`: real packs, datapack override,

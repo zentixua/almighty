@@ -585,9 +585,9 @@ public final class GmJournalGameTests {
         }
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) level.setBlock(slope.offset(dx, -1, dz), stone, 2);
         level.setBlock(slope, stone, 2);
-        level.setBlock(slope.above(), Blocks.RAIL.defaultBlockState(), 2);
-        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) level.setBlock(slope.relative(side), Blocks.RAIL.defaultBlockState()
-                .setValue(net.minecraft.world.level.block.RailBlock.SHAPE, switch (side) {
+        level.setBlock(slope.above(), Blocks.POWERED_RAIL.defaultBlockState(), 2);
+        for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) level.setBlock(slope.relative(side), Blocks.POWERED_RAIL.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.PoweredRailBlock.SHAPE, switch (side) {
                     case EAST -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_WEST;
                     case WEST -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_EAST;
                     case SOUTH -> net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_NORTH;
@@ -601,7 +601,7 @@ public final class GmJournalGameTests {
         var before = place.get();
         for (var side : net.minecraft.core.Direction.Plane.HORIZONTAL) {
             check(before.get(wall.relative(side)).is(Blocks.VINE) && before.get(lost.relative(side)).is(Blocks.VINE), "the vines hang");
-            check(before.get(slope.relative(side)).getValue(net.minecraft.world.level.block.RailBlock.SHAPE).getSerializedName().startsWith("ascending"), "the rails climb: " + before.get(slope.relative(side)));
+            check(before.get(slope.relative(side)).getValue(net.minecraft.world.level.block.PoweredRailBlock.SHAPE).getSerializedName().startsWith("ascending"), "the rails climb: " + before.get(slope.relative(side)));
         }
         gm.dispatch().invoke(GM, "command", params("{\"commands\":[\"fill %d %d %d %d %d %d minecraft:air\"]}",
                 lo.getX(), lo.getY(), lo.getZ(), hi.getX(), hi.getY(), hi.getZ())).join();

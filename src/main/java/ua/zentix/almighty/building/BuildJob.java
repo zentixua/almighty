@@ -212,6 +212,8 @@ public final class BuildJob extends Job {
     private static final int NEIGHBOUR = 1 << 6, EVERYTHING = (1 << 7) - 1;
     /** Every place is written: the last piece tells them all what they missed ({@link #settle}). */
     private boolean settling;
+    /** The states the templates of this build laid down, by position: these too hear their neighbours at the end; null: none. */
+    private it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap laid;
     /** Positions whose block was broken during this revert before their own write ({@link #dropsNothing}); null: none. */
     private it.unimi.dsi.fastutil.longs.LongOpenHashSet popped;
 
@@ -362,25 +364,21 @@ public final class BuildJob extends Job {
     }
 
     /**
-     * The revert writing now, for {@link #holdsBack}; null outside a revert's portion. Server thread only, and set for no
+     * The build or revert writing now, for {@link #holdsBack}; null outside a portion. Server thread only, and set for no
      * longer than one portion: a plain field, since every neighbour update of the game reads it.
      */
-    private static BuildJob reverting;
+    private static BuildJob writing;
 
     private void slices(Budget budget) {
-        if (plan != null) {
-            writeSlices(budget);
-            return;
-        }
         if (settling) {
             settle(budget);
             return;
         }
-        reverting = this;
+        writing = this;
         try {
             ua.zentix.almighty.audit.CommandRecord.writing(this::dropsNothing, () -> writeSlices(budget));
         } finally {
-            reverting = null;
+            writing = null;
         }
         // At once, as part of the last write: whoever sees a small undo's blocks back finds the undo ended too.
         if (settling) settle(budget);
@@ -393,13 +391,13 @@ public final class BuildJob extends Job {
      * flow, and whoever logs the world would record that as something that happened there; its own write ends it as
      * recorded anyway. One already back (#859) would come off because what holds it comes later: a vine beside its wall, a
      * rail on the slope beside it. It hears what it missed once every place is back ({@link #settle}), as does one the
-     * revert leaves as it is ({@link #conflict}). A revert cut off between its writes leaves both standing, and the next one goes on from there.
+     * revert leaves as it is ({@link #conflict}). A template's blocks are held the same way once laid ({@link #laid}). A revert cut off between its writes leaves both standing, and the next one goes on from there.
      *
      * <p>{@code side}: where the changed block is, for a shape update; null for a neighbour change. A hash lookup or two per
      * update a revert causes, in the pieces whose box holds the place; one field read for any other update of the game.
      */
     public static boolean holdsBack(net.minecraft.world.level.LevelAccessor at, BlockPos pos, net.minecraft.core.Direction side) {
-        BuildJob job = reverting;
+        BuildJob job = writing;
         if (job == null || !(at instanceof ServerLevel level)) return false;
         if (job.due(level, pos) != null) return true;
         BuildJob wrote = job.back(level, pos);
@@ -422,8 +420,12 @@ public final class BuildJob extends Job {
         return null;
     }
 
-    /** The piece of this revert, this one or an earlier one, that wrote {@code pos}, where what it put back still stands; null: none. */
+    /** The piece of this revert, this one or an earlier one, or the build, that wrote {@code pos}, where what it put back still stands; null: none. */
     private BuildJob back(ServerLevel at, BlockPos pos) {
+        if (plan != null) {
+            int state = laid == null || at != level ? NONE : laid.get(pos.asLong());
+            return state != NONE && holds(at.getBlockState(pos), state) ? this : null;
+        }
         for (BuildJob job = first; job != null; job = job == this ? null : job.next) {
             int i = job.nextWrite(at, pos);
             if (i <= BACK && holds(at.getBlockState(pos), job.restore.state[BACK - i])) return job;
@@ -437,14 +439,15 @@ public final class BuildJob extends Job {
         return at != level || restore == null || x < bounds[0] || x > bounds[3] || z < bounds[2] || z > bounds[5] ? NONE : restore.pending.get(pos.asLong());
     }
 
-    /** Every place of the whole revert hears what it missed, in portions; the job ends with the last one. */
+    /** Every place of the whole revert, or of a build's templates, hears what it missed, in portions; the job ends with the last one. */
     private void settle(Budget budget) {
         do {
             for (int k = 0; k < UNIT; k++) {
                 BuildJob piece = first;
                 while (piece != null && piece.missed.isEmpty()) piece = piece.next;
                 if (piece == null) {
-                    finish();
+                    if (saves.isEmpty()) finish();
+                    else save();
                     return;
                 }
                 BlockPos pos = BlockPos.of(piece.missed.firstLongKey());
@@ -514,9 +517,7 @@ public final class BuildJob extends Job {
                 //?}
             }
             if (!more) {
-                if (restore != null) endWrites();
-                else if (saves.isEmpty()) finish();
-                else save();
+                endWrites();
                 return;
             }
         } while (budget.left());
@@ -595,6 +596,7 @@ public final class BuildJob extends Job {
             cell.save().read(level, pos, old, be);
             return false;
         }
+        if (cell != null) lays(pos, cell.state());
         // A template writes only what differs. Where its data is withheld, a block that still stands is left as it is, in any
         // state (a lit furnace): writing it would empty it, with nothing to put back.
         if (cell != null && cell.state() != null && (cell.dataLeft() ? old.is(cell.state().getBlock()) : old == cell.state()
@@ -645,6 +647,19 @@ public final class BuildJob extends Job {
             unchanged++;
         }
         return changed && !between;
+    }
+
+    /** Notes, before the write, what a template lays at {@code pos}; null: another operation writes there, whose blocks hear at once. */
+    private void lays(BlockPos pos, BlockState state) {
+        if (state == null) {
+            if (laid != null) laid.remove(pos.asLong());
+            return;
+        }
+        if (laid == null) {
+            laid = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
+            laid.defaultReturnValue(NONE);
+        }
+        laid.put(pos.asLong(), Block.getId(state));
     }
 
     /**
@@ -715,6 +730,7 @@ public final class BuildJob extends Job {
         plan = null;
         restore = null;
         popped = null;
+        laid = null;
         missed.clear();
         missed.trim();
     }

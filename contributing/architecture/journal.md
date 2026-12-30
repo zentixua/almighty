@@ -125,7 +125,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   requester's change needs `undo.any`; reverting an undo (a redo) needs the owner. `changes {limit?}` lists them;
   receipts and audit lines carry the change id. A rule's records, every fire of it (its commands, each at the command;
   a script rule's own Java edits are not recorded and mark the change partial), go to one change per rule (`Guard.recorded`) (method `rule <name>`,
-  its creator as agent and requester), open for up to a minute (`GmServer.RULE_CHANGE_TICKS`), then revertible
+  its creator as agent and requester), open for up to a minute (`RuleChanges.TICKS`), then revertible
   (`GmRuleGameTests.scriptRuleWritesAreJournaled`; about 0.1 µs per fire). A GM bot acts as a player does: what it
   mines, places or moves between containers and itself opens no change and is not undoable (undo reverts only what
   the GM's own operations recorded; `GmBotGameTests.aBotsWorkIsNotJournaled`); its acts that touch others' things or

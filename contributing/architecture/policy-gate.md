@@ -149,7 +149,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   placing TNT is `world.explosive`, `BotActs.explosivePlacement`; `GmDecideGameTests.buildsAndPlacedExplosivesAreDecidedByKind`). `deny` and `agent_may` take effect kinds too (E2.4, rows of the
   rights table keyed by kind): a command decided by effect is refused below owner where a zone denies a kind it has
   and meets the box it acts in (what it writes, `CommandZones.shape`: a fill across the zone counts; else the hull of
-  its named coordinates, else its source; `EffectDecisions.kindZones`, layer `zone`; rules' commands too), and unasked a kind
+  its named coordinates, else its source; `Places.kinds`, layer `zone`; rules' commands too), and unasked a kind
   the agent lacks is held for that call when that box lies wholly inside a zone whose `agent_may` lists it and the
   command neither moves nor forks; a zone denying or granting a kind guards like `build` (moving `execute` refused;
   `GmDecideGameTests.zoneDeniesExplosivesAtSpawn`).
@@ -256,7 +256,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   under the host's agent, so `[agents.<agent>.minds.<mind>]` (`deny`, `grant`, `deny_in`, `until` as a TOML date-time
   in the policy's `timezone`) compiles to rows whose `who` is `RightsTable.ForMind`, matching only a subject whose
   `mind` is that mind (`Gate.Rights.mind` from `MindCap.name`; the ceiling cap keeps it), each row with the section's
-  `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `kindZones` and `consented` for command
+  `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `Places.kinds` and `consented` for command
   calls, builds, a button's sender and rules a mind made (`Creator.mind`, `RuleActions.subject`, `Gate.zoneDenies`)
   (`GmDecideGameTests.mindRowsDecideCommands`). A mind another agent opened acts as that agent: its sections sit
   under that agent's name. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a

@@ -159,7 +159,7 @@ names within one home. Adding a world's rule over a live server's is a 409 (it w
 a rule file wins while it is there, and the saved rule stays saved. The norms' pattern (`config/almighty/` first, the world's
 own wins) on the same `DocumentStore`.
 
-**It acts for the person, not the mind.** The gate gives a mind that is not live no rights (`Gate.creatorRights`), and on a new
+**It acts for the person, not the mind.** The gate gives a mind that is not live no rights (`Authority.creator`), and on a new
 map none is, so a rule of `mind:companion-ann` would wait there until Ann speaks. `Api.keptForServer` makes the creator
 the same person through the same agent, in the agent's root scope: no mind's end, no scope of a map stops it, `/almighty
 stop` does (`Scopes.known` makes sure the root exists on a map the agent has not called on). A mind with dropped
@@ -215,7 +215,7 @@ script is the `script` action of a declarative rule (`rule.add {script}` alone i
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each
 at the command; a script's own Java edits are not, so a fire that ran a script marks the change partial, `script`;
 a `script` call's `gm.sync` block likewise), and a script alone builds no
-event fields (`Decl.needsFields`). `{path}` fills say text with any value, but `to` and
+event fields (`Rule.seen`). `{path}` fills say text with any value, but `to` and
 commands only with plain names, ids and numbers (`Declarative.Unsafe`: chat text never becomes a command). A rule
 is bound to its creator (`creator` and `expires` in its saved spec, set by the server, never by parameters): the
 requester of the `rule.add` call, or the agent unasked; the owner's rules (console, internal, an owner's request,

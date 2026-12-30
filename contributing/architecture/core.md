@@ -103,7 +103,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   owner default, `quota`, `areas`, `max_rules` and `max_files` (429 `limit`), `rate`, `jobs` and the admin asks' `ask_limit` too
   (G34, G56; a player's 3 waiting questions and 1000 in all are stability caps marked `hard`: "No right on this server
   allows it") (`Dispatch.ownerDefault`, `DispatchTest.everyPolicyRefusalSaysWhoCanAllowIt`). Live caps
-  (`EffectDecisions.liveCaps`, at decision time when a call or a rule's filled command summons living entities, by default
+  (`LiveMobs.check`, at decision time when a call or a rule's filled command summons living entities, by default
   attributes, armor stands aside): `live_mobs` per requester (`Journal.summonedBy`) and `live_mobs_area` per 4×4
   chunks around each command's own place and dimension (any GM summon tag), over loaded mobs with AI (scanned once
   per tick, again after a call that passed); NoAI ones (and `{NoAI:1b}` summons) do not count; over → 429 `limit`
@@ -111,7 +111,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   One `how_much` column (E2.5): `[quotas]` (hourly, `bot_minutes` too), a plugin's per-player quotas and `max_level`,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
   `live`), a plugin's value above the rows of its counter; `Charges.amounts` reads them for one subject, `Charges.chargeCounters`
-  charges every `rate` row (`Bots` charges its minutes there) and `liveCaps` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
+  charges every `rate` row (`Bots` charges its minutes there) and `LiveMobs.check` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
   `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
   with effects within 10 minutes returns the first result (joining it if still running); the same key for a
   different call → 409; read-only calls (`Methods.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call

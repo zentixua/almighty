@@ -20,9 +20,9 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
   `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
-  ticket and never by a line of theirs the mind holds (`GmServer.ticket`): whatever the call was, its receipt is the answer
+  ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
-  another request stays; only a consent grant is told by its own words instead (`GmServer.granted`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its
+  another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its
   recipient's, paused, used, beyond its sender) is a `click` event with `refused: <reason>` and `button` on the
   clicker's `player/<p>` and an audit entry (method `click`, outcome `refused`); one whose call the gate refused or
   that failed is already audited as that call (a markup button's click also gets the `refused` event). Either way a
@@ -84,7 +84,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   reached the world otherwise is sent empty or its packet dropped (`platform/PacketText`), and what the server
   itself puts in a line is cut to it (`GmMessages.get`, `Prompts.line`); a receipt's hover is short long before that
   (`ReceiptSender.exact`). Addresses: `to/<player>` (a whisper, under the speaking agent's display name; offline, kept on `to/<p>` with that name as `speaker` and shown at the next
-  join by `GmServer.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
+  join by `KeptLines.showKept`, the newest `streams.kept_lines`, the first counting what was cut; a player the server
   never saw is 404), `to/@a[...]`, `to/@near(x,y,z,r[,dim])`, `to/@all` (spoken lines; muted players skipped), `mind/<m>`
   (a `note` on `mind/<m>`; its delivery id `d<seq>` in the answer), `out/<n>`. Each person-delivery is appended to that
   person's `to/` stream. `as` speaks as a character below the owner only when `Forgery.text` passes and it is no

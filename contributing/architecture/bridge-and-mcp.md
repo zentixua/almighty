@@ -32,7 +32,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   otherwise waits 40 ms for the client's acknowledgement; the JDK reads it once, so another mod's earlier server keeps the
   wait): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
-  of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
+  of three bounded pools (`bridge/Lanes`, `Methods.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `command` (its searches and settled settings), `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`)
   and parked polls (128: `events`, `host.poll`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
   threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
@@ -40,7 +40,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
   `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate. Without it, the call rate is
   keyed by `Caller.scope` (a mind's host stamps each subagent's calls with a scope of its own; game 08.12: one looping
-  worker's script starved its siblings and its own `job cancel`), a mind's own calls by `mind:<name>`; `PAUSE_ALLOWS` cleanup and the
+  worker's script starved its siblings and its own `job cancel`), a mind's own calls by `mind:<name>`; cleanup (`Methods.Trait.CLEANS`) and the
   GM host's `host.*` count only under the agent's ceiling (#743).
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in

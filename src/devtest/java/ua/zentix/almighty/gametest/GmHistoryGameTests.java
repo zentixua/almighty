@@ -280,6 +280,11 @@ public final class GmHistoryGameTests {
             }
 
             @Override
+            public int seconds() {
+                return 2;
+            }
+
+            @Override
             public CompletableFuture<WorldHistory.Page> read(WorldHistory.Query q, int page) {
                 return new CompletableFuture<>();
             }
@@ -304,7 +309,7 @@ public final class GmHistoryGameTests {
         h.succeedWhen(() -> {
             check(stuck.isDone(), "still waiting");
             RpcException e = refusal(stuck);
-            check(e.status() == 503 && e.getMessage().contains("did not answer in 10 seconds"), "the limit: " + e.getMessage());
+            check(e.status() == 503 && e.getMessage().contains("did not answer in 2 seconds"), "the limit: " + e.getMessage());
         });
     }
 }

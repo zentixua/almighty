@@ -29,7 +29,7 @@ Details: [feed-and-chat.md](../../contributing/architecture/feed-and-chat.md); m
 - An addressed chat line is on two streams: `chat` (as everyone saw it, `addressed: true`) and `player/<p>` (as
   delivered, with agent and ticket). Count player lines on `player/`, never on everything.
 - `say` resolves every audience and renders and checks every text before the first line goes out: a refused delivery
-  sends none. Name lookups for offline players go through `GmServer.knownPlayer` (whoever joined last, `feed/Joined`, else the name
+  sends none. Name lookups for offline players go through `People.knownPlayer` (whoever joined last, `feed/Joined`, else the name
   cache when that player has `playerdata/<uuid>.dat`). On the server thread ask only `Mc.cachedProfile`: vanilla's own
   lookup asks Mojang for a name it does not hold (`Mc.findProfile`, other threads) and invents profiles for unknown names
   (offline mode, a name Mojang knows, 26.x GameTest's mock), and 1.21.1's GameTest server has none.

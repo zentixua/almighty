@@ -16,7 +16,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   a known "no" holds until the new answer, unknown → ladder without their op level), never waited for on any thread; default resolver = role
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (a `Dispatch` check after the deny list
-  and pause): every method maps to a node (`MethodNodes.node`, parameters refine it: `see` a player, `rule.add` with
+  and pause): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
   script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and
@@ -174,7 +174,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `BotActs.useKind`, by item tags: lighting TNT `world.explosive`, a bucket or fire `blocks`; any `world.explosive` act, fire set and a full bucket emptied, `BotActs.useSpreads`, spread on their own and meet the `undoable.none` row as a command's would), and damage a bot deals by any means (its arrow,
   potion, lit TNT) is decided as its blow on that target at the loaders' damage events (`BotActs.damageRefusal`: NeoForge
   `LivingIncomingDamageEvent`, Fabric `ALLOW_DAMAGE`; G110: so is damage by whatever a GM change summoned, its mobs,
-  their arrows, its TNT, decided as that change's requester's blow, `GmServer.summonedDamageRefusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
+  their arrows, its TNT, decided as that change's requester's blow, `SummonedDamage.refusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
   for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
@@ -205,7 +205,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   Patbox's Common Protection API (any protection mod registered with it), compile only, loaded only when installed): below owner a build, a command's block edits (and, G95, the places a command summons, kills, explodes, takes or harms at: its entity targets' places, the effect tables' `claims`) and a rule's commands run only on chunks the requester (or
   creator) may build in (unasked: unclaimed only; with claims, `execute` moves are refused as with guarding zones),
   checked on the server thread through each mod's own read-only API. Others' claims are a liftable default (G30,
-  `GmServer.claimRefusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
+  `ClaimRights.refusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
   every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
@@ -257,7 +257,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   in the policy's `timezone`) compiles to rows whose `who` is `RightsTable.ForMind`, matching only a subject whose
   `mind` is that mind (`Gate.Rights.mind` from `MindCap.name`; the ceiling cap keeps it), each row with the section's
   `until`. Decisions by effect carry it too: `EffectDecisions.allowance`, `kindZones` and `consented` for command
-  calls, builds, a button's sender and rules a mind made (`Creator.mind`, `GmServer.creator`, `Gate.zoneDenies`)
+  calls, builds, a button's sender and rules a mind made (`Creator.mind`, `RuleActions.subject`, `Gate.zoneDenies`)
   (`GmDecideGameTests.mindRowsDecideCommands`). A mind another agent opened acts as that agent: its sections sit
   under that agent's name. Widening one (more given, less refused, a later `until`) is a grant to `PolicyEdits`; `/gm who` shows a
   player the live sections that give or refuse them something (`GmCommand.mindRows`)
@@ -318,7 +318,7 @@ participants between their lines (a build battle, for example).
   write; the gate takes a mind's own button's click ticket as the clicker (`Gate.rights`, `Tickets.isOwnBy`). The grantor reads the
   server's own words of what they allowed (`almighty.consent.given`), never only the button's label.
 - **Live index.** `Grants` keeps the files read in memory: the file tree's announcement of a write, undo or purge of a
-  grant reloads it at once (`GmServer.granted`), a journal undo that puts one back marks it stale (the document
+  grant reloads it at once (`ConsentNotice.changed`), a journal undo that puts one back marks it stale (the document
   listener), so a deleted grant refuses the very next decision. Expiry is read at each decision.
 - **The gate** (`EffectDecisions.consented`, in `decide` and `decideRule`): an effect that acts on other players and is
   classified as its table entry's plain `others` kind (never one the reader raised for what undo cannot bring back: a
@@ -341,8 +341,8 @@ participants between their lines (a build battle, for example).
   (`Rule.byGrant`: its creator lacks one of those) holds only while the grant lives: `Rule.claimHeld`, read in
   `LineClaims.claimers` at every line, so a leave, a removal or the grant's end lets the next claimer (their companion)
   take the very next line, without turning the rule off; a new join (a live `lines` grant where none lived before)
-  undoes an earlier take-back of the claims that grant reaches, never another game's (`LineClaims.joined`, from `GmServer.granted`), a renewal never does.
-  A zone does not bound `lines`, and the receipt (`GmServer.granted`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
+  undoes an earlier take-back of the claims that grant reaches, never another game's (`LineClaims.joined`, from `ConsentNotice.changed`), a renewal never does.
+  A zone does not bound `lines`, and the receipt (`ConsentNotice.changed`) says them after the zone, "wherever you are". The claim joins the creator's scope, so stopping the game removes
   it. A claim on everyone's lines (`player/*`) still needs `observe.lines`. A refusal
   names the person first (`grant_from`, `who_can_allow`, `plain`: `Grants.linesFrom`).
 - **Leaving** (`/gm leave [mind or scope]`, [feed-and-chat](feed-and-chat.md)): every grant of the person whose grantee

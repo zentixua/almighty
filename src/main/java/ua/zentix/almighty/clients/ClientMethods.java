@@ -6,7 +6,7 @@ import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
-import ua.zentix.almighty.bridge.Dispatch;
+import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 public final class ClientMethods {
     private ClientMethods() {}
 
-    public static void add(GmServer gm, Map<String, Dispatch.Method> m) {
+    public static void add(GmServer gm, Map<String, Method> m) {
         m.put("client", a -> client(gm, a));
         m.put("client.run", a -> {
             String player = a.string("player"), code = a.string("code");

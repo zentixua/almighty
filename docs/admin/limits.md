@@ -104,6 +104,8 @@ Below the owner, unless your own profile lifts a limit by name (see the end of t
   and spawner minecarts) nor NBT with such items, block-entity or spawner data; `data merge|modify block` and
   `loot … loot|fish` need the owner, and so does `item` with a slot source in place of a slot or range
   (`hotbar.0`, `hotbar.*`), since it can reach another player's slots;
+- a command whose inline value makes the game roll a number more than 1,000,000 times (`minecraft:binomial`, random
+  dyes) needs the owner: the server stands still while it rolls;
 - the hourly quotas (`[quotas]`: `build_blocks`, `give_items`, `summons`) are charged whichever way the work is
   done: the `build` method, `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`, each counted
   once per entity an `execute as|at` runs it for. An item a creative bot picks or clones in a menu is checked and counted

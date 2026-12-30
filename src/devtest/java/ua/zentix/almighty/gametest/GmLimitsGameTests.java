@@ -360,6 +360,63 @@ public final class GmLimitsGameTests {
         //?}
     }
 
+    /** An inline predicate that asks for a binomial of {@code n} rolls. */
+    private static String binomial(String n) {
+        String value = "{type:\"minecraft:binomial\",n:" + n + ",p:0.5}";
+        //? if >=26.3 {
+        /*return "{type:\"minecraft:int_value_check\",value:" + value + ",test:{min:0}}";
+        *///?} else {
+        return "{condition:\"minecraft:value_check\",value:" + value + ",range:{min:0}}";
+        //?}
+    }
+
+    /**
+     * #888: vanilla rolls a binomial in a loop as long as the command says, 24 s for the largest number, and no kind of effect
+     * is in the way: a predicate only reads. The rolls are counted before the command runs, over all it runs for; a number
+     * known only when it runs counts as the largest. What stays below the bound runs.
+     */
+    @GameTest(template = "floor", batch = "gm_limits_rolls")
+    public static void aNumberRolledOneByOneIsBounded(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID id = UUID.randomUUID();
+        ServerPlayer alex = player(h, "f2-rolls", id);
+        try {
+            friends(gm, "");
+            gm.roles().set(id, "f2-rolls", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            String t = ticket(h, gm, alex, "roll the dice");
+            String score = "{type:\"minecraft:score\",target:{type:\"minecraft:fixed\",name:\"x\"},score:\"x\"}";
+            java.util.List<String> held = new java.util.ArrayList<>(java.util.List.of(
+                    "execute if predicate " + binomial("2147483647"),
+                    "execute if predicate " + binomial(score),
+                    "execute if predicate " + binomial("{type:\"minecraft:binomial\",n:600000,p:1.0}"),
+                    "execute if predicate " + binomial("{type:\"minecraft:uniform\",min:1,max:1000001}")));
+            java.util.List<String> fine = new java.util.ArrayList<>(java.util.List.of(
+                    "execute if predicate " + binomial("100"),
+                    "execute if predicate " + binomial("{type:\"minecraft:uniform\",min:1,max:6}")));
+            //? if >=26.1 {
+            /*held.add("item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_random_dyes\",number_of_dyes:2147483647}");
+            fine.add("item modify entity @s weapon.mainhand {" + LOOT_FUNCTION + ":\"minecraft:set_random_dyes\",number_of_dyes:2}");
+            run(GM, gm, "command", commands(t, "give @s minecraft:leather_helmet"));
+            *///?}
+            //? if >=26.3 {
+            /*held.add("compute default integer {type:\"minecraft:binomial\",n:2147483647,p:0.5}");
+            held.add("compute default integer {type:\"minecraft:add\",inputs:[{type:\"minecraft:binomial\",n:600000,p:0.5},{type:\"minecraft:binomial\",n:600000,p:0.5}]}");
+            fine.add("compute default integer {type:\"minecraft:binomial\",n:100,p:0.5}");
+            *///?}
+            for (String c : held) {
+                RpcException e = refused(gm, "command", commands(t, c));
+                check(e.status() == 403 && e.getMessage().contains("may roll 1000000 times"), c + ": " + e.getMessage());
+            }
+            for (String c : fine) run(GM, gm, "command", commands(t, c));
+        } finally {
+            gm.roles().set(id, "f2-rolls", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
     /** A text component with a click (1.21.1 JSON, 26.x SNBT); {@code action} may carry escapes the game's parser undoes. */
     private static String clicked(String text, String action) {
         //? if >=26.1 {

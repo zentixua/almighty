@@ -438,6 +438,11 @@ public final class ContentLimits {
                         for (String kind : ua.zentix.almighty.packs.PackKinds.lootKinds(server, asJson(inline))) {
                             refuse(kind, raw + ": an inline loot function that writes what survival items do not carry");
                         }
+                        long rolls = rolls(asJson(inline)) * at.sources().size();
+                        if (rolls > MAX_ROLLS) {
+                            refuse(UNCHECKED, "a number the game rolls one by one (binomial's n, set_random_dyes' number_of_dyes) would hold the tick: below the owner"
+                                    + " a command may roll " + MAX_ROLLS + " times over all it runs for, and this one may roll " + rolls + "; write it as a smaller number");
+                        }
                         Amounts carried = nbt(server, inline);
                         taken[0] += carried.items() * at.sources().size();
                     } catch (CommandSyntaxException | RuntimeException e) {
@@ -499,6 +504,47 @@ public final class ContentLimits {
             }
         }
         return new Amounts(taken[0], taken[1], taken[2], 0, copies);
+    }
+
+    /**
+     * How often an inline value may roll in one command (#888). Vanilla rolls in a loop up to 2^31-1 times, and what it rolls
+     * may be a number provider of its own. Measured, 1.21.1 to 26.4.1: 11-19 ns a roll of a binomial, 19-52 ns of a dye, so
+     * this many take 11 to 52 ms, about a tick at most, and the largest binomial 24 s.
+     */
+    static final long MAX_ROLLS = 1_000_000;
+
+    /** The most rolls {@code e}, an inline value, makes when it is asked once: the loops whose length a command writes. */
+    static long rolls(com.google.gson.JsonElement e) {
+        long n = 0;
+        if (e instanceof com.google.gson.JsonArray a) {
+            for (var x : a) n += rolls(x);
+        } else if (e instanceof JsonObject o) {
+            // A number provider is named by "type", a function by "function" up to 26.1.2; the game ignores the other key.
+            for (String key : new String[] {"type", "function"}) {
+                switch (id(o, key)) {
+                    case "binomial" -> n += most(o.get("n"));
+                    case "set_random_dyes" -> n += most(o.get("number_of_dyes"));
+                    default -> {}
+                }
+            }
+            for (var x : o.entrySet()) n += rolls(x.getValue());
+        }
+        return n;
+    }
+
+    /** The largest number a provider gives: a constant or the end of a range; of any other, known only when it runs, the largest there is. */
+    private static long most(com.google.gson.JsonElement e) {
+        if (e instanceof com.google.gson.JsonPrimitive p && p.isNumber()) return Math.max(0, (long) p.getAsDouble());
+        if (e instanceof JsonObject o) {
+            if (id(o, "type").equals("constant")) return most(o.get("value"));
+            // Without a type it is a range too.
+            if (id(o, "type").equals("uniform") || !o.has("type")) return Math.max(most(o.get("min")), most(o.get("max")));
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    private static String id(JsonObject o, String key) {
+        return ua.zentix.almighty.platform.JsonFields.string(o, key, "").replace("minecraft:", "");
     }
 
     /** NBT as JSON for the component check: names, sign lines and book pages it stores (strings of component JSON or compounds). */

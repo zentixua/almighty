@@ -139,6 +139,15 @@ class TimeBudgetTest {
         assertTrue(fire(3, 120, 120) != null);
     }
 
+    /** What a cold fire took beyond its budget is no start on the next one: the usual fires after it add no overrun. */
+    @Test
+    void aColdFireIsOneOverrunWhateverFollows() {
+        for (int tick = 0; tick < 2000; tick++) {
+            long work = tick == 1 ? 190 : tick == 600 ? 195 : 1;
+            assertNull(fire(tick, work, work), "tick " + tick);
+        }
+    }
+
     /** A guard stays on past its budget, but not when it alone fills every tick of the window: the overruns keep its sum. */
     @Test
     void wholeTicksAreFarPastABudget() {

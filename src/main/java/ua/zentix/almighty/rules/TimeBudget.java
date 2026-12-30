@@ -36,8 +36,9 @@ final class TimeBudget {
     private int stalls, calm;
     /** How often its own work passed the budget, over the rule's life. */
     private int overruns;
-    /** Whole budgets its own work took in this window. */
-    private long taken;
+    /** Whether it did in this window, and its own work in the window by the last time: the next is a whole budget further. */
+    private boolean passed;
+    private long counted;
     /** What a run stopped at its limit in this fire said, or null. */
     private String cut;
 
@@ -61,14 +62,14 @@ final class TimeBudget {
     /** A fire in {@code tick}: starts a new window when the last is over. */
     void window(long tick) {
         if (tick - since < Rules.WINDOW) return;
-        if (ran && taken == 0 && ++calm >= STALLS) stalls = 0;
+        if (ran && !passed && ++calm >= STALLS) stalls = 0;
         restart(tick);
     }
 
     private void restart(long tick) {
         since = tick;
-        held = cpu = taken = 0;
-        ran = false;
+        held = cpu = counted = 0;
+        ran = passed = false;
     }
 
     /** The time since {@code start} is the rule's; {@code ran}: its actions ran, not only its condition. */
@@ -99,11 +100,13 @@ final class TimeBudget {
         if (cut != null || own > limitNanos) {
             String what = cut != null ? cut + " (budget_ms)"
                     : String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", own / 1e6, Rules.WINDOW, budgetMs);
-            long now = (long) (own / limitNanos);
             // One fire is one overrun, however long.
-            if (cut != null || now > taken) overruns++;
+            if (cut != null || own - counted > limitNanos) {
+                overruns++;
+                counted = own;
+            }
             cut = null;
-            taken = now;
+            passed = true;
             return overruns < OVERRUNS ? null : what + ", over it " + overruns + " times so far";
         }
         if (rest <= limitNanos) return null;

@@ -287,10 +287,12 @@ the right comes back.
 
 Two kinds of rules stay on:
 
-- the owner's rule files without a script: from the third time past their budget they only say `rule.slow`, at most once a minute;
+- the owner's rule files without a script: from the third time past their budget they only say `rule.slow`, at most
+  once a minute;
 - a rule whose only action is `"cancel"`: it protects something, so neither its budget nor failures turn it off. From
-  the third time past its budget it says `rule.slow` in the same way, and its mind gets a note the first time. It turns off only if it
-  alone computes for whole ticks (50 ms each on average over 20 ticks), or if its event fires off the server thread.
+  the third time past its budget it says `rule.slow` in the same way, and its mind gets a note the first time. It
+  turns off only if, past its budget, it alone computes for whole ticks (50 ms each on average over 20 ticks), or if
+  its event fires off the server thread.
 
 ### Rule files
 

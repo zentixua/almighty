@@ -44,7 +44,7 @@ import java.util.UUID;
  * tick on average over the last 20 ticks or one script run computing longer than {@link #runLimitMs}, the third time, or
  * waiting past the budget again and again ({@link TimeBudget}); {@value #ERRORS_OFF} errors in a row; more
  * than {@value #EMITS_PER_SECOND} script emits in 20 ticks; a loader event off the server thread; its creator's rights
- * gone. The owner's declarative rule files (the default route) are the exception to the average time: past it they
+ * gone. The owner's declarative rule files (the default route) and rules that only cancel are the exception to the average time: past it they
  * stay on and append {@code rule.slow} at most once a minute. Everything runs on the server thread except parsing and
  * compilation ({@link #parse}, bridge thread).
  */

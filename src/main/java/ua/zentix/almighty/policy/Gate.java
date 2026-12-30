@@ -587,7 +587,8 @@ public final class Gate implements Dispatch.Check {
 
     /** A rule creator's role now: the agent's floor unasked, else the player's role under the ceiling. */
     public Role role(String agent, UUID player) {
-        return subject(agent, player).role();
+        Policy p = policies.current();
+        return player == null ? p.floor(agent) : Role.min(Nodes.role(player), p.ceiling(agent));
     }
 
     /** As {@link #role(String, UUID)}, for a creator that is a mind (its opener's rights, capped): GUEST once it closed. */
@@ -734,7 +735,10 @@ public final class Gate implements Dispatch.Check {
 
     /** What concerns {@code player}: kinds others may use on them and grants lifted for them, with sources. */
     public List<String[]> concerning(UUID player) {
-        var s = subject(GmConfig.FEED_DEFAULT_AGENT.get(), player);
+        Policy pol = policies.current();
+        String agent = GmConfig.FEED_DEFAULT_AGENT.get();
+        Role ceiling = pol.ceiling(agent);
+        var s = new RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
         List<String[]> out = new ArrayList<>(RightsView.concerning(table(), s, now()));
         // A permission plugin's per-player values are not rows; what it gives the players online is read here.
         out.addAll(Nodes.pluginLifts(player));

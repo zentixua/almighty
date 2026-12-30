@@ -239,11 +239,6 @@ public final class RightsTable {
         public Subject(Role role, UUID player, boolean verified, String agent, Role ceiling, int opLevel) {
             this(role, player, verified, agent, ceiling, opLevel, Set.of(), List.of(), null);
         }
-
-        /** The same subject with its own op level, which only commands ask for. */
-        public Subject withOp(int level) {
-            return new Subject(role, player, verified, agent, ceiling, level, drop, also, mind);
-        }
     }
 
     /** What decides for an owner: no row is read. */

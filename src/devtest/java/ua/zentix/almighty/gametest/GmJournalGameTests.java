@@ -886,6 +886,7 @@ public final class GmJournalGameTests {
         java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<com.google.gson.JsonElement>> reverted = new java.util.concurrent.atomic.AtomicReference<>();
         h.runAfterDelay(3, () -> {
             try {
+                gm.journal().written();
                 byte[] bytes = java.nio.file.Files.readAllBytes(file);
                 byte[] from = "minecraft:diamond_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);
                 byte[] to = "vanishedmod:gizmo_block".getBytes(java.nio.charset.StandardCharsets.UTF_8);

@@ -65,8 +65,8 @@ public final class Clients implements UiChannel.Programs {
     static final int MAX_REASON = 1000;
     /** Programs run once that one client may still owe an answer to. */
     static final int MAX_RUNS = 4;
-    /** How long a write waits for its clients to say that the program runs, and a run for its answer (the client ends one after 30 s). */
-    static final int START_S = 5, RUN_S = 35;
+    /** How long a write waits for its clients to say that the program runs, and a run for its answer (the client ends one after 30 s). The first page after a join takes a slow client some 5 s. */
+    static final int START_S = 8, RUN_S = 35;
 
     /** Whose call or rule acts: who it is, and what it may ({@code require} refuses). */
     interface Who {
@@ -96,6 +96,8 @@ public final class Clients implements UiChannel.Programs {
         State state = State.SENT;
         /** Why it ended; and what its maker should know while it runs. */
         String reason, note;
+        /** What its player has of its page, as their client says, or null. */
+        JsonObject page;
 
         Sent(long rev, long start, JsonObject data) {
             this.rev = rev;
@@ -321,15 +323,19 @@ public final class Clients implements UiChannel.Programs {
             boolean ended = UiProtocol.STATE_ENDED.equals(m.string("state"));
             if (!ended && !UiProtocol.STATE_RUNNING.equals(m.string("state"))) return;
             String note = ended || m.string("note") == null ? null : PlainText.clip(m.string("note"), MAX_REASON);
-            // Once running it says so again for another note alone, which counts as an event.
-            if (!ended && s.state == State.RUNNING && (java.util.Objects.equals(note, s.note) || !rate(p).take(1))) return;
+            JsonObject page = PageSeen.read(m.object("page"));
+            boolean again = !ended && s.state == State.RUNNING, noted = !java.util.Objects.equals(note, s.note);
             s.note = note;
+            if (page != null) s.page = page;
+            // Once running, only something new is an event, at an event's rate; the client says it once, so it is kept above in any case.
+            if (again && (page == null && !noted || !rate(p).take(1))) return;
             s.state = ended ? State.ENDED : State.RUNNING;
             s.reason = ended && m.string("reason") != null ? PlainText.clip(m.string("reason"), MAX_REASON) : null;
             JsonObject e = new JsonObject();
             if (s.reason != null) e.addProperty("reason", s.reason);
             if (note != null) e.addProperty("note", note);
-            append(p, l, ended ? "ended" : "running", e, ended ? "reason" : "note");
+            if (!ended && page != null) e.add("page", page.deepCopy());
+            append(p, l, ended ? "ended" : again && !noted ? "page" : "running", e, "reason", "note", "page");
             started();
         } else if (m.type().equals(UiProtocol.PROGRAM_EVENT)) {
             Allowance rate = rate(p);
@@ -356,12 +362,13 @@ public final class Clients implements UiChannel.Programs {
     }
 
     /** On the program's stream: from which player, whose program ({@code by}, for who may read it), their words marked. */
-    private void append(ServerPlayer p, Live l, String type, JsonObject fields, String words) {
+    private void append(ServerPlayer p, Live l, String type, JsonObject fields, String... words) {
         JsonObject e = FeedListeners.who(p);
         e.addProperty("type", type);
         e.addProperty("by", by(l.program.maker()));
         for (var f : fields.entrySet()) e.add(f.getKey(), f.getValue());
-        if (fields.has(words)) e.add("untrusted", Inbox.untrusted(words));
+        String[] said = java.util.Arrays.stream(words).filter(fields::has).toArray(String[]::new);
+        if (said.length > 0) e.add("untrusted", Inbox.untrusted(said));
         gm.streams().append("client/" + l.program.name(), Streams.Source.player(Mc.name(p.getGameProfile())), e);
     }
 
@@ -628,7 +635,7 @@ public final class Clients implements UiChannel.Programs {
     private JsonObject report(String name, UUID only) {
         JsonObject out = new JsonObject();
         out.addProperty("name", name);
-        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray(), notes = new JsonArray();
+        JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray(), pages = new JsonArray(), hidden = new JsonArray(), notes = new JsonArray();
         Live l = live.get(name);
         if (l != null) {
             if (only == null) out.add("players", l.program.playersJson());
@@ -646,6 +653,8 @@ public final class Clients implements UiChannel.Programs {
                 else if (s != null && s.state == State.RUNNING) {
                     running.add(player);
                     if (s.note != null) notes.add(about(player, "note", s.note));
+                    if (PageSeen.wrong(s.page) instanceof String wrong) pages.add(about(player, "reason", wrong));
+                    if (PageSeen.hidden(s.page)) hidden.add(player);
                 }
                 else if (l.off == null) failed.add(about(player, "reason", s == null ? "it could not be sent" : s.state == State.SENT ? "no answer from the client yet"
                         : s.reason != null ? s.reason : "it ended"));
@@ -658,6 +667,12 @@ public final class Clients implements UiChannel.Programs {
         if (!notes.isEmpty()) out.add("notes", notes);
         out.add("failed", failed);
         out.add("without", without);
+        // Only what a player lacks: a page that is seen is no news.
+        if (!hidden.isEmpty()) out.add("hidden", hidden);
+        if (!pages.isEmpty()) {
+            out.add("not_shown", pages);
+            out.add("untrusted", Inbox.untrusted("not_shown"));
+        }
         return out;
     }
 

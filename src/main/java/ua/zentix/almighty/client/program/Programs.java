@@ -51,7 +51,7 @@ public final class Programs {
         /** {@code rebound}: whose its keys are is to be looked up again ({@link Keys}). */
         boolean told, tick, rebound;
         String note;
-        long frame = System.nanoTime(), shutUntil;
+        long frame = System.nanoTime(), shutUntil, presses;
 
         Running(String name, JsonElement rev, JsonElement id) {
             this.name = name;
@@ -95,23 +95,23 @@ public final class Programs {
             }
         }
 
-        /** Tells the server that it runs, and which of its keys it does not hear; again when those are others. */
-        void runs() {
+        /** Looks up which of its keys it does not hear: whether those are others now. */
+        boolean noted() {
             String now = Keys.note(keys.keySet(), Programs::heard);
             rebound = false;
-            if (told && java.util.Objects.equals(now, note)) return;
-            told = true;
+            if (java.util.Objects.equals(now, note)) return false;
             note = now;
-            state(UiProtocol.STATE_RUNNING, null);
+            return true;
         }
 
-        void state(String state, String reason) {
+        void state(String state, String reason, JsonObject page) {
             JsonObject o = new JsonObject();
             o.addProperty("name", name);
             o.add("rev", rev);
             o.addProperty("state", state);
             if (reason != null) o.addProperty("reason", reason);
             else if (note != null) o.addProperty("note", note);
+            if (page != null) o.add("page", page);
             send.accept(UiProtocol.emit(UiProtocol.PROGRAM_STATE, o));
         }
 
@@ -211,7 +211,7 @@ public final class Programs {
     }
 
     private static void ended(Running r, String why) {
-        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why);
+        if (r.id == null) r.state(UiProtocol.STATE_ENDED, why, null);
         else r.answer("error", new JsonPrimitive(why.startsWith("error: ") ? why.substring(7) : why));
     }
 
@@ -269,6 +269,20 @@ public final class Programs {
     private static boolean heard(String event) {
         for (Running r : ALL.values()) if (r.keys.containsKey(event)) return true;
         return false;
+    }
+
+    /** Its window is closed as by the player's Esc: for a while it can open none, unless the player presses one of its keys. */
+    public static void shut(Box box) {
+        if (of(box) instanceof Running r) r.shutUntil = System.currentTimeMillis() + SHUT_MS;
+    }
+
+    public static boolean isShut(Box box) {
+        return of(box) instanceof Running r && System.currentTimeMillis() < r.shutUntil;
+    }
+
+    /** How often the player pressed one of its keys. */
+    public static long presses(Box box) {
+        return of(box) instanceof Running r ? r.presses : 0;
     }
 
     private static Running of(Box box) {
@@ -352,6 +366,7 @@ public final class Programs {
             if (was || !k.down || Keys.owner(k.key, true) != null) continue;
             // The player's own hand asks for it: it may open a window again.
             r.shutUntil = 0;
+            r.presses++;
             r.box.event(e.getKey());
         }
         if (!r.box.rested()) return;
@@ -371,8 +386,11 @@ public final class Programs {
             else ended(r, r.box.ended());
         } else if (r.box.ended() != null) {
             stop(r.name, r.box.ended());
-        } else if (r.box.running() && (!r.told || r.rebound)) {
-            r.runs();
+        } else if (r.box.running() && (r.told || r.box.settled())) {
+            JsonObject page = r.box.news();
+            boolean noted = r.rebound && r.noted();
+            if (!r.told || page != null || noted) r.state(UiProtocol.STATE_RUNNING, null, page);
+            r.told = true;
         }
     }
 }

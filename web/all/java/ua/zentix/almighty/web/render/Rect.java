@@ -394,6 +394,14 @@ public class Rect {
         Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
+        Element whose = Root.is(element) ? Root.background(element.document) : null;
+        if (whose == element && element == element.document.body) return;
+        if (whose != null && element == element.document.documentElement) {
+            background = Background.of(whose);
+            p = Position.ZERO;
+            s = element.document.getViewportSize();
+            radii = ImageDrawer.NO_RADIUS;
+        }
         Background.Layer imageOnlyLayer = resolveImageOnlyLayer(background);
         if (imageOnlyLayer != null && WorldWindowRenderContext.shouldRenderBackgroundDetails()) {
             ImageDrawer.drawComplexBackground(

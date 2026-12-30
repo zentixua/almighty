@@ -793,7 +793,13 @@ public record Size(double width, double height) {
 
         Double parentOwnHeight = resolveOwnExplicitContentHeight(parent);
         if (parentOwnHeight == null) return null;
-        return Math.max(0, parentOwnHeight);
+        return Math.max(0, parentOwnHeight - bodyEdges(element));
+    }
+
+    private static double bodyEdges(Element element) {
+        if (element.document == null || element != element.document.body) return 0;
+        Box box = Box.of(element);
+        return box.getMarginVertical() + (box.isBorderBox() ? 0 : box.getBorderVertical() + box.getPaddingVertical());
     }
 
     private static boolean usesNormalLineHeight(Element element) {
@@ -840,7 +846,7 @@ public record Size(double width, double height) {
         Size parentSize = parent.getLayout().size.get();
         if (parentSize == null) return null;
         Box parentBox = Box.of(parent);
-        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical());
+        return Math.max(0, parentSize.height() - parentBox.getBorderVertical() - parentBox.getPaddingVertical() - bodyEdges(element));
     }
 
     public static Double getContainingBlockPaddingBoxWidth(Element element) {

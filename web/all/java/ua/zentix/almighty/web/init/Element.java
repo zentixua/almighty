@@ -788,6 +788,7 @@ public class Element extends Node {
             computedStyle = new Style();
             computedStyle.applyUserAgentDefaults(this);
             Svg.applyPresentationAttributes(this, computedStyle);
+            ua.zentix.almighty.web.render.Root.present(this, computedStyle);
             computedStyle.mergeCascade(cssCache, getAttribute("style"));
 
             renderElement.computedStyle.set(computedStyle);

@@ -109,6 +109,8 @@ saved and run again when you switch it back on.
   once, a page's layout for 1 second, and each for a quarter of the time in the long run. A program past that is ended.
 - A key that the player's game or another mod already uses stays the player's: a program does not hear it, and the game
   master is told whose it is and which keys near it are free.
+- A program's window that shows nothing for 2 seconds closes by itself, so the player is not stuck in it. While the
+  program still computes or its pictures load, it has 10 seconds.
 - One client sends the server at most 20 program events a second; more are dropped and counted.
 - [Undo](building.md#what-undo-puts-back-and-what-it-cannot) covers kept programs. What a program did that ran once is
   not undone.

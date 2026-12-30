@@ -208,7 +208,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   private messages included, and what the player types ([Programs on players' clients](../features/client-programs.md)).
 - Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
   `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
-  everyone's (`almighty.client`).
+  everyone's (`almighty.client`). A window in which nothing can be seen closes by itself and gives the player the game
+  back, and the game master is told what a player does not see.
 - A key that a player's game or another mod uses stays the player's when a program names it too, and the game master
   learns which keys are free. A program that hears every frame no longer ends after some seconds with `error: null`.
 - **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every

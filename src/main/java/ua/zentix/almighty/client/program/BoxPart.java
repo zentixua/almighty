@@ -1,5 +1,8 @@
 package ua.zentix.almighty.client.program;
 
+import com.google.gson.JsonObject;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 
 /**
@@ -45,6 +48,16 @@ public interface BoxPart extends AutoCloseable {
 
     /** What the program asked: see the class comment for the thread and the values. */
     Object call(String op, List<Object> args) throws Exception;
+
+    /** Whether the program's start may be told: a part whose picture comes later waits for it, a bounded time. Asked once a frame until then. */
+    default boolean settled() {
+        return true;
+    }
+
+    /** What the server should know of what the player has of it, or null: told once, with the program's start or after. Asked once a frame. */
+    default @Nullable JsonObject news() {
+        return null;
+    }
 
     /** Puts back what the program changed. Called once, however the program ended. */
     @Override

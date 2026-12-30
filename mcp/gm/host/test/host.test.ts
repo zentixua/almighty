@@ -3,6 +3,7 @@
 // max_live, the hourly budget, the provider's limit, crash recovery, options of a mind's session).
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host, type Boxes } from '../src/host.js';
 import { timing } from '../src/mind.js';
-import type { BoxStart, Egress } from '../src/box.js';
+import { boxProcesses, RUNNER, type BoxStart, type Egress } from '../src/box.js';
 import type { Delivery, MindInfo, Stop } from '../src/protocol.js';
 import { Relay } from '../src/relay.js';
 import { Store } from '../src/state.js';
@@ -1353,6 +1354,29 @@ test('a mind opened under the name of a closed one gets a folder of its own, how
   const kept = fs.readdirSync(path.join(dir, 'transcripts')).map(t => fs.readdirSync(path.join(dir, 'transcripts', t, 'w')).join());
   assert.deepEqual(kept.sort(), ['one', 'three', 'two']);
   await third.stopAll();
+});
+
+test('a folder set aside waits for its box to end, also when the minds are read again meanwhile', { skip: !fs.existsSync('/proc/self') }, async () => {
+  const { boxes } = fakeBoxes();
+  const { bridge, dir, stopAll } = await setup({ boxes, minds: [info('alex', { opened: 1, powers: ['workspace'] })] });
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'first turn');
+  const minds = path.join(dir, 'minds');
+  // Told as a box's runner is: by its script and its spec file.
+  const runner = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', RUNNER, path.join(fs.realpathSync(minds), 'alex', 'box.json')]);
+  try {
+    await waitFor(() => boxProcesses(path.join(minds, 'alex')).length > 0, 'the box runs');
+    bridge.minds = [];
+    await gap(bridge);   // another world: closed there
+    await waitFor(() => fs.readdirSync(minds)[0]?.startsWith('alex.'), 'set aside', 5000);
+    await gap(bridge);   // and the list read once more
+    await new Promise(r => setTimeout(r, 1500));
+    assert.equal(fs.readdirSync(minds).length, 1, 'its box still runs');
+  } finally {
+    runner.kill('SIGKILL');
+  }
+  await waitFor(() => fs.readdirSync(minds).length === 0, 'removed once it ended', 6000);
+  await stopAll();
 });
 
 test('a closed mind\'s transcripts go after 30 days', async () => {

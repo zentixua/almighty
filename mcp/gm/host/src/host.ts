@@ -86,6 +86,8 @@ export class Host implements MindEvents {
   /** The first disk check of this process ran (it clears a limit an earlier process left, `diskHeld` being lost). */
   private diskSwept = false;
   private recent = new Set<string>();
+  /** The folders set aside that are waited for or being removed. */
+  private going = new Set<string>();
   private baseText?: string;
   private stopping = false;
   private gap = false;
@@ -274,7 +276,7 @@ export class Host implements MindEvents {
     let dirs: string[] = [];
     try { dirs = fs.readdirSync(path.join(this.store.dir, 'minds')); } catch { /* none yet */ }
     for (const name of dirs) {
-      if (name.includes(ASIDE)) this.removeAside(name, []);
+      if (name.includes(ASIDE)) { if (!this.going.has(name)) this.removeAside(name, []); }
       else if (!live.has(name)) this.dropWorkspace(name);
     }
     for (const info of infos) this.register(info);
@@ -674,15 +676,18 @@ export class Host implements MindEvents {
   /** Removes a folder set aside once nothing of its box runs (the runner ends the box within 3 s); tries for a minute,
    * then leaves it to the next start's reconcile. */
   private removeAside(aside: string, ending: number[], tries = 0) {
+    this.going.add(aside);
     this.later(() => {
       const left = ending.filter(pid => fs.existsSync(`/proc/${pid}`));
       if (left.length) { if (tries < 60) this.removeAside(aside, left, tries + 1); return; }
       const d = mindDirs(this.store.dir, aside), name = aside.slice(0, aside.indexOf(ASIDE));
-      const tried = (f: () => void) => {
-        try { f(); } catch (e) { this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) }); }
-      };
-      tried(() => this.keepTranscripts(name, path.join(d.claude, 'projects')));
-      tried(() => removeTree(d.root));
+      try {
+        this.keepTranscripts(name, path.join(d.claude, 'projects'));
+        removeTree(d.root);
+      } catch (e) {   // what could not be kept is not removed: the next start tries again
+        this.store.ev('workspace_error', { mind: name, err: String(e).slice(0, 300) });
+      }
+      this.going.delete(aside);
     });
   }
 

@@ -22,7 +22,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   text with its middle missing.
 - Before Minecraft 26.4, a bot sent to a place someone had just passed through could hang there for good, its
   chunks never loading, while the server was busy making chunks. Players who stood still in such a place were affected too.
-- A bot's first step after a teleport into another dimension no longer holds the server up to load a far chunk.
+- A bot's first moments after a teleport no longer hold the server up to load the chunks around it.
 - On Minecraft 26.x a bot's `walk_to` ends for its own reasons (`max_ticks`, another dimension) also while the bot's level
   is still loading.
 - An undo right after a call's answer is no longer refused now and then as "still running".
@@ -43,3 +43,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   would sleep between ticks, and take no more of a tick than before. A script starts and ends at once also while a
   large build runs. On Minecraft 26.x the game master keeps answering and building on an empty server that has paused
   itself ([Performance](../admin/performance.md#the-servers-tick)).
+- **A script can be a file.** The game master writes a script once and runs it by its path (`script {path, version,
+  args}`) with other values each time, instead of sending the whole text again. A file somebody changed since that version
+  does not run. The audit names the file and its version.
+- **Code a script loads while it runs is checked too.** Text run with `evaluate`, such as a skill's helpers, now passes
+  the same accident guard, has the same imports and stops when the script is stopped. `GroovyShell`, `GroovyClassLoader`,
+  `GroovyScriptEngine` and `Eval`, which go past the guard, are refused: use `evaluate(text)`.
+- **A script that waits no longer holds up the others.** `scripts.threads` now counts only scripts that compute when
+  another wants to start. A battle that sleeps between rounds, waits for its calls or is paused takes no place.

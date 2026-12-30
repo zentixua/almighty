@@ -55,15 +55,27 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   Writing the running world's region files is judged where the file is written, by its place (`LiveRegions`, the
   metaclass of the ways to write a file): `RegionFile` keeps the sector table in memory, so an outside write corrupts
   the save. Reading them, and a copy of a world elsewhere, is free; code without Groovy's dispatch (`@CompileStatic`) passes.
+- One way to compile: `Scripts.parse`, for a script and for the text it evaluates. Every script extends `ScriptBase`,
+  whose `evaluate` compiles through it with the script's own guard, imports and stop checks (Groovy's makes a shell with
+  default settings: the guard refused `System.exit`, `evaluate` ran it) and its classes as the parent. A `gm.sync`
+  holds what is compiled with or after it to the server thread's rules (best effort: a closure compiled before keeps its own); text evaluated inside a block gets those of that thread.
+  Groovy's other compilers (`GroovyShell`, `Eval`, class loaders) are refused by name.
+- `script {path}`: `Api.scriptFile` puts the file's text into the call as `code` when the call is bound (`Dispatch.binder`),
+  before the deny list, a question to a person and the run, so all judge one text and a change of the file between a
+  question and its yes does not run. It is read through `Dispatch.invoke` as the caller's own `file` read, and
+  must still be the `version` the caller names (a file somebody else rewrote is not the caller's code). Listeners get
+  `path` and `version`, never the text (`Dispatch.heard`: a file may be private, and a purge leaves no copy).
 - What a script reads of a Java class comes through one `MetaClassCreationHandle` (`ScriptMetaClasses`). A class Groovy reads is
   left to it. One it cannot read (a signature names a client-only class: Java's `getDeclaredMethods` fails whole; or
   Mixin refuses the lookup of `<Interface>BeanInfo`) gets `Partial`: the methods of every superclass and interface Java
   lists, their properties, public fields; a missing member names the class, the cause and the call by exact types.
 - A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
-  call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) until a thread is free
-  (`ScriptWorkers`, `scripts.threads`, default 2) and, below the owner, the rights table's `live_scripts` row (a profile
-  `[limits]` key, per requester, 1 in every shipped profile) bounds how many run at once (429 `limit`), so nobody
-  below the owner holds every thread. The call answers within `wait` seconds
+  call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) to start while `scripts.threads`
+  (default 2) others compute (`ScriptWorkers.start`); one in `gm.sleep`, waiting for a call's answer or held by a pause
+  does not count (`ScriptWorkers.idle`), and a started script never waits for a slot again (taking it back after each sleep
+  would stop a game loop behind two long computations). `timeout_s` and `ms` count from the start. Below the
+  owner, the rights table's `live_scripts` row (a profile `[limits]` key, per requester, 1 in every shipped profile)
+  bounds how many exist at once, waiting ones included (429 `limit`), so nobody below the owner holds every slot. The call answers within `wait` seconds
   (default 30) with the result (`ok`, `value` or `error`+`line`, `output`, `ms`, `calls`, `change`, `tick_ms_max`: the
   most its calls took from one tick, idle time aside, `Change.onServer` timed in `onMain`: at most the budget plus two
   calls, the one running when the budget ran out and tick end's one; `call_ms_max`: its longest call) or the running job.
@@ -81,8 +93,10 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   right after the result is never refused as running. The JVM cannot kill a thread (`Thread.stop` throws since JDK 20): a thread still running
   `ScriptWorkers.ABANDON_MS` (8.5 s) after its stop is abandoned, said once as `script_abandoned` on `server`, its
   change closed, its job failed (a `timeout_s` stop too), and it keeps its slot until its Java call returns. Server stop stops every script (daemon threads).
-- Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot),
-  `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
+- Tests: `ScriptThreadsTest` (the guard, a stop reaches a spinning script, abandonment keeps the slot, a waiting script takes none and a started one
+  never waits for one),
+  `GmScriptGameTests.aLongScriptNeverRaisesATickAboveBudget`, `waitingScriptsTakeNoSlot`,
+  `stopAndTimeoutEndAScript`, `undoRevertsAScriptsChanges`,
   `GmJournalGameTests.scriptWritesAreRecorded`, `GmLimitsGameTests` (the `live_scripts` 429).
 
 Rules stay synchronous: a rule on a loader event decides `cancel` inside the event, so its script runs on the server

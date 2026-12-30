@@ -128,10 +128,10 @@ public final class Rewriter implements Opcodes {
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
             if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
-                atEnd(m, new VarInsnNode(ALOAD, 0), ask("said", OBJECT));
+                made(m, "said");
             }
             if (task && constructor) {
-                atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
+                made(m, "mark");
             }
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
@@ -147,7 +147,7 @@ public final class Rewriter implements Opcodes {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
             }
             case "net/minecraft/client/gui/screens/Screen" -> {
-                if (m.name.equals("<init>")) atEnd(m, new VarInsnNode(ALOAD, 0), ask("mark", OBJECT));
+                if (m.name.equals("<init>")) made(m, "mark");
             }
             case "net/minecraft/client/multiplayer/ClientPacketListener" -> {
                 if (m.name.equals("sendChat")) around(m, "line", "leave", 0);
@@ -161,6 +161,12 @@ public final class Rewriter implements Opcodes {
                     m.instructions.insert(i, ask("typed"));
                     changed = true;
                 }
+            }
+            case "net/minecraft/network/chat/ClickEvent" -> { // up to 1.21.4 one class, its action the first value
+                if (m.name.equals("<init>")) atStart(m, new VarInsnNode(ALOAD, 1), ask("click", OBJECT));
+            }
+            case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
+                if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
@@ -182,6 +188,23 @@ public final class Rewriter implements Opcodes {
     private void atStart(MethodNode m, AbstractInsnNode... first) {
         m.instructions.insert(list(first));
         changed = true;
+    }
+
+    /**
+     * Hands the object a constructor makes to the guard, right after the call of {@code super(...)} or {@code this(...)}. Not at the
+     * end: in the game as Mojang ships it the last frames leave {@code this} out, or its place holds another value by then. A
+     * development run compiles the game anew and would not show it.
+     */
+    private void made(MethodNode m, String question) {
+        int open = 0;
+        for (AbstractInsnNode i : m.instructions.toArray()) {
+            if (i.getOpcode() == NEW) open++;
+            else if (i instanceof MethodInsnNode c && c.getOpcode() == INVOKESPECIAL && c.name.equals("<init>") && open-- == 0) {
+                m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), ask(question, OBJECT)));
+                changed = true;
+                return;
+            }
+        }
     }
 
     private void atEnd(MethodNode m, AbstractInsnNode... last) {

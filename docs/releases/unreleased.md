@@ -162,9 +162,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `identity = "auto"` everyone it lets in counts as verified, owners with a password included. Until a player has logged
   in, nothing they send is taken, no rule hears them and nothing meant for that name is shown to them
   ([Login mods](../admin/permissions.md#login-mods)).
-- **A password typed in a command never reaches the game master**, whatever the command is called. Of what players type
-  it reads only commands the server understood, with the name of each free-text argument in place of its text
-  (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
+- **The server never passes the game master a password typed in a command**, whatever the command is called. Of what
+  players type it reads only commands the server understood, with the name of each free-text argument in place of its
+  text (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
   ([Privacy](../admin/privacy.md#what-the-game-master-reads)).
 - Beside a login mod a name means one player: `/almighty owner add`, `/almighty role` and lines for an absent player
   take it letter for letter, never for somebody who did not log in, and ask for a UUID when two players have it. Each
@@ -199,4 +199,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - On a new map a companion starts its own conversation also when you write right after the start, and no line is taken
   for one it read on the earlier map ([Minds](../features/game-master.md#minds)). Going back to an earlier map no longer
   counts what its conversations cost then as spent now, which could end `budget_usd_per_hour` at once.
-- Hardens the GM host's boxes: each mind starts with a folder of its own, also under the name of an earlier one.
+- Hardens the GM host's boxes: each mind starts with a folder of its own, also under the name of an earlier one, and no
+  closed mind's folder stays behind when two closed at the same moment.
+- **The game master can run programs in the game of players who have the mod.** It makes windows, panels on the screen
+  and boards in the world on the spot, changes settings while a program runs, and finds which mod makes a game lag. A
+  program reaches almost everything in the running game, mods included ([on which
+  versions](../features/client-programs.md#what-it-can-do)). The player's own files,
+  network, other programs, account token and chat in their name stay out of reach. A program can read the chat window,
+  private messages included, and what the player types ([Programs on players' clients](../features/client-programs.md)).
+- Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
+  `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
+  everyone's (`almighty.client`).
+- **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
+  version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.

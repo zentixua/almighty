@@ -55,9 +55,9 @@ everyone's lines (`almighty.observe.lines`, admin) can take them.
 - **`/gm leave <game>`** ends their consent to that game (a mind's name or a scope) and its hold on their lines at
   once; the game goes on for the others. `/gm leave` alone ends their consent to every game. "leave \<word>" is a
   control only when the word names a live mind, a scope or something they allowed; otherwise it is a message.
-- **`/gm stop`** stops everything the game master runs for them (rules, jobs, bots and the minds opened for them),
-  and the GM host interrupts the minds working for them. Nothing of it acts again until they write to the game
-  master. Other players' games go on.
+- **`/gm stop`** stops everything the game master runs for them (rules, jobs, bots, programs on clients and the minds
+  opened for them), and the GM host interrupts the minds working for them. Nothing of it acts again until they write to
+  the game master. Other players' games go on.
 
 ### Held work and `/gm adopt`
 

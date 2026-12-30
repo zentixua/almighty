@@ -173,13 +173,13 @@ public final class GmEffectsGameTests {
     @GameTest(template = "floor", batch = "gm_effects_read")
     public static void aCommandBehindAModsArgumentIsRead(GameTestHelper h) {
         var source = h.getLevel().getServer().createCommandSourceStack();
+        // Brigadier's own builders: 26.4's Commands.argument refuses a plain word.
         var mods = new com.mojang.brigadier.CommandDispatcher<CommandSourceStack>();
-        var word = com.mojang.brigadier.arguments.StringArgumentType.word();
-        mods.register(net.minecraft.commands.Commands.literal("reload").executes(c -> 1));
-        mods.register(net.minecraft.commands.Commands.literal("function").then(net.minecraft.commands.Commands.argument("name", word).executes(c -> 1)));
-        mods.register(net.minecraft.commands.Commands.literal("execute").then(net.minecraft.commands.Commands.literal("at")
-                .then(net.minecraft.commands.Commands.argument("who", word).executes(c -> 1))));
-        mods.register(net.minecraft.commands.Commands.literal("sudo").then(net.minecraft.commands.Commands.argument("player", word).redirect(mods.getRoot())));
+        var word = StringArgumentType.word();
+        mods.register(node("reload").executes(c -> 1));
+        mods.register(node("function").then(node("name", word).executes(c -> 1)));
+        mods.register(node("execute").then(node("at").then(node("who", word).executes(c -> 1))));
+        mods.register(node("sudo").then(node("player", word).redirect(mods.getRoot())));
         var off = mods.parse("sudo Bob reload", source);
         check(ua.zentix.almighty.policy.CommandWalk.path(off).equals(List.of("reload")), "path: " + ua.zentix.almighty.policy.CommandWalk.path(off));
         check(ua.zentix.almighty.policy.CommandWalk.roots(off).equals(List.of("sudo", "reload")), "roots: " + ua.zentix.almighty.policy.CommandWalk.roots(off));
@@ -193,6 +193,14 @@ public final class GmEffectsGameTests {
             }
         }
         h.succeed();
+    }
+
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> node(String literal) {
+        return com.mojang.brigadier.builder.LiteralArgumentBuilder.literal(literal);
+    }
+
+    private static com.mojang.brigadier.builder.RequiredArgumentBuilder<CommandSourceStack, String> node(String name, StringArgumentType type) {
+        return com.mojang.brigadier.builder.RequiredArgumentBuilder.argument(name, type);
     }
 
     /** Collects the literal paths under {@code node} that the game's own code runs, and those of them no table names. An alias is its target's. */

@@ -85,6 +85,8 @@ final class StreamFiles {
         for (var segment : segments().entrySet()) {
             Path f = segment.getValue();
             int before = events.size();
+            // It holds its first event even if that cannot be read: numbering, which names the next segment, goes on past it.
+            last = Math.max(last, segment.getKey());
             // Not Files.newBufferedReader: it throws at a damaged byte, and the rest of the segment would go with it.
             try (BufferedReader in = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(f), StandardCharsets.UTF_8))) {
                 for (String line; (line = in.readLine()) != null; ) {

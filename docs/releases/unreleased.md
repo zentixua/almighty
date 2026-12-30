@@ -33,3 +33,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   there once ([what to move](../install/updating.md#before-you-update)), or they are not read; an export made by an
   earlier version is refused, so export again. Erasing what it remembers about a player now covers every map
   ([Privacy](../admin/privacy.md#deleting-data)).
+- Hardens the game master's files: an earlier version keeps the readers it had, only the person a file is about or the
+  owner changes whom it is about, and a mind told to leave a folder alone gets no news of it
+  ([Private files](../features/memory.md#private-files)).
+- "Forget everything about me" also finds files that were removed but not erased. If files of an older version still lie in
+  the world's folder, the server log names it at start and the game master says so instead of "no such file"; what to do
+  with several maps is in [Before you update](../install/updating.md#before-you-update).
+- Old copies of file texts kept for undo go when no change can need them any more (`journal.max_days`); a file's own
+  versions stay. Changing only who may read a file keeps the note that it was written in another world.
+- After a crash that left the newest file of the server's log unreadable, new events no longer go into that file.

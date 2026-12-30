@@ -243,7 +243,7 @@ Durable, versioned files: everything that must outlive this conversation, since 
 |---|---|---|
 | `action` | string | one of `read`, `write`, `list`, `search`, `history`, `undo`, `purge`; default `"list"` |
 | `path` | string | A file, or a folder for list and search (empty: the root) |
-| `text` | string | write: the whole new text (JSON as text for data); empty removes the file (its history stays) |
+| `text` | string | write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge) |
 | `base` | string | write: the version you read (compare-and-set); "new": only if the file does not exist yet |
 | `readers` | array | write: who may read it (names of people and minds, "all", "owner"); unset: every game master mind and agent |
 | `writers` | array | write: who may change it (as readers; a writer must be a reader) |

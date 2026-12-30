@@ -91,8 +91,95 @@ class FileTreeTest {
         assertEquals("At 10 64 10.", back.get("text").getAsString());
         assertTrue(back.has("world"), "two steps back: the old map's text again, and it says so: " + back);
 
-        write(next, HOST, "plans/big.md", "At 10 64 10.");
-        assertFalse(act(next, HOST, "read", "plans/big.md").has("world"), "the same words written again here hold here");
+        call(next, HOST, "{\"action\":\"write\",\"path\":\"plans/big.md\",\"text\":\"At 10 64 10.\",\"readers\":[\"all\"]}");
+        assertTrue(act(next, HOST, "read", "plans/big.md").has("world"), "other readers, the same words: still the old map's");
+    }
+
+    /** file: "readers ... make a file private": an earlier text is put back, and its version named, only for who could read it then. */
+    @Test
+    void anEarlierTextKeepsTheReadersItHad() throws Exception {
+        FileTree t = on("old"), next = on("next");
+        String path = "notes/quest.md", undo = "{\"action\":\"undo\",\"path\":\"" + path + "\"}";
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"one\",\"readers\":[\"raid-host\"]}");
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"two\",\"readers\":[\"all\"]}");
+        write(t, HOST, path, "three");
+        String seen = act(next, OTHER, "history", path).toString();
+        assertTrue(seen.contains(FileTree.version("two")) && !seen.contains(FileTree.version("one")), seen);
+        call(next, OTHER, undo);
+        assertEquals("two", act(next, OTHER, "read", path).get("text").getAsString(), "back to a text it could read");
+        assertEquals(403, refused(next, OTHER, undo).status());
+        assertEquals("two", act(next, OTHER, "read", path).get("text").getAsString());
+        call(next, HOST, undo);
+        assertEquals("one", act(next, HOST, "read", path).get("text").getAsString(), "its reader of then puts it back");
+    }
+
+    /** file: "subject: ... (they may read and purge it)": whose file it is does not change without them. */
+    @Test
+    void whomAFileIsAboutIsChangedByThemOrTheOwner() throws Exception {
+        FileTree t = tree();
+        write(t, HOST, "memory/ann/likes.md", "Ann likes boats.");
+        String about = "{\"action\":\"write\",\"path\":\"memory/ann/likes.md\",\"text\":\"Boats.\",\"subject\":\"%s\"}";
+        for (String subject : List.of("Bob", "")) assertEquals(403, refused(t, BOB, about.formatted(subject)).status(), subject);
+        call(t, BOB, about.formatted("Ann"));
+        call(t, OWNER, about.formatted("Bob"));
+        assertEquals("purged", act(t, BOB, "purge", "memory/ann/likes.md").get("done").getAsString());
+        write(t, HOST, "notes/raid.md", "The raid.");
+        String mine = "{\"action\":\"write\",\"path\":\"notes/raid.md\",\"text\":\"The raid.\",\"subject\":\"Bob\"}";
+        assertEquals(403, refused(t, BOB, mine).status());
+        call(t, HOST, mine);
+    }
+
+    /** "An unreadable file is 404 like a missing one": for a purge as well. */
+    @Test
+    void aPurgeOfAFileOneCannotReadAnswersLikeAMissingOne() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{\"action\":\"write\",\"path\":\"notes/wolf.md\",\"text\":\"x\",\"readers\":[\"raid-host\"],\"subject\":\"Ann\"}");
+        RpcException there = refused(t, OTHER, "{\"action\":\"purge\",\"path\":\"notes/wolf.md\"}");
+        RpcException none = refused(t, OTHER, "{\"action\":\"purge\",\"path\":\"notes/none.md\"}");
+        assertEquals(404, there.status());
+        assertEquals(none.getMessage().replace("none", "wolf"), there.getMessage());
+    }
+
+    /** Memory page: "a removed file keeps its versions until it is erased, and its subject finds it in a list". */
+    @Test
+    void aRemovedFileAboutAPersonIsListedToWhoMayPurgeIt() throws Exception {
+        FileTree t = tree();
+        write(t, HOST, "memory/bob/likes.md", "Boats.");
+        write(t, HOST, "memory/bob/likes.md", "");
+        write(t, HOST, "notes/old.md", "Old.");
+        write(t, HOST, "notes/old.md", "");
+        // As an undo of its change leaves a file: no text and no metadata.
+        write(t, HOST, "memory/bob/fear.md", "Spiders.");
+        DocumentStore st = DocumentStore.at(root.resolve("config"));
+        st.write("files/memory/bob/fear.md", "");
+        st.write("files.meta/memory/bob/fear.md.json", "");
+        for (FileAccess.Who who : List.of(BOB, OWNER)) {
+            var files = act(t, who, "list", "").getAsJsonArray("files");
+            assertEquals(2, files.size(), files.toString());
+            for (var f : files) assertTrue(f.getAsJsonObject().get("path").getAsString().startsWith("memory/bob/") && f.getAsJsonObject().has("removed"), files.toString());
+        }
+        assertEquals(2, act(t, BOB, "list", "memory/bob/").getAsJsonArray("files").size());
+        assertEquals(0, act(t, OTHER, "list", "").getAsJsonArray("files").size());
+        for (String f : List.of("likes", "fear")) assertEquals("purged", act(t, BOB, "purge", "memory/bob/" + f + ".md").get("done").getAsString());
+        assertEquals(0, act(t, BOB, "list", "").getAsJsonArray("files").size());
+    }
+
+    /** Updating page: files left in a world's folder are told, and an erase never answers as if nothing were kept. */
+    @Test
+    void filesLeftInTheWorldsFolderAreTold() throws Exception {
+        assertEquals(null, tree().unmoved());
+        Files.createDirectories(root.resolve("old/files/world"));
+        Files.writeString(root.resolve("old/files/world/farm.md"), "At 10 64 10.");
+        assertEquals(null, on("old").unmoved(), "a world's own files stay there");
+        Files.createDirectories(root.resolve("old/files/memory/bob"));
+        Files.writeString(root.resolve("old/files/memory/bob/likes.md"), "Boats.");
+        FileTree t = on("old");
+        RpcException e = refused(t, BOB, "{\"action\":\"purge\",\"path\":\"memory/bob/likes.md\"}");
+        assertEquals(409, e.status());
+        assertTrue(e.getMessage().contains("nothing erased"), e.getMessage());
+        assertTrue(act(t, BOB, "list", "memory/bob/").has("note"));
+        write(t, HOST, "memory/bob/likes.md", "Trains.");
+        assertTrue(act(t, BOB, "purge", "memory/bob/likes.md").has("note"), "the new one is gone, the old one still lies there");
     }
 
     /** The world of a text put back is that text's, however fast the writes came (entries within one millisecond). */

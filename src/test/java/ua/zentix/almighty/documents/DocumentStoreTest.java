@@ -134,4 +134,22 @@ class DocumentStoreTest {
         st.undo("norms.md");
         assertFalse(Files.exists(root.resolve("norms.md")), "back to none");
     }
+
+    /** A text kept for the journal goes when no journal can still have a change that names it; history stays, and a text named again stays. */
+    @Test
+    void textsKeptForTheJournalGoByAge(@TempDir Path root) throws Exception {
+        DocumentStore st = DocumentStore.at(root);
+        st.write("files/a.md", "one");
+        st.write("files/a.md", "two");
+        for (String t : new String[] {"one", "two", "three"}) st.keep("files/a.md", t);
+        for (String t : new String[] {"one", "two"}) {
+            Files.setLastModifiedTime(root.resolve("files/a.history/texts/" + DocumentStore.sha(t) + ".md"), java.nio.file.attribute.FileTime.fromMillis(1000));
+        }
+        st.keep("files/a.md", "two");
+        st.forget(2000);
+        assertNull(st.kept("files/a.md", DocumentStore.sha("one")));
+        assertEquals("two", st.kept("files/a.md", DocumentStore.sha("two")));
+        assertEquals("three", st.kept("files/a.md", DocumentStore.sha("three")));
+        assertEquals(1, st.history("files/a.md").size());
+    }
 }

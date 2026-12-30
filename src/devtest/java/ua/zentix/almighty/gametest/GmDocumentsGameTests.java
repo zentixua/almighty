@@ -546,6 +546,35 @@ public final class GmDocumentsGameTests {
     }
 
     /**
+     * file: "readers ... make a file private", through every undo: a text comes back, by its change or by {@code file undo},
+     * only for who could read it while it was the file's, and never under other readers than it had.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo_readers", timeoutTicks = 100)
+    public static void anUndoGivesAnEarlierTextOnlyToItsReadersOfThen(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String path = "games/undo-readers/role.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\"%s}";
+        String undo = "{\"action\":\"undo\",\"path\":\"" + path + "\"}", read = "{\"action\":\"read\",\"path\":\"" + path + "\"}";
+        try {
+            file(gm, HOST_MIND, write.formatted("One.", ",\"readers\":[\"wp5-raid-host\"]"));
+            long first = newest(gm, "file");
+            check(undoAs(gm, HOST_MIND, first) == 0, "its writer takes the file back");
+            check(refused(gm, OTHER_MIND, undo) == 403, "nobody else puts it back");
+            file(gm, HOST_MIND, undo);
+            check(refused(gm, OTHER_MIND, read) == 404, "it comes back with its readers");
+            file(gm, HOST_MIND, write.formatted("Two.", ""));
+            long second = newest(gm, "file");
+            file(gm, HOST_MIND, write.formatted("Two.", ",\"readers\":[\"all\"]"));
+            long opened = newest(gm, "file");
+            check(undoAs(gm, OTHER_MIND, second) == 403, "the text before was not that mind's to read");
+            check(file(gm, OTHER_MIND, read).get("text").getAsString().equals("Two."), "it stays as it was");
+            check(undoAs(gm, OTHER_MIND, opened) == 0 && refused(gm, OTHER_MIND, read) == 404, "taking the opening back closes the file");
+        } finally {
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
      * Review of WP5 (purge: a file and its history go, nothing else): each file keeps its own earlier texts, so purging
      * one leaves the same words of another, and that file's change still undoes.
      */

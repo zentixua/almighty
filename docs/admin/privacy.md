@@ -88,7 +88,8 @@ them.
 - **What the game master keeps about one player.** The player, or an owner, asks the game master to forget it: a file
   about a player can be purged by that player or an owner, and a purge removes the file with every earlier version. One
   request covers every map: memory about players is kept once for the server, and no world's change journal holds a copy
-  of it. Changing or deleting the map does not erase it.
+  of it. Changing or deleting the map does not erase it. Your backups and the archives of `/almighty export` still hold
+  it, and so do files of an older version you have not [moved](../install/updating.md#before-you-update).
 - **The streams and the change journal** go by themselves after the times above; lower the keys to keep less.
 - **The audit log:** delete old `logs/almighty/audit-<date>.jsonl` files.
 - **Everything:** stop the server and delete `<world>/almighty/` of every map, `config/almighty/files/`,

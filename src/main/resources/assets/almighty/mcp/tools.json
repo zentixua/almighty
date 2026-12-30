@@ -1005,7 +1005,7 @@
      },
      "text": {
       "type": "string",
-      "description": "write: the whole new text (JSON as text for data); empty removes the file (its history stays)"
+      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge)"
      },
      "base": {
       "type": "string",

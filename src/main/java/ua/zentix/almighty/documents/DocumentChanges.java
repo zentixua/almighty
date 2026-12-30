@@ -19,7 +19,8 @@ import java.util.concurrent.Executor;
  * makes inside a journal change ({@link Journal#current()}: a bridge call with effects, a world task it runs) is listed
  * in {@code changes/<id>.files.json} as {@code {root, path, before, after}} (hashes), and the change is kept though it
  * wrote no block. The texts live once each, by hash, beside the document in its own store ({@link DocumentStore#keep}),
- * so a purge there leaves nothing for the journal of any world to bring back. A write outside any change
+ * so a purge there leaves nothing for the journal of any world to bring back, for as long as a journal keeps a change
+ * ({@link DocumentStore#forget}). A write outside any change
  * (the console, an owner's command) opens a change of its own, so it is undoable too. {@code undo {change}} restores
  * the files newest first through the store, each only while it still holds that change's text (else a conflict: a
  * hand edit or a later write stays), and the document's reloader runs. The document's own history
@@ -34,6 +35,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
     private final Executor serverThread;
     private final java.util.function.BooleanSupplier onServerThread;
     private final Object lock = new Object();
+    /** How often texts no journal can name any more are dropped (ms). */
+    private static final long CLEANUP_MS = 24L * 3600_000;
+    /** When that was done last; 0: not since the start. */
+    private long cleaned;
 
     /** {@code dir}: the journal's folder; {@code serverThread}: where a change of its own is released. */
     public DocumentChanges(Journal journal, Path dir, Executor serverThread, java.util.function.BooleanSupplier onServerThread) {
@@ -84,10 +89,11 @@ public final class DocumentChanges implements DocumentStore.Listener {
 
     /**
      * The tree's files (paths in {@link FileTree}, their metadata's file for a metadata document) change {@code id}
-     * wrote: an undo puts each back only for a caller who may change it now ({@link FileTree#mayRevert}).
+     * wrote, each with the metadata its texts had that an undo would put back (null: not known): an undo puts each back
+     * only for a caller who may change it now and could read it then ({@link FileTree#mayRevert}).
      */
-    public java.util.Set<String> treeFiles(long id) throws IOException {
-        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+    public java.util.Map<String, java.util.List<String>> treeFiles(long id) throws IOException {
+        java.util.Map<String, java.util.List<String>> out = new java.util.LinkedHashMap<>();
         Path list = dir.resolve(id + ".files.json");
         if (!Files.isRegularFile(list)) return out;
         JsonArray all;
@@ -95,10 +101,16 @@ public final class DocumentChanges implements DocumentStore.Listener {
             all = read(list);
         }
         for (var e : all) {
-            String path = e.getAsJsonObject().get("path").getAsString();
-            if (path.startsWith(FileTree.DIR + "/")) out.add(path.substring(FileTree.DIR.length() + 1));
-            else if (path.startsWith(FileTree.META + "/") && path.endsWith(".json")) {
-                out.add(path.substring(FileTree.META.length() + 1, path.length() - ".json".length()));
+            JsonObject p = e.getAsJsonObject();
+            String path = p.get("path").getAsString();
+            if (path.startsWith(FileTree.DIR + "/")) {
+                var then = out.computeIfAbsent(path.substring(FileTree.DIR.length() + 1), k -> new java.util.ArrayList<>());
+                if (p.get("before").getAsString().equals(DocumentStore.sha(""))) continue;
+                DocumentStore st = DocumentStore.at(Path.of(p.get("root").getAsString()));
+                String beside = st.beside(path);
+                then.add(beside == null || !p.has("beside") ? null : st.kept(beside, p.get("beside").getAsString()));
+            } else if (path.startsWith(FileTree.META + "/") && path.endsWith(".json")) {
+                out.computeIfAbsent(path.substring(FileTree.META.length() + 1, path.length() - ".json".length()), k -> new java.util.ArrayList<>());
             }
         }
         return out;
@@ -120,9 +132,22 @@ public final class DocumentChanges implements DocumentStore.Listener {
                 p.addProperty("path", path);
                 p.addProperty("before", DocumentStore.sha(before));
                 p.addProperty("after", DocumentStore.sha(after));
+                String beside = store.beside(path);
+                if (beside != null) {
+                    String with = store.read(beside);
+                    store.keep(beside, with);
+                    p.addProperty("beside", DocumentStore.sha(with));
+                }
                 all.add(p);
                 write(list, all.toString());
                 prune();
+                // The texts beside the documents are every world's: only their age tells that no journal names them.
+                long now = System.currentTimeMillis();
+                if (now - cleaned >= CLEANUP_MS) {
+                    cleaned = now;
+                    long oldest = now - journal.maxAge();
+                    java.util.concurrent.CompletableFuture.runAsync(() -> DocumentStore.forgetAll(oldest));
+                }
             }
             c.keep();
         } catch (IOException e) {
@@ -143,8 +168,8 @@ public final class DocumentChanges implements DocumentStore.Listener {
     }
 
     /**
-     * Restores what change {@code id} wrote, newest first; {@code {restored: [root:path], conflicts: [...]}}, or null
-     * when it wrote no document. Runs the documents' reloaders (rules on the server thread: call it there).
+     * Restores what change {@code id} wrote, newest first, a file's texts before its metadata ({@link DocumentStore#folder});
+     * {@code {restored: [root:path], conflicts: [...]}}, or null when it wrote no document. Runs the documents' reloaders (rules on the server thread: call it there).
      */
     public JsonObject revert(long id) throws IOException {
         Path list = dir.resolve(id + ".files.json");
@@ -154,8 +179,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
             all = read(list);
         }
         JsonArray restored = new JsonArray(), conflicts = new JsonArray();
-        for (int i = all.size() - 1; i >= 0; i--) {
-            JsonObject p = all.get(i).getAsJsonObject();
+        java.util.List<JsonObject> order = new java.util.ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) order.add(all.get(i).getAsJsonObject());
+        order.sort(java.util.Comparator.comparing(p -> p.get("path").getAsString().startsWith(FileTree.META + "/")));
+        for (JsonObject p : order) {
             String path = p.get("path").getAsString();
             DocumentStore st = DocumentStore.at(Path.of(p.get("root").getAsString()));
             String label = st.root().getFileName() + ":" + path;

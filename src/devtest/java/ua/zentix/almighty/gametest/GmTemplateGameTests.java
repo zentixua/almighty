@@ -293,8 +293,77 @@ public final class GmTemplateGameTests {
                 .thenWaitUntil(undone::get)
                 .thenExecute(() -> {
                     unopened(h, chest, "a command over it undone");
-                    items(h, chest).forEach(net.minecraft.world.entity.Entity::discard);
+                    check(items(h, chest).isEmpty(), "no loot spilt: " + items(h, chest));
                     delete(h, name);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * A template's rails on a slope stay while the rest is laid: each holds on to a block at its own height, on either side,
+     * so one of them is laid before it (#859, as an undo's), and a powered rail looks for it as it is laid. Vines too, which
+     * hear only what changes their shape: a template's own writes never do.
+     */
+    @GameTest(template = "floor", batch = "gm_template_slope", timeoutTicks = 30_000, skyAccess = true)
+    public static void aTemplatesRailWaitsForItsSlope(GameTestHelper h) {
+        load(h);
+        BlockPos lo = new BlockPos(2, 2, 2), hi = new BlockPos(9, 4, 5), slope = new BlockPos(4, 3, 3), wall = new BlockPos(7, 3, 3);
+        String name = name("slope");
+        var shape = net.minecraft.world.level.block.PoweredRailBlock.SHAPE;
+        for (BlockPos p : BlockPos.betweenClosed(lo, new BlockPos(9, 2, 5))) h.getLevel().setBlock(h.absolutePos(p), Blocks.STONE.defaultBlockState(), 2);
+        for (BlockPos p : List.of(slope, wall)) h.getLevel().setBlock(h.absolutePos(p), Blocks.STONE.defaultBlockState(), 2);
+        h.getLevel().setBlock(h.absolutePos(slope.above()), Blocks.POWERED_RAIL.defaultBlockState().setValue(shape, net.minecraft.world.level.block.state.properties.RailShape.EAST_WEST), 2);
+        h.getLevel().setBlock(h.absolutePos(slope.west()), Blocks.POWERED_RAIL.defaultBlockState().setValue(shape, net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_EAST), 2);
+        h.getLevel().setBlock(h.absolutePos(slope.east()), Blocks.POWERED_RAIL.defaultBlockState().setValue(shape, net.minecraft.world.level.block.state.properties.RailShape.ASCENDING_WEST), 2);
+        h.getLevel().setBlock(h.absolutePos(wall.west()), Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.EAST, true), 2);
+        h.getLevel().setBlock(h.absolutePos(wall.east()), Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.WEST, true), 2);
+        List<BlockState> before = states(h, lo, hi);
+        check(h.getBlockState(slope.west()).getValue(shape).getSerializedName().equals("ascending_east")
+                && h.getBlockState(slope.east()).getValue(shape).getSerializedName().equals("ascending_west"), "the slope stands: " + before);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, save(h, lo, hi, name)));
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    for (BlockPos p : BlockPos.betweenClosed(lo, hi)) h.getLevel().setBlock(h.absolutePos(p), Blocks.AIR.defaultBlockState(), 2 | 16 | 32);
+                    items(h, slope).forEach(net.minecraft.world.entity.Entity::discard);
+                    f.set(build(h, Caller.INTERNAL, template(h, lo, name)));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(states(h, lo, hi).equals(before), "as it was saved: " + states(h, lo, hi) + ", was " + before);
+                    check(items(h, slope).isEmpty(), "nothing dropped: " + items(h, slope));
+                    delete(h, name);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * What a template laid has heard its neighbours before the build's next operation is done: a fence joins the one set
+     * beside it, and a save in the same build finds it joined.
+     */
+    @GameTest(template = "floor", batch = "gm_template_then", timeoutTicks = 30_000, skyAccess = true)
+    public static void aSaveFindsATemplateSettled(GameTestHelper h) {
+        load(h);
+        BlockPos post = new BlockPos(2, 2, 2), laid = new BlockPos(2, 2, 6), copy = new BlockPos(2, 2, 10);
+        String one = name("post"), both = name("joined");
+        var east = net.minecraft.world.level.block.FenceBlock.EAST;
+        h.setBlock(post, Blocks.OAK_FENCE);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, save(h, post, post, one)));
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> f.set(build(h, Caller.INTERNAL, template(h, laid, one)
+                        + ",{\"op\":\"set\",\"pos\":" + xyz(h.absolutePos(laid.east())) + ",\"block\":\"oak_fence[west=true]\"},"
+                        + save(h, laid, laid.east(), both))))
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(h.getBlockState(laid).getValue(east), "joined: " + h.getBlockState(laid));
+                    f.set(build(h, Caller.INTERNAL, template(h, copy, both)));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(h.getBlockState(copy).getValue(east), "saved as it stood, joined: " + h.getBlockState(copy));
+                    delete(h, one);
+                    delete(h, both);
                 })
                 .thenSucceed();
     }

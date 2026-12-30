@@ -18,7 +18,7 @@ import org.codehaus.groovy.control.customizers.ASTTransformationCustomizer;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
-
+import ua.zentix.almighty.work.CpuTime;
 
 import java.io.IOException;
 import java.io.PrintWriter;
@@ -43,8 +43,41 @@ public final class Scripts {
     /** Maximum {@code println} output; truncate anything beyond it. */
     static final int MAX_OUTPUT = 64 * 1024;
     private static final AtomicLong NEXT = new AtomicLong(1);
-    /** Deadline of the call running on this thread ({@link System#nanoTime}); absent outside a call. */
-    private static final ThreadLocal<long[]> DEADLINE = ThreadLocal.withInitial(() -> new long[1]);
+    /** Deadline of the call running on this thread; absent outside a call and on a script's own thread. */
+    private static final ThreadLocal<Deadline> DEADLINE = new ThreadLocal<>();
+
+    /**
+     * A run's limit on its own work: its thread's CPU time ({@link CpuTime}), asked for only once the wall clock passes the
+     * limit: a pause of the whole JVM or a busy machine may have held the run up. A run that waits holds the tick without
+     * computing too, so from then on it has at most the limit once more by the wall clock.
+     */
+    private static final class Deadline {
+        private final long limit, cpuStart = CpuTime.nanos();
+        /** When to ask again, and, once asked, when the run is over whatever it did ({@link System#nanoTime}). */
+        private long next = System.nanoTime(), last;
+        private boolean asked;
+        /** It computed for all of its limit. */
+        private boolean computed;
+
+        Deadline(long ms) {
+            limit = ms * 1_000_000L;
+            next += limit;
+        }
+
+        boolean passed() {
+            long now = System.nanoTime();
+            if (now - next < 0) return false;
+            long left = limit - (CpuTime.nanos() - cpuStart);
+            if (left <= 0) return computed = true;
+            if (!asked) {
+                asked = true;
+                last = now + limit;
+            }
+            if (now - last >= 0) return true;
+            next = now + Math.min(left, last - now);
+            return false;
+        }
+    }
     /** Common classes available without an {@code import} in the script. */
     private static final String[] IMPORTS = {
             "net.minecraft.core.BlockPos", "net.minecraft.core.Direction", "net.minecraft.core.registries.BuiltInRegistries",
@@ -84,14 +117,22 @@ public final class Scripts {
         }
     }
 
-    /** Run result: value or error with script line number, {@code println} output and elapsed time. */
-    public record Result(Object value, Throwable error, String message, int line, String output, long nanos) {
+    /**
+     * Run result: value or error with script line number, {@code println} output and elapsed time; {@code computed}: it
+     * reached its deadline by its own work, not by waiting or a pause.
+     */
+    public record Result(Object value, Throwable error, String message, int line, String output, long nanos, boolean computed) {
         public boolean ok() {
             return error == null;
         }
 
         public boolean timedOut() {
             return error instanceof TimeoutException;
+        }
+
+        /** Interrupted at its deadline for its own work. */
+        public boolean computedTooLong() {
+            return timedOut() && computed;
         }
     }
 
@@ -165,8 +206,8 @@ public final class Scripts {
      */
     public static boolean expired() {
         if (Thread.currentThread() instanceof ScriptWorkers.Worker w && w.stopped) return true;
-        long deadline = DEADLINE.get()[0];
-        return deadline != 0 && System.nanoTime() - deadline > 0;
+        Deadline deadline = DEADLINE.get();
+        return deadline != null && deadline.passed();
     }
 
     /** The simple names of the game classes imported for every script ({@link ScriptGuard}: off-thread code may not name them). */
@@ -181,14 +222,12 @@ public final class Scripts {
      * on the server thread), restoring the outer deadline after. Past it, script code throws {@link TimeoutException}.
      */
     static <T> T within(long ms, java.util.function.Supplier<T> work) {
-        long[] deadline = DEADLINE.get();
-        long outer = deadline[0];
-        long own = System.nanoTime() + ms * 1_000_000L;
-        deadline[0] = own == 0 ? 1 : own;
+        Deadline outer = DEADLINE.get();
+        DEADLINE.set(new Deadline(ms));
         try {
             return work.get();
         } finally {
-            deadline[0] = outer;
+            DEADLINE.set(outer);
         }
     }
 
@@ -210,25 +249,22 @@ public final class Scripts {
         vars.forEach(binding::setVariable);
         binding.setVariable("out", new PrintWriter(text, true));
         long start = System.nanoTime();
-        long[] deadline = DEADLINE.get();
-        long outer = deadline[0];
-        // 0 means "no deadline": shift an actual deadline equal to zero by 1 ns.
-        long own = start + timeoutMs * 1_000_000L;
-        deadline[0] = timeoutMs <= 0 ? 0 : own == 0 ? 1 : own;
+        Deadline outer = DEADLINE.get(), deadline = timeoutMs <= 0 ? null : new Deadline(timeoutMs);
+        DEADLINE.set(deadline);
         try {
             Object value = create(script, binding).run();
-            return new Result(value, null, null, 0, text.toString(), System.nanoTime() - start);
+            return new Result(value, null, null, 0, text.toString(), System.nanoTime() - start, false);
         } catch (VirtualMachineError e) {
             if (!(e instanceof StackOverflowError)) throw e;
-            return failed(script, e, text, start);
+            return failed(script, e, text, start, deadline != null && deadline.computed);
         } catch (Throwable e) {
-            return failed(script, e, text, start);
+            return failed(script, e, text, start, deadline != null && deadline.computed);
         } finally {
-            deadline[0] = outer;
+            DEADLINE.set(outer);
         }
     }
 
-    private static Result failed(Compiled script, Throwable e, Output text, long start) {
+    private static Result failed(Compiled script, Throwable e, Output text, long start, boolean computed) {
         Throwable cause = e instanceof InvokerInvocationException && e.getCause() != null ? e.getCause() : e;
         int line = 0;
         for (StackTraceElement frame : cause.getStackTrace()) {
@@ -243,7 +279,7 @@ public final class Scripts {
                 : cause instanceof TimeoutException
                 ? "Script ran longer than " + script.timeoutMs() + " ms and was interrupted; changes made up to that point remain"
                 : cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
-        return new Result(null, cause, message, line, text.toString(), System.nanoTime() - start);
+        return new Result(null, cause, message, line, text.toString(), System.nanoTime() - start, computed);
     }
 
     private static void closeQuietly(GroovyClassLoader loader) {

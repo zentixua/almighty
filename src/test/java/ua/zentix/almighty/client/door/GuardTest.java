@@ -411,11 +411,17 @@ final class GuardTest {
             ClassNode node = new ClassNode();
             new ClassReader(game.toByteArray()).accept(node, 0);
             assertTrue(Rewriter.rewrite(node));
+            // Under another name from here on: NeoForge's loader answers this one with the game's own class.
             ClassWriter w = new ClassWriter(0);
-            node.accept(w);
+            node.accept(new ClassRemapper(w, new Remapper(Opcodes.ASM9) {
+                @Override
+                public String map(String type) {
+                    return type.equals(node.name) ? "some/mod/Display" : type;
+                }
+            }));
             Class<?> made = new ClassLoader(GuardTest.class.getClassLoader()) {
                 Class<?> define(byte[] b) {
-                    return defineClass("net.minecraft.client.Minecraft", b, 0, b.length);
+                    return defineClass("some.mod.Display", b, 0, b.length);
                 }
             }.define(w.toByteArray());
             Object mc = made.getConstructor().newInstance();

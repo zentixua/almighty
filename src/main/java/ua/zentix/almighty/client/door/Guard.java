@@ -334,7 +334,7 @@ public final class Guard {
         leave(entered);
         for (Throwable c = t; entered > 0 && c != null; c = c.getCause()) {
             if (String.valueOf(c.getMessage()).startsWith(REFUSED)) {
-                GamePart.LOG.info("The player's key in a program's window: {}", c.getMessage());
+                GamePart.LOG.info("In a program's window, at the player's key or as it was laid out: {}", c.getMessage());
                 return;
             }
         }

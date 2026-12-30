@@ -177,13 +177,27 @@ public final class ClientTests {
             ClientMc.setScreen(mc, sign(mc));
             key(mc, InputConstants.KEY_ESCAPE);
         });
+        // The player's own chat, after a program has read and written what it can: typed letter by letter, as a player does.
+        STEPS.add(() -> once("reads", ""));
+        STEPS.add(() -> ClientMc.setScreen(mc, chat()));
+        STEPS.add(() -> {
+            for (char c : "my own words".toCharArray()) type(mc, c);
+            key(mc, InputConstants.KEY_RETURN);
+        });
         STEPS.add(() -> once("pause", ""));
         STEPS.add(() -> {
-            if (SPOKEN.size() == 2) passed++;
-            else fail("window", "of the player's own command block and sign were sent: " + SPOKEN);
+            if (SPOKEN.size() == 3) passed++;
+            else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
         // What was left for later has had its time.
         STEPS.add(() -> once("later", ""));
+    }
+
+    private static void type(Minecraft mc, char c) {
+        //? if >=26.1
+        /*ClientMc.screen(mc).charTyped(new net.minecraft.client.input.CharacterEvent(c));*/
+        //? if <26.1
+        ClientMc.screen(mc).charTyped(c, 0);
     }
 
     private static CommandBlockEditScreen commandBlock(Minecraft mc) {

@@ -201,9 +201,16 @@ public final class Guard {
         return shown != null && (marked(shown) || !FIELDS.isEmpty() && holds.test(shown, o -> FIELDS.contains(new Ref(o, null))));
     }
 
-    /** A text on its way from a program into the game: this very object, wherever the game keeps it. */
-    static void brought(String text) {
-        note(text);
+    /**
+     * A text on its way from a program into the game: a copy, to know this very object wherever the game keeps it. Java shares equal
+     * texts, the empty one above all, and a mark on one of those would be on the player's own.
+     */
+    @SuppressWarnings("StringOperationCanBeSimplified")
+    static String brought(String text) {
+        if (text.isEmpty()) return text;
+        String own = new String(text);
+        note(own);
+        return own;
     }
 
     /** Before the making of a click that acts as whoever clicks it. */

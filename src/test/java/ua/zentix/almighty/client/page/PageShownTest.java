@@ -12,6 +12,7 @@ import ua.zentix.almighty.web.element.Img;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.layout.Size;
+import ua.zentix.almighty.web.loader.Loader;
 import ua.zentix.almighty.web.parser.HTML;
 import ua.zentix.almighty.web.render.Base;
 import ua.zentix.almighty.web.render.Visible;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -183,6 +185,48 @@ final class PageShownTest {
         assertEquals(size(400, 225), picture("", none + ",'width':'400','height':'225'"));
         assertEquals(size(200, 112.5), picture("img{width:200px;height:auto}", none + ",'width':'400','height':'225'"));
         assertEquals(size(0, 0), picture("", none));
+    }
+
+    /** A file of the server's comes later than one of a pack: until it is here or refused, the page waits for it (client/page/Seen). */
+    @Test
+    void aFileOfTheServersIsWaitedFor() throws InterruptedException {
+        CountDownLatch here = new CountDownLatch(1);
+        Loader.media = new Loader.Media() {
+            @Override
+            public String address(String path) {
+                return path;
+            }
+
+            @Override
+            public byte[] now(String path) {
+                return null;
+            }
+
+            @Override
+            public byte[] read(String path) throws IOException {
+                try {
+                    here.await();
+                    return file("t:20x10.jpg").readAllBytes();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
+        };
+        try {
+            write(".a{height:10px;background-image:url(media/earth.jpg)}", "a");
+            assertFalse(Visible.any(tree.document));
+            Thread.sleep(100);
+            assertTrue(Wanted.look(tree.document, failed::put), "on its way");
+            here.countDown();
+            while (Wanted.look(tree.document, failed::put)) {
+                Thread.sleep(5);
+                FrameScheduler.tick();
+            }
+            assertTrue(Visible.any(tree.document), failed::toString);
+        } finally {
+            here.countDown();
+            Loader.media = null;
+        }
     }
 
     @Test

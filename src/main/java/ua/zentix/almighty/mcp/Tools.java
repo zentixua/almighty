@@ -12,6 +12,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -317,16 +318,7 @@ public final class Tools {
             case "mind" -> mind(a);
             case "file" -> {
                 // WP5: one tool over the file tree; each action takes only its own arguments.
-                a.allow("action", "path", "text", "base", "readers", "writers", "subject", "query", "offset");
-                String action = a.string("action", "list");
-                Map<String, List<String>> takes = Map.of("read", List.of("path", "offset"), "write", List.of("path", "text", "base", "readers", "writers", "subject"),
-                        "append", List.of("path", "text", "base", "readers", "writers", "subject"),
-                        "list", List.of("path", "offset"), "search", List.of("path", "query", "offset"), "history", List.of("path"), "undo", List.of("path"),
-                        "purge", List.of("path"));
-                if (!takes.containsKey(action)) throw new ToolError("file: action is read, write, append, list, search, history, undo or purge, not '" + action + "'");
-                List<String> not = new ArrayList<>(List.of("path", "text", "base", "readers", "writers", "subject", "query", "offset"));
-                not.removeAll(takes.get(action));
-                a.only("file " + action, not.toArray(String[]::new));
+                String action = a.action(FILE);
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
                 if (action.equals("write") || action.equals("append")) a.need("text");
                 if (action.equals("search")) a.need("query");
@@ -334,7 +326,7 @@ public final class Tools {
                 if (lever != null) yield lever;
                 JsonObject p = new JsonObject();
                 p.addProperty("action", action);
-                for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k));
+                a.copy(p, FILE.get(action));
                 yield new Call("file", p);
             }
             case "act" -> {
@@ -374,27 +366,33 @@ public final class Tools {
         };
     }
 
+    /** The tools of several actions: each action, in the order a refusal names them, with the arguments it alone takes. */
+    private static final Map<String, List<String>>
+            FILE = actions("read path offset", "write path text base readers writers subject", "append path text base readers writers subject",
+                    "list path offset", "search path query offset", "history path", "undo path", "purge path"),
+            RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
+                    "list query detail", "types query"),
+            AREA = actions("prepare start end dimension", "release id", "list"),
+            BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions"),
+            SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
+            MIND = actions("open name brief model effort drop budget_usd ttl_hours delivery batch_s",
+                    "set name brief model effort drop budget_usd ttl_hours delivery batch_s", "close name", "list");
+
+    private static Map<String, List<String>> actions(String... each) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (String one : each) {
+            List<String> words = List.of(one.split(" "));
+            out.put(words.getFirst(), words.subList(1, words.size()));
+        }
+        return out;
+    }
+
     private static Call rule(A a) throws ToolError {
-        List<String> adds = List.of("on", "when", "then", "files", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
-                "ttl_hours", "name");
-        List<String> all = new ArrayList<>(adds);
-        all.add("query");
-        all.add("detail");
-        List<String> known = new ArrayList<>(all);
-        known.add("action");
-        a.allow(known.toArray(String[]::new));
-        String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of("add", adds, "remove", List.of("name"), "list", List.of("query", "detail"), "types", List.of("query"));
-        if (!takes.containsKey(action)) throw new ToolError("rule: action is add, remove, list or types, not '" + action + "'");
-        List<String> not = new ArrayList<>(all);
-        not.removeAll(takes.get(action));
-        a.only("rule " + action, not.toArray(String[]::new));
+        String action = a.action(RULE);
         return switch (action) {
             case "add" -> {
                 a.need("on");
-                JsonObject p = new JsonObject();
-                for (String k : adds) if (a.has(k)) p.add(k, a.get(k));
-                yield new Call("rule.add", p);
+                yield a.pass("rule.add", RULE.get("add"));
             }
             case "remove" -> {
                 a.need("name");
@@ -428,9 +426,7 @@ public final class Tools {
                 a.points(3, "eye");
                 p.add("at", a.get("eye"));
             }
-            for (String k : List.of("yaw", "pitch", "dimension", "image", "width", "height", "fov", "distance", "radius", "wait")) {
-                if (a.has(k)) p.add(k, a.get(k));
-            }
+            a.copy(p, List.of("yaw", "pitch", "dimension", "image", "width", "height", "fov", "distance", "radius", "wait"));
             return new Call("see", p);
         }
         a.only("view " + kind, eyeOnly);
@@ -472,49 +468,30 @@ public final class Tools {
     }
 
     private static Call area(A a) throws ToolError {
-        a.allow("action", "start", "end", "ttl_seconds", "wait", "id", "dimension");
-        String action = a.string("action", "list");
+        String action = a.action(AREA, "ttl_seconds", "wait");
         return switch (action) {
             case "prepare" -> {
-                a.only("area prepare", "id");
                 a.need("start", "end");
                 a.points(2, "start", "end");
                 yield call("area.prepare", "from", a.get("start"), "to", a.get("end"), "ttl_seconds", a.get("ttl_seconds"),
                         "wait", a.get("wait"), "dimension", a.get("dimension"));
             }
             case "release" -> {
-                a.only("area release", "start", "end", "dimension");
                 a.need("id");
                 yield call("area.release", "id", a.get("id"));
             }
-            case "list" -> {
-                a.only("area list", "start", "end", "id", "dimension");
-                yield call("areas");
-            }
-            default -> throw new ToolError("area: action is prepare, release or list, not '" + action + "'");
+            default -> call("areas");
         };
     }
 
     private static Call bot(A a) throws ToolError {
-        a.allow("action", "name", "actions", "replace", "wait", "pos", "dimension", "yaw", "pitch", "gamemode", "skin", "marker",
-                "auto_respawn", "after");
-        String action = a.string("action", "list");
-        List<String> all = List.of("name", "actions", "pos", "dimension", "yaw", "pitch", "gamemode", "skin", "marker", "auto_respawn", "after");
-        Map<String, List<String>> takes = Map.of(
-                "spawn", List.of("name", "pos", "dimension", "yaw", "pitch", "gamemode", "skin", "marker", "auto_respawn"),
-                "remove", List.of("name"), "list", List.of(), "state", List.of("name", "after"), "act", List.of("name", "actions"));
-        if (!takes.containsKey(action)) throw new ToolError("bot: action is spawn, remove, list, state or act, not '" + action + "'");
-        List<String> not = new ArrayList<>(all);
-        not.removeAll(takes.get(action));
-        a.only("bot " + action, not.toArray(String[]::new));
+        String action = a.action(BOT, "replace", "wait");
         if (action.equals("list")) return call("bots");
         a.need("name");
         return switch (action) {
             case "spawn" -> {
                 a.points(3, "pos");
-                JsonObject p = new JsonObject();
-                for (String k : takes.get("spawn")) if (a.has(k)) p.add(k, a.get(k));
-                yield new Call("bot.spawn", p);
+                yield a.pass("bot.spawn", BOT.get("spawn"));
             }
             case "remove" -> call("bot.remove", "name", a.get("name"));
             case "state" -> call("bot", "name", a.get("name"), "after", a.get("after"));
@@ -527,13 +504,7 @@ public final class Tools {
 
     /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
     private static Call scope(A a) throws ToolError {
-        a.allow("action", "name", "select", "budget_usd");
-        String action = a.string("action", "list");
-        if (!List.of("open", "use", "list", "pause", "resume", "stop", "undo").contains(action)) {
-            throw new ToolError("scope: action is open, use, list, pause, resume, stop or undo, not '" + action + "'");
-        }
-        if (!action.equals("undo")) a.only("scope " + action, "select");
-        if (!action.equals("open")) a.only("scope " + action, "budget_usd");
+        String action = a.action(SCOPES);
         if (action.equals("list")) return call("scopes", "name", a.get("name"));
         a.need("name");
         return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
@@ -541,20 +512,11 @@ public final class Tools {
 
     /** {@code mind}: open, set, close or list minds (gm-sessions WP3); each action takes only its own arguments. */
     private static Call mind(A a) throws ToolError {
-        List<String> all = List.of("name", "brief", "model", "effort", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
-        a.allow("action", "name", "brief", "model", "effort", "drop", "budget_usd", "ttl_hours", "delivery", "batch_s");
-        String action = a.string("action", "list");
-        Map<String, List<String>> takes = Map.of("open", all, "set", all, "close", List.of("name"), "list", List.of());
-        if (!takes.containsKey(action)) throw new ToolError("mind: action is open, set, close or list, not '" + action + "'");
-        List<String> not = new ArrayList<>(all);
-        not.removeAll(takes.get(action));
-        a.only("mind " + action, not.toArray(String[]::new));
+        String action = a.action(MIND);
         if (action.equals("list")) return call("minds");
         a.need("name");
         if (action.equals("open")) a.need("brief");
-        JsonObject p = new JsonObject();
-        for (String k : takes.get(action)) if (a.has(k)) p.add(k, a.get(k).deepCopy());
-        return new Call("mind." + action, p);
+        return a.pass("mind." + action, MIND.get(action));
     }
 
     /** The {@code file} paths that are levers of their own method, not files of the tree (gm-sessions WP7). */
@@ -710,6 +672,38 @@ public final class Tools {
             JsonElement e = json.get(k);
             if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean()) throw new ToolError(tool + ": " + k + " must be true or false");
             return e.getAsBoolean();
+        }
+
+        /**
+         * The action asked for (list by default), one of {@code takes}, given only the arguments it takes; those in
+         * {@code anywhere} go with every action.
+         */
+        String action(Map<String, List<String>> takes, String... anywhere) throws ToolError {
+            Set<String> all = new LinkedHashSet<>(List.of(anywhere));
+            all.add("action");
+            takes.values().forEach(all::addAll);
+            allow(all.toArray(String[]::new));
+            String action = string("action", "list");
+            if (!takes.containsKey(action)) {
+                List<String> names = List.copyOf(takes.keySet());
+                throw new ToolError(tool + ": action is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + action + "'");
+            }
+            all.removeAll(takes.get(action));
+            all.removeAll(List.of(anywhere));
+            all.remove("action");
+            only(tool + " " + action, all.toArray(String[]::new));
+            return action;
+        }
+
+        /** These arguments, as given, for the method of the same words. */
+        Call pass(String method, List<String> keys) {
+            JsonObject p = new JsonObject();
+            copy(p, keys);
+            return new Call(method, p);
+        }
+
+        void copy(JsonObject into, List<String> keys) {
+            for (String k : keys) if (has(k)) into.add(k, json.get(k));
         }
 
         void allow(String... keys) throws ToolError {

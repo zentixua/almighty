@@ -23,6 +23,7 @@ nothing else beside it.
 | `idle` | The mod alone, no players |
 | `walk` | 20 players walking about |
 | `game` | The same with 10 rules, 3 running scripts, chat and an agent that follows the streams |
+| `bots10` | Ten of our own bots walk and dig among 120 mobs |
 | `bots` | 30 of our own bots among 120 mobs: ten walk and dig, ten stand, ten fight |
 | `calls` | 20 players; four agents, together 16 tool calls a second, in the mix of the real game of 29.12.2026 |
 | `build` | 131,072 blocks and their undo, every 12 s |
@@ -44,6 +45,7 @@ nothing else beside it.
   (0.03 ms in all). `minds` alone cost twice what it cost after the other scenes, so it shows answers, not milliseconds.
   A call's p50 is within about 20 %; its p95 is not to be compared. Run both builds on one machine, one after the
   other, with the same scenes.
+- The heap is the whole server's after a full collection, once the scene is cleared away: it shows what stays behind.
 - The measurer's own calls (`status` every 5 s, waiting for a job) are in the numbers.
 - "Other threads" are the bridge, scripts, writers and world generation: they cost a core, not the tick.
 - The pace of every scene is fixed, so a faster build shows a smaller number, not more work done.

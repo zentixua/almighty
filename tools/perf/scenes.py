@@ -83,10 +83,10 @@ def game_load(p, until):
 
 # ---- the game master's own bots -------------------------------------------------------------------------------------
 
-def bots_prepare(p):
-    """30 bots among 120 mobs, as in the game of 29.12.2026: ten walk and dig, ten stand, ten fight with a sword in hand."""
+def bots_prepare(p, names=OWN):
+    """30 bots among 120 mobs, as in the game of 29.12.2026: ten walk and dig, ten stand, ten fight with a sword in hand; of 10 all walk and dig."""
     p.rpc.call("area.prepare", {"from": [-32, 368], "to": [272, 448], "ttl_seconds": 3600, "wait": 50})
-    for i, n in enumerate(OWN):
+    for i, n in enumerate(names):
         x = i % 10 * 24
         pos = {0: [x, Y, 400], 1: [x + 8, Y, 392], 2: [x + 16, Y, 392]}[i // 10]
         p.tool("bot", {"action": "spawn", "name": n, "pos": pos, "gamemode": "survival"})
@@ -183,6 +183,7 @@ SCENES = {
     "idle": (lambda p: None, sleep),
     "walk": (walk_prepare, sleep),
     "game": (game_prepare, game_load),
+    "bots10": (lambda p: bots_prepare(p, OWN[:10]), sleep),
     "bots": (bots_prepare, sleep),
     "calls": (calls_prepare, calls_load),
     "build": (lambda p: None, build_load),

@@ -11,8 +11,9 @@ const HOST_KEYS: { keys: RegExp; why: string }[] = [
   { keys: /^(permissions|sandbox)$/, why: 'the server\'s rights table says what a mind may do, and its box holds the whole process' },
   { keys: /^(hooks|disableAllHooks)$/, why: 'the host\'s own hooks keep each subagent in its scope, and a command hook would run beside minds that have no shell' },
   { keys: /^(crossSessionInbound|remoteControlAtStartup)$/, why: 'people and minds reach a mind through the server, where rights, audit and undo apply' },
-  { keys: /^(allowed|denied)McpServers$/, why: 'the bridge is a mind\'s only MCP server' },
-  { keys: /^(enabledPlugins|extraKnownMarketplaces|additionalMarketplaces)$/, why: 'the Almighty plugin is a mind\'s only one (plugin_dir)' },
+  { keys: /^autoUploadSessions$/, why: 'what players say to a mind stays on this machine and at the model provider' },
+  { keys: /^(allowed|denied|managed)McpServers$/, why: 'the bridge is a mind\'s only MCP server' },
+  { keys: /^(enabledPlugins|pluginConfigs|extraKnownMarketplaces|additionalMarketplaces)$/, why: 'the Almighty plugin is a mind\'s only one (plugin_dir)' },
   { keys: /^agent$/, why: 'a mind\'s instruction is the server\'s' },
   { keys: /^autoMemoryEnabled$/, why: 'what a mind keeps is in the server\'s notes, where the owner sees it and undo reaches it' },
   { keys: /^effortLevel$/, why: 'the server names a mind\'s effort, else `effort` in host.toml' },
@@ -30,13 +31,27 @@ export function mindSettings(owner: Record<string, unknown>): { settings: Settin
   return { settings: { ...settings, crossSessionInbound: 'refuse' }, ignored };
 }
 
+/** Variables of this process that no Claude Code it starts may get: the host's own bridge credential; `CLAUDE_CODE_EFFORT_LEVEL`,
+ * which would override every mind's and subagent's effort (it comes from the mod and the host's setting, not from the
+ * operator's shell); and what marks a child of a Claude Code shell, as a mind is a session of its own, whose notes Claude
+ * Code frames as scheduled runs only without them. */
+const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL',
+  'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION'];
+
+/** The environment of a Claude Code that runs without a box. */
+export function ownEnv(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...process.env };
+  for (const k of PRIVATE_ENV) delete env[k];
+  return env;
+}
+
 /** How long Claude Code may take to start and answer a question about itself. */
 const ANSWER_MS = 30_000;
 
 /** Asks Claude Code something about itself: a session that is sent no message, so no model runs. */
 export async function askClaudeCode<T>(query: QueryFn, ask: (q: Query) => Promise<T>, options: Options = {}): Promise<T> {
   const idle = async function* () { await new Promise<never>(() => {}); };
-  const q = query({ prompt: idle(), options: { settingSources: [], ...options } });
+  const q = query({ prompt: idle(), options: { settingSources: [], strictMcpConfig: true, env: ownEnv(), ...options } });
   try {
     return await Promise.race([ask(q),
       new Promise<never>((_, no) => setTimeout(() => no(new Error('Claude Code did not answer')), ANSWER_MS).unref())]);

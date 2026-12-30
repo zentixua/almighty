@@ -37,10 +37,11 @@ test('the owner\'s Claude Code settings go to every mind, over the defaults key 
   assert.deepEqual(minds('[claude_code]\nfallbackModel = ["haiku", "opus"]\nidleCompaction = false\nkeyOfNextYear = 1\n[claude_code.skillOverrides]\nx = "off"\n').settings,
     { fallbackModel: ['haiku', 'opus'], idleCompaction: false, keyOfNextYear: 1, skillOverrides: { x: 'off' }, ...own });
   const kept = minds('[claude_code]\nautoCompactWindow = 200000\ncrossSessionInbound = "accept"\napiKeyHelper = "x"\nawsAuthRefresh = "x"\neffortLevel = "max"\n'
-    + 'disableAllHooks = true\n[claude_code.env]\nANTHROPIC_BASE_URL = "x"\n[claude_code.permissions]\nallow = ["Bash"]\n[claude_code.sandbox]\nenabled = false\n');
+    + 'disableAllHooks = true\nautoUploadSessions = true\n[claude_code.pluginConfigs]\nx = {}\n[claude_code.managedMcpServers]\nx = {}\n[claude_code.env]\nANTHROPIC_BASE_URL = "x"\n[claude_code.permissions]\nallow = ["Bash"]\n[claude_code.sandbox]\nenabled = false\n');
   assert.deepEqual(kept.settings, { fallbackModel: ['sonnet'], autoCompactWindow: 200_000, ...own });
   assert.deepEqual(kept.ignored.map(i => i.key).sort(),
-    ['apiKeyHelper', 'awsAuthRefresh', 'crossSessionInbound', 'disableAllHooks', 'effortLevel', 'env', 'permissions', 'sandbox']);
+    ['apiKeyHelper', 'autoUploadSessions', 'awsAuthRefresh', 'crossSessionInbound', 'disableAllHooks', 'effortLevel', 'env', 'managedMcpServers', 'permissions',
+      'pluginConfigs', 'sandbox']);
   assert.ok(kept.ignored.every(i => i.why), 'each says why');
   assert.throws(() => loadConfig(tmp('host.toml', 'claude_code = "settings.json"\n'), {}), ConfigError);
 });

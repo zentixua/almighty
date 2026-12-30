@@ -49,9 +49,10 @@ async function main() {
   if (cfg.stub_claude <= 0) try {
     ({ owner: cfg.claude_code, unreadable } = await readable(query, cfg.claude_code, defaults().claude_code));
   } catch (e) {
-    unasked = `Claude Code does not start: ${(e as Error).message}`;
+    unasked = `Claude Code does not start, so [claude_code] is not used: ${(e as Error).message}`;
+    cfg.claude_code = defaults().claude_code;
   }
-  const notes = [...ignored.map(({ key, why }) => `[claude_code] ${key} is not used: ${why}`),
+  const notes = [...(unasked ? [unasked] : []), ...ignored.map(({ key, why }) => `[claude_code] ${key} is not used: ${why}`),
     ...unreadable.map(({ key, value, instead }) => `[claude_code] ${key} = ${JSON.stringify(value).slice(0, 200)} is not used: this Claude Code cannot read it; `
       + (instead === undefined ? 'Claude Code\'s own default applies' : `${JSON.stringify(instead)} applies`))];
   // Files a box must never read: the canary tries each (box.ts, probe).
@@ -88,7 +89,7 @@ async function main() {
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
     say(!unasked && !unreadable.length, unasked ?? (unreadable.length ? 'Claude Code cannot read all of [claude_code]' : 'Claude Code reads [claude_code]'));
-    for (const n of notes) console.log(`     note: ${n}`);
+    for (const n of notes) if (n !== unasked) console.log(`     note: ${n}`);
     const b = await boxes();
     // Without Linux there is nothing to repair here, and the host works without boxes: said, not failed.
     const boxless = cfg.isolation === 'box' && process.platform !== 'linux';
@@ -112,7 +113,7 @@ async function main() {
   const host = new Host(cfg, bridge, cfg.stub_claude > 0 ? stubClaude(cfg.stub_claude).fn : query, store, Date.now, box);
   store.ev('host_start', { pid: process.pid, url: cfg.url, max_live: cfg.max_live, budget: cfg.budget_usd_per_hour, auth,
     stub_claude: cfg.stub_claude, isolation: cfg.isolation, boxes: box.ok, no_box: box.reason ?? null,
-    claude_code: Object.keys(mindSettings(cfg.claude_code).settings), claude_code_notes: notes, claude_code_unasked: unasked ?? null });
+    claude_code: Object.keys(mindSettings(cfg.claude_code).settings), claude_code_notes: notes });
   for (const n of notes) console.log(`almighty-gm-host: ${n}`);
   const paid = cfg.stub_claude > 0 ? `STUB minds (no model, ${cfg.stub_claude} ms a turn)` : `models paid with ${auth}`;
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);

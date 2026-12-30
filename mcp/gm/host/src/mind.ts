@@ -6,7 +6,7 @@ import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { mindDirs } from './box-spec.js';
-import { mindSettings } from './claude-code.js';
+import { mindSettings, ownEnv } from './claude-code.js';
 import { modelOption, type Config } from './config.js';
 import type { Msg } from './envelope.js';
 import type { MindInfo, Task } from './protocol.js';
@@ -120,14 +120,6 @@ const TODO_TOOLS = ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'TodoWrit
 /** What a mind without the full toolset must not get, in the session or a subagent. */
 const HOST_TOOLS = ['Bash', 'Write', 'Edit', 'NotebookEdit', 'Read', 'Glob', 'Grep', 'Monitor', 'PowerShell', 'WebFetch'];
 const WEB_TOOLS = ['WebFetch', 'WebSearch'];
-/** Environment variables an unboxed mind's process never gets (the host's own bridge credential). */
-// CLAUDE_CODE_EFFORT_LEVEL would override every mind's and subagent's effort (the mod's per-mind choice and the host's
-// effort setting included): effort comes from those, not from the operator's shell.
-// CLAUDECODE and CLAUDE_CODE_CHILD_SESSION mark what a Claude Code shell starts; a mind is a session of its own, whose
-// notes Claude Code frames as scheduled runs only without them.
-const PRIVATE_ENV = ['ALMIGHTY_TOKEN', 'ALMIGHTY_TOKEN_FILE', 'ALMIGHTY_HOST_CONFIG', 'CLAUDE_CODE_EFFORT_LEVEL',
-  'CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION'];
-
 /** How a mind runs (FINAL §5): in its box or not, with Claude Code's full toolset or the bridge's, with the web or not. */
 export interface Shape {
   boxed: boolean;
@@ -399,12 +391,7 @@ export class Mind {
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
-    let env: Record<string, string | undefined>;
-    if (box) env = sdkEnv;
-    else {
-      env = { ...process.env, ...sdkEnv };
-      for (const k of PRIVATE_ENV) delete env[k];
-    }
+    const env: Record<string, string | undefined> = box ? sdkEnv : { ...ownEnv(), ...sdkEnv };
     const append = [base, this.info.brief, shapeText(shape, d.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),

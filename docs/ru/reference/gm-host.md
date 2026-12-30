@@ -67,15 +67,16 @@ fallbackModel = ["sonnet", "haiku"]
 | Ключ | По умолчанию здесь | Описание |
 |---|---|---|
 | `fallbackModel` | `["sonnet"]` | Модели, которые по порядку отвечают, пока собственная модель разума перегружена или недоступна: до трёх псевдонимов или полных id, `[]` — никакая. Собственная модель разума в этом списке пропускается. Замена действует со всеми правами разума, поэтому намного более слабая модель может наделать в мире ошибок. |
-| `model` | как в Claude Code | Модель разума, которому сервер её не назвал. |
+| `model` | как в Claude Code | Модель разума, которому сервер её не назвал. `ANTHROPIC_MODEL` в окружении хоста важнее её. |
 | `cleanupPeriodDays` | `30` | Сколько дней хранить записи закрытого разума. Разумы без коробки держат свои в `~/.claude/` этого пользователя, и там Claude Code применяет срок ко всем записям, вашим тоже. |
 
-Некоторые ключи хост оставляет за собой, а при запуске и в `--check` говорит, какие из ваших он не использует и
-почему: `env` и всё, что выдаёт учётные данные (`apiKeyHelper` и подобные; переменные задавайте в окружении хоста),
-`permissions`, `sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`,
-`allowedMcpServers`, `deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`,
-`agent`, `autoMemoryEnabled` и `effortLevel` (вместо него `effort`). Если Claude Code
-не может прочитать значение, хост не использует только его и там же, а также в журнале, говорит, что действует вместо
+Секретам в этой таблице не место: её получают и разумы в коробках. Некоторые ключи хост оставляет за собой, а при
+запуске и в `--check` говорит, какие из ваших он не использует и почему: `env` и всё, что выдаёт учётные данные
+(`apiKeyHelper` и подобные; переменные задавайте в окружении хоста), `permissions`, `sandbox`, `hooks`,
+`disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`, `autoUploadSessions`, `allowedMcpServers`,
+`deniedMcpServers`, `managedMcpServers`, `enabledPlugins`, `pluginConfigs`, `extraKnownMarketplaces`,
+`additionalMarketplaces`, `agent`, `autoMemoryEnabled` и `effortLevel` (вместо него `effort`). Если Claude Code не
+может прочитать значение, хост не использует только его и там же, а также в журнале, говорит, что действует вместо
 него. Незнакомый ключ не действует, и Claude Code об этом не сообщает.
 
 ## Доступ к Claude

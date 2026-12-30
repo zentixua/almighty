@@ -21,7 +21,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | Auto memory (`CLAUDE_CODE_DISABLE_AUTO_MEMORY`) | every mind | It would keep, beside the mod's notes, a second memory that the owner does not see, that no undo reaches and that goes with the mind's folder. It also needs `Write`, and adds about 2 KB to the system prompt | [Claude Code features](https://code.claude.com/docs/en/agent-sdk/claude-code-features#what-settingsources-does-not-control); seen |
 | Telemetry, error reports, update checks, session naming **and feature flags** (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`) | a box | A box talks to the model, the bridge and what `web` allows. Feature flags go with it, so a box also lacks what they switch on: MCP tasks, skills and events from MCP servers, channels, the (deprecated) advisor, and three request betas. No tool is lost | [Features that need feature-flag fetching](https://code.claude.com/docs/en/env-vars#features-that-need-feature-flag-fetching); seen |
 | The task list (`TaskCreate`, `TaskGet`, `TaskUpdate`, `TaskList`, `TodoWrite`) | every mind on a newer model | Claude Code's own default: these models work through long tasks without a written list. The owner turns it on with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, boxed or not; a mind without the full toolset gets the tools by name then | [Todo tracking](https://code.claude.com/docs/en/agent-sdk/todo-tracking#model-availability); `engine.test.ts` |
-| Keys of `[claude_code]` that the host keeps: `env` and credential helpers, `permissions`, `sandbox`, hooks, messages from other sessions, MCP lists, plugins, `agent`, auto memory, `effortLevel` | every mind | Each has its reason beside it in `claude-code.ts` (`HOST_KEYS`), told to an owner who sets one | `config.test.ts` |
+| Keys of `[claude_code]` that the host keeps: `env` and credential helpers, `permissions`, `sandbox`, hooks, messages from other sessions, upload to claude.ai, MCP lists, plugins, `agent`, auto memory, `effortLevel` | every mind | Each has its reason beside it in `claude-code.ts` (`HOST_KEYS`), told to an owner who sets one | `config.test.ts` |
 | The owner's `CLAUDE_CODE_EFFORT_LEVEL` | unboxed | It would override the effort of every mind and subagent; a box never gets it | [Environment variables](https://code.claude.com/docs/en/env-vars) |
 | Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
 | Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
@@ -77,7 +77,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | The owner's | Default | Through |
 |---|---|---|
 | Stand-in models | Sonnet | `[claude_code] fallbackModel` |
-| A mind's model where the server names none | Claude Code's | `ANTHROPIC_MODEL`, `[claude_code] model` |
+| A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
 | A mind's effort where the server names none | low | `effort` |
 | Model of the `worker` and other subagents | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
@@ -105,8 +105,9 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 ## The weekly look
 
 1. `cd mcp/gm/host && npm ci && npm run parity` reads the newest published SDK and lists each option, method, message,
-   field, hook, tool and function without a verdict in `parity.toml`, each verdict whose name is gone, and the tools a mind
-   goes without, with their reasons. It only reports: no build or update waits for it. Then see what changed in the names already judged, and in what the types do
+   field, hook, tool and function without a verdict in `parity.toml`, each verdict whose name is gone, the tools a mind
+   goes without, with their reasons, and the settings that came since the version above: an owner's pass through to a mind
+   (`[claude_code]`), so one that opens something goes into `HOST_KEYS`. It only reports: no build or update waits for it. Then see what changed in the names already judged, and in what the types do
    not hold (environment variables, defaults), since the version above:
 
    ```sh

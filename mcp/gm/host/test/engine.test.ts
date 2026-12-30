@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { query, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { Bridge } from '../src/bridge.js';
 import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
@@ -283,10 +283,11 @@ test('with the stand-in turned off no other model answers', async () => {
 test('one unreadable key of the owner\'s is left out alone: the others and the host\'s own still hold', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gm-engine-'));
   const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
-  const owner = { cleanupPeriodDays: 'a week', model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
+  const owner = { cleanupPeriodDays: 0, model: 'haiku', fallbackModel: 'opus', keyOfNextYear: 1, permissions: 5 };
   const read = await readable(query, owner, defaults().claude_code, { env });
-  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 'a week', instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
+  assert.deepEqual(read.unreadable, [{ key: 'cleanupPeriodDays', value: 0, instead: undefined }, { key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }]);
   assert.deepEqual(mindSettings(read.owner).settings, { model: 'haiku', fallbackModel: ['sonnet'], keyOfNextYear: 1, crossSessionInbound: 'refuse' });
+  assert.ok(!('cleanupPeriodDays' in read.owner), 'the host keeps transcripts for its own time');
   // Claude Code itself, started with what is left, has the owner's key and the host's.
   const { model, bridge, acked } = await setup(undefined, {}, { claude_code: read.owner });
   bridge.minds[0].model = undefined;
@@ -299,6 +300,19 @@ test('one unreadable key of the owner\'s is left out alone: the others and the h
   }, { env, settings: mindSettings(read.owner).settings, settingsDelivery: 'initialize' });
   assert.equal(flags.effective.crossSessionInbound, 'refuse');
   assert.equal(flags.effective.model, 'haiku');
+});
+
+test('what the host asks Claude Code runs without the server\'s token and without the owner\'s connectors', async () => {
+  process.env.ALMIGHTY_TOKEN = 'server-token';
+  let given: Options | undefined;
+  try {
+    await askClaudeCode((p => { given = p.options; return query(p); }) as QueryFn, q => q.initializationResult());
+  } finally {
+    delete process.env.ALMIGHTY_TOKEN;
+  }
+  assert.equal(given!.env!.ALMIGHTY_TOKEN, undefined);
+  assert.equal(given!.strictMcpConfig, true);
+  assert.deepEqual(given!.settingSources, []);
 });
 
 test('the owner\'s variables for subagents decide the worker\'s model, boxed or not', async () => {

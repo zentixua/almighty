@@ -251,3 +251,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The server's notices about the game master (away, paused, nobody listening, a bot's refused act) are plain gray, no
   longer italic.
 - The GM host's setting `worker` is gone; delete the line if your `host.toml` has it.
+- `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
+  list that names no speech models.

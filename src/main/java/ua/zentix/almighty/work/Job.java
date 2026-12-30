@@ -200,7 +200,7 @@ public abstract class Job {
 
     /**
      * Whether a step now has work to do. False: it can only look whether what it waits for has come (its chunks, a
-     * script's end), so it steps once every tick, whatever the budget, and never in between ({@link Jobs}). Asked often:
+     * script's end), so it steps once every tick, whatever the budget, and in between only when {@link #due} ({@link Jobs}). Asked often:
      * cheap, and without effects.
      */
     protected boolean working() {

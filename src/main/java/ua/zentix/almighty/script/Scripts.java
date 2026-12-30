@@ -5,6 +5,7 @@ import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovyCodeSource;
 import groovy.lang.Script;
 import groovy.transform.ConditionalInterrupt;
+import com.mojang.logging.LogUtils;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.players.PlayerList;
@@ -189,7 +190,8 @@ public final class Scripts {
     private static volatile boolean ready;
 
     /**
-     * Before the first compile: Groovy reads what nearly every script touches and runs once, on a bridge thread. Left to the first
+     * Before the first compile: Groovy reads what nearly every script touches and runs once, as a rule on a bridge thread (a server with
+     * saved scripts compiles them as it starts). Left to the first
      * {@code gm.sync} after a start, that held the server thread for some 200 ms, and the block was cut at its cap.
      */
     private static synchronized void ready() {
@@ -207,7 +209,8 @@ public final class Scripts {
         // The rest is Groovy's own way through a loop, a closure and a call, which its first run loads.
         try (Compiled first = parse(Scripts.class.getClassLoader(), "first", "int n = 0; for (i in 0..2) n += [i].collect { it + 1 }.size()\n\"${new BlockPos(n, 0, 0).above().y}\"",
                 1000, new ScriptGuard())) {
-            run(first, Map.of());
+            Result r = run(first, Map.of());
+            if (!r.ok()) LogUtils.getLogger().warn("Almighty: Groovy was not made ready ({}): the first script is slow", r.message());
         }
     }
 

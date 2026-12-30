@@ -12,7 +12,7 @@ import java.util.function.LongSupplier;
 /**
  * GM job queue: jobs that have work ({@link Job#working}) run in submission order while time remains, at server tick end
  * and in the time the server would sleep ({@link Ticks}); the first gets at least one work unit, so the queue progresses
- * even in a heavy tick. The others only look whether what they wait for has come, once every tick, whatever the budget.
+ * even in a heavy tick. The others only look whether what they wait for has come, once every tick, whatever the budget, and at once when they know that it has.
  * Completed jobs enter history (last {@value #HISTORY}); what views retain (images) totals at most {@value #RETAINED}
  * pixels. Undo is the journal's: by the change a job wrote into, which outlives the job here. Server thread only.
  */
@@ -235,8 +235,11 @@ public final class Jobs {
      * unused goes to the jobs in order.
      */
     public boolean work(long nanos) {
+        Budget budget = new Budget(clock, nanos);
         boolean looked = false;
         for (Job job : List.copyOf(active)) {
+            // Many scripts may end together: the rest have their turn next.
+            if (looked && !budget.left()) break;
             if (job.state().finished() || frozen(job) || job.working() || !job.due()) continue;
             run(job, new Budget(clock, 0));
             looked = true;
@@ -249,14 +252,12 @@ public final class Jobs {
             agents.add(job.agent());
         }
         if (agents.size() == 1) {
-            Budget budget = new Budget(clock, nanos);
             boolean first = true;
             for (Job job : working) {
                 if (first || budget.left()) run(job, budget);
                 first = false;
             }
         } else if (!working.isEmpty()) {
-            Budget all = new Budget(clock, nanos);
             List<String> order = new ArrayList<>(agents);
             java.util.Collections.rotate(order, -(int) (turn++ % order.size()));
             long share = nanos / order.size();
@@ -270,8 +271,8 @@ public final class Jobs {
                 }
             }
             for (Job job : working) {
-                if (!all.left()) break;
-                if (!job.state().finished() && job.working()) run(job, all);
+                if (!budget.left()) break;
+                if (!job.state().finished() && job.working()) run(job, budget);
             }
         }
         active.removeIf(job -> {

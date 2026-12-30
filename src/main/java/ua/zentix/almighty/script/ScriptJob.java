@@ -101,7 +101,7 @@ public final class ScriptJob extends Job {
                 change = c.retain();
             }
             if (!gm.scriptWorkers().start(this, this::body)) {
-                // Every slot taken: wait (WAITING) and try again next tick.
+                // Every slot taken: wait (WAITING) and try again when one is free.
                 if (change != null) change.release();
                 change = null;
                 return;

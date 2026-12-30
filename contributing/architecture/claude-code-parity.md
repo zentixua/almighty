@@ -37,6 +37,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
 | Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
 | Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
+| Progress summaries of subagents (`agentProgressSummaries`) | every mind | Every 30 s of a working subagent they send one more request with its whole context, on its own model: about 11% to 44% more for a `worker` ($0.30 to $0.98 per 10 minutes at 30k to 200k tokens of context). `/gm who` shows what each task was started for, which costs nothing | requests seen; costs calculated at Opus 5.6 prices (12.2026) for a step every 5 to 15 s, 1,200 tokens of tool result and 400 of output a step |
 
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1` switches nothing off. It lets the host declare a note as a scheduled run, which
 Claude Code then frames as "not typed live by the user". It needs a session of its own: the host drops `CLAUDECODE` and
@@ -52,6 +53,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
+| Declare a tool's long results, which are otherwise saved to a file over 50,000 characters (`anthropic/maxResultSizeChars`) | yes, in the mod, for `view` and `file` (`mcp/Tools.LONG_RESULTS`) |
 | Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
 | Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
@@ -61,7 +63,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
 | Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
 | Pass the owner's model settings on | yes, into a box too: the settings for models and requests, and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
-| Show running subagents' progress | their descriptions only |
+| Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, forks, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
 
 ## The weekly look

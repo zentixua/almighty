@@ -311,7 +311,7 @@ public final class Api {
             if (!owner || creator.player() == null && creator.agent() != null) {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             }
-            return gm.onMain(() -> {
+            return gm.<JsonElement>onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
                 return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));

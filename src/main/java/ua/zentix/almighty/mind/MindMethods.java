@@ -22,7 +22,7 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * The bridge methods of the minds: {@code mind.open}, {@code mind.set}, {@code mind.close} and {@code minds} (the
- * list), behind the {@code mind} tool; and the host protocol (gm-sessions C5: {@code host.poll}, {@code host.minds},
+ * list), behind the {@code mind} tool; and the host protocol ({@code host.poll}, {@code host.minds},
  * {@code host.session}, {@code host.ack}, {@code host.report}, {@code host.stopped}, {@code host.limit}), for the host
  * agent only and never an MCP tool ({@code mcp/Tools} refuses them through {@code call}).
  */
@@ -67,12 +67,11 @@ public final class MindMethods {
             java.util.function.Predicate<String> visible = all ? n -> true
                     : n -> me.equals("mind:" + n) || me.equals(minds.opener(n));
             JsonObject out = new JsonObject();
-            out.add("minds", minds.list(visible, n -> gm.scopes().paused("mind:" + n)
-                    || minds.scoped().get(n) instanceof String s && gm.scopes().paused(s)));
+            out.add("minds", minds.list(visible));
             return CompletableFuture.completedFuture(out);
         });
 
-        // ---- the host protocol (C5) ----
+        // ---- the host protocol ----
         Host host = minds.host();
         m.put("host.poll", a -> {
             hostOnly(gm, a);
@@ -128,10 +127,10 @@ public final class MindMethods {
                 if (o.has("description")) k.addProperty("description", ua.zentix.almighty.platform.PlainText.clip(o.get("description").getAsString(), 500));
                 kept.add(k);
             }
-            // A difference since the last report the host made (C5), never a total.
+            // A difference since the last report the host made, never a total.
             double spend = a.number("spend_usd", 0, 0, 10_000);
             String mind = a.string("mind");
-            // P1: busy (a turn runs or a background task lives) keeps the work's authority until the host says it is idle.
+            // Busy (a turn runs or a background task lives) keeps the work's authority until the host says it is idle.
             host.report(mind, kept, spend, a.bool("busy", !kept.isEmpty()));
             // Tasks and spend land first: the audit field never sinks a report (a refused report would leave every
             // budget cap unheld while the host retries the same counts).
@@ -347,7 +346,7 @@ public final class MindMethods {
         boolean batch = batch(a);
         int batchS = a.integer("batch_s", 60, 5, 3600);
         String model = model(a), effort = effort(a);
-        // Its owner (P1): whom the opening call acts as, whose request this work is; its own turns act as them.
+        // Its owner: whom the opening call acts as, whose request this work is; its own turns act as them.
         UUID person = null;
         String personName = null;
         String capAgent = null;
@@ -386,7 +385,7 @@ public final class MindMethods {
         if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
         JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent,
                 drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
-        // What its own turns may do (B4, P1: they act as its owner): the opener sees a missing right before the brief relies on it.
+        // What its own turns may do (they act as its owner): the opener sees a missing right before the brief relies on it.
         Gate.Actor owner = person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
         opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll), name)));
         return CompletableFuture.completedFuture(opened);
@@ -394,7 +393,7 @@ public final class MindMethods {
 
     /**
      * Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). A change
-     * says what the mind does with its owner's rights, so the opener makes it only for that same person ({@code for}, P1),
+     * says what the mind does with its owner's rights, so the opener makes it only for that same person ({@code for}),
      * never on the words of another it serves (#793). A close stops the mind's tree, so it asks whose that is as {@code
      * scope.stop} does (#755): a mind closes any helper of its own; an agent without one, unasked or for its person.
      */

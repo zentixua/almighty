@@ -3,10 +3,8 @@ package ua.zentix.almighty.scope;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 
-import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
 
 /** One node of the ownership tree ({@link Scopes}); guarded by the tree's lock. */
@@ -31,7 +29,7 @@ final class Scope {
     /** The person it serves (the {@code for} person at open, inherited from the parent), or null. */
     UUID serves;
     String servesName;
-    /** Who adopted held work here ({@code /gm adopt}, 06.12 P1): their {@code /gm stop} reaches it too, as its person's still does. */
+    /** Who adopted held work here ({@code /gm adopt}): their {@code /gm stop} reaches it too, as its person's still does. */
     final LinkedHashSet<UUID> adopters = new LinkedHashSet<>();
     State state = State.LIVE;
     /** The stop count ({@link Scopes#seq}) at its last stop; 0: never stopped. A call that began before it is fenced. */
@@ -41,7 +39,7 @@ final class Scope {
     String stoppedBy;
     /** New calls with effects acting here are refused until {@link Scopes#lift}. */
     boolean fenced;
-    /** The person whose {@code /gm stop} put the fence up: their next line lifts it (until minds' hosts confirm, WP3). */
+    /** The person whose {@code /gm stop} put the fence up: their next line lifts it (once the minds' host confirmed it, {@link Scopes#keepFence}). */
     UUID fenceFor;
     /** Spend the host reported for minds working here (USD), and the server tick time its rules and jobs used. */
     double usd;
@@ -49,7 +47,7 @@ final class Scope {
     /** The most its minds may spend with everything below it (USD; 0: no budget of its own), {@code scope open {budget_usd}}. */
     double budgetUsd;
     /**
-     * Made by a call's own {@code scope} (a mind's subagent, game 07.12), not by {@code scope open}: when idle and empty
+     * Made by a call's own {@code scope} (a mind's subagent), not by {@code scope open}: when idle and empty
      * it may be pruned ({@link Scopes#prune}). An explicit open makes it a scope like any other.
      */
     boolean implicit;
@@ -57,9 +55,6 @@ final class Scope {
     boolean personal;
     /** Epoch ms a call last acted here or its work last ran (an implicit scope's idleness). */
     long used;
-    /** Artifacts that joined by {@link Scopes#join} (kinds without a holder that stamps them): kind → ids. */
-    final Map<Scopes.Kind, LinkedHashSet<String>> joined = new EnumMap<>(Scopes.Kind.class);
-
     Scope(String path, long opened) {
         this.path = path;
         this.opened = opened;
@@ -90,15 +85,6 @@ final class Scope {
         if (implicit) o.addProperty("implicit", true);
         if (personal) o.addProperty("personal", true);
         if (used > 0) o.addProperty("used", used);
-        if (!joined.isEmpty()) {
-            JsonObject j = new JsonObject();
-            joined.forEach((k, ids) -> {
-                JsonArray a = new JsonArray();
-                ids.forEach(a::add);
-                j.add(k.id(), a);
-            });
-            o.add("joined", j);
-        }
         return o;
     }
 
@@ -118,15 +104,6 @@ final class Scope {
         s.implicit = o.has("implicit") && o.get("implicit").getAsBoolean();
         s.personal = o.has("personal") && o.get("personal").getAsBoolean();
         if (o.has("used")) s.used = o.get("used").getAsLong();
-        if (o.get("joined") instanceof JsonObject j) {
-            for (var e : j.entrySet()) {
-                Scopes.Kind k = Scopes.Kind.of(e.getKey());
-                if (k == null) continue;
-                LinkedHashSet<String> ids = new LinkedHashSet<>();
-                e.getValue().getAsJsonArray().forEach(id -> ids.add(id.getAsString()));
-                s.joined.put(k, ids);
-            }
-        }
         return s;
     }
 }

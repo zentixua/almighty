@@ -93,7 +93,7 @@ public final class GmMindGameTests {
         return out;
     }
 
-    /** Notes the server put on a mind's inbox for its own changes to that mind's work ({@code Minds.unasked}), of one event type. */
+    /** Notes the server put on a mind's inbox for its own changes to that mind's work ({@code mind/News}), of one event type. */
     private static long unaskedNotes(GmServer gm, String mind, long from, String type) {
         return gm.streams().stream("mind/" + mind, from).stream()
                 .filter(e -> e.get("event") instanceof JsonObject ev && type.equals(ev.get("type").getAsString())).count();
@@ -1058,13 +1058,13 @@ public final class GmMindGameTests {
             check(audit.get(0).getAsJsonObject().get("params").getAsString().equals("minecraft.wiki: 3 allowed, 1 denied"), "summarised: " + audit);
             GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"spend_usd\":0.5,\"egress\":[{\"host\":\"a b\",\"allowed\":2}]}", name));
             JsonObject spent = null;
-            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
+            for (JsonElement e : gm.minds().list(n -> true)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) spent = e.getAsJsonObject();
             check(spent != null && spent.get("spend_usd").getAsDouble() == 0.5, "a bad host still records the spend: " + spent);
             com.google.gson.JsonArray folded = gm.audit().recent(1, e -> "egress".equals(e.get("method").getAsString()));
             check(folded.get(0).getAsJsonObject().get("params").getAsString().equals("other: 2 allowed"), "folded into other: " + folded);
             GmGameTests.now(as(gm, GM, "host.limit", "{\"reason\":\"workspace\",\"mind\":\"%s\",\"detail\":\"over its disk cap\"}", name));
             JsonObject listed = null;
-            for (JsonElement e : gm.minds().list(n -> true, n -> false)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();
+            for (JsonElement e : gm.minds().list(n -> true)) if (e.getAsJsonObject().get("name").getAsString().equals(name)) listed = e.getAsJsonObject();
             check(listed != null && "over its disk cap".equals(listed.has("workspace_limit") ? listed.get("workspace_limit").getAsString() : null),
                     "/almighty minds shows why: " + listed);
             check(!listed.has("held"), "it holds no line: " + listed);

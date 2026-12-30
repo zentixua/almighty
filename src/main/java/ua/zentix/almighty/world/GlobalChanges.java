@@ -145,12 +145,13 @@ public final class GlobalChanges {
             if (!after.equals(before.after())) change.global(before.kind(), after, before.restore());
         }
         if (objectives != null) {
-            Globals.added(server).forEach((type, names) -> {
-                for (String name : names) {
+            Map<String, Set<String>> now = Globals.added(server);
+            for (String type : List.of("objective", "team", "bossbar")) {
+                for (String name : now.get(type)) {
                     String kind = type + " " + name;
                     if (!objectives.get(type).contains(name)) change.global(kind, Globals.fingerprint(server, kind), List.of(REMOVE.get(type) + name));
                 }
-            });
+            }
         }
         if (shape != null && unrecorded(shape)) change.unrecorded();
     }

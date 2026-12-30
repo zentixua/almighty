@@ -158,7 +158,7 @@ public final class CommandRunner {
             throw RpcException.badRequest("commands: 1 to " + MAX_COMMANDS + " commands");
         }
         ServerLevel level = Dims.level(server, args);
-        // The caller records each line's global setting (Consistency.runRecorded): not marked here.
+        // The caller records each line's global setting (GlobalChanges.runRecorded): not marked here.
         return run(server, level, origin(level, args), null, commands, false, as, true, true, searches, null);
     }
 

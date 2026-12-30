@@ -125,9 +125,9 @@ public final class GlobalLane {
         return out;
     }
 
-    /** The earlier changes {@code by} overrides. */
+    /** The earlier changes {@code by} overrides, newest first. */
     public List<Entry> overriddenBy(Entry by) {
-        return entries.stream().filter(e -> e.overriddenBy == by).toList();
+        return entries.reversed().stream().filter(e -> e.overriddenBy == by).toList();
     }
 
     public Entry get(long seq) {

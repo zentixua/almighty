@@ -162,7 +162,13 @@ public final class Consistency {
 
     /** The words of the command itself, past any {@code execute … run} before it. */
     static List<String> words(CommandZones.Shape s) {
-        return s.literals().subList(s.literals().lastIndexOf("run") + 1, s.literals().size());
+        List<String> words = s.literals();
+        while (words.getFirst().equals("execute")) {
+            int run = words.indexOf("run");
+            if (run < 0 || run + 1 == words.size()) break;
+            words = words.subList(run + 1, words.size());
+        }
+        return words;
     }
 
     /**

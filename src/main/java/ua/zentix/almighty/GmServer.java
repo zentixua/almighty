@@ -108,7 +108,7 @@ public final class GmServer {
     private final ua.zentix.almighty.audit.Undo undo;
     private final ua.zentix.almighty.documents.DocumentChanges documents;
     private final ua.zentix.almighty.rules.RuleUndo ruleUndo;
-    /** Box holds and the global lane (VISION V22): requests never silently overwrite each other. */
+    /** Requests never silently overwrite each other: whose work holds which box, and settings the whole server shares. */
     private final ua.zentix.almighty.world.Consistency consistency;
     private final ua.zentix.almighty.world.GlobalChanges globalChanges;
     private final Policies policies;

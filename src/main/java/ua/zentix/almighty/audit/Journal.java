@@ -25,7 +25,7 @@ import java.util.function.Function;
  * The change journal (plan 4.9, step 8): undo reverts exactly what the GM's own operations recorded, and they record it
  * at the operation itself, never through a hook on the game: a build's writes ({@code BuildJob}), a command's box, the
  * entities it spawned and the slots of the players its item commands target ({@code CommandRecord}), global settings
- * (the lane, {@code world/Consistency}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
+ * (the lane, {@code world/GlobalChanges}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
  * before and after (and the block entity data before), appended as it happens, so a crash mid-build leaves an undoable
  * change. Undo is conflict-aware: a position goes back only while it holds what the change put there. What no operation
  * records (explosions, fire and fluids spreading, entities killed or moved, a script's own Java edits, a GM datapack's

@@ -17,9 +17,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
-import ua.zentix.almighty.world.Observe;
 import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.platform.AtomicFiles;
+import ua.zentix.almighty.world.Observe;
 
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;

@@ -628,7 +628,7 @@ public final class GmDocumentsGameTests {
 
     /** Memory page: "the server records who created it": also of a file whose creation was undone, so only its subject and the owner erase it. */
     @GameTest(template = "floor", batch = "gm_files_creator", timeoutTicks = 100)
-    public static void aFileWhoseCreationWasUndoneKeepsItsCreator(GameTestHelper h) throws Exception {
+    public static void aTextOverAnUndoneFileHasNoCreator(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String path = "notes/undone-creator.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"x\"%s}";
         var bob = GmGameTests.player(h, "creatorbob", java.util.UUID.randomUUID());
@@ -642,7 +642,7 @@ public final class GmDocumentsGameTests {
             file(gm, GM, write.formatted(""));
             check(refused(gm, GM, write.formatted(",\"subject\":\"creatorbob\"")) == 403, "it is not its creator");
             check(refused(gm, GM, "{\"action\":\"purge\",\"path\":\"" + path + "\",\"for\":\"" + ticket + "\"}") == 403, "nor is its purge that person's");
-            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("created_by").getAsString().equals("mind:" + HOST_MIND.mind()), "the creator is still its first writer");
+            check(!file(gm, GM, "{\"action\":\"read\",\"path\":\"" + path + "\"}").has("created_by"), "a text over another's kept ones has no creator");
         } finally {
             gm.policies().set(before);
             purge(gm, path);

@@ -338,8 +338,9 @@ public final class FileAccess {
     }
 
     /** The creator is a principal ({@link Who#principal}), never a bare name. */
-    private static boolean creator(Who who, Meta meta) {
-        return meta.createdBy != null && meta.createdBy.name().contains(":") && meta.createdBy.is(who);
+    static boolean creator(Who who, Meta meta) {
+        if (meta.createdBy == null) return false;
+        return who.server ? meta.createdBy.name().equals(who.principal()) : meta.createdBy.name().contains(":") && meta.createdBy.is(who);
     }
 
     private static boolean any(Who who, List<Name> names) {

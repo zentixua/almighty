@@ -331,7 +331,7 @@ public final class GmConfirmGameTests {
                 }
             }
             check(gm.decisions().decide(asked.get("words-guest").nonce(), admin, true).decided(), "the admin approves");
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "almighty allow " + asked.get("words-guest2").nonce());
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "almighty confirm " + asked.get("words-guest2").nonce());
         } finally {
             java.nio.file.Files.deleteIfExists(rights);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());

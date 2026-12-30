@@ -552,6 +552,20 @@ class FileTreeTest {
         assertEquals(404, refused(b, quest, "{\"action\":\"read\",\"path\":\"notes/named.md\"}").status());
     }
 
+    /** Nor is it the creator of what it writes where the earlier one's file was. */
+    @Test
+    void aLaterMindOfTheNameIsNotTheCreatorOfARemovedFile() throws Exception {
+        FileAccess.Who quest = mind("quest", "quest@1"), again = mind("quest", "quest@2");
+        FileTree t = on("a");
+        call(t, quest, with("notes/open.md", "One.", ""));
+        call(t, quest, with("notes/open.md", "", ""));
+        call(t, again, with("notes/open.md", "Two.", ""));
+        assertEquals(403, refused(t, again, with("notes/open.md", "Two.", ",\"subject\":\"Bob\"")).status(), "only a creator names a subject");
+        call(t, quest, with("notes/mine.md", "One.", ""));
+        call(t, quest, with("notes/mine.md", "", ""));
+        call(t, quest, with("notes/mine.md", "Two.", ",\"subject\":\"Bob\""));
+    }
+
     /** A mind called like a player is not that player, nor the other way round. */
     @Test
     void aMindCalledLikeAPlayerIsNotThem() throws Exception {

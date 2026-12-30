@@ -77,6 +77,8 @@ public final class FileTree {
 
     /** A path segment: lowercase letters, digits, {@code _ - .}, not starting with a dot. */
     private static final Pattern SEGMENT = Pattern.compile("[a-z0-9_-][a-z0-9_.-]{0,63}");
+    /** A file while it is written, or what a crash left of it ({@code AtomicFiles}): it has a file's text and none of its metadata. */
+    private static final Pattern HALF = Pattern.compile("[0-9]\\.tmp$");
     /** Windows device names: a file named so would be a device on a Windows server. */
     private static final Pattern RESERVED = Pattern.compile("(con|prn|aux|nul|com[0-9]|lpt[0-9])(\\..*)?");
     /** The owner's single-file tables, in the order the root hint names them. */
@@ -305,6 +307,7 @@ public final class FileTree {
         if (dot <= 0 || dot == last.length() - 1) {
             throw RpcException.badRequest("path: \"" + path + "\" needs an extension (.md for text, .json for data)");
         }
+        if (HALF.matcher(last).find()) throw RpcException.badRequest("path: \"" + path + "\": a name of digits and .tmp is a file half written");
     }
 
     /** {@code file {action, path, text, base, readers, writers, subject, query}} for {@code who}. Bridge thread. */
@@ -497,8 +500,8 @@ public final class FileTree {
 
     /**
      * Who a file belongs to and who may read it: every decision about a file asks here, never its metadata document. It
-     * outlives the text: of a file whose creation was undone it is what its last kept text had, so whoever writes there
-     * next is not its creator. Of a file nobody described (put there by hand) it names no creator. Null: nothing is there
+     * outlives the text: of a file whose creation was undone it is what its last kept text had. A text written there next
+     * is a new one over the kept ones: neither side owns the other's ({@link #over}). Of a file nobody described (put there by hand) it names no creator. Null: nothing is there
      * and nothing is kept, and only then the writer of a file is its creator.
      */
     private FileAccess.Meta standing(String path) throws IOException {
@@ -511,8 +514,32 @@ public final class FileTree {
                 FileAccess.Meta then = FileAccess.Meta.parse(store.beside(doc(path), e));
                 if (then != null) return then;
             }
+            for (Path m : store.history(metaDoc(path)).reversed()) {
+                FileAccess.Meta then = FileAccess.Meta.parse(Files.readString(m, StandardCharsets.UTF_8));
+                if (then != null) return then;
+            }
         }
         return described(path, null);
+    }
+
+    /**
+     * The metadata of a new text written by {@code who} where the text of a file with {@code was} is gone. Its creator goes on
+     * as before. For anyone else the file has no creator from now on: the old one has no claim on the new text, nor the
+     * writer on the kept ones (each keeps the metadata it had); a list the writer gives has the writer in it.
+     */
+    private static FileAccess.Meta over(FileAccess.Meta was, FileAccess.Who who, List<FileAccess.Name> readers, List<FileAccess.Name> writers, FileAccess.Name subject) {
+        FileAccess.Meta next = was.with(readers != null ? readers : was.readers(), writers != null ? writers : was.writers(), subject);
+        if (FileAccess.creator(who, was)) return next;
+        next = new FileAccess.Meta(next.readers(), next.writers(), next.subject(), null, null, null, null);
+        if (readers != null && !FileAccess.mayRead(who, next)) next = next.with(with(readers, who), next.writers(), next.subject());
+        if (writers != null && !FileAccess.mayWrite(who, next)) next = next.with(next.readers(), with(writers, who), next.subject());
+        return next;
+    }
+
+    private static List<FileAccess.Name> with(List<FileAccess.Name> names, FileAccess.Who more) {
+        List<FileAccess.Name> out = new ArrayList<>(names);
+        out.add(new FileAccess.Name(more.principal(), more.mindId(), null));
+        return out;
     }
 
     /** The metadata {@code text} as a decision reads it; a file with none is about the person whose folder it is in. */
@@ -521,9 +548,13 @@ public final class FileTree {
         return meta != null ? meta : new FileAccess.Meta(null, null, about(path) == null ? null : new FileAccess.Name(about(path)), null, null, null, null);
     }
 
-    /** Whom a file is about by its path: {@code memory/<person>/}; null for any other. */
+    /** Whom a file is about by its path: {@code memory/<person>/}, {@code rights/grants/<person>/}; null for any other. */
     private static String about(String path) {
-        return path.startsWith("memory/") && path.indexOf('/', 7) > 7 ? path.substring(7, path.indexOf('/', 7)) : null;
+        for (String folder : List.of("memory/", ua.zentix.almighty.policy.Grants.DIR)) {
+            int end = path.indexOf('/', folder.length());
+            if (path.startsWith(folder) && end > folder.length()) return path.substring(folder.length(), end);
+        }
+        return null;
     }
 
     /**
@@ -689,6 +720,14 @@ public final class FileTree {
                 // A grant's file is its grantor's: readers and writers fixed each write (a rewrite by the owner hands it over).
                 next = new FileAccess.Meta(readBy, writtenBy, about, new FileAccess.Name("person:" + about.name()),
                         was != null && FileAccess.Name.samePerson(about, was.subject()) ? was.created() : Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null, null);
+            } else if (was != null && !exists && !text.isEmpty()) {
+                next = over(was, who, readBy == null ? null : again(readBy, was), writtenBy == null ? null : again(writtenBy, was), subject != null ? about : was.subject());
+                FileAccess.Name meant = subject != null ? about : about(path) == null ? null : FileAccess.Name.person(about(path), known, who);
+                if (readBy != null && next.createdBy() == null && next.subject() != null && !FileAccess.Name.samePerson(next.subject(), meant)) {
+                    throw new RpcException(403, "policy", "Earlier versions of " + path + " are about " + whose(next.subject(), who)
+                            + ", who would read this text too: give the file another name, or say subject: \"" + next.subject().name() + "\"")
+                            .detail("who_can_allow", "the owner by purging it");
+                }
             } else if (was != null) {
                 next = was.with(readBy != null ? again(readBy, was) : was.readers(), writtenBy != null ? again(writtenBy, was) : was.writers(),
                         subject != null ? about : was.subject());
@@ -707,7 +746,7 @@ public final class FileTree {
             }
             if (next != null && !text.isEmpty() && !text.equals(now)) next = next.of(ofWorld(path) ? null : here(), who.acting());
             try {
-                metaChanged = next != null && !next.equals(meta);
+                metaChanged = next != null && !next.equals(meta) && (meta != null || exists || !text.isEmpty());
                 r = land(store, path, text, base == null ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
@@ -856,6 +895,10 @@ public final class FileTree {
     }
 
     private JsonElement history(String path, FileAccess.Who who) throws IOException, RpcException {
+        return this.<JsonElement, RpcException>whole(() -> readableHistory(path, who));
+    }
+
+    private JsonElement readableHistory(String path, FileAccess.Who who) throws IOException, RpcException {
         FileAccess.Meta meta = standing(path);
         if (!mayRead(who, path, meta)) throw RpcException.notFound("No " + path + " (or not yours to read)");
         List<Path> readable = new ArrayList<>();
@@ -891,14 +934,10 @@ public final class FileTree {
         List<String> out = new ArrayList<>();
         for (DocumentStore part : List.of(server, world)) {
             Path dir = part.file(DIR);
-            Path start = folder.isEmpty() ? dir : dir.resolve(folder);
-            if (!Files.isDirectory(start)) continue;
-            try (Stream<Path> w = Files.walk(start, 9)) {
-                w.filter(Files::isRegularFile).map(p -> dir.relativize(p).toString().replace('\\', '/'))
-                        .filter(p -> treePath(p) && store(p) == part).forEach(out::add);
-            } catch (java.io.UncheckedIOException e) {
-                throw e.getCause();
-            }
+            DocumentStore.walk(folder.isEmpty() ? dir : dir.resolve(folder), f -> {
+                String p = dir.relativize(f).toString().replace('\\', '/');
+                if (treePath(p) && store(p) == part) out.add(p);
+            }, history -> {});
         }
         out.sort(null);
         return out;
@@ -906,7 +945,7 @@ public final class FileTree {
 
     private static boolean treePath(String rel) {
         for (String s : rel.split("/")) if (s.endsWith(".history") || !SEGMENT.matcher(s).matches()) return false;
-        return true;
+        return !HALF.matcher(rel).find();
     }
 
     private int count() throws IOException {
@@ -955,6 +994,7 @@ public final class FileTree {
                 continue;
             }
             String text = held.text();
+            if (text.isEmpty()) continue;   // removed since it was found
             JsonObject f = new JsonObject();
             f.addProperty("path", p);
             f.addProperty("first", first(text));
@@ -971,7 +1011,7 @@ public final class FileTree {
         for (DocumentStore part : List.of(server, world)) {
             for (String d : part.removed(doc(folder))) {
                 String p = d.substring(DIR.length() + 1);
-                FileAccess.Meta meta = standing(p);
+                FileAccess.Meta meta = held(p).meta();
                 if (store(p) != part || meta == null || meta.subject() == null || !FileAccess.mayPurge(who, meta)
                         || !who.server() && hide.hidden(who, p)) continue;
                 if (out.size() >= MAX_LISTED) {

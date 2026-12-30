@@ -94,9 +94,47 @@ class FileOwnershipTest {
     void aFileWhoseCreationWasUndoneKeepsItsCreator() throws Exception {
         FileTree t = tree();
         long made = change(() -> call(t, HOST, "{'action':'write','path':'notes/raid.md','text':'How we raid.'}"));
-        undo(t, made, BOB);
-        keepsItsOwner(t, "notes/raid.md");
+        undo(t, made, HOST);
         call(t, HOST, "{'action':'write','path':'notes/raid.md','text':'x','subject':'Ann'}");
+        long again = change(() -> call(t, HOST, "{'action':'write','path':'notes/raid2.md','text':'How we raid.'}"));
+        undo(t, again, BOB);
+        keepsItsOwner(t, "notes/raid2.md");
+    }
+
+    /** A new text where another one's is gone, by an undo or a removal, is not the old creator's, nor the old texts the new writer's. */
+    @Test
+    void aTextWrittenWhereAnotherIsGoneIsNotTheOldCreators() throws Exception {
+        FileTree t = tree();
+        for (String gone : new String[] {"undone", "removed"}) {
+            String path = "notes/" + gone + ".md", write = "{'action':'write','path':'" + path + "','text':'%s'%s}";
+            long made = change(() -> call(t, OTHER, write.formatted("draft", "")));
+            if (gone.equals("undone")) undo(t, made, OTHER);
+            else call(t, OTHER, write.formatted("", ""));
+            JsonObject done = call(t, HOST, write.formatted("x", ",'readers':['owner'],'base':'new'"));
+            assertTrue(done.has("private"), done.toString());
+            assertEquals("x", call(t, HOST, "{'action':'read','path':'" + path + "'}").get("text").getAsString(), "its writer reads it");
+            assertEquals(404, status(() -> call(t, OTHER, "{'action':'read','path':'" + path + "'}")), gone);
+            assertEquals(403, status(() -> call(t, BOB, write.formatted("y", ",'subject':'Bob'"))), gone);
+            assertEquals(404, status(() -> call(t, BOB, "{'action':'purge','path':'" + path + "'}")), gone);
+        }
+        call(t, OTHER, "{'action':'write','path':'notes/plan.md','text':'draft','subject':'Bob'}");
+        call(t, OTHER, "{'action':'write','path':'notes/plan.md','text':''}");
+        assertEquals(403, status(() -> call(t, HOST, "{'action':'write','path':'notes/plan.md','text':'x','readers':['raid-host']}")), "Bob would read it");
+        call(t, HOST, "{'action':'write','path':'notes/plan.md','text':'x'}");
+    }
+
+    /** A file half written, or left so by a crash, has no metadata: it is no file of the tree, and goes with the file. */
+    @Test
+    void aHalfWrittenFileIsNotListedNorRead() throws Exception {
+        FileTree t = tree();
+        call(t, HOST, "{'action':'write','path':'memory/bob/a.md','text':'zebra','readers':['raid-host']}");
+        Path half = byHand("memory/bob/a.md1234567.tmp", "zebra");
+        for (String q : new String[] {"'action':'list','path':'memory/'", "'action':'search','query':'zebra'"}) {
+            assertFalse(call(t, OTHER, "{" + q + "}").get("files").toString().contains("a.md"));
+        }
+        assertEquals(400, status(() -> call(t, OTHER, "{'action':'read','path':'memory/bob/a.md1234567.tmp'}")));
+        call(t, BOB, "{'action':'purge','path':'memory/bob/a.md'}");
+        assertFalse(Files.exists(half));
     }
 
     /** As a removed private file: it is still private, and nobody else learns whom it is about. */

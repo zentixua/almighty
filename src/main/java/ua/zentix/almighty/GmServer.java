@@ -675,7 +675,17 @@ public final class GmServer {
      */
     public ua.zentix.almighty.documents.FileAccess.Who who(ua.zentix.almighty.bridge.Args a) throws ua.zentix.almighty.bridge.RpcException {
         ua.zentix.almighty.bridge.Caller c = a.caller();
-        if (c.agent() == null && c.mind() == null) return ua.zentix.almighty.documents.FileAccess.Who.SERVER;
+        // An admin's or the console's yes lends the call their rights; the words stay whoever's who asked.
+        String asker = null;
+        var approved = ua.zentix.almighty.policy.Confirmations.running();
+        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) {
+            asker = approved.requester == null ? "nobody (agent " + approved.caller.name() + ", unasked)"
+                    : approved.requesterName + " (" + ua.zentix.almighty.policy.Nodes.role(approved.requester).id() + ")";
+        }
+        if (c.agent() == null && c.mind() == null) {
+            return asker == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER
+                    : new ua.zentix.almighty.documents.FileAccess.Who(true, null, null, null, true, null, false, null, asker);
+        }
         String person = null;
         java.util.UUID personId = null;
         boolean owner = false, own = false;
@@ -689,15 +699,8 @@ public final class GmServer {
                 own = tickets.isOwn(r.ticket().id(), a.raw());
             }
         }
-        // An admin's yes lends the call their rights; the words stay whoever's who asked.
-        String acting = gate.as(c, a.raw());
-        var approved = ua.zentix.almighty.policy.Confirmations.running();
-        if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) {
-            acting = approved.requester == null ? "nobody (agent " + c.name() + ", unasked)"
-                    : approved.requesterName + " (" + ua.zentix.almighty.policy.Nodes.role(approved.requester).id() + ")";
-        }
         return new ua.zentix.almighty.documents.FileAccess.Who(false, c.mind(), c.agent() == null ? null : c.agent().name(), person, owner,
-                personId, own, minds.identity(c.mind()), acting);
+                personId, own, minds.identity(c.mind()), asker != null ? asker : gate.as(c, a.raw()));
     }
 
     /** The same for a rule's creator: its mind or agent, and the person it was made for. */

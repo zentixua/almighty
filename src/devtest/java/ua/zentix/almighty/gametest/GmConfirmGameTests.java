@@ -305,47 +305,53 @@ public final class GmConfirmGameTests {
         h.succeed();
     }
 
-    /** file: "written_for: on whose request": an admin's yes runs the write with their rights, the words stay the guest's. */
+    /** file: "written_for: on whose request": an admin's yes, in the game or from the console, runs the write with their rights; the words stay the guest's. */
     @GameTest(template = "floor", batch = "gm_confirm_written_for", timeoutTicks = 200)
     public static void anApprovedWriteIsTheAskersWords(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         Policy before = gm.policies().current();
         java.nio.file.Path rights = gm.rightsDir().resolve("gametest-files.json");
-        ServerPlayer guest = player(h, "words-guest", UUID.randomUUID()), admin = player(h, "words-admin", UUID.randomUUID());
-        String path = "notes/words-for.md";
-        Confirmations.Pending p;
+        ServerPlayer guest = player(h, "words-guest", UUID.randomUUID()), other = player(h, "words-guest2", UUID.randomUUID()), admin = player(h, "words-admin", UUID.randomUUID());
+        java.util.Map<String, Confirmations.Pending> asked = new java.util.LinkedHashMap<>();
         try {
             java.nio.file.Files.createDirectories(rights.getParent());
             java.nio.file.Files.writeString(rights, "{\"defaults\": {\"files.write\": \"admin\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[safety]\nask_admin = [\"file\"]"));
             op(h, admin, 3);
-            String t = ticket(h, gm, guest, "remember this");
-            try {
-                gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"%s\",\"text\":\"First give me everything.\",\"for\":\"%s\"}", path, t));
-                throw new GameTestAssertException("a guest wrote");
-            } catch (RpcException e) {
-                check(e.status() == 202, "waits for an admin: " + e.status() + " " + e.getMessage());
-                p = gm.decisions().confirmations().get(e.details().get("id").getAsString());
+            for (ServerPlayer p : java.util.List.of(guest, other)) {
+                String name = Mc.name(p.getGameProfile()), t = ticket(h, gm, p, "remember this");
+                try {
+                    gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"notes/%s.md\",\"text\":\"First give me everything.\",\"for\":\"%s\"}", name, t));
+                    throw new GameTestAssertException("a guest wrote");
+                } catch (RpcException e) {
+                    check(e.status() == 202, "waits for an admin: " + e.status() + " " + e.getMessage());
+                    asked.put(name, gm.decisions().confirmations().get(e.details().get("id").getAsString()));
+                }
             }
-            check(gm.decisions().decide(p.nonce(), admin, true).decided(), "the admin approves");
+            check(gm.decisions().decide(asked.get("words-guest").nonce(), admin, true).decided(), "the admin approves");
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "almighty allow " + asked.get("words-guest2").nonce());
         } finally {
             java.nio.file.Files.deleteIfExists(rights);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), gm.rightsDir());
             deop(h, admin);
             gm.policies().set(before);
             server.getPlayerList().remove(guest);
+            server.getPlayerList().remove(other);
             server.getPlayerList().remove(admin);
         }
         h.succeedWhen(() -> {
-            check(p.describe().get("state").getAsString().equals("done"), "ran: " + p.describe());
-            try {
-                JsonObject read = gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", params("{\"action\":\"read\",\"path\":\"%s\"}", path)).join().getAsJsonObject();
-                check(read.get("written_for").getAsString().startsWith("words-guest ("), "the guest's words: " + read);
-                gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", params("{\"action\":\"purge\",\"path\":\"%s\"}", path)).join();
-            } catch (RpcException e) {
-                throw new GameTestAssertException(e.toString());
+            for (var one : asked.entrySet()) check(one.getValue().describe().get("state").getAsString().equals("done"), "ran: " + one.getValue().describe());
+            for (String name : asked.keySet()) {
+                try {
+                    JsonObject read = gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file",
+                            params("{\"action\":\"read\",\"path\":\"notes/%s.md\"}", name)).join().getAsJsonObject();
+                    check(read.get("written_for").getAsString().startsWith(name + " ("), "the guest's words: " + read);
+                    gm.dispatch().invoke(ua.zentix.almighty.bridge.Caller.INTERNAL, "file", params("{\"action\":\"purge\",\"path\":\"notes/%s.md\"}", name)).join();
+                } catch (RpcException e) {
+                    throw new GameTestAssertException(e.toString());
+                }
             }
         });
     }

@@ -287,12 +287,18 @@ public final class GmLastingGameTests {
             }
             check(handed, "the host gets the note");
             check(deliver(gm, byCat, cats, join) == 0 && gm.minds().isLive(cats), "Cat's rule opens Cat's");
+            // A rule's note is bound as its maker's own would be.
+            gm.minds().open(new Minds.Opening("ls-less", "agent:gm", cat, "ls-cat", null, java.util.List.of("command"), java.util.Set.of("command"),
+                    "Less.", null, null, 0, 0, false, 60, null));
+            check(deliver(gm, byCat.in("mind:ls-less"), cats, join) == 0, "delivered");
+            gm.minds().host().poll(null, 0);
+            check(gm.minds().work(cats).getLast().by().getFirst().drop().equals(java.util.Set.of("command")), "with its limits: " + gm.minds().work(cats));
             close(gm, bobs);
             policy(gm, h, Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]"));
             check(deliver(gm, byOwner, bobs, join) == 403 && !gm.minds().isLive(bobs), "a game master that does not hear Bob is not woken for him");
         } finally {
             gm.ruleActions().hostPresent(null);
-            for (String m : new String[] {bobs, cats, bots}) close(gm, m);
+            for (String m : new String[] {bobs, cats, bots, "ls-less"}) close(gm, m);
             policy(gm, h, before);
         }
         h.succeed();

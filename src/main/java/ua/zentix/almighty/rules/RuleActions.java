@@ -127,7 +127,7 @@ public final class RuleActions implements Guard {
         }
         if (c.player() != null) e.addProperty("for", c.name());
         long seq = gm.streams().append("mind/" + mind, Streams.Source.rule(rule), e);
-        gm.minds().noted(mind, seq, noteActors(c, fields), true);
+        gm.minds().noted(mind, seq, noteBy(c, fields), true);
         return "d" + seq;
     }
 
@@ -158,6 +158,17 @@ public final class RuleActions implements Guard {
             throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
         }
         gm.minds().companion(person, name);
+    }
+
+    /** {@link #noteActors}, the creator with what bounds the mind or agent that made the rule, as a note it writes itself ({@code GmServer#actors}). */
+    private java.util.List<ua.zentix.almighty.policy.Gate.Actor> noteBy(Declarative.Creator c, JsonObject fields) {
+        java.util.List<ua.zentix.almighty.policy.Gate.Actor> by = noteActors(c, fields);
+        if (c.agent() == null) return by;
+        ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
+        String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
+        java.util.Set<String> drop = caps == null ? java.util.Set.of() : caps.drop();
+        if (via != null || !drop.isEmpty()) by.set(0, by.getFirst().through(via, drop));
+        return by;
     }
 
     /**
@@ -345,7 +356,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteActors(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
     }
 
     @Override

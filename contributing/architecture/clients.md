@@ -185,7 +185,7 @@ newest version when it changes.
   copy; the script stops if a file still names one. Only the methods listed in `PageTree` can be called on an element.
 - **What a page may cost**: `LayoutClock` counts its layout, its changes (each step of a canvas by itself) and its questions on the
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
-  `PageTree` holds elements, their nesting and a canvas's path; `Pictures` the size of a picture, all pages' pictures together
+  `PageTree` holds elements, their nesting, all their letters, and what one step of a canvas may be (its path, clip and words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
   masks. A canvas has no `filter`, no patterns and no way to read pixels.
 - **Every way into the engine for a page goes through `PageGuard.run`**: drawing, ticks, the pointer, the keys. What it throws

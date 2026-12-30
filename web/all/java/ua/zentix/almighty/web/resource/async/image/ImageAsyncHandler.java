@@ -129,7 +129,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         long generation = currentGeneration();
         long now = System.currentTimeMillis();
         ImageHandle handle = HANDLES.compute(path, (key, existing) -> prepareHandle(existing, key, generation, now));
-        handle.asked(now);
+        handle.asked(now, requester);
         if (requester != null && handle.state() != AsyncState.READY) {
             handle.addRequester(requester, needRelayout);
         }

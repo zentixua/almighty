@@ -12,7 +12,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Map;
 import java.util.WeakHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * How large a picture may unpack. Written for Almighty: a few kilobytes can name a picture of gigabytes, and a program
@@ -31,7 +30,9 @@ public final class Pictures {
     /** The longest side of a canvas or of a letter. */
     public static final int SIDE = 4096;
 
-    private static final AtomicLong HELD = new AtomicLong();
+    private static long held;
+    /** Of them, each page's own: none takes more than half of the room. */
+    private static final Map<Document, Long> OWN = new WeakHashMap<>();
     private static final Map<Document, Map<Object, Long>> DRAWN = new WeakHashMap<>();
 
     private static long told;
@@ -39,10 +40,12 @@ public final class Pictures {
     private Pictures() {}
 
     /** Counts a picture's pixels among all pages': false when there is no room for it. */
-    public static boolean hold(long pixels) {
-        if (HELD.addAndGet(pixels) <= ALL) return true;
-        HELD.addAndGet(-pixels);
-        return false;
+    public static synchronized boolean hold(Document page, long pixels) {
+        long own = page == null ? 0 : OWN.getOrDefault(page, 0L);
+        if (held + pixels > ALL || own + pixels > ALL / 2) return false;
+        held += pixels;
+        if (page != null) OWN.put(page, own + pixels);
+        return true;
     }
 
     /** Whether to log that there was no room: once a minute, for it is tried again every few seconds. */
@@ -53,13 +56,14 @@ public final class Pictures {
         return true;
     }
 
-    public static void release(long pixels) {
-        HELD.addAndGet(-pixels);
+    public static synchronized void release(Document page, long pixels) {
+        held -= pixels;
+        if (page != null) OWN.computeIfPresent(page, (p, own) -> own > pixels ? own - pixels : null);
     }
 
     /** Whether so many pictures, or so much of them, is held that what is not used now should go. */
-    public static boolean many(int pictures) {
-        return pictures > 256 || HELD.get() > ALL / 2;
+    public static synchronized boolean many(int pictures) {
+        return pictures > 256 || held > ALL / 2;
     }
 
     public static long size(DecodedImage image) {
@@ -115,7 +119,7 @@ public final class Pictures {
                 }
             }
         }
-        return length / turn <= DASHES;
+        return length / turn * dash.length <= DASHES;
     }
 
     public static int side(int pixels) {

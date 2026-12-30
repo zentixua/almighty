@@ -555,6 +555,7 @@ public class FilterRenderer {
     }
 
     public static void renderBackdrop(Element target, PoseStack poseStack) {
+        PageGuard.layer(0);
         // A backdrop snapshot must include every draw submitted before this
         // element. It also creates a natural batch boundary for the FBO copy.
         Base.commitDraws();
@@ -733,7 +734,6 @@ public class FilterRenderer {
     }
 
     private static FboHandle acquireBackdropTarget(int width, int height) {
-        PageGuard.layer(backdropPoolPointer);
         FboHandle target;
         if (backdropPoolPointer < backdropPool.size()) {
             target = backdropPool.get(backdropPoolPointer);

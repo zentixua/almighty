@@ -40,13 +40,21 @@ final class PageTree {
     static final int MAX_NODES = 5_000;
     /** Elements one inside another: the engine walks them by recursion, on the game's own stack. */
     static final int MAX_DEEP = 200;
-    /** Lines and curves of one path of a canvas: it is worked through again at every stroke. */
-    static final int MAX_PATH = 20_000;
+    /** Lines of one path of a canvas, a curve as {@value #CURVE}: one fill or stroke of it cannot be cut short. */
+    static final int MAX_PATH = 1_000;
+    private static final int CURVE = 2;
+    /** The same of a path to clip by: every clip is cut out of the one before, line by line. */
+    static final int MAX_CLIP = 32;
+    /** Letters a canvas writes or measures at once. */
+    static final int MAX_WRITTEN = 200;
+    /** Letters of all attributes and texts of a page: the box holds a word once, the page as often as it is used. */
+    static final int MAX_CHARS = 4 << 20;
     /** What a program may do with an element beside its attributes: one method of the engine's element each, set or asked. */
     private static final Set<String> DO = Set.of("=value", "=checked", "=selected", "=scrollTop", "=scrollLeft", "focus", "blur", "scrollTo", "scrollBy"),
             ASK = Set.of("value", "scrollTop", "scrollLeft", "clientWidth", "clientHeight", "offsetWidth", "offsetHeight", "scrollWidth", "scrollHeight", "getBoundingClientRect"),
             // Of the canvas's context: what makes or reads whole pictures has no way back to the program and costs memory.
             NOT_DRAWN = Set.of("createImageData", "getImageData", "putImageData", "toBlob", "createPath2D", "createPattern", "=filter", "getCanvas", "isPointInPath", "isPointInStroke", "getTransform"),
+            WRITTEN = Set.of("fillText", "strokeText", "measureText"),
             PATH = Set.of("moveTo", "lineTo", "arc", "arcTo", "ellipse", "rect", "roundRect", "bezierCurveTo", "quadraticCurveTo", "closePath");
     /** Told to the element alone, so heard on the way down. */
     private static final Set<String> UNBUBBLED = Set.of("focus", "blur", "mouseenter", "mouseleave");
@@ -61,6 +69,7 @@ final class PageTree {
     private final Map<Canvas, Integer> paths = new WeakHashMap<>();
     private final Set<String> heard = new HashSet<>();
     private Canvas ruler;
+    private long chars;
 
     PageTree(Document document, Consumer<Map<String, Object>> happened) {
         this.document = document;
@@ -108,15 +117,25 @@ final class PageTree {
                 parent.removeChild(gone);
                 forget(gone);
             }
-            case 2 -> node(about).setTextContent(r.get(2).getAsString());
+            case 2 -> {
+                Node text = node(about);
+                if (text instanceof Element) throw new IllegalArgumentException("an element is no text");
+                String now = r.get(2).getAsString();
+                count(now.length() - length(text.getTextContent()));
+                text.setTextContent(now);
+            }
             case 3 -> attribute(element(about), r.get(2).getAsString(), r.size() > 3 ? r.get(3) : JsonNull.INSTANCE);
             case 4 -> {
+                // Gone from the page meanwhile: as in a browser, nothing happens to it.
+                if (!nodes.containsKey(about)) return;
                 String name = r.get(2).getAsString();
                 if (!DO.contains(name)) throw new IllegalArgumentException("a page has no " + name);
                 call(element(about), name, r.get(3).getAsJsonArray());
             }
             case 5 -> listen(about);
-            case 6 -> draw(element(about), r.get(2).getAsJsonArray());
+            case 6 -> {
+                if (nodes.containsKey(about)) draw(element(about), r.get(2).getAsJsonArray());
+            }
             default -> throw new IllegalArgumentException("not a record");
         }
     }
@@ -146,6 +165,7 @@ final class PageTree {
             n = e;
         } else {
             String text = o.get("data").getAsString();
+            count(text.length());
             n = type == 3 ? document.createTextNode(text) : document.createComment(text);
         }
         put(o.get("id").getAsString(), n);
@@ -156,6 +176,9 @@ final class PageTree {
         String id = ids.remove(n);
         if (id != null) nodes.remove(id);
         for (Node c : n.getChildNodes()) forget(c);
+        if (n instanceof Element e) e.getAttributes().forEach((name, v) -> chars -= v == null || v.isEmpty() ? 0 : name.length() + v.length());
+        else chars -= length(n.getTextContent());
+        chars = Math.max(0, chars);
         if (n instanceof Canvas c) c.gone();
     }
 
@@ -165,11 +188,24 @@ final class PageTree {
         if (ruler != null) ruler.gone();
     }
 
-    private static void attribute(Element e, String name, JsonElement v) {
+    private static int length(String s) {
+        return s == null ? 0 : s.length();
+    }
+
+    private void count(long more) {
+        if (chars + more > MAX_CHARS) throw new IllegalStateException("the attributes and texts of a page hold at most " + MAX_CHARS + " letters together");
+        chars += more;
+    }
+
+    private void attribute(Element e, String name, JsonElement v) {
         // Words in an attribute are never code here: a listener is a function of the program, told by a record.
         if (name.regionMatches(true, 0, "on", 0, 2)) return;
+        String was = e.getAttribute(name);
+        int before = was == null || was.isEmpty() ? 0 : name.length() + was.length();
+        String now = v.isJsonNull() ? "" : v.getAsString();
+        count((now.isEmpty() ? 0 : name.length() + now.length()) - before);
         if (v.isJsonNull()) e.removeAttribute(name);
-        else e.setAttribute(name, v.getAsString());
+        else e.setAttribute(name, now);
     }
 
     /** Whether the program listens to the pointer: only then a click on a page in the world is the page's. */
@@ -235,6 +271,7 @@ final class PageTree {
 
     Object measure(String font, String text) {
         if (ruler == null) ruler = (Canvas) Element.init(document.createElement("canvas"));
+        if (text.length() > MAX_WRITTEN) throw new IllegalArgumentException("a canvas measures at most " + MAX_WRITTEN + " letters at once");
         return counted(() -> {
             var g = ruler.getContext("2d");
             g.setFont(font);
@@ -287,7 +324,13 @@ final class PageTree {
         String name = a.remove(0).getAsString();
         if (NOT_DRAWN.contains(name)) throw new IllegalArgumentException("a canvas here has no " + (name.startsWith("=") ? name.substring(1) : name));
         if (name.equals("beginPath")) paths.remove(canvas);
-        else if (PATH.contains(name) && paths.merge(canvas, 1, Integer::sum) > MAX_PATH) throw new IllegalStateException("a path holds at most " + MAX_PATH + " lines and curves: begin a new one");
+        else if (PATH.contains(name) && paths.merge(canvas, name.equals("moveTo") || name.equals("lineTo") || name.equals("rect") ? 1 : CURVE, Integer::sum) > MAX_PATH) {
+            throw new IllegalStateException("a path holds at most " + MAX_PATH + " lines, a curve as " + CURVE + ": begin a new one");
+        } else if (name.equals("clip") && paths.getOrDefault(canvas, 0) > MAX_CLIP) {
+            throw new IllegalStateException("a path to clip by holds at most " + MAX_CLIP + " lines, a curve as " + CURVE);
+        } else if (WRITTEN.contains(name) && !a.isEmpty() && a.get(0).getAsString().length() > MAX_WRITTEN) {
+            throw new IllegalStateException("a canvas writes at most " + MAX_WRITTEN + " letters at once");
+        }
         JsonElement last = a.isEmpty() ? null : a.get(a.size() - 1);
         if (last instanceof JsonObject x && x.has("$new")) {
             a.remove(a.size() - 1);

@@ -69,8 +69,24 @@ public class Animation {
         return KEYFRAMES.containsKey(own) ? own : name;
     }
 
-    public static void registerPageKeyframe(String name, double percent, Map<String, String> props) {
-        if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+    /** What a sheet has of them, kept with its rules: a sheet is parsed once, whoever uses it after. */
+    public record Keyframe(String name, double percent, Map<String, String> props) {
+        public void register() {
+            if (reading != null) registerKeyframe(reading.getUuid() + " " + name, percent, props);
+        }
+    }
+
+    private static final ThreadLocal<List<Keyframe>> FOUND = ThreadLocal.withInitial(ArrayList::new);
+
+    public static void found(String name, double percent, Map<String, String> props) {
+        FOUND.get().add(new Keyframe(name, percent, props));
+    }
+
+    /** Those found by the parser since this was asked. */
+    public static List<Keyframe> found() {
+        List<Keyframe> all = List.copyOf(FOUND.get());
+        FOUND.remove();
+        return all;
     }
 
     public static void registerKeyframe(String name, double percent, Map<String, String> props) {

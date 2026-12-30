@@ -445,7 +445,7 @@ public final class FileTree {
                 FileAccess.Meta was = known(path);
                 for (String back : file.getValue().metas()) {
                     FileAccess.Meta next = FileAccess.Meta.parse(back);
-                    then &= mayChangeSubject(who, was, next == null ? null : next.subject());
+                    then &= mayChangeSubject(who, was, next == null ? null : next.over(was).subject());
                 }
             } catch (IOException e) {
                 throw new RpcException(500, "io", e.getMessage());
@@ -479,9 +479,9 @@ public final class FileTree {
         return names == null ? null : names.stream().map(n -> FileAccess.Name.of(n, known, who)).toList();
     }
 
-    /** The list as given ({@code before} when it was not), each name that stood there already still whom it was ({@link FileAccess.Name#over}). */
-    private static List<FileAccess.Name> again(List<FileAccess.Name> given, List<FileAccess.Name> before) {
-        if (given == null || before == null) return given == null ? before : given;
+    /** The list as given, each name the file ({@code meta}) already has still whom it was there ({@link FileAccess.Name#over}). */
+    private static List<FileAccess.Name> again(List<FileAccess.Name> given, FileAccess.Meta meta) {
+        List<FileAccess.Name> before = meta.names();
         return given.stream().map(n -> {
             FileAccess.Name out = n;
             for (FileAccess.Name b : before) if (out == n) out = n.over(b);
@@ -540,8 +540,10 @@ public final class FileTree {
         out.addProperty("version", version(text));
         out.addProperty("text", text);
         if (meta != null) meta.of(null, meta.writtenFor()).shown().entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
-        if (meta != null && meta.subject() != null && !FileAccess.subject(who, meta) && meta.subject().passedOn(known, who)) {
-            out.addProperty("subject_note", whose(meta.subject(), who) + ", not who has the name now");
+        List<String> earlier = meta == null ? List.of() : meta.names().stream().filter(n -> n.passedOn(known, who)).map(FileAccess.Name::name).distinct().toList();
+        if (!earlier.isEmpty()) {
+            out.addProperty("names_note", String.join(", ", earlier) + ": here an earlier player of the name, not who has it now; to mean them, "
+                    + "write the file without the name, then with it");
         }
         String other = elsewhere(meta);
         if (other != null) {
@@ -633,7 +635,9 @@ public final class FileTree {
                         + "merge or remove some first").detail("limit", new JsonPrimitive(max));
             }
             FileAccess.Meta was = known(path);
-            if (!grant && about != null && was != null) about = about.over(was.subject());
+            if (!grant && about != null && was != null) {
+                for (FileAccess.Name n : was.names()) if (n.person() != null) about = about.over(n);
+            }
             if (!grant && subject != null && (exists || was != null) && !mayChangeSubject(who, was, about)) {
                 String may = was != null && was.subject() != null ? whose(was.subject(), who) + " (with for)"
                         : was != null && was.createdBy() != null ? "its creator, " + was.createdBy().name() : null;
@@ -652,7 +656,7 @@ public final class FileTree {
                 next = new FileAccess.Meta(readBy, writtenBy, about, new FileAccess.Name(who.principal(), who.mindId(), null),
                         Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(), null, null);
             } else if (meta != null) {
-                next = meta.with(again(readBy, meta.readers()), again(writtenBy, meta.writers()),
+                next = meta.with(readBy != null ? again(readBy, meta) : meta.readers(), writtenBy != null ? again(writtenBy, meta) : meta.writers(),
                         subject != null ? about : meta.subject()).bind(known, who);
             }
             if (!grant && next != null && next.subject() != null && !text.isEmpty() && !text.equals(now) && !who.server()

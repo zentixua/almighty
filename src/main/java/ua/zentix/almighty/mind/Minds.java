@@ -678,17 +678,19 @@ public final class Minds {
     }
 
     /**
-     * As above; a companion that is not open is known by its person: the one it last had, else whom {@code person} finds
-     * by name (never by one with {@code _}, which may stand for another letter: {@link #companionName}).
+     * As above; a companion that is not open is known by its person: whom {@code person} finds
+     * by name (never by one with {@code _}, which may stand for another letter: {@link #companionName}), else the one it last had.
      */
     public String identity(String name, java.util.function.Function<String, UUID> person) {
         if (name == null) return null;
+        UUID last = null;
         synchronized (lock) {
             Mind m = live.get(name), was = closed.get(name);
             if (m != null) return ROUTE.equals(m.opener) && m.person != null ? m.person.toString() : name + "@" + m.opened;
-            if (was != null && ROUTE.equals(was.opener) && was.person != null) return was.person.toString();
+            if (was != null && ROUTE.equals(was.opener)) last = was.person;
         }
         UUID whose = name.startsWith("companion-") && !name.contains("_") ? person.apply(name.substring("companion-".length())) : null;
+        if (whose == null) whose = last;
         return whose == null ? null : whose.toString();
     }
 

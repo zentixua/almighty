@@ -579,11 +579,11 @@ class FileTreeTest {
         JsonObject listed = act(t, renamed, "list", "memory/").getAsJsonArray("files").get(0).getAsJsonObject();
         assertTrue(listed.get("path").getAsString().endsWith("fear.md") && listed.get("subject").getAsString().equals("Bob"), "a renamed player finds what is about them: " + listed);
         assertTrue(act(t, HOST, "read", "memory/steve/likes.md").get("subject").getAsString().equals("steve")
-                && !act(t, HOST, "read", "memory/steve/likes.md").has("subject_note"));
+                && !act(t, HOST, "read", "memory/steve/likes.md").has("names_note"));
         // Whom an open file is about does not pass to the namesake by writing the same name again.
         call(t, renamed, with("memory/steve/fear.md", "Spiders.", ",\"readers\":[\"all\"]"));
         assertEquals(409, refused(t, later, with("memory/steve/fear.md", "x", ",\"subject\":\"Steve\"")).status());
-        assertTrue(act(t, later, "read", "memory/steve/fear.md").get("subject_note").getAsString().contains("an earlier player called"));
+        assertTrue(act(t, later, "read", "memory/steve/fear.md").get("names_note").getAsString().contains("an earlier player of the name"));
         assertEquals("purged", act(t, renamed, "purge", "memory/steve/fear.md").get("done").getAsString());
     }
 
@@ -602,6 +602,26 @@ class FileTreeTest {
         call(t, HOST, with(p, "Heights.", same));
         assertEquals(404, refused(t, later, "{\"action\":\"purge\",\"path\":\"" + p + "\"}").status());
         assertEquals("purged", act(t, renamed, "purge", p).get("done").getAsString());
+    }
+
+    /** One name means one player in the whole file; to name the later one, the name goes out first. */
+    @Test
+    void aNameMeansOnePlayerInAWholeFile() throws Exception {
+        java.util.Map<String, Object> names = new java.util.HashMap<>(java.util.Map.of("steve", STEVE));
+        FileTree t = on("a").known(known(names));
+        FileAccess.Who later = serving("Steve", LATER, "member"), renamed = serving("Bob", STEVE, "member");
+        call(t, HOST, with("memory/steve/likes.md", "Boats.", ""));
+        call(t, HOST, with("notes/plan.md", "x", ",\"readers\":[\"Steve\"]"));
+        names.put("steve", LATER);
+        call(t, HOST, with("memory/steve/likes.md", "Boats.", ",\"readers\":[\"Steve\"]"));
+        assertEquals(404, refused(t, later, "{\"action\":\"read\",\"path\":\"memory/steve/likes.md\"}").status(), "closed to whom it is about, not opened to another");
+        act(t, renamed, "read", "memory/steve/likes.md");
+        call(t, HOST, with("notes/plan.md", "x", ",\"readers\":[\"Steve\"]"));
+        assertEquals(404, refused(t, later, "{\"action\":\"read\",\"path\":\"notes/plan.md\"}").status());
+        assertTrue(act(t, HOST, "read", "notes/plan.md").has("names_note"), "and the writer is told");
+        call(t, HOST, with("notes/plan.md", "x", ",\"readers\":[\"owner\"]"));
+        call(t, HOST, with("notes/plan.md", "x", ",\"readers\":[\"Steve\"]"));
+        act(t, later, "read", "notes/plan.md");
     }
 
     /** What is learned of the player who has a name now never joins the earlier one's file, which they could not erase. */

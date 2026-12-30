@@ -135,6 +135,13 @@ public final class FileAccess {
             return mind != null && before.person == null && before.mind.contains("@") ? this : before;
         }
 
+        /** This name of an earlier version, bound to nobody, as the file knows it now ({@code now}: its names): going back never forgets who is meant. */
+        Name asIn(List<Name> now) {
+            if (bound()) return this;
+            for (Name n : now) if (n.bound() && n.name.equalsIgnoreCase(name)) return n;
+            return this;
+        }
+
         /** Whether somebody else, whom the server knows, has this player's name now. */
         boolean passedOn(Known known, Who asked) {
             UUID now = person == null ? null : proven(personOf(name, known, asked));
@@ -242,6 +249,23 @@ public final class FileAccess {
         Meta bind(Known known, Who asked) {
             return with(bound(readers, known, asked), bound(writers, known, asked),
                     subject == null || subject.bound() ? subject : Name.person(subject.name(), known, asked));
+        }
+
+        /** Every name in the file that says who has a say in it: its readers, writers and subject. */
+        List<Name> names() {
+            List<Name> out = new ArrayList<>();
+            if (readers != null) out.addAll(readers);
+            if (writers != null) out.addAll(writers);
+            if (subject != null) out.add(subject);
+            return out;
+        }
+
+        /** This earlier metadata, put back over {@code now} (null: none). */
+        Meta over(Meta now) {
+            if (now == null) return this;
+            List<Name> known = now.names();
+            return with(readers == null ? null : readers.stream().map(n -> n.asIn(known)).toList(),
+                    writers == null ? null : writers.stream().map(n -> n.asIn(known)).toList(), subject == null ? null : subject.asIn(known));
         }
 
         private static List<Name> bound(List<Name> names, Known known, Who asked) {

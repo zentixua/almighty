@@ -40,8 +40,8 @@ A name in a file means whoever had it when the file was written, and stays their
 - **A player** is known by their account. A renamed player keeps what is about them, and whoever takes the old name
   neither reads nor erases it. This needs a server that [verifies players](../admin/permissions.md#verified-players).
   Where nobody is verified, a player's name is all the server has, so the name decides; a file already tied to an
-  account is then the owner's to erase. What is learned of the new holder of a name goes into a file of its own, never
-  into the earlier player's.
+  account is then the owner's to erase. Where players are verified, what is learned of the new holder of a name goes
+  into a file of its own, not into the earlier player's.
 - **A mind** is that one mind until it closes. A mind opened later under its name does not get its private files. A
   player's companion is tied to the player, so it keeps its files when it closes, and on every map. What must outlive
   another mind should also name a player or `owner` among its readers.

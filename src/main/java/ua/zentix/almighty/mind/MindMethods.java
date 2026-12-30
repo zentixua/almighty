@@ -408,7 +408,11 @@ public final class MindMethods {
             // Everyone who asked, not whom the call is recorded as (the weakest of them): a stronger one's words are not its owner's.
             UUID owner = gm.minds().person(name);
             List<Gate.Actor> asked = c.acts();
-            if (c.mind() != null && (asked == null || asked.isEmpty())) asked = List.of(gm.minds().caps(c.mind()).owner());
+            if (c.mind() != null && (asked == null || asked.isEmpty())) {
+                Minds.Caps own = gm.minds().caps(c.mind());
+                if (own == null) throw new RpcException(403, "mind", "Mind " + c.mind() + " is closed: it acts no more");
+                asked = List.of(own.owner());
+            }
             var ticket = asked == null ? gm.gate().rights(c, a.raw()).ticket() : null;
             if (asked == null ? java.util.Objects.equals(ticket == null ? null : ticket.player(), owner)
                     : asked.stream().allMatch(x -> java.util.Objects.equals(x.person(), owner))) return;

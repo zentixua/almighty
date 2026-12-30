@@ -108,6 +108,11 @@ public final class RuleActions implements Guard {
         e.addProperty("rule", rule);
         e.addProperty("text", note != null ? note : "rule " + rule + " fired");
         if (fields != null) {
+            if (fields.get("meta") instanceof JsonObject meta && meta.has("ids")) {
+                // A file's readers by name, as a read tells them: whom each stands for is the access check's.
+                fields = fields.deepCopy();
+                fields.getAsJsonObject("meta").remove("ids");
+            }
             String all = fields.toString();
             if (all.length() <= MAX_EVENT_CHARS) e.add("event", fields);
             else {

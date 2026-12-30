@@ -546,6 +546,43 @@ public final class GmDocumentsGameTests {
     }
 
     /**
+     * Whom a file names is not forgotten by going back: a writer undoes the write that first tied a name to its player,
+     * and a later player of the name still neither reads nor erases the file.
+     */
+    @GameTest(template = "floor", batch = "gm_files_undo_names", timeoutTicks = 100)
+    public static void anUndoKeepsWhomAFileNames(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "undo-names", path = "memory/undo-names/likes.md", write = "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":\"%s\"%s}";
+        var before = gm.policies().current();
+        net.minecraft.server.level.ServerPlayer p = null;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            file(gm, HOST_MIND, write.formatted("Boats.", ",\"readers\":[\"" + name + "\",\"wp5-raid-host\"]"));
+            p = GmGameTests.player(h, name, java.util.UUID.randomUUID());
+            file(gm, HOST_MIND, write.formatted("Trains.", ""));
+            check(undoAs(gm, HOST_MIND, newest(gm, "file")) == 0, "its writer undoes it");
+            check(file(gm, HOST_MIND, "{\"action\":\"read\",\"path\":\"" + path + "\"}").get("text").getAsString().equals("Boats."), "the earlier text is back");
+            for (java.util.UUID id : new java.util.UUID[] {java.util.UUID.randomUUID(), p.getUUID()}) {
+                var who = new ua.zentix.almighty.documents.FileAccess.Who(false, "undo-other", "gm", name, false, id, false);
+                boolean purged;
+                try {
+                    gm.fileTree().call(new ua.zentix.almighty.bridge.Args(com.google.gson.JsonParser.parseString("{\"action\":\"purge\",\"path\":\"" + path + "\"}")
+                            .getAsJsonObject(), ua.zentix.almighty.bridge.Caller.INTERNAL), who).join();
+                    purged = true;
+                } catch (ua.zentix.almighty.bridge.RpcException e) {
+                    purged = false;
+                }
+                check(purged == id.equals(p.getUUID()), "only the player it was tied to erases it");
+            }
+        } finally {
+            gm.policies().set(before);
+            if (p != null) h.getLevel().getServer().getPlayerList().remove(p);
+            purge(gm, path);
+        }
+        h.succeed();
+    }
+
+    /**
      * file: "readers ... make a file private", through every undo: a text comes back, by its change or by {@code file undo},
      * only for who could read it while it was the file's, and never under other readers than it had.
      */

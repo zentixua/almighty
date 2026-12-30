@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { askClaudeCode, mindSettings, readable, type Unreadable } from './claude-code.js';
+import { askClaudeCode, mindSettings, readable, unreadableNote, type Unreadable } from './claude-code.js';
 import os from 'node:os';
 import { boxDenyRead, probe } from './box.js';
 import { Bridge } from './bridge.js';
@@ -49,12 +49,11 @@ async function main() {
   if (cfg.stub_claude <= 0) try {
     ({ owner: cfg.claude_code, unreadable } = await readable(query, cfg.claude_code, defaults().claude_code));
   } catch (e) {
-    unasked = `Claude Code does not start, so [claude_code] is not used: ${(e as Error).message}`;
+    unasked = `Claude Code could not be asked about [claude_code], so the host's defaults apply: ${(e as Error).message}`;
     cfg.claude_code = defaults().claude_code;
   }
   const notes = [...(unasked ? [unasked] : []), ...ignored.map(({ key, why }) => `[claude_code] ${key} is not used: ${why}`),
-    ...unreadable.map(({ key, value, instead }) => `[claude_code] ${key} = ${JSON.stringify(value).slice(0, 200)} is not used: this Claude Code cannot read it; `
-      + (instead === undefined ? 'Claude Code\'s own default applies' : `${JSON.stringify(instead)} applies`))];
+    ...unreadable.map(unreadableNote)];
   // Files a box must never read: the canary tries each (box.ts, probe).
   const secrets = [cfg.token_file, configFile, path.join(settingsDir(), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
     path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));

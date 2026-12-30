@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js';
-import { mindSettings } from '../src/claude-code.js';
+import { mindSettings, readable, unreadableNote } from '../src/claude-code.js';
 import { clock, deliveryText, noteMessage, onlyChanges, readHead } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
 
@@ -44,6 +44,25 @@ test('the owner\'s Claude Code settings go to every mind, over the defaults key 
       'pluginConfigs', 'sandbox']);
   assert.ok(kept.ignored.every(i => i.why), 'each says why');
   assert.throws(() => loadConfig(tmp('host.toml', 'claude_code = "settings.json"\n'), {}), ConfigError);
+});
+
+test('an unreadable key is named, its value only when it is a plain one', () => {
+  assert.match(unreadableNote({ key: 'fallbackModel', value: 'opus', instead: ['sonnet'] }), /fallbackModel = "opus" is not used.*\["sonnet"\] applies/);
+  assert.match(unreadableNote({ key: 'cleanupPeriodDays', value: 0 }), /cleanupPeriodDays = 0 .*own default applies/);
+  for (const value of [{ token: 's3cret' }, ['s3cret'], `${'s3cret'.repeat(10)}`, 's3cret\nx']) {
+    const note = unreadableNote({ key: 'skillOverrides', value });
+    assert.match(note, /^\[claude_code\] skillOverrides is not used/);
+    assert.doesNotMatch(note, /s3cret/);
+  }
+});
+
+test('a Claude Code that ends halfway leaves the settings unasked: no key is called unreadable', async () => {
+  let asked = 0;
+  const ends = () => ({
+    initializationResult: async () => ({}), close: () => {},
+    applyFlagSettings: async () => { if (++asked > 1) throw new Error('the process ended'); },
+  });
+  await assert.rejects(readable(ends as never, { model: 'opus', language: 'english', idleCompaction: false }, {}), /the process ended/);
 });
 
 test('a model passes to Claude Code as the mod names it; none: no option, so Claude Code\'s default', () => {

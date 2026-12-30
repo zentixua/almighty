@@ -70,7 +70,7 @@ export interface Unreadable {
 
 /** The owner's table without what Claude Code cannot read, each such key back at the host's default. Started with one it
  * cannot read, Claude Code says nothing and drops every setting given with it, the host's own too. A value may become
- * unreadable by an update of Claude Code, so it never stops the host. */
+ * unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code cannot be asked. */
 export async function readable(query: QueryFn, owner: Record<string, unknown>, defaults: Record<string, unknown>,
   options?: Options): Promise<{ owner: Record<string, unknown>; unreadable: Unreadable[] }> {
   const { ignored } = mindSettings(owner);
@@ -83,6 +83,8 @@ export async function readable(query: QueryFn, owner: Record<string, unknown>, d
       try {
         await q.applyFlagSettings({ [key]: value });
       } catch {
+        // Refused, or is Claude Code gone? Then this fails too, and nothing is known of any key.
+        await q.applyFlagSettings({});
         delete kept[key];
         if (key in defaults) kept[key] = defaults[key];
         unreadable.push({ key, value, instead: defaults[key] });
@@ -90,4 +92,12 @@ export async function readable(query: QueryFn, owner: Record<string, unknown>, d
     }
     return { owner: kept, unreadable };
   }, options);
+}
+
+/** What the host says of an unreadable key. The value only where it is a number, a boolean or a short plain text: a table
+ * or list in the wrong place may hold what no log should. */
+export function unreadableNote({ key, value, instead }: Unreadable): string {
+  const plain = typeof value === 'number' || typeof value === 'boolean' || (typeof value === 'string' && /^[\w .:-]{0,40}$/.test(value));
+  return `[claude_code] ${key}${plain ? ` = ${JSON.stringify(value)}` : ''} is not used: this Claude Code cannot read it; `
+    + (instead === undefined ? 'Claude Code\'s own default applies' : `${JSON.stringify(instead)} applies`);
 }

@@ -58,7 +58,6 @@ class CeilingsTest {
             Map.entry("act/Markup.MAX_TEXT", INPUT + " (one line)"),
             Map.entry("Api.MAX_SYNC_MS", TICK + " (one gm.sync block on the server thread)"),
             Map.entry("Api.MAX_WAIT", TICK + " (seconds a call may wait for its job)"),
-            Map.entry("ApiHistory.LIMIT_SECONDS", "a guard: how long a call waits for the logging mod, which works on its own threads"),
             Map.entry("ApiHistory.MAX_CHANGES", OUTPUT + " (the game master's changes named beside a page of history)"),
             Map.entry("ApiHistory.MAX_ENTRIES", OUTPUT + " (entries one page of history holds, next reads on)"),
             Map.entry("ApiHistory.MAX_ROWS", "a guard: rows one call reads from the logging mod, next reads on"),

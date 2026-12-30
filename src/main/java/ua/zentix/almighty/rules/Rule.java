@@ -222,7 +222,7 @@ final class Rule {
             failure = rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage();
             if (spec.decl().cancels()) rules.guard.canceled(spec.creator(), event, label(), event != null && spec.scripts());
             // A rule that rests skips its fire, as ever; one that ended by itself is not there to show why.
-            if (rests == null || ranOut) error(failure, 0, false, tick, null);
+            if (rests == null || ranOut) error(failure, null, 0, false, tick);
         }
         Fired out = fired(ok);
         if (off == null && rules.has(id)) overBudget();
@@ -461,12 +461,13 @@ final class Rule {
                 hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
             } else {
                 // What a refusal quotes was filled with plain names and numbers, but for a say's text.
-                error(e.getMessage(), 0, false, tick, current != null && current.kind().equals("say") ? words(event, fields) : null);
+                error(e.getMessage(), current != null && current.kind().equals("say") ? "say refused (" + e.status() + " " + e.code() + ")" : null, 0, false, tick);
             }
         } catch (Declarative.Unsafe | RuntimeException e) {
+            // Unsafe names the field, never its value.
             told = true;
             failure = e.getMessage();
-            error(e.getMessage(), 0, false, tick, words(event, fields));
+            error(e.getMessage(), e instanceof Declarative.Unsafe ? null : e.getClass().getSimpleName(), 0, false, tick);
         } finally {
             // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
             // place of what it stopped.
@@ -510,58 +511,33 @@ final class Rule {
         }
         if (!r.ok()) {
             failure = r.message();
-            error(r.message(), r.line(), r.timedOut(), tick, event instanceof JsonObject o ? words(null, o) : words(event, null));
+            error(r.message(), r.timedOut() ? null : r.error().getClass().getSimpleName(), r.line(), r.timedOut(), tick);
         }
         return r.ok();
     }
 
-    /** The error its owning mind was last told of, when it may hear of the next, and how long it waits after that one (ticks). */
+    /** The error its owning mind was last told of, whether that was since the rule last worked, when it may hear of the next, and the wait after that one (ticks). */
     private String toldError;
-    private long toldNext = Long.MIN_VALUE, toldWait = SLOW_EVERY;
+    private boolean toldThis;
+    private long toldNext, toldWait = SLOW_EVERY;
     private static final long TOLD_WAIT_MAX = 24L * 3600 * 20;
 
     /**
-     * Whose words an error of this fire may quote, as the fields {@code player} and {@code uuid} of an event (none: an
-     * unknown author's); null when what fired it carries nobody's.
+     * {@code brief}: the error without what it may quote (an exception's text can hold any player's words), for the note to
+     * the owning mind, which carries nobody's authority; null when {@code message} quotes nothing.
      */
-    private static JsonObject words(Object event, JsonObject fields) {
-        JsonObject who = new JsonObject();
-        if (event != null) {
-            // Which of a loader event's fields a person wrote is not known: any may be.
-            if (ua.zentix.almighty.platform.Platform.present()
-                    && ua.zentix.almighty.platform.Platform.get().events().player(event) instanceof net.minecraft.server.level.ServerPlayer p) {
-                who.addProperty("player", p.getScoreboardName());
-                who.addProperty("uuid", p.getUUID().toString());
-            }
-            return who;
-        }
-        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.ofWords(fields);
-        if (author == null) return null;
-        if (author.person() != null) {
-            who.addProperty("player", author.name());
-            who.addProperty("uuid", author.person().toString());
-        }
-        return who;
-    }
-
-    /** Marks {@code field} of an event as quoting {@code words}' author, as any event that carries a person's words. */
-    private static void quotes(JsonObject d, String field, JsonObject words) {
-        if (words == null) return;
-        words.entrySet().forEach(w -> d.add(w.getKey(), w.getValue()));
-        d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted(field));
-    }
-
-    /** {@code words}: whose words the message may quote ({@link #words}); null: nobody's. */
-    private void error(String message, int line, boolean timedOut, long tick, JsonObject words) {
+    private void error(String message, String brief, int line, boolean timedOut, long tick) {
         errors++;
         errorsInRow++;
+        if (errorsInRow == 1) toldThis = false;
         if (errorsInRow >= Rules.ERRORS_OFF) {
-            turnOff(Rules.ERRORS_OFF + " errors in a row, last: " + message + (line > 0 ? " (line " + line + ")" : ""), words);
+            String last = Rules.ERRORS_OFF + " errors in a row, last: ", at = line > 0 ? " (line " + line + ")" : "";
+            turnOff(last + message + at, brief == null ? null : last + brief + at);
             return;
         }
         // The first run may spend its deadline linking Groovy calls: its abort is an error; the second disables the rule.
         if (timedOut && warm) {
-            turnOff(message + " (budget_ms)", words);
+            turnOff(message + " (budget_ms)");
             return;
         }
         // Report an error at most once per second: frequent events can produce hundreds.
@@ -571,13 +547,19 @@ final class Rule {
         d.addProperty("error", message);
         if (line > 0) d.addProperty("line", line);
         d.addProperty("errors", errors);
-        quotes(d, "error", words);
+        if (brief != null) {
+            d.addProperty("reason", brief);
+            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+        }
         // The rule goes on, but what it was to do is not done, and nobody waits for its answer: its owning mind hears it
         // (Minds.unasked) when the rule begins to fail or fails in another way; the next time after a minute, then ten, up to
         // a day, so one that fails now and then does not keep waking it. A run cut short while Groovy linked is no news.
-        String said = String.valueOf(message);
-        if (!timedOut && tick >= toldNext && (errorsInRow == 1 || !said.equals(toldError))) {
+        String said = String.valueOf(brief != null ? brief : message);
+        if (!timedOut && tick >= toldNext && (!toldThis || !said.equals(toldError))) {
+            // Quiet for longer than the longest wait: it begins again.
+            if (tick - toldNext >= TOLD_WAIT_MAX) toldWait = SLOW_EVERY;
             toldError = said;
+            toldThis = true;
             toldNext = tick + toldWait;
             toldWait = Math.min(TOLD_WAIT_MAX, toldWait * 10);
             d.addProperty("unasked", true);
@@ -661,16 +643,19 @@ final class Rule {
         turnOff(reason, null);
     }
 
-    /** {@code words}: whose words the reason may quote ({@link #words}); null: nobody's. */
-    private void turnOff(String reason, JsonObject words) {
+    /** {@code brief}: the reason without what it may quote ({@link #error}); null when it quotes nothing. */
+    private void turnOff(String reason, String brief) {
         if (off != null) return;
         off = reason;
         if (listener != null) rules.bus.unsubscribe(listener);
         listener = null;
         LOG.warn("GM rule {} turned off: {}", label(), reason);
         JsonObject d = who();
-        d.addProperty("reason", reason);
-        quotes(d, "reason", words);
+        d.addProperty("reason", brief != null ? brief : reason);
+        if (brief != null) {
+            d.addProperty("error", reason);
+            d.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("error"));
+        }
         JsonArray stopped = stopDriven(reason);
         if (!stopped.isEmpty()) d.add("bots_stopped", stopped);
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (Minds.unasked).

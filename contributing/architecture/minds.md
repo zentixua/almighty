@@ -38,7 +38,7 @@ When a mind's work changes by itself, not in reply to a call, the event's source
 `work.held` (held for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a
 `job` that ended with no call waiting on it (below), a `bot` the server removed (kicked, its bot
 minutes spent). One listener on the streams (`Minds.unasked`) routes each marked event to the live mind whose tree
-holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody, or the author of words it quotes (the event's own `untrusted` mark, `Gate.Actor.ofWords`). The text is built from the
+holds its scope, as a note on `mind/<m>` (`text`, the event under `event`) carrying nobody, and so without the fields the event marks `untrusted`: a script's error names its kind and line, and `events` shows its text. The text is built from the
 event's own fields with no per-type table (`Minds.said`): the subject (`name`, else the field named after the type's
 head; `work.held`, whose head has no field, names its `kind` and `id`), the scope, what happened (`state`, `event` or the type's tail) and `reason` or `error` with its `line`:
 "rule chaos-autopilot in … off: 203.8 ms over 20 ticks", "job 38 in … failed: NullPointerException … (line 5)". Replies to calls and

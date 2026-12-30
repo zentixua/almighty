@@ -670,7 +670,7 @@ public final class FileTree {
         String what = path + " changed since version " + base + ": not written; it is " + have + " now, ";
         if (now.length() > PART_CHARS) {
             // Too long for one answer: a model's read of it gives parts and no version.
-            return RpcException.conflict(what + "too long to read and write back in one call: append adds to it, or a script reads it whole, merges "
+            return RpcException.conflict(what + "too long to read and write back in one call: append without base adds to it, or a script reads it whole, merges "
                     + "and writes (gm.call('file', ...))").detail("version", have);
         }
         if (now.length() > MAX_CONFLICT_TEXT) {

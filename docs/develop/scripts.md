@@ -238,7 +238,8 @@ A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
 A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note when
 the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a day; it also
-gets one when the rule turns off.
+gets one when the rule turns off. For a script the note names the exception and the line; its text, which may quote a
+player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
 again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when

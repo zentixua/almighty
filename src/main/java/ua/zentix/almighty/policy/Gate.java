@@ -365,28 +365,6 @@ public final class Gate implements Dispatch.Check {
         public static final Actor FLOOR = new Actor(null, null);
 
         /**
-         * Who wrote the words an event carries (a field its {@code untrusted} marker lists: a line, a typed command, a death
-         * message's names): the event's player ({@code uuid}), nobody ({@link #FLOOR}) when the author is unknown (a named
-         * mob); null when it carries none.
-         */
-        public static Actor ofWords(JsonObject event) {
-            if (event == null || !(event.get("untrusted") instanceof com.google.gson.JsonArray marked)) return null;
-            boolean words = false;
-            for (com.google.gson.JsonElement f : marked) {
-                if (f.isJsonPrimitive() && event.has(f.getAsString()) && !event.get(f.getAsString()).isJsonNull()) words = true;
-            }
-            if (!words) return null;
-            if (event.get("uuid") instanceof com.google.gson.JsonPrimitive u && event.get("player") instanceof com.google.gson.JsonPrimitive n) {
-                try {
-                    return new Actor(UUID.fromString(u.getAsString()), n.getAsString());
-                } catch (IllegalArgumentException notAPerson) {
-                    // Not a player's id: an unknown author, at the floor.
-                }
-            }
-            return FLOOR;
-        }
-
-        /**
          * {@code via}: the agent another writer acted through (a note from another agent or a mind with its own
          * opener agent), whose ceiling and floor bound this actor too; {@code drop}: what that writing mind dropped
          * (P1: a note never carries more than its writer could do). Null and empty for a person's own words.

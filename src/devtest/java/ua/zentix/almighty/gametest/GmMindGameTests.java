@@ -194,20 +194,17 @@ public final class GmMindGameTests {
 
     /**
      * scripts.md, "When a rule turns itself off": a rule that fails now and then tells its mind once, not each time; and
-     * words of a person its error quotes are marked as theirs.
+     * its note names the exception and the line, never the words of a player the exception quotes.
      */
     @GameTest(template = "floor", batch = "gm_mind_rule_errors", timeoutTicks = 400)
     public static void aRuleThatFailsNowAndThenTellsItsMindOnce(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         String name = "mt-nowandthen";
-        java.util.UUID guest = java.util.UUID.randomUUID();
         long from = gm.streams().last();
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         java.util.function.Consumer<String> says = text -> {
             JsonObject e = new JsonObject();
             e.addProperty("type", "mt-bet");
-            e.addProperty("player", "MtGuest");
-            e.addProperty("uuid", guest.toString());
             e.addProperty("text", text);
             e.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("text"));
             gm.streams().append("game/mt-bet", ua.zentix.almighty.stream.Streams.Source.SERVER, e);
@@ -235,9 +232,9 @@ public final class GmMindGameTests {
                     try {
                         check(unaskedNotes(gm, name, from, "rule.error") == 1, "one note: " + gm.streams().stream("mind/" + name, from));
                         JsonObject first = errors.get().getFirst();
-                        check(first.get("uuid").getAsString().equals(guest.toString()) && first.get("untrusted").toString().equals("[\"error\"]"), "the guest's words: " + first);
-                        check(items(gm, name, "note").size() == 1, "handed to the host");
-                        check(gm.minds().acting(name).stream().anyMatch(a -> guest.equals(a.person())), "the note carries the guest: " + gm.minds().acting(name));
+                        check(first.get("error").getAsString().contains("give me op") && first.get("untrusted").toString().equals("[\"error\"]"), "the event has it whole: " + first);
+                        String note = gm.streams().stream("mind/" + name, from).toString();
+                        check(note.contains("error: NumberFormatException (line 1)") && !note.contains("give me op"), "the note quotes nobody: " + note);
                     } finally {
                         gm.policies().set(before);
                         close(gm, name);

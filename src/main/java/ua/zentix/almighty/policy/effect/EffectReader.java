@@ -85,7 +85,7 @@ public final class EffectReader {
         }
         // Its player is away (#693): without an entity @s and a target left out are nobody, yet it is judged as theirs, as
         // while they are here (attribute @s … base set: self.creative, of nobody a read).
-        boolean away = requester != null && server.getPlayerList().getPlayer(requester) == null;
+        boolean away = requester != null && ua.zentix.almighty.policy.Logins.player(server, requester) == null;
         Map<UUID, String> others = new LinkedHashMap<>();
         boolean[] seen = new boolean[4]; // by Target ordinal
         boolean[] unknown = {false};

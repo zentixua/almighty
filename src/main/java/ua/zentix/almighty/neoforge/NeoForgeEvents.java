@@ -19,11 +19,12 @@ import java.util.function.Consumer;
 /** {@link GameEvents} over {@link NeoForge#EVENT_BUS} and FML scan data ({@link EventTypes}). */
 final class NeoForgeEvents implements GameEvents {
     @Override
-    public String command(Object event) {
+    public Command command(Object event) {
         //? if >=26.4 {
-        /*return event instanceof net.neoforged.neoforge.event.CommandEvent c ? c.getParseResults().commandString() : null;
+        /*return event instanceof net.neoforged.neoforge.event.CommandEvent c ? new Command(c.getExecutionContext(), c.getParseResults().commandString()) : null;
         *///?} else {
-        return event instanceof net.neoforged.neoforge.event.CommandEvent c ? c.getParseResults().getReader().getString() : null;
+        return event instanceof net.neoforged.neoforge.event.CommandEvent c
+                ? new Command(c.getParseResults().getContext().getSource(), c.getParseResults().getReader().getString()) : null;
         //?}
     }
 
@@ -116,6 +117,11 @@ final class NeoForgeEvents implements GameEvents {
         //?}
         if (e instanceof BlockEvent.EntityPlaceEvent pe && pe.getEntity() instanceof net.minecraft.world.entity.player.Player p) return p;
         return null;
+    }
+
+    @Override
+    public boolean joins(Object e) {
+        return e instanceof net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent;
     }
 
     @Override

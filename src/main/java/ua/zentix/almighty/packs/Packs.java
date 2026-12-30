@@ -202,7 +202,7 @@ public final class Packs {
 
     /** Every online player gets what is active for them and loses what is not. Server thread. */
     void sync() {
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) sync(p);
+        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) sync(p);
     }
 
     private void sync(ServerPlayer p) {

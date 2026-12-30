@@ -79,6 +79,20 @@ public final class Compat {
         return out;
     }
 
+    /** The installed mod that checks who players are, or null. */
+    public static ua.zentix.almighty.policy.Logins.Mod loginMod() {
+        //? if mixauth {
+        var installed = net.neoforged.fml.ModList.get().getModContainerById(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID);
+        if (installed.isPresent()) {
+            String version = installed.get().getModInfo().getVersion().toString();
+            if (ua.zentix.almighty.compat.mixauth.MixAuthLogin.fits(version)) return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
+            com.mojang.logging.LogUtils.getLogger().error("Almighty: MixAuth {} is not supported: bots may not get in, and nobody who logs in with a password is heard", version);
+            return ua.zentix.almighty.policy.Logins.UNSUPPORTED;
+        }
+        //?}
+        return null;
+    }
+
     /** Physics-mod ships: Sable (Create Aeronautics); null without the mod (or on a game version Sable has no build for). */
     public static Ships.Source ships() {
         //? if sable {

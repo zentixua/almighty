@@ -521,7 +521,7 @@ public final class Consistency {
     private void notice(GlobalLane.Entry e) {
         GlobalLane.Entry by = e.overriddenBy;
         if (by == null || e.requester == null) return;
-        ServerPlayer p = gm.server().getPlayerList().getPlayer(e.requester);
+        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), e.requester);
         if (p == null) return;
         String lang = ua.zentix.almighty.feed.GmMessages.language(p);
         String after = String.format(Locale.ROOT, "%.1f", Math.max(0, by.time - e.time) / 1000.0);

@@ -151,7 +151,7 @@ public final class MapView extends View {
         JsonArray markers = new JsonArray();
         int n = 0;
         for (ServerPlayer p : level.players()) {
-            if (!players.test(p)) continue;
+            if (!players.test(p) || !ua.zentix.almighty.policy.Logins.here(p)) continue;
             if (marker(Mc.name(p.getGameProfile()), "player", p.getBlockX(), p.getBlockZ(), MARKERS[n % MARKERS.length], markers)) n++;
         }
         for (Mark m : marks) {

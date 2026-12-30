@@ -288,4 +288,20 @@ public final class GmBotLoginGameTests {
                 .thenSucceed();
     }
     //?}
+
+    /** A login mod hears of a bot from the server, by the bot's own name and UUID, before the join it would refuse. */
+    @GameTest(template = "floor", batch = "gm_bot_login_vouched", timeoutTicks = 4000)
+    public static void theServerVouchesForABot(GameTestHelper h) {
+        String name = "VouchBot";
+        Gt.loginMod();
+        CompletableFuture<JsonElement> spawn = spawn(h, name);
+        h.startSequence().thenWaitUntil(() -> finished(spawn)).thenExecute(() -> {
+            try {
+                joined(h, name, spawn);
+                check(Bots.uuid(name).equals(Gt.LOGIN_VOUCHED.get(name)), "vouched for: " + Gt.LOGIN_VOUCHED);
+            } finally {
+                leave(h, name);
+            }
+        }).thenSucceed();
+    }
 }

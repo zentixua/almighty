@@ -35,7 +35,7 @@ public final class Nodes {
         // (#693), and a /deop reaches it within the second.
         Map<UUID, Integer> o = new java.util.HashMap<>(Mc.opLevels(s));
         Map<UUID, ServerPlayer> p = new java.util.HashMap<>();
-        for (ServerPlayer sp : s.getPlayerList().getPlayers()) {
+        for (ServerPlayer sp : Logins.players(s)) {
             p.put(sp.getUUID(), sp);
             int level = Mc.opLevel(s, sp.getGameProfile());
             if (level > 0) o.put(sp.getUUID(), level);
@@ -96,6 +96,11 @@ public final class Nodes {
     public static String nameOf(UUID id) {
         String n = names.get(id);
         return n != null ? n : seen.get(id);
+    }
+
+    /** Who came under exactly this name since the server started; any thread. */
+    public static java.util.Set<UUID> seenAs(String name) {
+        return seen.entrySet().stream().filter(e -> e.getValue().equals(name)).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
     }
 
     /** Tests: the online names and op levels the snapshots would hold, and whether the server is dedicated. */

@@ -41,14 +41,42 @@ waits for a holder of `almighty.policy.approve` to allow it in game.
 
 | Value | Verified |
 |---|---|
-| `auto` (default) | Players with a Mojang account UUID on an online-mode server, and Bedrock players through Floodgate |
+| `auto` (default) | Players with a Mojang account UUID on an online-mode server, and Bedrock players through Floodgate. With `online-mode=false`: everyone a [login mod](#login-mods) has let in |
 | `mojang` | The same, without Floodgate |
 | `proxy` | As `auto`, for a server behind Velocity with modern forwarding (its own `online-mode` is off) |
 | `offline` | Everyone: you vouch for every name, for example on an offline LAN among friends |
 
-With `auto` or `mojang` on a server with `online-mode=false`, nobody is verified, because any client can claim any UUID
-there. An unverified player is a guest for Almighty's capabilities whatever their role or a permission plugin says;
-commands they ask for still run at their vanilla operator level.
+With `auto` and no login mod, or with `mojang`, nobody is verified on a server with `online-mode=false`, because any
+client can claim any name there. An unverified player is a guest for Almighty's capabilities whatever their role or a
+permission plugin says; commands they ask for still run at their vanilla operator level.
+
+### Login mods
+
+A login mod lets players without a licence in with a password on a server with `online-mode=false`. Almighty supports
+[MixAuth](https://modrinth.com/mod/mixauth) on NeoForge: leave `identity = "auto"`.
+
+- Everyone it lets in is verified, by licence or by password, so an owner who types a password keeps their rights. If the
+  mod is ever missing, nobody is verified.
+- Until a player has logged in, they are not here for Almighty: nothing they send is taken, they do not see what is
+  meant for that name (lines kept for their next join included), and their join is not announced to the game master.
+  Rules do not hear them either: a rule on `PlayerLoggedInEvent` runs once they have logged in. Only a command the
+  game master runs on that name, such as `tellraw`, still reaches them.
+- **Set the password of every owner who logs in with one before you open the server.** MixAuth gives a name to whoever
+  registers it first, also to somebody who waits at its prompt while you set the password: nobody may be online under
+  that name then.
+- MixAuth lets the same account in from the same IP address without a password for 24 hours. If all players reach the
+  server from one address (a tunnel, a proxy, Docker's NAT), set `trusted_login_window_hours = 0` in its settings.
+- Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word for
+  word, and goes to its model's provider. What players type does not ([Privacy](privacy.md#what-the-game-master-reads)).
+
+With a MixAuth version that Almighty does not support ([which one it
+does](../features/compatibility.md#supported-mods)), it cannot tell who has typed their password. Then it hears only
+players with a licence, whatever `identity` says; the server log says so at start, and players with a password are
+told when they write `/gm`.
+
+With another login mod, `auto` verifies nobody. `proxy` fits one that gives a Mojang account's UUID only after a check with
+Mojang: players with a licence are then verified, and those with a password are guests. `offline` trusts every name, also
+when the login mod is missing. With both, Almighty cannot tell who has not typed their password yet.
 
 ### Whose rights a request uses
 

@@ -213,7 +213,7 @@ public final class Status {
      */
     public void onIt(UUID player) {
         Shown s = lines.get(player);
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, player);
         if (s == null || p == null) return;
         // Already "on it": more work renews the hold without sending the line again.
         if (s.line == Line.ON_IT) s.set(Line.ON_IT, now() + s.skew);
@@ -248,7 +248,7 @@ public final class Status {
     public void end(UUID player, boolean clear) {
         Shown s = lines.remove(player);
         if (s == null || !clear || now() - s.sent >= 3_000) return;
-        ServerPlayer p = server.getPlayerList().getPlayer(player);
+        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, player);
         if (p != null) p.sendSystemMessage(Component.empty(), true);
     }
 
@@ -286,7 +286,7 @@ public final class Status {
         long now = now();
         for (Iterator<Map.Entry<UUID, Shown>> it = lines.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, e.getKey());
             if (p == null) {
                 it.remove();
                 continue;
@@ -325,12 +325,12 @@ public final class Status {
         }
         for (Iterator<Map.Entry<UUID, Bar>> it = bars.entrySet().iterator(); it.hasNext(); ) {
             var e = it.next();
-            if (newest.containsKey(e.getKey()) && server.getPlayerList().getPlayer(e.getKey()) != null) continue;
+            if (newest.containsKey(e.getKey()) && ua.zentix.almighty.policy.Logins.player(server, e.getKey()) != null) continue;
             e.getValue().event.removeAllPlayers();
             it.remove();
         }
         for (var e : newest.entrySet()) {
-            ServerPlayer p = server.getPlayerList().getPlayer(e.getKey());
+            ServerPlayer p = ua.zentix.almighty.policy.Logins.player(server, e.getKey());
             if (p == null) continue;
             Job job = e.getValue();
             String key = job.kind().equals("build") ? "almighty.status.building" : "almighty.status.undoing";

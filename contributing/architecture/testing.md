@@ -33,7 +33,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   a reader's view, retention by count and age, a noisy stream pushes out only itself, `dropped` with gaps, restart keeps seq and events, old segments cleaned up, a lost tail),
   `DeliveriesTest` (addresses, routed buttons, bounds), `GateTest` (speak.reply only for lines to the requester alone);
   GameTest `GmStreamsGameTests` (audiences in one tick, an offline line shown at join once, a second agent's private line under its own name, a selector audience, a
-  game event on `game/<type>`, the events ACL, a line too long to send refused), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
+  game event on `game/<type>`, the events ACL, a line too long to send refused, a password typed in any command, a player who has joined and not logged in, a namesake's kept lines), `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`.
 - Player status: `ReceiptsTest` (no Done while a job runs, one receipt for a request's calls, an open change holds it,
   failed work is not done, bookkeeping, what only looked, a click always answered), `MutesTest`, `InboxPresenceTest`; GameTest `GmStatusGameTests` (the thinking line, a bar for the
   requester alone that goes with the job, one receipt only after the jobs, a thousand calls' receipt written by the packet codec (its text: `ReceiptSenderTest`), `/gm undo` reverting both builds of the request, the echo before the paused notice).
@@ -81,7 +81,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
   refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
   finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
-  LuckPerms itself is not in the run: checked on real servers (#762).
+  LuckPerms itself is not in the run: checked on real servers (#762). MixAuth neither (it would refuse every mock player): `Gt.loginMod` stands in
+  for it, and #874 holds the check on a real server.
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
   (stairs, water, ladder), a lake, sealed boxes, a tank 16 deep and a roofed one, a whirlpool, a ledge, following,
   catching someone who never stops, swimmers, making way, a target that leaves, a pause, a claimed door, exact points,

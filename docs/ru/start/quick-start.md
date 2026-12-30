@@ -71,6 +71,8 @@ it has your rights, …`.
 > скажет): задайте `identity = "offline"` в `config/almighty/policy.toml` (или `"proxy"` за Velocity с modern
 > forwarding), затем наберите `/almighty reload`. Подробнее: [Проверенные
 > игроки](../admin/permissions.md#проверенные-игроки).
+> С модом входа MixAuth ничего этого не нужно: оставьте `identity = "auto"` ([Моды
+> входа](../admin/permissions.md#моды-входа)).
 
 ## 5. Задайте первые вопросы
 

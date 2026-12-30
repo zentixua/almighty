@@ -183,7 +183,7 @@ public final class Markup {
             return id;
         };
         String lang = null;
-        if (recipients.size() == 1 && server.getPlayerList().getPlayer(recipients.get(0)) instanceof ServerPlayer only) {
+        if (recipients.size() == 1 && ua.zentix.almighty.policy.Logins.player(server, recipients.get(0)) instanceof ServerPlayer only) {
             lang = GmMessages.language(only);
         }
         Component shown = new Parser(text, owner, clicks, lang == null ? "en_us" : lang, mint).parse();

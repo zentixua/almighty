@@ -35,7 +35,7 @@ public final class ReceiptSender {
         Inbox inbox = gm.inbox();
         for (var done : receipts.due(this::jobState, id -> journal.describe(id) instanceof JsonObject m && m.has("open"), this::acted)) {
             if (done.calls().isEmpty()) {
-                if (gm.server().getPlayerList().getPlayer(done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
+                if (ua.zentix.almighty.policy.Logins.player(gm.server(), done.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
                     p.sendSystemMessage(GmMessages.get("almighty.markup.failed", GmMessages.language(p)).copy().withStyle(net.minecraft.ChatFormatting.RED));
                 }
                 continue;
@@ -119,7 +119,7 @@ public final class ReceiptSender {
     /** "Done for you: … [Undo]" for a finished request: its last call that wrote blocks leads, with its undo. */
     private void receipt(Receipts.Done done) {
         Journal journal = gm.journal();
-        net.minecraft.server.level.ServerPlayer p = gm.server().getPlayerList().getPlayer(done.player());
+        net.minecraft.server.level.ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), done.player());
         if (p == null) {
             // G87: the player left: the request's [Undo] group is recorded all the same (so /gm undo reverts all of it),
             // and the receipt waits for their next join.

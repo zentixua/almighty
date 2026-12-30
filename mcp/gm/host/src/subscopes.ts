@@ -41,10 +41,14 @@ export class Subscopes {
   private readonly paths = new Map<string, Promise<string | undefined>>();
   /** Subagent id -> how many times the mind stopped it (started again, it gets a fresh scope). */
   private readonly stops = new Map<string, number>();
-  /** A subagent's name (`Agent {name}`) -> its id: `TaskStop` and `SendMessage` take either. */
-  private readonly names = new Map<string, string>();
+  /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
+  private readonly names: Map<string, string>;
 
-  constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void) {}
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
+  constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
+    this.names = new Map(names);
+  }
 
   /** The hooks for `query()`'s options. */
   hooks(): Partial<Record<HookEvent, HookCallbackMatcher[]>> {
@@ -55,10 +59,7 @@ export class Subscopes {
         { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
         { matcher: 'Agent', hooks: [async input => this.here(input)], onFailure: 'block' },
       ],
-      PostToolUse: [
-        { matcher: 'TaskStop', hooks: [async input => { await this.stopped(input); return {}; }] },
-        { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
-      ],
+      PostToolUse: [{ matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] }],
     };
   }
 
@@ -70,12 +71,14 @@ export class Subscopes {
     this.pathOf(input.agent_id, input.agent_type);
   }
 
-  /** The mind started a named subagent: `TaskStop` may name it instead of its id. */
+  /** The mind started a named subagent: `SendMessage` may name it instead of its id. */
   named(input: HookInput) {
     if (input.hook_event_name !== 'PostToolUse' || input.tool_name !== 'Agent') return;
     const name = (input.tool_input as { name?: unknown } | undefined)?.name;
     const id = (input.tool_response as { agentId?: unknown } | undefined)?.agentId;
-    if (typeof name === 'string' && typeof id === 'string') this.remember(this.names, name, id);
+    if (typeof name !== 'string' || typeof id !== 'string') return;
+    this.remember(this.names, name, id);
+    this.keepNames([...this.names]);
   }
 
   /**
@@ -121,17 +124,13 @@ export class Subscopes {
   }
 
   /**
-   * The mind stopped a subagent (`TaskStop`; its task id is the subagent's id): its scope stops, as the mind, so its
+   * A subagent was stopped, by the mind, the host or an interrupt (its task id is its own id): its scope stops, as the mind, so its
    * jobs, rules, bots and areas end in one tick and its calls in flight are fenced. A subagent that finishes on its own
    * is left alone: what it left running stays in its scope until the mind stops it by name.
    */
-  async stopped(input: HookInput) {
-    if (input.hook_event_name !== 'PostToolUse' || input.tool_name !== 'TaskStop') return;
-    const ti = input.tool_input as { task_id?: unknown; shell_id?: unknown } | undefined;
-    const given = typeof ti?.task_id === 'string' ? ti.task_id : typeof ti?.shell_id === 'string' ? ti.shell_id : undefined;
-    const id = given === undefined ? undefined : this.paths.has(given) ? given : this.names.get(given);
-    const pending = id === undefined ? undefined : this.paths.get(id);
-    if (id === undefined || !pending) return;
+  async stopped(id: string) {
+    const pending = this.paths.get(id);
+    if (!pending) return;   // a shell command, or a subagent that never reached the bridge's hooks
     // Its path stays: a call of it still in flight meets the stopped scope, never a fresh one.
     this.remember(this.stops, id, (this.stops.get(id) ?? 0) + 1);
     const path = await pending;

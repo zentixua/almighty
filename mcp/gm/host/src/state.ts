@@ -12,6 +12,8 @@ export interface MindState {
   tasks: Task[];
   /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
   lost: Task[];
+  /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */
+  names?: [string, string][];
   /** The session's cumulative `total_cost_usd` last seen. */
   cost_total: number;
   /** Spend not yet accepted by `host.report`. */

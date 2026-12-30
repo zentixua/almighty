@@ -78,6 +78,12 @@ public final class Programs {
             emit(o);
         }
 
+        /** A one-time run keeps its lines for the answer. */
+        @Override
+        public boolean limited() {
+            return id == null;
+        }
+
         /** A key is looked up once, as the program names it. */
         @Override
         public void hears(String event) {
@@ -333,7 +339,8 @@ public final class Programs {
         // A name, never a number: the game takes any number for a key, there or not.
         if (key.matches("[A-Z0-9]|[A-Z][A-Z0-9_]{1,30}")) {
             try {
-                return InputConstants.getKey("key.keyboard." + key.toLowerCase(java.util.Locale.ROOT).replace('_', '.')).getValue();
+                int code = InputConstants.getKey("key.keyboard." + key.toLowerCase(java.util.Locale.ROOT).replace('_', '.')).getValue();
+                if (code > 0) return code;
             } catch (IllegalArgumentException e) {
                 // Said below.
             }

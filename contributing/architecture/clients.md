@@ -17,7 +17,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
   program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
-- **Limits.** A turn computes for 2 s at most; its waits do not count. Together the programs get a fifth of a frame's time, 1 to
+- **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
   10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
 - **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to

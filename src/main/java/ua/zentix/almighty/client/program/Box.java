@@ -64,9 +64,10 @@ public final class Box {
     static final int MAX_EVENTS = 256, MAX_CALLS_DEEP = 8, MAX_HEARD = 100;
     /** Changes of its data that wait for it, characters. */
     static final int MAX_PATCHES = 1 << 20;
-    /** Longest BigInt in digits: reading one takes the square of its length. */
-    static final int MAX_DIGITS = 400;
+    /** Longest BigInt in digits: reading one takes the square of its length on the client thread, microseconds at this one. */
+    static final int MAX_DIGITS = 2000;
 
+    private static final java.lang.management.ThreadMXBean THREADS = java.lang.management.ManagementFactory.getThreadMXBean();
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
 
     /** Where what a program says goes. On the client thread. */
@@ -74,6 +75,11 @@ public final class Box {
         void emit(JsonElement value);
 
         void log(String line);
+
+        /** Whether emits and lines go out at once, so their number a second is bounded. */
+        default boolean limited() {
+            return true;
+        }
 
         /** The program listens to this event from now on; an exception refuses it. */
         default void hears(String event) {}
@@ -102,6 +108,8 @@ public final class Box {
     private RuntimeException refused;
     private int deep, serving, emitted, dropped;
     private long patches;
+    /** The program's processor time as its turn began. */
+    private long cpu;
     private final Set<String> events = new HashSet<>();
     private final Queue<Object[]> queue = new ConcurrentLinkedQueue<>();
 
@@ -131,18 +139,24 @@ public final class Box {
         if (ended == null) thread.start();
     }
 
-    /** Loads the engine's classes and lets them warm up, on a thread of its own: the first program starts at once then. */
-    static void warm() {
+    private static volatile Thread warm;
+
+    /**
+     * Loads the engine's classes and lets Java compile what a program uses, once, on a thread of its own. Cold, a question takes a
+     * hundred times as long, and an honest program could end at its limit: one that comes meanwhile waits.
+     */
+    static synchronized void warm() {
+        if (warm != null) return;
         Thread t = new Thread(() -> {
             try (Engine e = engine(a -> new JsonObject())) {
-                e.exec(e.compileRaw((PRELUDE + "delete globalThis.__box;").getBytes(StandardCharsets.UTF_8)));
+                e.exec(e.compileRaw((PRELUDE + "for (let i = 0; i < 3000; i++) emit({ i, text: 'x' });").getBytes(StandardCharsets.UTF_8)));
             } catch (Throwable x) {
                 LOG.warn("Almighty: the engine of client programs did not start", x);
             }
         }, "almighty-program-warm");
         t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
         t.start();
+        warm = t;
     }
 
     public String name() {
@@ -258,7 +272,7 @@ public final class Box {
                     answer();
                 }
             }
-            if (ended == null && computing() > TURN_MS * 1_000_000) stop(timeout());
+            if (ended == null && overtime()) stop(timeout());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             stop("interrupted");
@@ -271,6 +285,16 @@ public final class Box {
 
     private static String timeout() {
         return "timeout: a turn computed for over " + TURN_MS + " ms";
+    }
+
+    /** Whether this turn computed for too long: by the processor's time, so a busy or cold machine ends no honest program. */
+    private boolean overtime() {
+        return computing() > TURN_MS * 1_000_000 && (cpu < 0 || cpu() - cpu > TURN_MS * 1_000_000);
+    }
+
+    /** The processor time of the program's thread, ns; -1 where Java does not count it. */
+    private long cpu() {
+        return THREADS.isThreadCpuTimeSupported() && THREADS.isThreadCpuTimeEnabled() ? THREADS.getThreadCpuTime(thread.threadId()) : -1;
     }
 
     private long computing() {
@@ -335,6 +359,7 @@ public final class Box {
         JsonObject o = new JsonObject();
         o.add("ev", ev);
         computed = 0;
+        cpu = cpu();
         turnAt = System.nanoTime();
         reply(o);
         return true;
@@ -405,7 +430,7 @@ public final class Box {
     }
 
     private void log(String line) {
-        if (!may()) {
+        if (out.limited() && !may()) {
             dropped++;
             return;
         }
@@ -431,7 +456,10 @@ public final class Box {
             List<Object> beforeArgs = this.args;
             RuntimeException beforeRefused = refused;
             boolean fresh = before.what == What.NEXT;
-            if (fresh) computed = 0;
+            if (fresh) {
+                computed = 0;
+                cpu = cpu();
+            }
             JsonObject o = new JsonObject();
             o.addProperty("cb", id);
             JsonArray a = new JsonArray();
@@ -455,8 +483,8 @@ public final class Box {
             if (own) throw new IllegalStateException(got.text);
             stop("error: " + got.text);
             return null;
-        } catch (IllegalArgumentException e) {
-            // Its answer, or what it was called with, is no value.
+        } catch (RuntimeException e) {
+            // Its answer, or what it was called with, is no value. The game that called it must not hear of that.
             if (own) throw e;
             stop("error: " + said(e));
             return null;
@@ -478,11 +506,11 @@ public final class Box {
     /** Waits for the program's next question while the game stands still. */
     private void await(long from) throws InterruptedException {
         if (ended != null) return;
-        long left = Math.min(TURN_MS * 1_000_000 - computing(), HOLD_NS - held - (System.nanoTime() - from));
+        long left = Math.min(Math.max(TURN_MS * 1_000_000 - computing(), 10_000_000), HOLD_NS - held - (System.nanoTime() - from));
         Ask a = left <= 0 ? null : asks.poll(left, TimeUnit.NANOSECONDS);
         if (a != null) {
             take(a);
-        } else if (computing() >= TURN_MS * 1_000_000) {
+        } else if (overtime()) {
             stop(timeout());
         } else if (System.nanoTime() - from + held >= HOLD_NS) {
             stop("timeout: the game waited too long for its functions, over a " + HOLD_SHARE + "th of the time");
@@ -666,6 +694,8 @@ public final class Box {
     private void run(String prelude, String program) {
         String why;
         try (Engine e = engine(this::ask)) {
+            Thread w = warm;
+            if (w != null) w.join();
             e.exec(e.compileRaw(prelude.getBytes(StandardCharsets.UTF_8)));
             since = System.nanoTime();
             e.exec(e.compileRaw(program.getBytes(StandardCharsets.UTF_8)));

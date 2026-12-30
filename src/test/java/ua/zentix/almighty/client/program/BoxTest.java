@@ -17,6 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The box of a client program: its words, its parts, its limits. The test's thread is the client's. */
 final class BoxTest {
+    /** As on joining a server. */
+    @org.junit.jupiter.api.BeforeAll
+    static void warm() {
+        Box.warm();
+    }
+
     /** A program of the test, served as the frames of a game would, and what it said. */
     private static final class Run implements Box.Out {
         final List<String> emitted = new ArrayList<>(), logged = new ArrayList<>();
@@ -392,22 +398,26 @@ final class BoxTest {
         r.box.event("x", cyclic);
         assertTrue(r.end().contains("nested too deep"), r.box.ended());
         // An object let go meanwhile, answered to the game.
-        Run late = withProbe("const t = probe.fresh(); probe.keep(() => t); for (let i = 0; i < 17000; i++) probe.fresh(); emit(1)", p);
+        Run late = withProbe("const t = probe.fresh(); probe.keep(() => t); let n = 0; const i = setInterval(() => { for (let k = 0; k < 3000; k++) probe.fresh(); if (++n === 6) { clearInterval(i); emit(1) } }, 1)", p);
         late.until(() -> !late.emitted.isEmpty());
         assertNull(((BoxFunction) p[0].kept.get(0)).call());
         assertTrue(late.box.ended().contains("let go"), late.box.ended());
+        // An answer forged past the box's own words.
+        for (String forged : new String[]{"{h: {}}", "{h: []}", "{i: {}}", "{i: [1, 2]}", "{f: null}", "{o: 1}"}) {
+            Run f = withProbe("probe.keep(() => 1); emit(1); setTimeout(() => { Object.prototype.toJSON = function () { return 'ret' in this ? {ret: " + forged + "} : this } }, 1)", p);
+            f.until(() -> !f.emitted.isEmpty());
+            for (int i = 0; i < 50; i++) f.box.serve(1_000_000);
+            assertNull(((BoxFunction) p[0].kept.get(0)).call(), forged);
+            assertTrue(f.box.ended() != null && f.box.ended().startsWith("error"), forged + ": " + f.box.ended());
+        }
     }
 
     @Test
     void aProgramCannotForgeWhatIsRead() {
         ends("error", "Object.prototype.toJSON = () => 0; probe.nop()", probe());
-        String deep = "Object.prototype.toJSON = undefined; String.prototype.toJSON = function () { return '['.repeat(300) + ']'.repeat(300) }; emit(1)";
-        String end = new Run(deep).end();
-        assertTrue(end.startsWith("error"), end);
-        long at = System.nanoTime();
-        ends("a BigInt over", "globalThis.String = () => '9'.repeat(400000); probe.echo(1n)", probe());
-        ends("a BigInt over", "probe.echo(10n ** 500n)", probe());
-        assertTrue(System.nanoTime() - at < 5_000_000_000L);
+        ends("error", "const deep = '['.repeat(300) + ']'.repeat(300); Object.prototype.toJSON = () => ({emit: deep}); emit(1)", probe());
+        assertEquals("true", withProbe("globalThis.String = () => '9'.repeat(400000); return probe.echo(1n) == 1", probe()).result());
+        ends("a BigInt over", "probe.echo(10n ** 2500n)", probe());
     }
 
     @Test

@@ -646,7 +646,7 @@ public final class GmGateGameTests {
         var server = h.getLevel().getServer();
         java.nio.file.Path dir = gm.rightsDir();
         java.nio.file.Path file = dir.resolve("gametest-owner.json");
-        String web = ua.zentix.almighty.policy.rights.RightsCompiler.node(ua.zentix.almighty.policy.Node.WEB);
+        String web = ua.zentix.almighty.policy.Node.WEB.kind();
         var member = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.MEMBER, null, true, "gm",
                 ua.zentix.almighty.policy.Role.OWNER, 0);
         var guest = new ua.zentix.almighty.policy.rights.RightsTable.Subject(ua.zentix.almighty.policy.Role.GUEST, null, true, "gm",
@@ -658,13 +658,13 @@ public final class GmGateGameTests {
             check(ua.zentix.almighty.policy.Node.ENGINE.defaultRole() == ua.zentix.almighty.policy.Role.OWNER, "a datapack never lowers engine");
             check(ua.zentix.almighty.policy.rights.MethodDefaults.errors().stream().anyMatch(e -> e.contains("engine is lowered only")),
                     "the refused row is named: " + ua.zentix.almighty.policy.rights.MethodDefaults.errors());
-            check(!gm.rights().table().evaluate(member, java.util.Set.of(web), null, gm.rights().now()).allowed(), "a member may not read the web now");
+            check(!gm.rights().table().allows(member, web, null, gm.rights().now()), "a member may not read the web now");
             java.nio.file.Files.createDirectories(dir);
             java.nio.file.Files.writeString(file, "{\"defaults\": {\"web\": \"guest\"}}");
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);
             d = ua.zentix.almighty.policy.rights.MethodDefaults.get(ua.zentix.almighty.policy.Node.WEB);
             check(d.role() == ua.zentix.almighty.policy.Role.GUEST && d.source().equals("config:gametest-owner.json"), "the owner's row wins: " + d);
-            check(gm.rights().table().evaluate(guest, java.util.Set.of(web), null, gm.rights().now()).allowed(), "the table follows: a guest may");
+            check(gm.rights().table().allows(guest, web, null, gm.rights().now()), "the table follows: a guest may");
         } finally {
             java.nio.file.Files.deleteIfExists(file);
             ua.zentix.almighty.policy.rights.MethodDefaults.load(server.getResourceManager(), dir);

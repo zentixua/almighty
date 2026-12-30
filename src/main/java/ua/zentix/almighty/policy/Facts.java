@@ -7,20 +7,24 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.JsonFields;
+import ua.zentix.almighty.platform.PlainText;
 import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.policy.effect.EffectTable;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
  * What a call will really do, in plain words, made by the server from the parsed call (never from the agent's own
  * summary): the kind of action (the tool or command in words) and its key target (which player, whose inventory,
  * which blocks). Shown next to the agent's optional summary in every confirmation (the decider never reads the
- * summary alone), on the hover of a receipt that shows the summary (lead's note: "Done for you: <summary> [Undo]";
+ * summary alone), on the hover of a receipt that shows the summary ("Done for you: <summary> [Undo]";
  * a receipt reports what already ran, it decides nothing), and in the receipt line itself when there is no summary;
  * the exact call stays on hover and behind {@code /almighty show}.
  *
@@ -92,7 +96,7 @@ public final class Facts {
 
     /**
      * Effect kinds whose lines may fold into "and N more" in a long call's facts: they touch nobody (reads, chat, time
-     * and weather) or only blocks. Display order only, never a decision (rights are decided by effect, E1.5).
+     * and weather) or only blocks. Display order only, never a decision (rights are decided by effect).
      */
     private static final Set<String> QUIET = Set.of(Effect.READ, "chat.reply", "chat.all", "world.shared", "blocks");
 
@@ -254,11 +258,11 @@ public final class Facts {
      * What folded commands of one verb do together: to whom and with what by name (the requester too), to how many
      * creatures and objects, whether to other players a selector matched, in which box they write or act, and what is out of the ordinary in them. As many as there are commands in the game at most.
      */
-    private record Group(Fact verb, boolean others, java.util.SortedSet<String> names, long entities, long[] box, Effect.Unusual unusual, Set<String> includes) {
+    private record Group(Fact verb, boolean others, SortedSet<String> names, long entities, long[] box, Effect.Unusual unusual, Set<String> includes) {
         static Group of(Effect e, String requesterName) {
             long[] box = null;
             for (int[] p : e.places()) box = hull(box, new long[] {p[0], p[1], p[2], p[0], p[1], p[2]});
-            java.util.SortedSet<String> names = new java.util.TreeSet<>();
+            SortedSet<String> names = new TreeSet<>();
             boolean matched = false, self = false;
             long entities = 0;
             for (var a : e.args().entrySet()) {
@@ -283,12 +287,12 @@ public final class Facts {
         }
 
         Group plus(Group o) {
-            java.util.SortedSet<String> blocks = new java.util.TreeSet<>(unusual.blocks()), filled = new java.util.TreeSet<>(unusual.filled());
+            SortedSet<String> blocks = new TreeSet<>(unusual.blocks()), filled = new TreeSet<>(unusual.filled());
             blocks.addAll(o.unusual.blocks());
             filled.addAll(o.unusual.filled());
-            Set<String> flags = new java.util.TreeSet<>(includes);
+            Set<String> flags = new TreeSet<>(includes);
             flags.addAll(o.includes);
-            java.util.SortedSet<String> all = new java.util.TreeSet<>(names);
+            SortedSet<String> all = new TreeSet<>(names);
             // One past the bound is kept, to know there are more.
             for (String n : o.names) if (all.size() <= MAX_GROUP_NAMES) all.add(n);
             return new Group(verb, others || o.others, all, entities + o.entities, hull(box, o.box), new Effect.Unusual(blocks, filled), flags);
@@ -296,7 +300,7 @@ public final class Facts {
 
         Fact fact() {
             List<Object> whom = new ArrayList<>(names.stream().limit(MAX_GROUP_NAMES).toList());
-            if (names.size() > MAX_GROUP_NAMES) whom.add(ua.zentix.almighty.platform.PlainText.ELLIPSIS);
+            if (names.size() > MAX_GROUP_NAMES) whom.add(PlainText.ELLIPSIS);
             if (entities > 0) whom.add(new Fact("almighty.fact.entities", String.valueOf(entities)));
             if (others) whom.add(new Fact("almighty.fact.other_players"));
             Fact f = whom.isEmpty() ? verb : new Fact("almighty.fact.target", verb, new Join(whom));
@@ -322,7 +326,7 @@ public final class Facts {
         return includes(e.unusual(), flags(e));
     }
 
-    private static List<Object> includes(Effect.Unusual unusual, java.util.Collection<String> flags) {
+    private static List<Object> includes(Effect.Unusual unusual, Collection<String> flags) {
         List<Object> out = new ArrayList<>();
         for (String b : unusual.blocks()) if (!unusual.filled().contains(b)) out.add(word(b));
         for (String b : unusual.filled()) out.add(new Fact("almighty.fact.filled", word(b)));
@@ -468,7 +472,7 @@ public final class Facts {
         if (w.self()) parts.add(requesterName != null ? word(requesterName) : new Fact("almighty.fact.sel.s"));
         for (int i = 0; i < Math.min(MAX_NAMES, w.players().size()); i++) parts.add(word(w.players().get(i)));
         if (w.players().size() > MAX_NAMES) parts.add(new Fact("almighty.fact.players_more", String.valueOf(w.players().size() - MAX_NAMES)));
-        // Players a selector matched are counted, never named: a requester reads this (others.observe, G122).
+        // Players a selector matched are counted, never named: a requester reads this (others.observe).
         if (w.others() > 0) parts.add(new Fact(OTHERS, String.valueOf(w.others())));
         if (w.entities() > 0) parts.add(new Fact("almighty.fact.entities", String.valueOf(w.entities())));
         if (parts.isEmpty()) return new Fact("almighty.fact.nobody");
@@ -564,6 +568,6 @@ public final class Facts {
     }
 
     static String word(String w, int max) {
-        return ua.zentix.almighty.platform.PlainText.clip(ua.zentix.almighty.platform.PlainText.noControls(ua.zentix.almighty.platform.PlainText.noFormatting(w)).strip(), max);
+        return PlainText.clip(PlainText.noControls(PlainText.noFormatting(w)).strip(), max);
     }
 }

@@ -53,7 +53,7 @@ final class ApiCommands {
                     List<String> lines = a.strings("commands");
                     var shapes = gm.consistency().commands(a.caller(), a.raw(), CommandRunner.sourceFor(server, a, decided.as()), lines,
                             r.owner());
-                    gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+                    gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
                     gm.effectDecisions().record(decided);
                     return undoable(decided.effects(), commandsRecorded(gm, a, decided.as(), shapes, lines, searches));
                 }
@@ -245,7 +245,7 @@ final class ApiCommands {
             }
             gm.effectDecisions().commandZone(lineArgs, decided.as(), false);
             // The global lane (VISION V22): this line's setting is recorded once it ran.
-            gm.gate().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+            gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
             gm.effectDecisions().record(decided);
             final ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect lineDecided = decided;
             // The lane and the journal: the line's global setting is numbered and recorded once it ran.

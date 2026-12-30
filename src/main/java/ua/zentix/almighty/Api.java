@@ -632,7 +632,7 @@ public final class Api {
      */
     private static void liveScripts(GmServer gm, Args a) throws RpcException {
         Integer cap = null;
-        for (var h : gm.gate().amounts(a.caller().name(), a.caller().requester()).values()) {
+        for (var h : gm.charges().amounts(a.caller().name(), a.caller().requester()).values()) {
             if (h.type().equals("live") && h.counter().equals("live_scripts")) cap = (int) Math.min(Integer.MAX_VALUE, h.n());
         }
         if (cap == null) return;

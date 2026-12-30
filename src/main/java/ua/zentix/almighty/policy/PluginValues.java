@@ -2,6 +2,7 @@ package ua.zentix.almighty.policy;
 
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.platform.Platform;
+import ua.zentix.almighty.policy.rights.RightsTable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -31,7 +32,7 @@ record PluginValues(UUID player, String role, String maxLevel, Map<Node, Boolean
         try {
             for (Node n : Node.values()) put(v.nodes, n, p.permission(player, online, n));
             for (String k : Nodes.KIND_NODES) put(v.kinds, k, p.kind(player, online, k));
-            for (String q : ua.zentix.almighty.policy.rights.RightsTable.QUOTAS) put(v.quotas, q, p.quota(player, online, q));
+            for (String q : RightsTable.QUOTAS) put(v.quotas, q, p.quota(player, online, q));
         } finally {
             READING.remove();
         }

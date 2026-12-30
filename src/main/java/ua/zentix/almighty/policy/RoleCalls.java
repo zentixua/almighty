@@ -1,7 +1,9 @@
 package ua.zentix.almighty.policy;
 
+import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -10,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The pure part of {@code role {player, role, duration? | until?}} (plan 4.10, scenario O17 "make Bob a builder
+ * The pure part of {@code role {player, role, duration? | until?}} ("make Bob a builder
  * until 23:00"): when a grant ends, and whether a change grants (needs the owner's approval when the agent acts on
  * its own) or only restricts. The rest is in {@link RoleChanges}.
  */
@@ -33,9 +35,9 @@ public final class RoleCalls {
      * When a role or a right given by a call ends: {@code duration} (30m, 3h, 2d) from {@code now}, or {@code until}, the
      * next {@code HH:MM} in {@code zone} ("tonight": 06:00); 0 (never) with neither. The caller checks which may be given.
      */
-    public static long end(ua.zentix.almighty.bridge.Args a, ZoneId zone, Instant now) throws RpcException {
+    public static long end(Args a, ZoneId zone, Instant now) throws RpcException {
         if (a.has("duration")) {
-            java.time.Duration d = Roles.parse(a.string("duration"));
+            Duration d = Roles.parse(a.string("duration"));
             if (d == null) throw RpcException.badRequest("duration such as 30m, 3h, 2d");
             return now.toEpochMilli() + d.toMillis();
         }

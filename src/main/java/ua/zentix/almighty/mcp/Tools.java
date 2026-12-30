@@ -75,24 +75,19 @@ public final class Tools {
     }
 
     /**
-     * Every tool takes {@code for} (plan 4.13: one optional parameter everywhere, no new tools): the person the call is
-     * made for. A mind passes it when several people spoke to it (P1: the server knows who did, and takes nobody
-     * else). Another agent passes the ticket of the person's line. The server then acts with that person's rights
-     * (capped by the agent's ceiling), asks them first only for what the owner listed in confirm_first, and sends them a
-     * receipt.
+     * Every tool with effects takes {@code for} (one optional parameter, no tools of its own): the person the call is
+     * made for. The server knows who spoke to a mind and takes nobody else; another agent passes the ticket of the
+     * person's line. The call then has that person's rights (capped by the agent's ceiling), asks them first only for what
+     * the owner listed in confirm_first, and sends them a receipt. Short, since a conversation carries it once per tool:
+     * the whole rule stands once, in {@code status}.
      */
-    public static final String FOR = "A mind: the name of the person whose request this call serves, when several people spoke to "
-            + "you in this work; it then acts with that person's rights. Without it a call acts for whoever spoke to you (only what every "
-            + "one of them may), or for whoever wrote the note that woke you; notes that come later change nothing. Only somebody whose own "
-            + "request reached you in this work can be named; the result, or the refusal, says as whom (as). An agent that "
-            + "is not a mind passes the ticket of the person's line instead, and without it runs with its own rights (status shows them).";
+    public static final String FOR = "The person whose request this call serves, by name, when several spoke to you: it acts with their "
+            + "rights (without it, only what every one of them may). An agent that is not a mind: the ticket of their line. status has the whole rule.";
 
-    /** Every tool also takes {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
-    public static final String SUMMARY = "With for: a short plain phrase (up to " + ua.zentix.almighty.policy.Summary.MAX
-            + " characters) of what this call does, in the player's words and language, e.g. \"snow over your base\". The "
-            + "player sees it in quotes, as your words, beside the server's own description of what runs in their confirmation "
-            + "and receipt; formatting is dropped, and a summary that imitates the server's own words (its name, \"what runs\", "
-            + "\"asked by\", \"cannot be undone\", in English or Russian) is not shown.";
+    /** They also take {@code summary}: the agent's short words for the call, shown to the player beside the server's facts. */
+    public static final String SUMMARY = "With for: what this call does, in a short plain phrase in the player's words and language (up to "
+            + ua.zentix.almighty.policy.Summary.MAX + " characters), e.g. \"snow over your base\". They see it as your words, beside "
+            + "the server's own.";
 
     /**
      * As S6: {@code for} and {@code summary} are advertised on the tools with effects only (a read acts with the
@@ -107,7 +102,7 @@ public final class Tools {
      * Every tool takes {@code scope} (game 07.12): where the call acts. A mind's host sets it on each call of a subagent,
      * so concurrent workers of one mind each act in a scope of their own; a model leaves it unset.
      */
-    public static final String SCOPE = "Set by your host when you are a subagent: the scope this call acts in. Leave it unset.";
+    public static final String SCOPE = "Set by a subagent's host; leave it unset.";
 
     private static void withScope(JsonObject tool) {
         JsonObject props = tool.getAsJsonObject("inputSchema").getAsJsonObject("properties");

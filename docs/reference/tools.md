@@ -27,12 +27,12 @@ with one-line descriptions; `act` there combines `command`, `build` and `say`.
 
 ## status
 
-Read the server's state, or one player's. Use it at the start of a session, to know who is online and whether the server lags, and to see whose rights you carry. Without player, concise: players online, tps measured over 5 s and tps_60s over a minute (below the tick rate is lag, whatever mspt says) and mspt (the work inside ticks only), your jobs and held chunks, who you are and whose rights you carry, reply_privately (where a reply to a request belongs now), and a setup to finish or a connection problem to tell the owner when there is one. The rest on request with detail: true, or a list of world (version, time and weather per dimension), work, rights (a summary of what you may do), connection, norms, profile, style, setup, voice, bridge, friction; the norms, profile and style are also in the server instructions. With player: position, health, game mode, inventory by slot, effects, respawn point and the block or entity they look at. The rights here are a summary: a row with a condition (a zone, an amount, a game) is decided per call, so when it matters, the call itself is the answer. What runs is in scope and rule list; a game's state is in its files. Examples: {"player": "Alex"}; {"detail": ["rights"]}.
+Read the server's state, or one player's. Use it at the start of a session, to know who is online and whether the server lags, and to see whose rights you carry. Without player, concise: players online, tps measured over 5 s and tps_60s over a minute (below the tick rate is lag, whatever mspt says) and mspt (the work inside ticks only), your jobs and held chunks, who you are and whose rights you carry, reply_privately (where a reply to a request belongs now), and a setup to finish or a connection problem to tell the owner when there is one. The rest on request with detail; the norms, profile and style are also in the server instructions. With player: position, health, game mode, inventory by slot, effects, respawn point and the block or entity they look at. The rights here are a summary: a row with a condition (a zone, an amount, a game) is decided per call, so when it matters, the call itself is the answer. Whose rights a call has: a mind's call acts for whoever spoke to it in this work (when several did, only what every one of them may), or for whoever wrote the note that woke it; for: "\<name>" makes it act for that one of them alone. Nobody else can be named, notes that come later change nothing, and the result or the refusal says as whom (as). An agent that is not a mind acts with its own rights, or with for: "\<ticket>" with those of that line's person. What runs is in scope and rule list; a game's state is in its files. Examples: {"player": "Alex"}; {"detail": ["rights"]}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `player` | string | A player's or bot's name; without it, the server's state |
-| `detail` | boolean/array | true for everything, or the sections to add to the concise answer |
+| `detail` | boolean/array | true for everything, or the sections to add to the concise answer (world: version, time and weather per dimension; rights: what you may do) |
 
 ## entities
 
@@ -46,7 +46,7 @@ List the entities near a point or in a box, nearest first, with counts by type o
 | `end` | array | [x, y, z]: the opposite corner |
 | `type` | string | Entity type, minecraft:zombie or zombie |
 | `limit` | integer | default `50`; How many entities to list (the counts cover all) |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 
 ## command
 
@@ -59,7 +59,7 @@ Run Minecraft commands, as typed in chat without the slash, or the lines of a fu
 | `args` | object | Macro values for $(name) in lines |
 | `pos` | array | [x, y, z] the commands run at (world spawn by default; with for, the player's own position and this is ignored) |
 | `override` | boolean | Only for the owner's own work: edit blocks in a box another request holds |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 
 ## say
 
@@ -135,7 +135,7 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `marks` | array | map: your own markers [{label, x, z}] |
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
 | `properties` | boolean | default `true`; blocks: include block states |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 | `wait` | integer | default `30`; Seconds to wait before returning the job instead |
 | `who` | string | eye: a player, bot or entity UUID |
 | `eye` | array | eye: a free camera at [x, y, z] (with yaw and pitch) |
@@ -162,7 +162,7 @@ Change blocks in portions between ticks, so the server keeps running, with undo.
 | `undo_change` | integer/string | A change id to revert, except where something changed the block since (conflicts); "latest" (with for) is the requester's own latest change, the one /gm undo would take |
 | `undo_history` | object | {"start": [x,y,z], "end": [x,y,z], "since": seconds back, "until": seconds back (now by default), "by": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is |
 | `override` | boolean | Only for the owner's own work: write over a box another request holds |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 | `wait` | integer | default `30`; Seconds to wait for the job to finish before answering with it |
 
 ## area
@@ -177,7 +177,7 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 | `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile |
 | `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready; past them it goes on as a job. 0 (the default) starts no job, so nothing tells you when they are ready |
 | `id` | integer | release: the area's id |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 
 ## job
 
@@ -220,17 +220,17 @@ Open another mind: a separate Claude Code session with its own brief, model and 
 
 ## bot
 
-Your own player bots: they join as players (marked as bots in the tab list) and act only through what a client has (keys, mouse, hotbar, menus, chat and commands with their own permissions), so mods treat them as players. Use them where a body is needed: a mod's vehicle, a fighter, a guide, a crowd. spawn (name of 3-16 letters, digits or _; a real player's name or skin, or marker=false, where the server allows disguise); remove; list; state (body, inventory, vehicle and its keys, open menu, held keys, program, mail after a number); act runs steps in order: instant steps in one tick, wait and walk_to take time, a failed step stops the program. Steps: hold (forward back left right jump sneak sprint attack use; with ticks the key releases itself, ticks >= 2), release, wait, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, fly, player_command, walk_to, press (a mod key listed in state), payload. Vehicles: click use to get in, sneak to get out. A bot placed near someone it will act on is part of the start, not preparation. What a bot does is a player's work: no undo takes it back. Remove bots you no longer need: each costs as much as a player. Bots leave when the server stops and do not come back by themselves: spawn with the same name and no pos returns one where it was (a rule on server/restart can wake you to do it). Every step's fields: file {action: "read", path: "notes/almighty/bots.md"}. Example: {"action": "act", "name": "Scout", "actions": [{"look_at": [10, 65, 3]}, {"walk_to": [10, 3], "sprint": true}, {"click": "use"}]}.
+Your own player bots: they join as players (marked as bots in the tab list) and act only through what a client has (keys, mouse, hotbar, menus, chat and commands with their own permissions), so mods treat them as players. Use them where a body is needed: a mod's vehicle, a fighter, a guide, a crowd. spawn (name of 3-16 letters, digits or _; a real player's name or skin, or marker=false, where the server allows disguise); remove; list; state (body, inventory, vehicle and its keys, open menu, held keys, program, mail after a number); act runs steps in order: instant steps in one tick, wait and walk_to take time, a failed step stops the program. Vehicles: click use to get in, sneak to get out. A bot placed near someone it will act on is part of the start, not preparation. What a bot does is a player's work: no undo takes it back. Remove bots you no longer need: each costs as much as a player. Bots leave when the server stops and do not come back by themselves: spawn with the same name and no pos returns one where it was (a rule on server/restart can wake you to do it). Every step's fields: file {action: "read", path: "notes/almighty/bots.md"}. Example: {"action": "act", "name": "Scout", "actions": [{"look_at": [10, 65, 3]}, {"walk_to": [10, 3], "sprint": true}, {"click": "use"}]}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `action` | string | one of `spawn`, `remove`, `list`, `state`, `act`; default `"list"` |
 | `name` | string | Bot name |
-| `actions` | array | act: steps, e.g. {"hold": "forward", "ticks": 20}, {"release": "all"}, {"wait": ticks}, {"look": [yaw, pitch]}, {"turn": [dyaw, dpitch]}, {"look_at": [x,y,z] \| UUID \| name}, {"click": "attack"\|"use", "at": ...} (at: [x,y,z] whole numbers = that block, any side; decimals = that very point, best the middle of a face; UUID \| name; a click that cannot land there is not made and says why in ignored; a use with nothing at all in reach is still made, for a throw or a shot, and says so in missed), {"pick": "block", "at": ...} (pick-block key: what the crosshair is on comes to hand) or {"pick": "minecraft:oak_planks", "count": 1} (creative inventory, creative only), {"slot": 0-8}, {"drop": "one"\|"stack"}, {"swap_hands": true}, {"menu": slot, "button": 0, "mode": "pickup\|quick_move\|swap\|throw\|pickup_all\|clone\|quick_craft"}, {"menu_button": n}, {"close": true}, {"chat": text \| "/command"}, {"sign": [x,y,z], "lines": [...]}, {"respawn": true}, {"fly": bool}, {"player_command": ...}, {"walk_to": [x, y, z] \| [x, z] \| UUID \| name, "sprint": false, "within": 0.6, "max_ticks": 1200} (on foot the bot finds the way itself: round walls, up hills and stairs, through doors a hand opens, over water, down ladders; it breaks and places nothing, and reached false comes with a reason; whole numbers = the middle of that block, y = where the feet stand; 1200 ticks are enough for about 150 blocks; "walk_to": player name or entity UUID walks to them as they move, within 2 by default, on foot or in creative flight, not riding; with "follow": true it stays with them until max_ticks; riding it goes straight; in creative flight it flies straight there and stops at rest at that height, [x, z] keeps its own), {"press": "\<mod key>"}, {"payload": "mod:packet", "data": base64}; release reports blocks_broken and broken_at |
+| `actions` | array | act: steps: {"hold": "forward", "ticks": 20} (or back left right jump sneak sprint attack use; with ticks, at least 2, the key releases itself), {"release": "all"}, {"wait": ticks}, {"look": [yaw, pitch]}, {"turn": [dyaw, dpitch]}, {"look_at": [x,y,z] \| UUID \| name}, {"click": "attack"\|"use", "at": ...} (at: [x,y,z] whole numbers = that block, any side; decimals = that very point, best the middle of a face; UUID \| name; a click that cannot land there is not made and says why in ignored; a use with nothing at all in reach is still made, for a throw or a shot, and says so in missed), {"pick": "block", "at": ...} (pick-block key: what the crosshair is on comes to hand) or {"pick": "minecraft:oak_planks", "count": 1} (creative inventory, creative only), {"slot": 0-8}, {"drop": "one"\|"stack"}, {"swap_hands": true}, {"menu": slot, "button": 0, "mode": "pickup\|quick_move\|swap\|throw\|pickup_all\|clone\|quick_craft"}, {"menu_button": n}, {"close": true}, {"chat": text \| "/command"}, {"sign": [x,y,z], "lines": [...]}, {"respawn": true}, {"fly": bool}, {"player_command": ...}, {"walk_to": [x, y, z] \| [x, z] \| UUID \| name, "sprint": false, "within": 0.6, "max_ticks": 1200} (on foot the bot finds the way itself: round walls, up hills and stairs, through doors a hand opens, over water, down ladders; it breaks and places nothing, and reached false comes with a reason; whole numbers = the middle of that block, y = where the feet stand; 1200 ticks are enough for about 150 blocks; "walk_to": player name or entity UUID walks to them as they move, within 2 by default, on foot or in creative flight, not riding; with "follow": true it stays with them until max_ticks; riding it goes straight; in creative flight it flies straight there and stops at rest at that height, [x, z] keeps its own), {"press": "\<mod key>"} (one state lists), {"payload": "mod:packet", "data": base64}; release reports blocks_broken and broken_at |
 | `replace` | boolean | default `false`; act: drop the running program first |
 | `wait` | integer | default `30`; act: seconds to wait for the program to end (then a bot_done event on the stream game/bot_done) |
 | `pos` | array | spawn: [x, y, z] |
-| `dimension` | string | Dimension id, minecraft:overworld by default (minecraft:the_nether, minecraft:the_end, mod dimensions) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 | `yaw` | number | spawn: 0 south, 90 west |
 | `pitch` | number | spawn: down is positive |
 | `gamemode` | string | one of `survival`, `creative`, `adventure`, `spectator` |

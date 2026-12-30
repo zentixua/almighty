@@ -270,6 +270,11 @@ export class Mind {
   private readonly running = new Map<string, { name: string; at: number; movable?: boolean }>();
   /** A person's line went into the running turn and no tool boundary has passed since. */
   private lineWaits = false;
+  /** The tool calls of the mind's subagents without a result yet, by id: whose each is; `movable` as in `running`. A
+   * message to a working subagent is read only when all of its calls have ended. */
+  private readonly theirs = new Map<string, { agent: string; movable?: boolean }>();
+  /** The working subagents with a message in their queue (no tool boundary of theirs has passed since). */
+  private readonly written = new Set<string>();
   /** Claude Code is compacting the conversation. */
   private compacting = false;
   /** The mind rests; told once that has lasted `timing.restMs`. */
@@ -285,7 +290,8 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); });
+      names => { this.store.mind(this.name).names = names; this.store.save(); },
+      id => this.wrote(id));
   }
 
   get name() { return this.info.name; }
@@ -374,6 +380,8 @@ export class Mind {
     this.said.clear();
     this.forgetTurn();
     this.running.clear();
+    this.theirs.clear();
+    this.written.clear();
     this.lineWaits = false;
     this.compacting = false;
     this.shape = shape;
@@ -478,9 +486,25 @@ export class Mind {
     for (const [id, t] of this.running) {
       if (!t.movable) continue;
       t.movable = false;
-      this.query.backgroundTasks(id).catch(e =>
-        this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
+      this.toBackground(id);
     }
+  }
+
+  /** A message waits in the queue of a working subagent: what that one waits on steps aside for it, as the mind's own does
+   * for a line. */
+  private wrote(agent: string) {
+    this.written.add(agent);
+    this.theyStepAside(agent);
+  }
+
+  private theyStepAside(agent: string) {
+    if (!this.written.has(agent)) return;
+    for (const [id, t] of this.theirs) if (t.agent === agent && t.movable) { t.movable = false; this.toBackground(id); }
+  }
+
+  private toBackground(id: string) {
+    this.query?.backgroundTasks(id).catch(e =>
+      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -575,6 +599,8 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
+          this.written.delete(m.task_id);
+          for (const [id, t] of this.theirs) if (t.agent === m.task_id) this.theirs.delete(id);
         } else if (m.subtype === 'status') {
           this.compacting = m.status === 'compacting';
         } else if (m.subtype === 'api_retry') {
@@ -585,6 +611,8 @@ export class Mind {
         } else if (m.subtype === 'task_started') {
           const t = m.tool_use_id && !m.is_backgrounded ? this.running.get(m.tool_use_id) : undefined;
           if (t) { t.movable = true; this.stepAside(); }
+          const their = m.tool_use_id && !m.is_backgrounded ? this.theirs.get(m.tool_use_id) : undefined;
+          if (their) { their.movable = true; this.theyStepAside(their.agent); }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
@@ -615,6 +643,8 @@ export class Mind {
         if (m.parent_tool_use_id == null) this.inTurn = true;
         if (m.parent_tool_use_id == null)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.running.set(c.id, { name: c.name, at: Date.now() });
+        if ('agent_id' in m && m.agent_id)
+          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
         if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         if (m.error === 'rate_limit') this.events.modelLimit(this, undefined);
         if (m.error && ACCOUNT_ERRORS.has(m.error)) {
@@ -630,6 +660,11 @@ export class Mind {
         if (m.parent_tool_use_id == null && Array.isArray(m.message.content))
           for (const c of m.message.content) if (c.type === 'tool_result' && this.running.delete(c.tool_use_id) && !this.running.size)
             this.lineWaits = false;
+        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content)) {
+          const agent = m.agent_id;
+          for (const c of m.message.content) if (c.type === 'tool_result' && this.theirs.delete(c.tool_use_id)
+            && ![...this.theirs.values()].some(t => t.agent === agent)) this.written.delete(agent);
+        }
         break;
       default:
         break;

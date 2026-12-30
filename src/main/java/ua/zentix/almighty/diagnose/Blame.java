@@ -25,6 +25,8 @@ record Blame(String mod, String chain, String method) {
     static final String GAME = "minecraft";
     /** To the mod, by class, method and descriptor, and by class; empty: the game, the loader or a library. A class never changes its mod. */
     private static final Map<String, Optional<String>> OWNERS = new ConcurrentHashMap<>(), CLASSES = new ConcurrentHashMap<>();
+    /** Of each class seen, read once: one that cannot be read would log its reason at every sample. */
+    private static final Map<String, Method[]> METHODS = new ConcurrentHashMap<>();
 
     static Blame of(RecordedStackTrace stack) {
         String mod = null, method = null, game = null;
@@ -54,15 +56,21 @@ record Blame(String mod, String chain, String method) {
 
     /** The mixin that put this method into the class (Mixin marks what it merges), or null. */
     private static String mixin(String cls, String method, String descriptor) {
-        try {
-            for (Method m : Class.forName(cls, false, Blame.class.getClassLoader()).getDeclaredMethods()) {
-                if (!m.getName().equals(method) || !Type.getMethodDescriptor(m).equals(descriptor)) continue;
-                MixinMerged mark = m.getAnnotation(MixinMerged.class);
-                return mark == null ? null : mark.mixin();
-            }
-        } catch (ClassNotFoundException | LinkageError e) {
-            // A hidden class (a lambda's), or one naming a class that is not installed: its own name decides.
+        for (Method m : METHODS.computeIfAbsent(cls, Blame::methods)) {
+            if (!m.getName().equals(method) || !Type.getMethodDescriptor(m).equals(descriptor)) continue;
+            MixinMerged mark = m.getAnnotation(MixinMerged.class);
+            return mark == null ? null : mark.mixin();
         }
         return null;
+    }
+
+    private static Method[] methods(String cls) {
+        try {
+            return Class.forName(cls, false, Blame.class.getClassLoader()).getDeclaredMethods();
+        } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+            // A hidden class (a lambda's), one naming a class that is not installed, or, on a server, one of the game's
+            // client (NeoForge refuses it with a RuntimeException): its own name decides.
+            return new Method[0];
+        }
     }
 }

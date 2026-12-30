@@ -98,17 +98,29 @@ public class GmIdleGameTests {
     /** Undo after a crash: whenever a turn ends, every block it wrote is in the journal's file, before any tick can save the world. */
     @GameTest(template = "field", batch = "gm_idle_journal", timeoutTicks = 6000, skyAccess = true)
     public static void everyBlockIsInTheJournalFileAfterEachTurn(GameTestHelper h) {
-        h.startSequence().thenWaitUntil(() -> ahead(gm(h))).thenExecute(() -> inTheFileAfterEachTurn(h)).thenSucceed();
+        BlockPos from = h.absolutePos(new BlockPos(0, 2, 0));
+        Job[] job = {null};
+        int[] turns = {0};
+        // Kept, since a check that fails while the test waits is only tried again.
+        String[] lost = {null};
+        h.startSequence().thenWaitUntil(() -> ahead(gm(h))).thenExecute(() -> {
+            build(h, Caller.INTERNAL, from, 0);
+            job[0] = newest(gm(h));
+        }).thenWaitUntil(() -> {
+            if (lost[0] == null) lost[0] = inTheFileAfterEachTurn(h, job[0], from, turns);
+            // Reading the file on a slow machine may use up the time to spare: then on after the next tick.
+            check(lost[0] != null || job[0].state().finished(), "the build runs: " + job[0].describe());
+        }).thenExecute(() -> {
+            check(lost[0] == null, lost[0]);
+            check(job[0].state() == Job.State.DONE && turns[0] > 1, "the build took several turns: " + turns[0] + ", " + job[0].describe());
+        }).thenSucceed();
     }
 
-    private static void inTheFileAfterEachTurn(GameTestHelper h) {
+    /** What is missing after one of the turns this tick has time for, or null. */
+    private static String inTheFileAfterEachTurn(GameTestHelper h, Job job, BlockPos from, int[] turns) {
         GmServer gm = gm(h);
-        BlockPos from = h.absolutePos(new BlockPos(0, 2, 0));
-        build(h, Caller.INTERNAL, from, 0);
-        Job job = newest(gm);
         java.nio.file.Path dir = gm.server().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty").resolve("changes");
         var blocks = h.getLevel().registryAccess().lookupOrThrow(Registries.BLOCK);
-        int turns = 0;
         while (!job.state().finished() && idle(gm)) {
             long written = 0;
             for (BlockPos p : BlockPos.betweenClosed(from, from.offset(WIDE - 1, HIGH - 1, WIDE - 1))) if (h.getLevel().getBlockState(p).is(Blocks.STONE)) written++;
@@ -117,12 +129,12 @@ public class GmIdleGameTests {
             try {
                 known = written == 0 ? 0 : new Journal(dir).read(job.changeId(), tag -> NbtUtils.readBlockState(blocks, tag)).size();
             } catch (java.io.IOException e) {
-                throw new GameTestAssertException("turn " + turns + ": " + e);
+                return "turn " + turns[0] + ": " + e;
             }
-            check(known == written, "turn " + turns + ": " + written + " blocks written, " + known + " in the journal's file");
-            turns++;
+            if (known != written) return "turn " + turns[0] + ": " + written + " blocks written, " + known + " in the journal's file";
+            turns[0]++;
         }
-        check(job.state() == Job.State.DONE && turns > 1, "the build took several turns: " + turns + ", " + job.describe());
+        return null;
     }
 
     /** A build in chunks that are not there yet: thousands of turns between ticks do not use up its limit, which counts ticks. */

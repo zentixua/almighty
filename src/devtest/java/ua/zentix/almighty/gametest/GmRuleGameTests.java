@@ -18,6 +18,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Role;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -633,6 +634,66 @@ public final class GmRuleGameTests {
     }
 
     /**
+     * A pause of the whole JVM inside a fire is not the rule's: longer than the rule's budget of the whole window and its
+     * deadline of one run, it neither turns the rule off nor is its error. A collection the script asks for stands in for
+     * one that comes by itself: every thread stands and this one uses no CPU.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_jvm_pause", timeoutTicks = 200)
+    public static void aPauseOfTheJvmIsNotTheRules(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        // The first run links Groovy's calls and is not timed: the third pauses.
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"jvm-pause\",\"persist\":false,\"budget_ms\":2.5,"
+                + "\"script\":\"state.pauseRuns = (state.pauseRuns ?: 0) + 1; long t = System.nanoTime();"
+                + " while (state.pauseRuns == 3 && System.nanoTime() - t < 60_000_000L) System.gc(); if (state.pauseRuns == 3) state.pauseMs = (System.nanoTime() - t) / 1e6\"}");
+        Runnable cleanup = () -> {
+            remove(gm, "jvm-pause");
+            gm.state().remove("pauseRuns");
+            gm.state().remove("pauseMs");
+        };
+        h.runAtTickTime(195, cleanup);
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.state().get("pauseRuns") instanceof Integer n && n >= 40 || "off".equals(state(gm, "jvm-pause")), "still running"))
+                .thenExecute(() -> {
+                    try {
+                        java.util.List<JsonObject> said = gm.streams().stream("system", after).stream().filter(o -> o.toString().contains("jvm-pause")
+                                && o.get("type").getAsString().matches("rule\\.(off|error|slow)")).toList();
+                        check("on".equals(state(gm, "jvm-pause")) && said.isEmpty(), "charged with a pause of "
+                                + gm.state().get("pauseMs") + " ms: " + said);
+                    } finally {
+                        cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /** A rule that waits holds the tick without computing: it turns off too, with a reason that says so. */
+    @GameTest(template = "floor", batch = "gm_rules_waits", timeoutTicks = 200)
+    public static void aRuleThatWaitsEachTimeTurnsOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        callOwner(gm, "rule.add", "{\"on\":\"tick:1\",\"name\":\"waits\",\"persist\":false,\"budget_ms\":0.5,"
+                + "\"script\":\"java.util.concurrent.locks.LockSupport.parkNanos(15_000_000L)\"}");
+        h.runAtTickTime(195, () -> remove(gm, "waits"));
+        h.startSequence()
+                .thenWaitUntil(() -> check("off".equals(state(gm, "waits")), "still on: " + state(gm, "waits")))
+                .thenExecute(() -> {
+                    remove(gm, "waits");
+                    check(gm.streams().stream("system", after).stream().anyMatch(o -> o.get("type").getAsString().equals("rule.off")
+                            && o.toString().contains("waits") && o.toString().contains("without computing")), "rule.off says why");
+                })
+                .thenSucceed();
+    }
+
+    private static void remove(GmServer gm, String name) {
+        try {
+            call(gm, "rule.remove", "{\"name\":\"" + name + "\"}");
+        } catch (Exception ignored) {
+            // Gone already.
+        }
+    }
+
+    /**
      * An owner's declarative rule file past its budget stays on and is told on system as rule.slow: the default route
      * is one, and a burst of lines must not switch routing off for everyone (found on CI: a flood test turned the default
      * route off). A scripted owner file still turns off (the owner's code can hold the tick; aRulePastItsBudgetTurnsOff).
@@ -750,6 +811,99 @@ public final class GmRuleGameTests {
         }
         h.succeed();
     }
+
+    //? if neoforge {
+    /**
+     * An event of somebody who has joined and not logged in ({@code policy/Logins}) reaches no rule, at any priority and a
+     * script's neither; a cancel still holds, and nobody is told. A rule on the join runs once they have logged in.
+     */
+    @GameTest(template = "floor", batch = "gm_rules_pending")
+    public static void anEventBeforeTheLoginReachesNoRule(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "rule-stranger", out = "out/early";
+        UUID id = UUID.randomUUID();
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        Gt.loginMod();
+        java.util.Map<String, String> on = new java.util.LinkedHashMap<>();
+        on.put("PlayerEvent.PlayerLoggedInEvent", "entity");
+        on.put("EntityJoinLevelEvent", "entity");
+        on.put("ServerChatEvent", "player");
+        on.put("CommandEvent", null);
+        on.put("PlayerEvent.PlayerLoggedOutEvent", "entity");
+        List<String> rules = new java.util.ArrayList<>();
+        Runnable restore = () -> {
+            Gt.LOGIN_PENDING.remove(id);
+            ServerPlayer left = server.getPlayerList().getPlayer(id);
+            if (left != null) server.getPlayerList().remove(left);
+            for (String r : rules) {
+                try {
+                    callOwner(gm, "rule.remove", "{\"name\":\"" + r + "\"}");
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        try {
+            for (var e : on.entrySet()) {
+                String who = e.getValue() == null ? "\"command\":\"seed\"" : "\"" + e.getValue() + ".name\":\"" + name + "\"";
+                callOwner(gm, "rule.add", "{\"on\":\"" + e.getKey() + "\",\"name\":\"early-" + e.getKey() + "\",\"priority\":100,\"when\":{" + who
+                        + "},\"then\":[{\"say\":[{\"to\":\"" + out + "\",\"text\":\"" + e.getKey() + "\"}]}]}");
+                rules.add("early-" + e.getKey());
+            }
+            callOwner(gm, "rule.add", "{\"on\":\"ServerChatEvent\",\"name\":\"early-script\",\"priority\":100,\"script\":\"if (event.player.scoreboardName == '"
+                    + name + "') gm.emit([early: event.rawText])\"}");
+            rules.add("early-script");
+            callOwner(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"early-keep\",\"when\":{\"pos.0\":" + at.getX() + ",\"pos.2\":" + at.getZ()
+                    + "},\"then\":[\"cancel\",{\"say\":[{\"to\":\"" + out + "\",\"text\":\"broke\"}]}]}");
+            rules.add("early-keep");
+            Gt.LOGIN_PENDING.add(id);
+            long after = gm.streams().last();
+            ServerPlayer stranger = player(h, name, id);
+            acts(server, stranger);
+            check(!breaks(h, at, stranger), "a cancel holds for whoever breaks");
+            check(!gm.ruleActions().toldCanceled(id, "early-keep"), "nobody is told of the rule");
+            check(ua.zentix.almighty.policy.Logins.awaited(stranger), "the join's event waits for them");
+            server.getPlayerList().remove(stranger);
+            check(!ua.zentix.almighty.policy.Logins.awaited(stranger), "it is dropped with them, or every stranger would stay in memory");
+            check(texts(gm, out, after).isEmpty() && !gm.streams().read(after, 1000, 0).toString().contains("a stranger's words"),
+                    "rules heard a stranger: " + texts(gm, out, after));
+
+            callOwner(gm, "rule.add", "{\"on\":\"PlayerEvent.PlayerLoggedInEvent\",\"name\":\"early-gone\",\"then\":[{\"say\":[{\"to\":\"" + out + "\",\"text\":\"gone\"}]}]}");
+            ServerPlayer again = player(h, name, id);
+            callOwner(gm, "rule.remove", "{\"name\":\"early-gone\"}");
+            check(texts(gm, out, after).isEmpty(), "the join is told before the login: " + texts(gm, out, after));
+            Gt.LOGIN_PENDING.remove(id);
+            h.startSequence().thenIdle(2).thenExecute(() -> {
+                try {
+                    check(texts(gm, out, after).equals(List.of("PlayerEvent.PlayerLoggedInEvent")), "the join, once, after the login: " + texts(gm, out, after));
+                    acts(server, again);
+                    server.getPlayerList().remove(again);
+                    check(texts(gm, out, after).equals(List.of("PlayerEvent.PlayerLoggedInEvent", "ServerChatEvent", "CommandEvent",
+                            "PlayerEvent.PlayerLoggedOutEvent")), "everything after it: " + texts(gm, out, after));
+                    check(gm.streams().read(after, 1000, 0).toString().contains("a stranger's words"), "the script hears them now");
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                } finally {
+                    restore.run();
+                }
+            }).thenSucceed();
+        } catch (Exception | Error e) {
+            restore.run();
+            throw e;
+        }
+    }
+
+    private static void acts(net.minecraft.server.MinecraftServer server, ServerPlayer p) {
+        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.ServerChatEvent(p, "a stranger's words",
+                net.minecraft.network.chat.Component.literal("a stranger's words")));
+        server.getCommands().performPrefixedCommand(ua.zentix.almighty.platform.Mc.withLevel(p.createCommandSourceStack(), 2), "seed");
+    }
+
+    private static List<String> texts(GmServer gm, String stream, long after) {
+        return gm.streams().stream(stream, after).stream().map(e -> e.get("text").getAsString()).toList();
+    }
+    //?}
 
     @GameTest(template = "floor", batch = "gm_rules_declarative")
     public static void declarativeRulesFollowTheirCreator(GameTestHelper h) throws Exception {

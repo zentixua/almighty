@@ -98,6 +98,11 @@ public final class Nodes {
         return n != null ? n : seen.get(id);
     }
 
+    /** Who came under exactly this name since the server started; any thread. */
+    public static java.util.Set<UUID> seenAs(String name) {
+        return seen.entrySet().stream().filter(e -> e.getValue().equals(name)).map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet());
+    }
+
     /** Tests: the online names and op levels the snapshots would hold, and whether the server is dedicated. */
     static void snapshot(Map<UUID, String> onlineNames, Map<UUID, Integer> opLevels, boolean isDedicated) {
         names = Map.copyOf(onlineNames);

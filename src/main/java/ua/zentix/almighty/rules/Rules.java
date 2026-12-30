@@ -40,8 +40,9 @@ import java.util.UUID;
  * The owner's default route is a claiming rule shipped as a file ({@link RuleFiles}: {@code default-route.json},
  * priority -1000). Nobody taking a line is the caller's to tell the person (never silent, never double).
  *
- * <p>A rule disables itself and appends {@code rule.off} to {@code system} on: average time above {@code budget_ms} per
- * tick over the last 20 ticks; one script run longer than {@link #runLimitMs}; {@value #ERRORS_OFF} errors in a row; more
+ * <p>A rule disables itself and appends {@code rule.off} to {@code system} on: its own work above {@code budget_ms} per
+ * tick on average over the last 20 ticks, or waiting past it again and again ({@link TimeBudget}); one script run computing
+ * longer than {@link #runLimitMs}; {@value #ERRORS_OFF} errors in a row; more
  * than {@value #EMITS_PER_SECOND} script emits in 20 ticks; a loader event off the server thread; its creator's rights
  * gone. The owner's declarative rule files (the default route) are the exception to the average time: past it they
  * stay on and append {@code rule.slow} at most once a minute. Everything runs on the server thread except parsing and

@@ -49,7 +49,7 @@ with `Job.ticks`, say in `Job.working` when a step has nothing to do); world acc
   shape update (a lantern under a ceiling an undo removed), where vanilla clears that flag, drops nothing only where
   an undo would put it back (not blocks that pop off in `neighborChanged`: rails, redstone wire)
   (`CommandRecord.restores`: the open change's recorded positions or a running command's `WRITING` boxes; `mixin/BlockMixin`; `aHangingLanternNotInTheChangeDropsOnUndo`). A
-  revert's places hear none of its updates until all are written (`BuildJob.holdsBack`, `mixin/NeighborUpdaterMixin`).
+  revert's places, and a template's, hear none of its updates until all are written (`BuildJob.holdsBack`, `mixin/NeighborUpdaterMixin`).
 - Asking a container whether it is empty, or for a slot, rolls the loot of a chest nobody has opened. Read it through
   `Fingerprints.contents`, or its saved data.
 - A completed job's description in its future is shared by all waiters: copy responses (`GmServer.await`), or a

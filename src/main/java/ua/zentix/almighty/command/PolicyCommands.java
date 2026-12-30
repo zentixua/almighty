@@ -129,13 +129,6 @@ final class PolicyCommands {
         return n;
     }
 
-    /** A player by name: online, else the server's profile cache (players who joined before). */
-    static com.mojang.authlib.GameProfile profile(CommandSourceStack source, String name) {
-        var online = Mc.playerByName(source.getServer(), name);
-        if (online != null) return online.getGameProfile();
-        return Mc.cachedProfile(source.getServer(), name);
-    }
-
     static int role(CommandSourceStack source, String name, String roleName, String durationText) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null) return 0;
@@ -156,9 +149,9 @@ final class PolicyCommands {
             source.sendFailure(Component.literal("Only admins and owners give roles"));
             return 0;
         }
-        var profile = profile(source, name);
+        var profile = gm.person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal("No player " + name + " (they must have joined this server)"));
+            source.sendFailure(Component.literal(gm.nobody(name)));
             return 0;
         }
         ua.zentix.almighty.policy.Role role = roleName.equals("clear") ? null : ua.zentix.almighty.policy.Role.parse(roleName);
@@ -192,9 +185,9 @@ final class PolicyCommands {
     static int owners(CommandSourceStack source, String name, boolean add) {
         GmServer gm = GmServer.of(source.getServer());
         if (gm == null || gm.policies().file() == null) return 0;
-        var profile = profile(source, name);
+        var profile = gm.person(name);
         if (profile == null) {
-            source.sendFailure(Component.literal("No player " + name + " (they must have joined this server)"));
+            source.sendFailure(Component.literal(gm.nobody(name)));
             return 0;
         }
         java.util.Set<java.util.UUID> owners = new java.util.LinkedHashSet<>(gm.policies().current().owners());

@@ -316,4 +316,9 @@ public final class NeoForgePlatform implements Platform {
     public Component decorateChat(ServerPlayer player, Component text) {
         return CommonHooks.getServerChatSubmittedDecorator().decorate(player, text);
     }
+
+    @Override
+    public boolean isFakePlayer(net.minecraft.server.level.ServerPlayer player) {
+        return player.isFakePlayer();
+    }
 }

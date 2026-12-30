@@ -136,7 +136,17 @@ public final class BuildPlan<B> {
 
     /** Whether the operation {@link #next} last answered from places anything at a position. */
     boolean covers(int x, int y, int z) {
-        return ops.get(current).at(x, y, z) != null;
+        return covers(current, x, y, z);
+    }
+
+    /** Whether operation {@code op} ({@link #operation}) places anything at a position. */
+    boolean covers(int op, int x, int y, int z) {
+        return ops.get(op).at(x, y, z) != null;
+    }
+
+    /** The number of the operation {@link #next} last answered from. */
+    int operation() {
+        return current;
     }
 
     /** Begin again at the first position (after a walk that only counted). */

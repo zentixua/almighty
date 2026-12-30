@@ -61,7 +61,9 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   `GmStreamsGameTests.aPasswordIsNeverReadWhateverItsCommand`.
 - Joining beside a login mod (`policy/Logins`): `FeedListeners.onLogin` runs all join handling (`arrived`: `game/join`, the
   privacy notice, kept lines, packs, the client part's welcome) once the mod says the player has logged in, looked at
-  every tick while somebody waits; leaving before that tells nobody. Until then `GmCommand.refusal` takes no line, voice
+  every tick; leaving before that tells nobody. "Here" is that their arrival was handled, kept by connection. A loader event
+  with somebody who is not here reaches no rule (`Rule.early`, `GmRuleGameTests.anEventBeforeTheLoginReachesNoRule`). A login
+  mod in a version its module does not fit is `Logins.UNSUPPORTED`: only an account's UUID is ever here. Until then `GmCommand.refusal` takes no line, voice
   gives no token, and `Logins.player`/`players` leave them out: a `say` to them is kept, no question is put to them, and
   work of the player whose name it is goes on as for one who is away. `GmStreamsGameTests.nobodyIsHereBeforeTheirLogin`.
 - `events {streams, after, wait ≤ 50, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader

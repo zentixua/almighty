@@ -40,6 +40,7 @@ public final class FeedListeners {
 
     /** A player has come and is who they say. */
     public static void arrived(ServerPlayer p) {
+        java.util.List<Runnable> waited = Logins.arrive(p);
         // The gate's player snapshot follows joins at once (G133: a case twin who just joined is never read as "yourself").
         ua.zentix.almighty.policy.Nodes.refresh(Mc.server(p));
         add(p, "join", where(p));
@@ -58,6 +59,7 @@ public final class FeedListeners {
             gm.lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
         }
         ua.zentix.almighty.ui.UiChannel.arrived(p);
+        waited.forEach(Runnable::run);
     }
 
     /**
@@ -95,7 +97,8 @@ public final class FeedListeners {
 
     public static void onLogout(ServerPlayer p) {
         ua.zentix.almighty.ui.UiChannel.left(p);
-        if (Logins.left(p)) return;
+        Logins.left(p);
+        if (!Logins.here(p)) return;
         add(p, "leave", where(p));
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);

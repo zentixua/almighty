@@ -562,6 +562,7 @@ public final class GmServer {
                     @Override
                     public java.util.UUID person(String name) {
                         com.mojang.authlib.GameProfile p = joined(name, null);
+                        if (LOGIN_MOD.getAsBoolean()) return p == null ? null : Mc.id(p);
                         // A bot of the game master's that joined under the name is nobody's name.
                         if (p == null || Mc.id(p).equals(ua.zentix.almighty.bot.Bots.uuid(Mc.name(p)))) p = Mc.cachedProfile(server, name);
                         return p == null ? null : Mc.id(p);
@@ -789,7 +790,8 @@ public final class GmServer {
      */
     public com.mojang.authlib.GameProfile knownPlayer(String name, java.util.UUID id) {
         com.mojang.authlib.GameProfile joined = joined(name, id);
-        if (joined != null) return joined;
+        // Beside a login mod the name cache holds whoever came last under a name, logged in or not: no proof of anybody.
+        if (joined != null || name != null && LOGIN_MOD.getAsBoolean()) return joined;
         com.mojang.authlib.GameProfile cached = null;
         if (name != null) cached = Mc.cachedProfile(server, name);
         else {
@@ -799,8 +801,54 @@ public final class GmServer {
         return cached != null && hasPlayerData(Mc.id(cached)) ? cached : null;
     }
 
+    private static final java.util.function.BooleanSupplier LOGIN_MOD =
+            () -> ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE;
+
+    /**
+     * Whom {@code text}, a name or a UUID, means where somebody is given a right by it: online, or known from before; null
+     * when that is nobody, or beside a login mod more than one. Server thread.
+     */
+    public com.mojang.authlib.GameProfile person(String text) {
+        java.util.UUID id = ua.zentix.almighty.platform.Uuids.parse(text);
+        if (id != null) {
+            com.mojang.authlib.GameProfile known = knownPlayer(null, id);
+            return known != null ? known : new com.mojang.authlib.GameProfile(id, text);
+        }
+        if (LOGIN_MOD.getAsBoolean()) return joined(text, null);
+        var online = Mc.playerByName(server, text);
+        return online != null ? online.getGameProfile() : Mc.cachedProfile(server, text);
+    }
+
+    /** Whether a name reads as that of somebody who plays here, in any case: nobody else speaks under it. */
+    public boolean taken(String name) {
+        for (var p : server.getPlayerList().getPlayers()) if (Mc.name(p.getGameProfile()).equalsIgnoreCase(name)) return true;
+        for (JsonObject j : streams.stream("game/join", 0)) if (name.equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) return true;
+        return knownPlayer(name, null) != null;
+    }
+
+    /** What to answer when {@link #person} finds nobody. */
+    public String nobody(String text) {
+        return "No player " + text + " (they must have joined this server"
+                + (LOGIN_MOD.getAsBoolean() ? " and logged in; the name counts letter for letter, and one that two players have needs a UUID)" : ")");
+    }
+
+    /**
+     * The one player of exactly this name who has logged in here, as far as the server and the kept {@code game/join} events know: beside a
+     * login mod {@code Ann} and {@code ann} are two people, and even {@code Ann} may be two (a licence and a password).
+     */
+    private com.mojang.authlib.GameProfile only(String name) {
+        java.util.Set<java.util.UUID> ids = new java.util.HashSet<>(Nodes.seenAs(name));
+        for (JsonObject j : streams.stream("game/join", 0)) {
+            java.util.UUID u = ua.zentix.almighty.platform.Uuids.parse(ua.zentix.almighty.platform.JsonFields.string(j, "uuid"));
+            if (u != null && name.equals(ua.zentix.almighty.platform.JsonFields.string(j, "player"))) ids.add(u);
+        }
+        ids.remove(ua.zentix.almighty.bot.Bots.uuid(name));
+        return ids.size() == 1 ? new com.mojang.authlib.GameProfile(ids.iterator().next(), name) : null;
+    }
+
     /** The newest kept {@code game/join} of a player by name or by id (the other null), or null. Any thread. */
     private com.mojang.authlib.GameProfile joined(String name, java.util.UUID id) {
+        if (name != null && LOGIN_MOD.getAsBoolean()) return only(name);
         List<JsonObject> joins = streams.stream("game/join", 0);
         for (int i = joins.size() - 1; i >= 0; i--) {
             JsonObject j = joins.get(i);

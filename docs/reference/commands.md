@@ -188,8 +188,8 @@ the asks that wait for them.
 **Who:** admins, the console.
 
 Raise a verified player to a role (`member`, `builder`, `admin`) below your own, for a duration such as `30m`, `3h`,
-`2d` or `1h30m`, or until cleared; `clear` takes a given role back. It never lowers what the preset or operator level
-gives.
+`2d` or `1h30m`, or until cleared; `clear` takes a given role back. `<player>` is a name or a UUID, as for
+[`/almighty owner`](#almighty-owner). It never lowers what the preset or operator level gives.
 
 **Example:** `/almighty role Alex builder 3h`
 
@@ -351,7 +351,9 @@ These need the console, or a verified owner from `policy.toml` who is also a lev
 
 **Usage:** `/almighty owner add <player>`, `/almighty owner remove <player>`
 
-Edit `owners` in `policy.toml`. The player must have joined once. The last owner cannot be removed.
+Edit `owners` in `policy.toml`. The player must have joined once; a UUID works in place of a name. The last owner
+cannot be removed. Beside a [login mod](../admin/permissions.md#login-mods) the name counts letter for letter, only
+players who have logged in are found, and a name that two players have needs the UUID.
 
 ### /almighty agent
 

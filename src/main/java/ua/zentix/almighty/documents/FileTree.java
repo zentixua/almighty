@@ -19,7 +19,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -131,7 +133,7 @@ public final class FileTree {
     private final boolean unmoved;
     private final Object lock = new Object();
     private volatile Tables tables;
-    private volatile java.util.function.Supplier<CompletableFuture<List<Manual>>> manual = () -> CompletableFuture.completedFuture(List.of());
+    private volatile Supplier<List<Manual>> manual = List::of;
     private volatile Catalog catalog;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
@@ -220,7 +222,8 @@ public final class FileTree {
         return this;
     }
 
-    public FileTree manual(java.util.function.Supplier<CompletableFuture<List<Manual>>> m) {
+    /** The manual, asked on the thread of the call. */
+    public FileTree manual(Supplier<List<Manual>> m) {
         this.manual = m;
         return this;
     }
@@ -331,36 +334,53 @@ public final class FileTree {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
                 if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
-                return CompletableFuture.completedFuture(FileTables.table(tables, a, action, path));
+                return done(FileTables.table(tables, a, action, path));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);
             return switch (action) {
-                case "read" -> manualOr(path, m -> {
+                case "read" -> {
+                    Manual m = inManual(path);
                     JsonObject whole = m != null ? manualRead(m) : read(path, who);
-                    return a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole;
-                });
-                case "write", "append" -> changing(path, () -> write(a, path, who, action.equals("append")));
-                // The walk reads every file: never on the server thread, which completes the manual.
-                case "list" -> manual.get().thenApplyAsync(m -> unchecked(() -> list(path, who, m)));
+                    yield done(a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole);
+                }
+                case "write", "append" -> {
+                    notManual(path);
+                    yield done(write(a, path, who, action.equals("append")));
+                }
+                case "list" -> {
+                    List<Manual> notes = manual.get();
+                    yield walking(() -> list(path, who, notes));
+                }
                 case "search" -> {
                     String query = a.string("query", "").strip();
                     if (query.isEmpty()) throw RpcException.badRequest("query: the words to find (in names and text)");
                     // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
                     FileTables.Found tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
-                    if (table(path) && !path.endsWith("/")) yield CompletableFuture.completedFuture(found(query, tableHits.hits(), tableHits.more()));
-                    yield manual.get().thenApplyAsync(m -> unchecked(() -> search(path, query, who, m, tableHits)));
+                    if (table(path) && !path.endsWith("/")) yield done(found(query, tableHits.hits(), tableHits.more()));
+                    List<Manual> notes = manual.get();
+                    yield walking(() -> search(path, query, who, notes, tableHits));
                 }
-                case "history" -> manualOr(path, m -> {
-                    if (m != null) throw RpcException.badRequest(path + " is the mod's manual: it keeps no history here");
-                    return history(path, who);
-                });
-                case "undo" -> changing(path, () -> undo(path, who));
-                case "purge" -> changing(path, () -> purge(path, who));
+                case "history" -> {
+                    if (inManual(path) != null) throw RpcException.badRequest(path + " is the mod's manual: it keeps no history here");
+                    yield done(history(path, who));
+                }
+                case "undo" -> {
+                    notManual(path);
+                    yield done(undo(path, who));
+                }
+                case "purge" -> {
+                    notManual(path);
+                    yield done(purge(path, who));
+                }
                 default -> throw RpcException.badRequest("action: read, write, append, list, search, history, undo or purge");
             };
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
+        } catch (CompletionException e) {
+            // The manual waited for a server that is stopping.
+            if (e.getCause() instanceof RpcException why) throw why;
+            throw e;
         }
     }
 
@@ -372,41 +392,32 @@ public final class FileTree {
         T get() throws IOException, RpcException;
     }
 
-    private static <T> T unchecked(Io<T> io) {
-        try {
-            return io.get();
-        } catch (IOException e) {
-            throw new java.util.concurrent.CompletionException(new RpcException(500, "io", e.getMessage()));
-        } catch (RpcException e) {
-            throw new java.util.concurrent.CompletionException(e);
-        }
-    }
-
-    private interface OnManual {
-        JsonElement apply(Manual m) throws IOException, RpcException;
-    }
-
-    /** {@code then} with the read-only note at {@code path} (null when it is none). */
-    private CompletableFuture<JsonElement> manualOr(String path, OnManual then) throws IOException, RpcException {
-        // Off notes/ there is no manual to wait for: the answer (or the refusal) comes at once, on this thread.
-        if (!path.startsWith("notes/")) return CompletableFuture.completedFuture(then.apply(null));
-        return manual.get().thenApply(all -> unchecked(() -> {
-            Manual found = null;
-            for (Manual m : all) if (m.path().equals(path)) found = m;
-            if (found == null && path.startsWith(MANUAL)) throw RpcException.notFound("No " + path + " in the mod's manual; file {action: \"list\", path: \"" + MANUAL + "\"}");
-            return then.apply(found);
-        }));
-    }
-
-    /** A write, undo or purge, refused on the manual (a file of theirs never shadows a note a mod or datapack ships). */
-    private CompletableFuture<JsonElement> changing(String path, Io<JsonElement> change) throws IOException, RpcException {
-        RpcException readOnly = new RpcException(403, "policy", path + " is the manual a mod or datapack ships: read-only (write your own how-to "
-                + "under notes/<name>.md)");
-        if (path.startsWith(MANUAL)) throw readOnly;
-        return manualOr(path, m -> {
-            if (m != null) throw readOnly;
-            return change.get();
+    /** A walk that reads every file: on a pool's thread, never the caller's, which may be the server's. */
+    private static CompletableFuture<JsonElement> walking(Io<JsonElement> walk) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return walk.get();
+            } catch (IOException e) {
+                throw new CompletionException(new RpcException(500, "io", e.getMessage()));
+            } catch (RpcException e) {
+                throw new CompletionException(e);
+            }
         });
+    }
+
+    /** The read-only note at {@code path}, or null when it is none. */
+    private Manual inManual(String path) throws RpcException {
+        if (!path.startsWith("notes/")) return null;
+        for (Manual m : manual.get()) if (m.path().equals(path)) return m;
+        if (path.startsWith(MANUAL)) throw RpcException.notFound("No " + path + " in the mod's manual; file {action: \"list\", path: \"" + MANUAL + "\"}");
+        return null;
+    }
+
+    /** Refuses a change of the manual (a file of theirs never shadows a note a mod or datapack ships). */
+    private void notManual(String path) throws RpcException {
+        if (path.startsWith(MANUAL) || inManual(path) != null) {
+            throw new RpcException(403, "policy", path + " is the manual a mod or datapack ships: read-only (write your own how-to under notes/<name>.md)");
+        }
     }
 
     /**

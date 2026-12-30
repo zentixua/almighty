@@ -552,8 +552,7 @@ public final class GmServer {
         // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
         minds.role(() -> ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), minds.hostAgent()));
         this.fileTree = new ua.zentix.almighty.documents.FileTree(almightyConfig, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
-                .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
-                        .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
+                .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
                 .minds(minds::openedAt)
                 .known(new ua.zentix.almighty.documents.FileAccess.Known() {

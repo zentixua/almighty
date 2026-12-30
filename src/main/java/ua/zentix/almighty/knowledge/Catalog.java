@@ -90,11 +90,16 @@ public final class Catalog {
         return server;
     }
 
-    /** Server thread: refresh what a {@code /reload} replaced; cheap when nothing changed. */
-    void refresh() {
-        Object key = server.getResourceManager();
+    /** Whether nothing was reloaded since {@link #refresh}; any thread. */
+    boolean fresh() {
         Snapshot s = reloadable;
-        if (s != null && s.key() == key) return;
+        return s != null && s.key() == server.getResourceManager();
+    }
+
+    /** Server thread: takes what a {@code /reload} replaced. */
+    void refresh() {
+        if (fresh()) return;
+        Object key = server.getResourceManager();
         Map<String, List<Entry>> kinds = new ConcurrentHashMap<>();
         kinds.put("tags", tags(server.registryAccess()));
         kinds.put("commands", commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack()));

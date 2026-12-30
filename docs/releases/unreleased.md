@@ -200,3 +200,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   for one it read on the earlier map ([Minds](../features/game-master.md#minds)). Going back to an earlier map no longer
   counts what its conversations cost then as spent now, which could end `budget_usd_per_hour` at once.
 - Hardens the GM host's boxes: each mind starts with a folder of its own, also under the name of an earlier one.
+- **The game master can run programs in the game of players who have the mod.** It makes windows, panels on the screen
+  and boards in the world on the spot, changes settings while a program runs, and finds which mod makes a game lag. On
+  Minecraft 1.21.1 a program reaches everything in the running game, mods included. The player's files, network, other
+  programs, account token and chat in their name stay out of reach. A program can see the chat window, private messages
+  included ([Programs on players' clients](../features/client-programs.md)).
+- Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
+  `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
+  everyone's (`almighty.client`).
+- **Menus, HUDs and cutscenes for players without the mod too.** Rules now hear a click in a chest window on every
+  version, a dialog's button on Fabric as on NeoForge, and whether a player's resource pack has loaded.

@@ -20,12 +20,16 @@ can read:
   blocks and containers inside a claim they belong to. That includes what others did there before it was claimed, and
   every member of the claim who may build in it sees it;
 - public chat, the commands players type, joins and leaves, deaths and advancements;
+- through a [program on a player's client](../features/client-programs.md), what that player's game holds: the chat
+  window with private messages, commands typed there, mods, settings, and the computer's hardware, Java and memory. A
+  player's own request reaches only their own client; other players' need `almighty.client` (admin by default);
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
-Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands never reach it. Of any other
-command it reads what the server understood, without free text: `/login <password>` in place of the password, `/sethome
-<name>` in place of the name. A mistyped command does not reach it at all. A password typed in public chat does. An agent
-with owner rights and scripts can still read anything the server holds ([Safety](safety.md#what-an-agent-can-do)).
+Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
+server. Of any other command it reads what the server understood, without free text: `/login <password>` in place of the
+password, `/sethome <name>` in place of the name. A mistyped command does not reach it at all. A password typed in
+public chat does. A program on a player's client can read all of these there. An agent with owner rights and scripts can
+still read anything the server holds ([Safety](safety.md#what-an-agent-can-do)).
 
 ## What goes to the model provider
 
@@ -70,7 +74,7 @@ bots that look like players, joining players are told of that too ([Safety](safe
 | What | Where | Kept |
 |---|---|---|
 | Audit log: every call with an effect and every refusal | `logs/almighty/audit-<date>.jsonl` | `audit.days`, 30 days |
-| Streams: what players said to the game master, chat, game and server events, what each player was shown | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
+| Streams: what players said to the game master, chat, game and server events, what each player was shown, what programs on clients reported | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
 | Change journal: the blocks the game master wrote and what was there before | `<world>/almighty/changes/` | `journal.max_days`, 30 days, and at most `journal.max_mb`, 256 MB |
 | What the game masters remember: about players, skills, notes; every version | `config/almighty/files/` | Until erased, also when you change the map |
 | Their games and facts about places; every version | `<world>/almighty/files/` | Until erased, or with the world |
@@ -106,7 +110,9 @@ remove them.
 Tell them, in your rules or on your website:
 
 - that an AI game master runs on the server, which model provider it uses, and that what it reads goes there;
-- what it reads (above) and that private messages stay out;
+- what it reads (above), and that private messages stay out unless a program on a player's client reads them;
+- that players with the Almighty jar can stop such programs, or switch them off
+  ([how](../features/client-programs.md#stop-a-program));
 - how long the server keeps what they said (`streams.days`), that what it remembers about them stays when the map
   changes, and that they can ask it to forget that;
 - with voice on, that their speech goes from their client to ElevenLabs.

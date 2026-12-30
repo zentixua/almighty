@@ -43,6 +43,7 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb` | No | With the world |
 | `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
 | `<world>/almighty/packs.json`, `packs/` | The game master's resource packs and who has them | No | With the world |
+| `<world>/almighty/client/` | The [programs kept on players' clients](../features/client-programs.md): whose clients, code, data | No | With the world |
 | `<world>/almighty/datapacks/` | The game master's datapacks, written out to `<world>/datapacks/almighty-<name>/` | No | With the world |
 
 ## Logs and exports

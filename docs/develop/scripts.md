@@ -135,7 +135,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
 | `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
@@ -151,6 +151,11 @@ repeated then.
 A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
 with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
 fire no rule but a script's, which reads the event itself.
+
+Events on `client/<program>` come from a [program on players' clients](../features/client-programs.md): `running`,
+`event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
+`player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
+data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
 
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
 to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for

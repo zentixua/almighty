@@ -22,8 +22,9 @@ Download the jar for your server from the [releases](https://github.com/zentixua
 
 NeoForge for Minecraft 26.4.1 is itself a beta: its makers have no release build yet.
 
-One jar per Minecraft version and loader. Players join with an unmodified client; the same jar in a player's client
-adds [voice](../players/voice.md). Forge, Quilt, Paper and Spigot are not supported.
+One jar per Minecraft version and loader. Players join with an unmodified client; the same jar in a player's client adds
+[voice](../players/voice.md) and [client programs](../features/client-programs.md). Forge, Quilt, Paper and Spigot are
+not supported.
 
 ## What runs where
 
@@ -32,7 +33,7 @@ adds [voice](../players/voice.md). Forge, Quilt, Paper and Spigot are not suppor
 | The mod | The Minecraft server: a dedicated server, or a single-player or LAN world with `bridge.integrated` | The loader and Java above |
 | The GM host (optional) | The server machine or one that reaches the bridge: Linux, or Windows and macOS without boxes | Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude subscription |
 | An agent app (optional) | A computer you control, usually the server machine | An app that speaks MCP ([Connect an agent](../connect/README.md)) and your account with its maker |
-| The client part (optional) | Players' clients | The same jar, for voice |
+| The client part (optional) | Players' clients | The same jar, for voice and client programs |
 
 The game master answers players on its own only with the GM host or an agent app running. Without either, the mod
 waits: players are told the game master is away, and their messages are kept.

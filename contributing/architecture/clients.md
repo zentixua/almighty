@@ -21,8 +21,10 @@ report. Package `clients/` is the server's side.
   (`without`), with `held` when it is on no client now. `read` and `list` say the same at any time.
 - **A client is never believed** (`Clients.receive`): an event counts only from a player the program was sent to and while it
   runs there, a state only with the `rev` that was sent, a run's result only from the player who was asked. An event or a
-  result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60, `EventRate`), and the next
+  result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
   event says how many were `dropped`. What a client says is its player's words (`untrusted`).
+  Before any message is read it is counted (`UiChannel.receive`, `Allowance`): 128K characters a second and as many at once for one client (its
+  longest message is 64K), and what is past that is dropped unread (`GmClientGameTests.aFloodCostsNextToNothing`).
 - **The stream `client/<name>`**: `running`, `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
   player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
@@ -35,6 +37,8 @@ report. Package `clients/` is the server's side.
   name whose removed program was somebody else's: its versions are still there. `list` tells a member what runs on their own client and
   nothing another client said. Once a second (`Clients.recheck`) each program's maker is asked again: a lost
   right, a paused agent or a paused scope takes it off the clients (`held`), and it goes on when that ends.
+- **The owner's switch**: `clients.enabled` in `config/almighty-common.toml`, read live. Off: every program ends on its client within a
+  second (`held` says why), none starts and `script {on}` is refused; they stay documents and run again once it is on.
 - **Scope**: kind `client` in `ScopeHolders`. A stop, `/gm stop` included, ends the programs of the scope in that tick, and nothing
   runs in a stopped scope: what an undo brings back into one joins its maker's own (`Scopes.back`), which that person's next stop reaches.
   A program run once is not reached: the messages have no stop for it, and the client ends it after 30 s.

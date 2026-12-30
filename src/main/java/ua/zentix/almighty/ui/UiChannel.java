@@ -68,6 +68,11 @@ public final class UiChannel {
     /** Each player's message in pieces (server thread). */
     private static final java.util.Map<java.util.UUID, UiProtocol.Pieces> PIECES = new java.util.HashMap<>();
 
+    /** What each client may still send (server thread). */
+    private static final java.util.Map<java.util.UUID, Allowance> INCOMING = new java.util.HashMap<>();
+    /** Characters one client may send a second, and at once (its longest message twice over); a short message counts as {@link #IN_LEAST}. */
+    static final int IN_PER_SECOND = 1 << 17, IN_BURST = 1 << 17, IN_LEAST = 256;
+
     /** The server's end of client programs, set once by its owner. Server thread. */
     public interface Programs {
         /** This player's client runs programs, and their login is done: send what should run there. */
@@ -94,6 +99,7 @@ public final class UiChannel {
         COMPOSES.remove(player.getUUID());
         RUNS.remove(player.getUUID());
         PIECES.remove(player.getUUID());
+        INCOMING.remove(player.getUUID());
     }
 
     /** Opens the client part's long-text box for this player (at most {@code max} characters); false when their client has none. */
@@ -135,6 +141,9 @@ public final class UiChannel {
 
     /** A message from a player's client (server thread). Malformed or unknown messages are dropped. */
     public static void receive(ServerPlayer player, String text) {
+        // Before anything of it is read: whatever a client sends, reading it takes a small share of a tick.
+        if (!INCOMING.computeIfAbsent(player.getUUID(), id -> new Allowance(IN_PER_SECOND, IN_BURST, System::nanoTime))
+                .take(Math.max(text.length(), IN_LEAST))) return;
         UiProtocol.Message m;
         try {
             m = PIECES.computeIfAbsent(player.getUUID(), id -> new UiProtocol.Pieces(UiProtocol.MAX_TO_SERVER)).add(text);

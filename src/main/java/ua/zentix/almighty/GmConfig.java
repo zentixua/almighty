@@ -56,6 +56,7 @@ public final class GmConfig {
     public static final Setting<Integer> RESTART_EXIT_CODE, RESTART_COUNTDOWN;
     public static final Setting<Boolean> PACKS_HOST;
     public static final Setting<String> PACKS_PUBLIC_URL;
+    public static final Setting<Boolean> CLIENTS_ENABLED;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Double> BOTS_MS_PER_TICK;
@@ -165,6 +166,9 @@ public final class GmConfig {
         PACKS_PUBLIC_URL = b.string("public_url", "", "Where players download packs when they cannot reach this server's game port over HTTP (behind",
                         "Velocity or BungeeCord, a Minecraft-only tunnel, a CDN): a base URL serving <world>/almighty/packs/<sha1>.zip, for",
                         "example \"https://packs.example.org/\". Empty: the game port.");
+        b.section("clients");
+        CLIENTS_ENABLED = b.bool("enabled", true, "Programs the game master runs on the clients of players who have Almighty installed. Off: every one that",
+                        "runs ends within a second and none starts; they are kept, and run again once this is on.");
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");

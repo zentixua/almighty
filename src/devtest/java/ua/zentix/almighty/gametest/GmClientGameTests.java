@@ -322,9 +322,9 @@ public final class GmClientGameTests {
             // Too deep, then a flood: the rest is dropped, and the next one says how many.
             after = gm.streams().last();
             w.says(ann, "program.event", "{'name':'quiz','event':" + "[".repeat(80) + "]".repeat(80) + "}");
-            for (int i = 0; i < 1000; i++) w.says(ann, "program.event", "{'name':'quiz','event':" + i + "}");
+            for (int i = 0; i < 200; i++) w.says(ann, "program.event", "{'name':'quiz','event':" + i + "}");
             int kept = stream(gm, "quiz", after).size();
-            check(kept > 20 && kept < 500 && stream(gm, "quiz", after).get(0).get("dropped").getAsInt() == 1, "bounded: " + kept);
+            check(kept > 20 && kept < 150 && stream(gm, "quiz", after).get(0).get("dropped").getAsInt() == 1, "bounded: " + kept);
 
             // Nothing after it ended there, nor once it is gone.
             w.state(ann, put, "ended", "closed");
@@ -462,6 +462,56 @@ public final class GmClientGameTests {
                 w.state(p, w.whole(p), "running", null);
             }
             check(done(asked).getAsJsonArray("running").size() == 12, "all run it");
+        }
+        h.succeed();
+    }
+
+    /** The owner's switch: off, every program ends on its client and none starts, without a restart; on, they run again. */
+    @GameTest(template = "floor", batch = "gm_client_switch")
+    public static void theOwnerSwitchesProgramsOff(GameTestHelper h) {
+        GmServer gm = gm(h);
+        var enabled = ua.zentix.almighty.GmConfig.CLIENTS_ENABLED;
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("cw-ann", true);
+            tool(gm, GM, "file", "{'action':'write','path':'client/sw','text':{'players':'all','code':'1'}}");
+            w.one(ann, "program.put");
+            enabled.set(false);
+            gm.clients().recheck();
+            w.one(ann, "program.stop");
+            JsonObject r = done(tool(gm, GM, "file", "{'action':'write','path':'client/sw','text':{'code':'2'}}"));
+            check(r.get("held").getAsString().contains("clients.enabled") && w.news(ann).isEmpty(), "nothing starts, and the answer says why: " + r);
+            check(refused(tool(gm, GM, "script", "{'on':'cw-ann','code':'1'}")) == 403 && w.news(ann).isEmpty(), "nor a run");
+            enabled.set(true);
+            gm.clients().recheck();
+            check(w.one(ann, "program.put").get("code").getAsString().equals("2"), "on again, as it was last written");
+        } finally {
+            enabled.set(true);
+        }
+        h.succeed();
+    }
+
+    /** "A flood, a huge or a late message from one client costs the tick next to nothing": what is past its share is dropped unread. */
+    @GameTest(template = "floor", batch = "gm_client_flood")
+    public static void aFloodCostsNextToNothing(GameTestHelper h) {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("cq-ann", true), bob = w.client("cq-bob", true);
+            tool(gm, GM, "file", "{'action':'write','path':'client/fl','text':{'players':'all','code':'1'}}");
+            w.one(ann, "program.put");
+            w.one(bob, "program.put");
+            String event = UiProtocol.emit("program.event", json("{'name':'fl','event':[" + "1,".repeat(3900) + "1]}"));
+            List<String> huge = UiProtocol.pieces(UiProtocol.emit("program.event", json("{'name':'fl','event':'" + "x".repeat(4_000_000) + "'}")));
+            long after = gm.streams().last(), start = System.nanoTime();
+            for (int i = 0; i < 20_000; i++) UiChannel.receive(ann, event);
+            for (String piece : huge) UiChannel.receive(ann, piece);
+            for (int i = 0; i < 20_000; i++) UiChannel.receive(ann, "{}");
+            double ms = (System.nanoTime() - start) / 1e6;
+            org.slf4j.LoggerFactory.getLogger("almighty").info("a flood of {} MB took {} ms", (20_000L * event.length() + 4_000_000) >> 20, ms);
+            int read = stream(gm, "fl", after).size();
+            check(read > 0 && read < 100, "a share of it is read: " + read);
+            check(ms < 250, "the tick: " + ms + " ms");
+            UiChannel.receive(bob, UiProtocol.emit("program.event", json("{'name':'fl','event':'mine'}")));
+            check(stream(gm, "fl", after).size() == read + 1, "another client is heard as before");
         }
         h.succeed();
     }

@@ -20,6 +20,7 @@ import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.rules.Declarative.Creator;
 import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.ui.Allowance;
 import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiProtocol;
 
@@ -45,7 +46,7 @@ import java.util.function.Predicate;
  * should run now; a write, an undo, a pause, a lost right and a join all end in it.
  *
  * <p>A client is never believed: an event, a state or a result counts only from the player it was asked of, for what the
- * server has running there, in a bounded size and number ({@link EventRate}), and its words are the player's
+ * server has running there, in a bounded size and number ({@link Allowance}), and its words are the player's
  * ({@code untrusted}). All of it on the server thread.
  */
 public final class Clients implements UiChannel.Programs {
@@ -59,6 +60,8 @@ public final class Clients implements UiChannel.Programs {
     static final int MAX_PER_TICK = 2 << 20;
     /** Characters of one event's, state's or result's JSON. */
     static final int MAX_EVENT = 32 << 10;
+    /** Events of one client. */
+    static final int EVENTS_PER_SECOND = 20, EVENTS_BURST = 60;
     static final int MAX_REASON = 1000;
     /** Programs run once that one client may still owe an answer to. */
     static final int MAX_RUNS = 4;
@@ -122,7 +125,7 @@ public final class Clients implements UiChannel.Programs {
     private final Map<String, Live> live = new TreeMap<>();
     /** The players whose client said it runs programs, with what each was sent. */
     private final Map<UUID, Map<String, Sent>> clients = new HashMap<>();
-    private final Map<UUID, EventRate> rates = new HashMap<>();
+    private final Map<UUID, Allowance> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
     private long revs, starts, ids;
@@ -194,8 +197,11 @@ public final class Clients implements UiChannel.Programs {
 
     // ---- what a client should run --------------------------------------------------------------------------------------
 
-    /** Why a program is on no client now (paused, or its maker may no longer), or null. */
+    private static final String OFF = "programs on clients are switched off on this server (clients.enabled in config/almighty-common.toml, the owner's)";
+
+    /** Why a program is on no client now (switched off by the owner, paused, or its maker may no longer), or null. */
     private String off(Live l) {
+        if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) return OFF;
         Creator by = l.program.maker();
         if (by.scope() != null && gm.scopes().isStopped(by.scope())) return "its scope " + by.scope() + " was stopped: write it again to run it";
         if (by.scope() != null && gm.scopes().paused(by.scope())) return "paused with its scope " + by.scope();
@@ -318,7 +324,7 @@ public final class Clients implements UiChannel.Programs {
             append(p, l, ended ? "ended" : "running", e, "reason");
             started();
         } else if (m.type().equals(UiProtocol.PROGRAM_EVENT)) {
-            EventRate rate = rates.computeIfAbsent(p.getUUID(), k -> new EventRate(System::nanoTime));
+            Allowance rate = rates.computeIfAbsent(p.getUUID(), k -> new Allowance(EVENTS_PER_SECOND, EVENTS_BURST, System::nanoTime));
             JsonElement value = m.body().get("event");
             if (value == null) return;
             String log = value instanceof JsonObject o && o.size() == 1 ? JsonFields.string(o, "log") : null;
@@ -327,7 +333,7 @@ public final class Clients implements UiChannel.Programs {
                 rate.drop();
                 return;
             }
-            if (!rate.take()) return;
+            if (!rate.take(1)) return;
             JsonObject e = new JsonObject();
             String field = log != null ? "text" : "event";
             e.add(field, value);
@@ -362,6 +368,7 @@ public final class Clients implements UiChannel.Programs {
 
     /** Runs {@code code} once on this player's client: {@code {value}} or {@code {error}}, within {@link #RUN_S} seconds. */
     CompletableFuture<JsonObject> run(ServerPlayer p, String code) throws RpcException {
+        if (!ua.zentix.almighty.GmConfig.CLIENTS_ENABLED.get()) throw new RpcException(403, "policy", "Not run: " + OFF);
         String name = Mc.name(p.getGameProfile());
         if (!clients.containsKey(p.getUUID())) return CompletableFuture.completedFuture(error(name + " plays without the client part (Almighty is not installed on their client, or is older), so nothing runs there"));
         if (runs.values().stream().filter(r -> r.player().equals(p.getUUID())).count() >= MAX_RUNS) {

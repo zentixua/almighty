@@ -351,7 +351,7 @@ public final class GmServer {
         this.dataPacks = new ua.zentix.almighty.packs.DataPacks(server, worldAlmighty, server.getWorldPath(LevelResource.DATAPACK_DIR),
                 reloads);
         // E6.4: what a pack defines is read on the server thread (the dispatcher, tags and selectors live there).
-        dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files)).join());
+        dataPacks.classifier(files -> onMain(() -> ua.zentix.almighty.packs.PackKinds.classify(server, effects, files, System::nanoTime)).join());
         this.files = new ua.zentix.almighty.policy.ConfigFiles(almightyConfig, policies, gate, ua.zentix.almighty.policy.ConfigFiles.digest(decisions))
                 .world(norms, profiles).datapacks(dataPacks);
         // G91: what a GM datapack defines is decided by kind with the writer's rights, as their own calls are.

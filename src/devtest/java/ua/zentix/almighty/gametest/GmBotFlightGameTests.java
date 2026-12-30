@@ -71,7 +71,6 @@ public final class GmBotFlightGameTests {
     @GameTest(template = "floor", batch = "gm_bot_flight", timeoutTicks = 4000, skyAccess = true)
     public static void flightEndsAtRestWhereTold(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyExact");
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         CompletableFuture<JsonElement> up = act(h, "GmFlyExact", "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":8},{\"wait\":30}");
         GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
         double[] worst = new double[4];
@@ -121,7 +120,6 @@ public final class GmBotFlightGameTests {
     public static void flightThatCannotArriveSaysWhy(GameTestHelper h) {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         Bot bot = spawn(h, "GmFlyStuck");
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         CompletableFuture<JsonElement> wall = act(h, "GmFlyStuck", "{\"fly\":true}," + walkTo(h, new double[] {30.5, 4.5, 10.5}, ""));
         @SuppressWarnings({"unchecked", "rawtypes"})
         CompletableFuture<JsonElement>[] f = new CompletableFuture[2];
@@ -170,7 +168,6 @@ public final class GmBotFlightGameTests {
     @GameTest(template = "floor", batch = "gm_bot_flight_follow", timeoutTicks = 6000, skyAccess = true)
     public static void fliesAlongWithSomeone(GameTestHelper h) {
         Bot lead = spawn(h, "GmFlyLead", 12.5, 10.5), friend = spawn(h, "GmFlyFriend", 5.5, 10.5), late = spawn(h, "GmFlyLate", 5.5, 14.5);
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bots.
         String up = "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":4},{\"wait\":20},";
         CompletableFuture<JsonElement> way = act(h, "GmFlyLead", up + walkTo(h, new double[] {50.5, 9.5, 12.5}, "") + "," + walkTo(h, new double[] {50.5, 5.5, 50.5}, ",\"sprint\":true")
                 + "," + walkTo(h, new double[] {20.5, 14.5, 30.5}, "") + "," + walkTo(h, new double[] {20, 2, 20}, "") + ",{\"fly\":false}," + walkTo(h, new double[] {50.5, 2, 12.5}, ""));
@@ -208,7 +205,6 @@ public final class GmBotFlightGameTests {
     @GameTest(template = "floor", batch = "gm_bot_flight_uneven", timeoutTicks = 1500, skyAccess = true)
     public static void alongWithSomeoneWhoMovesUnevenly(GameTestHelper h) {
         Bot bot = spawn(h, "GmFlyUneven", 45.5, 32.5);
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         var lead = h.spawn(Gt.ARMOR_STAND, new BlockPos(52, 8, 32));
         lead.setNoGravity(true);
         CompletableFuture<JsonElement> f = act(h, "GmFlyUneven", "{\"fly\":true},{\"hold\":\"jump\",\"ticks\":8},{\"wait\":20},{\"walk_to\":\"" + lead.getStringUUID()
@@ -245,7 +241,6 @@ public final class GmBotFlightGameTests {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         Bot bot = spawn(h, "GmFlyWhom", 5.5, 10.5);
         spawn(h, "GmFlyGoes", 30.5, 10.5);
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bot.
         CompletableFuture<JsonElement> f = act(h, "GmFlyWhom", "{\"fly\":true},{\"walk_to\":\"GmNobody\"},{\"walk_to\":\"GmFlyWhom\"},{\"walk_to\":\"GmFlyGoes\"},"
                 + "{\"walk_to\":\"GmFlyGoes\",\"follow\":true}," + walkTo(h, new double[] {5.5, 5.5, 10.5}, "") + ",{\"walk_to\":\"GmFlyGoes\",\"follow\":true}");
         h.startSequence().thenWaitUntil(() -> check(gm(h).bots().find("GmFlyWhom").describe(0).toString().contains("\"steps_done\":6"), "at the last step"))
@@ -270,7 +265,6 @@ public final class GmBotFlightGameTests {
         for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
         spawn(h, "GmFlyHeld", 5.5, 10.5);
         spawn(h, "GmFlyPaces", 30.5, 10.5);
-        GmBotHandsGameTests.noStrays(h, List.of()); // A mob would push the bots.
         StringBuilder paces = new StringBuilder("{\"wait\":1}");
         for (int i = 0; i < 10; i++) paces.append(",").append(walkTo(h, new double[] {i % 2 == 0 ? 50.5 : 30.5, 2, 10.5}, ""));
         act(h, "GmFlyPaces", paces.toString());

@@ -234,8 +234,11 @@ public final class DataPacks {
     /** What a pack's files define, read into kinds on the server thread (E6.4; set by the server, {@link PackKinds}). */
     private volatile Function<JsonObject, JsonObject> classifier;
 
-    public void classifier(Function<JsonObject, JsonObject> c) {
+    /** Another classifier from now on; returns the one it replaces (GameTest puts it back). */
+    public Function<JsonObject, JsonObject> classifier(Function<JsonObject, JsonObject> c) {
+        Function<JsonObject, JsonObject> before = classifier;
         this.classifier = c;
+        return before;
     }
 
     /**

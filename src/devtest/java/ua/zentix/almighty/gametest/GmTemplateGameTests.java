@@ -189,7 +189,7 @@ public final class GmTemplateGameTests {
     public static void eachSavedBoxIsCountedAsItEnds(GameTestHelper h) {
         load(h);
         // 1 ms per job clock reading: a few portions a tick.
-        Object clock = ua.zentix.almighty.work.Ticks.testClock(400);
+        ua.zentix.almighty.work.Ticks.testClock(true);
         BlockPos one = new BlockPos(3, 2, 3);
         String first = name("one"), second = name("many");
         var marker = h.spawn(Gt.MARKER, 3, 3, 3);
@@ -199,7 +199,7 @@ public final class GmTemplateGameTests {
                 .thenExecute(() -> {
                     check(!f.isDone(), "the second box is still being read");
                     marker.discard();
-                    ua.zentix.almighty.work.Ticks.releaseTestClock(clock);
+                    ua.zentix.almighty.work.Ticks.testClock(false);
                 })
                 .thenWaitUntil(() -> done(f))
                 .thenExecute(() -> {

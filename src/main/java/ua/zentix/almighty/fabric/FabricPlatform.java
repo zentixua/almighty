@@ -140,7 +140,7 @@ final class FabricPlatform implements Platform {
         }
     }
 
-    /** LuckPerms meta {@code almighty.<key>} (F15: role, max_level). */
+    /** LuckPerms meta {@code almighty.<key>} (role, max_level). */
     @Override
     public String option(UUID player, ServerPlayer online, String key) {
         if (!permissionPlugin()) return null;

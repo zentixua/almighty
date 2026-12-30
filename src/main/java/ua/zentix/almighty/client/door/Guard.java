@@ -206,17 +206,32 @@ public final class Guard {
     /** Calls through the door that run now, one in another: on the client thread alone. */
     static int calls;
 
-    /** Around that work: whose a text is does not change by it, whoever had the window made anew. */
+    /**
+     * Around that work: whose a text is does not change by it, whoever had the window made anew. A program's window is made anew held,
+     * as the player's key in it is, for the work around it is the game's own ({@link #own}). Answers 1 for the first, and twice what
+     * {@link #enter} would for the second.
+     */
     public static int rebuild(Object window) {
-        if (rebuild != null || !held() && FIELDS.isEmpty()) return 0;
+        int key = 0;
+        if (!held() && programs(window)) {
+            hold();
+            int[] held = HELD.get();
+            key = 1 + held[2];
+            held[2] = held[0];
+        }
+        if (rebuild != null || !held() && FIELDS.isEmpty()) return 2 * key;
         List<Object> had = fieldsOf(window);
-        if (had == null) return 0;
+        if (had == null) return 2 * key;
         rebuild = new Rebuild(window, Thread.currentThread(), calls, had, had.stream().map(Guard::programsField).toList());
-        return 1;
+        return 2 * key + 1;
     }
 
     public static void rebuilt(int entered) {
-        if (entered == 0) return;
+        if (entered % 2 == 1) carryOver();
+        leave(entered / 2);
+    }
+
+    private static void carryOver() {
         Rebuild was = rebuild;
         rebuild = null;
         asked = null;
@@ -227,6 +242,12 @@ public final class Guard {
             boolean empty = has.get(i) instanceof EditBox box && box.getValue().isEmpty();
             if (!empty && (has.size() != was.fields.size() || was.programs.get(i))) FIELDS.add(new Ref(has.get(i), GONE));
         }
+    }
+
+    /** What came out of it, as {@link #refused} has it for a key. */
+    public static void unlaid(Throwable t, int entered) {
+        if (entered % 2 == 1) carryOver();
+        refused(t, entered / 2);
     }
 
     /** A mod's window may not have its parts yet when it is first laid out, and say so by an exception: then it has no fields either. */
@@ -313,7 +334,7 @@ public final class Guard {
         leave(entered);
         for (Throwable c = t; entered > 0 && c != null; c = c.getCause()) {
             if (String.valueOf(c.getMessage()).startsWith(REFUSED)) {
-                GamePart.LOG.info("The player's key in a program's window: {}", c.getMessage());
+                GamePart.LOG.info("In a program's window, at the player's key or as it was laid out: {}", c.getMessage());
                 return;
             }
         }
@@ -455,7 +476,8 @@ public final class Guard {
 
     /**
      * Around work that is the game's own whoever asks for it, and takes nothing of the program's: loading the packs anew, as F3+T
-     * does, on many threads and with every mod in it; the sound engine's thread. Refused in the middle, it would leave the
+     * does, on many threads and with every mod in it; the sound engine's thread; laying the display out for another size, which mods answer
+     * with libraries of their own. Refused in the middle, it would leave the
      * game without its textures or its sound. {@link #sent} ends it.
      */
     public static int own(Object ignored) {

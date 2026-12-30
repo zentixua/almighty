@@ -69,6 +69,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   (`Guard.typed`, `Windows`), until the field is emptied. The player's keys and clicks in such a window are held, but the game goes on: a packet in the player's name is
   dropped (`Guard.said`, `packet`; a chat line before it is signed: `line`), the player is told above the hotbar, and the window closes as ever. Any other refusal ends the
   key, not the game (`Guard.refused`).
+- **Laying the display out anew** is the game's own work whoever asks for it (`Guard.own`): mods answer it with libraries of their own. A program's window in it is laid out held.
 - **Whose a text is** stays with the field when a window makes its widgets anew (`Guard.rebuild`); an empty text is nobody's.
 - **Lines for later** are refused where they are made: the history of the chat and its file (`Guard.kept`; a program gets a copy of the list), a draft, what Tab offers, a click that acts
   as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through.

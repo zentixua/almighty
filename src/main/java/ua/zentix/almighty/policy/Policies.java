@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The live policy: {@code config/almighty/policy.toml}, written with comments on first start, reloaded with
@@ -68,7 +69,7 @@ public final class Policies {
     }
 
     /** Bumped by every policy or role change: caches of rights (rules' creator checks) start over. */
-    public static final java.util.concurrent.atomic.AtomicLong CHANGES = new java.util.concurrent.atomic.AtomicLong();
+    public static final AtomicLong CHANGES = new AtomicLong();
 
     /** Read the file again; null on success, else the reason (the previous policy stays). */
     public synchronized String reload() {

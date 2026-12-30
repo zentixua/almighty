@@ -4,6 +4,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -44,7 +47,7 @@ public final class OfflineAnswers<T> {
 
     /** One daemon thread: lookups are rare (offline requesters and creators of rules) and must never pile up threads. */
     public static <T> OfflineAnswers<T> background() {
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        ExecutorService pool = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "almighty offline permissions");
             t.setDaemon(true);
             return t;
@@ -103,7 +106,7 @@ public final class OfflineAnswers<T> {
                         e.of = generation;
                     }
                 });
-            } catch (java.util.concurrent.RejectedExecutionException rejected) {
+            } catch (RejectedExecutionException rejected) {
                 synchronized (e) {
                     if (e.asking == generation) e.asking = -1;
                 }

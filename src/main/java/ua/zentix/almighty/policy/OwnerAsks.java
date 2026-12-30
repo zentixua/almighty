@@ -2,10 +2,18 @@ package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.policy.Gate.Rights;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.RightsTable;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -27,7 +35,7 @@ public final class OwnerAsks {
      * the effects' ({@code EffectDecisions.decide}, E1.6), for other methods the method. Limited and merged as admin asks are.
      */
     public void askAdmins(Caller caller, String method, JsonObject params, Rights r, Node node,
-                          java.util.List<ua.zentix.almighty.policy.effect.Effect> effects) throws RpcException {
+                          List<Effect> effects) throws RpcException {
         Confirmations.Pending p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, node,
                 r.ticket() == null ? null : r.ticket().player(), r.ticket() == null ? "agent " + r.agent() : r.ticket().name(), null, effects);
         if (p.count == 1) gate.prompter().prompt(p);
@@ -50,17 +58,17 @@ public final class OwnerAsks {
 
     /** The owner's {@code [safety] confirm_first}, read from the table's ask column (E2.7): what the requester confirms. */
     public Set<String> confirmFirst() {
-        return gate.table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_REQUESTER);
+        return gate.table().askKeys(RightsTable.Ask.ON_ALLOW, RightsCompiler.ASK_REQUESTER);
     }
 
     /** The owner's {@code [safety] ask_admin}, from the ask column: what an admin may decide when it is refused. */
     public Set<String> askAdmin() {
-        return gate.table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_ADMIN);
+        return gate.table().askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_ADMIN);
     }
 
     /** Whether the ask column puts anything refused to the owners at once (the profile's {@code above_rights = "ask_owner_now"}). */
     boolean asksOwnerNow() {
-        return gate.table().askKeys(ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_REFUSE, ua.zentix.almighty.policy.rights.RightsCompiler.ASK_OWNER).contains("*");
+        return gate.table().askKeys(RightsTable.Ask.ON_REFUSE, RightsCompiler.ASK_OWNER).contains("*");
     }
 
     /**
@@ -82,32 +90,32 @@ public final class OwnerAsks {
      * {@code grantKinds} the kinds [Members, tonight/always] would give, or null for [Allow]/[Deny] only.
      */
     public void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Role needed, String quietKey, String what,
-                         java.util.List<String> grantKinds, java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
+                         List<String> grantKinds, List<Effect> effects, RpcException e) {
         ownerAsk(caller, method, params, r, Node.COMMAND, needed, r.ceiling().atLeast(needed), quietKey, what, grantKinds, effects, e);
     }
 
     private void ownerAsk(Caller caller, String method, JsonObject params, Rights r, Node node, Role needed, boolean withinCeiling,
-                          String quietKey, String what, java.util.List<String> grantKinds,
-                          java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
+                          String quietKey, String what, List<String> grantKinds,
+                          List<Effect> effects, RpcException e) {
         if (gate.confirmations() == null || r.ticket() == null || !r.ticket().verified() || !Nodes.dedicated()) return;
         if (!asksOwnerNow() || gate.policies().current().preset() == Policy.Preset.PUBLIC) return;
         if (needed.compareTo(Role.ADMIN) > 0 || !withinCeiling) return;
         String plain = e.details().get("plain").getAsString();
         if (gate.confirmations().quieted(r.ticket().player(), quietKey)) {
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
+            e.detail("asked", new JsonPrimitive(false));
             e.detail("plain", plain + " The owner already said no to this tonight.");
             return;
         }
-        java.util.List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket().player());
+        List<String> deciders = Nodes.onlineDeciders(node, needed, r.ticket().player());
         // ADR-2 (E2.7): nobody who could allow it is online. Not a wait for nobody: the refusal says so, the ask waits in
         // their inbox (/almighty inbox, the digest when they come back), and the player is told and their request closed.
         // Whoever could allow it are the owners (named once seen this run, else "the server owner") and, for rights an
         // admin may give, the admins; someone of them online who cannot decide (no approve) is not "away": the plain
         // refusal stands then, as before.
         boolean nobodyOnline = deciders.isEmpty();
-        java.util.List<String> offline = new java.util.ArrayList<>();
+        List<String> offline = new ArrayList<>();
         if (nobodyOnline) {
-            java.util.List<String> could = Nodes.deciders(needed, r.ticket().player());
+            List<String> could = Nodes.deciders(needed, r.ticket().player());
             if (could.isEmpty()) return;
             boolean unnamed = false;
             for (String n : could) {
@@ -122,7 +130,7 @@ public final class OwnerAsks {
             p = gate.confirmations().ask(Confirmations.Kind.ADMIN, caller, method, params, null, node, r.ticket().player(), r.ticket().name(),
                     null, effects);
         } catch (RpcException limit) {
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
+            e.detail("asked", new JsonPrimitive(false));
             return;
         }
         if (p.count == 1) {
@@ -145,9 +153,9 @@ public final class OwnerAsks {
             String names = String.join(" or ", offline);
             // A merged repeat (the agent asking again) neither tells the player again nor closes anything.
             if (p.count == 1) notOnline.tell(r.ticket(), names);
-            e.detail("asked", new com.google.gson.JsonPrimitive(false));
-            e.detail("not_online", new com.google.gson.JsonPrimitive(true));
-            e.detail("inbox", new com.google.gson.JsonPrimitive(true));
+            e.detail("asked", new JsonPrimitive(false));
+            e.detail("not_online", new JsonPrimitive(true));
+            e.detail("inbox", new JsonPrimitive(true));
             e.detail("id", p.id);
             e.detail("plain", plain + " " + (offline.size() == 1 ? "They are not" : "None of them is") + " online now; the request waits in "
                     + (offline.size() == 1 ? "their" : "the") + " inbox, and " + r.ticket().name() + " was told so.");
@@ -155,7 +163,7 @@ public final class OwnerAsks {
         }
         String names = deciders.size() == 1 ? deciders.get(0)
                 : String.join(", ", deciders.subList(0, deciders.size() - 1)) + " and " + deciders.get(deciders.size() - 1);
-        e.detail("asked", new com.google.gson.JsonPrimitive(true));
+        e.detail("asked", new JsonPrimitive(true));
         e.detail("asking", names);
         e.detail("id", p.id);
         e.detail("plain", plain + " Asked " + names + ".");
@@ -166,7 +174,7 @@ public final class OwnerAsks {
      * node) gets {@code who_can_allow} (the owners, {@code owners} as {@link Nodes#deciders} names them: null for one
      * never seen) and {@code plain} (its own message, then who can allow it). What a refusal says itself is kept. Pure.
      */
-    public static void explain(RpcException e, java.util.List<String> owners) {
+    public static void explain(RpcException e, List<String> owners) {
         JsonObject d = e.details();
         if (d != null && d.has("hard")) {
             if (!d.has("who_can_allow")) e.detail("who_can_allow", new JsonArray());
@@ -182,21 +190,21 @@ public final class OwnerAsks {
             e.detail("who_can_allow", who);
         }
         if (e.details().has("plain")) return;
-        e.detail("plain", plain(e.getMessage(), ua.zentix.almighty.platform.JsonFields.strings(e.details().get("who_can_allow"))));
+        e.detail("plain", plain(e.getMessage(), JsonFields.strings(e.details().get("who_can_allow"))));
     }
 
     /**
      * Who can allow it, as a sentence starts: the names ("Ann", "Ann, Bob or Cy"; null, an owner never seen, left
      * out), or "The server owner" when none is named.
      */
-    public static String whoCanAllow(java.util.List<String> owners) {
-        java.util.List<String> named = owners.stream().filter(java.util.Objects::nonNull).toList();
+    public static String whoCanAllow(List<String> owners) {
+        List<String> named = owners.stream().filter(Objects::nonNull).toList();
         return named.isEmpty() ? "The server owner"
                 : named.size() == 1 ? named.get(0) : String.join(", ", named.subList(0, named.size() - 1)) + " or " + named.get(named.size() - 1);
     }
 
     /** A refusal's plain line: why (null: "Refused"), then who can allow it ({@link #whoCanAllow}). */
-    public static String plain(String why, java.util.List<String> owners) {
+    public static String plain(String why, List<String> owners) {
         String w = why == null ? "Refused" : why.strip();
         return (w.endsWith(".") ? w : w + ".") + " " + whoCanAllow(owners) + " can allow it.";
     }
@@ -209,17 +217,17 @@ public final class OwnerAsks {
      * refusal alone. A merged repeat neither tells nor closes again.
      */
     public void ownerDecidesOffline(Caller caller, String method, JsonObject params, Rights r, String what,
-                                    java.util.List<ua.zentix.almighty.policy.effect.Effect> effects, RpcException e) {
-        java.util.List<String> could = Nodes.deciders(Role.OWNER, r.ticket() == null ? null : r.ticket().player());
-        java.util.List<String> named = new java.util.ArrayList<>();
+                                    List<Effect> effects, RpcException e) {
+        List<String> could = Nodes.deciders(Role.OWNER, r.ticket() == null ? null : r.ticket().player());
+        List<String> named = new ArrayList<>();
         for (String n : could) if (n != null) named.add(n);
         JsonArray who = new JsonArray();
         named.forEach(who::add);
         String names = named.isEmpty() ? "the server owner" : String.join(" or ", named);
         e.detail("missing", what);
         e.detail("who_can_allow", who);
-        e.detail("asked", new com.google.gson.JsonPrimitive(false));
-        e.detail("not_online", new com.google.gson.JsonPrimitive(true));
+        e.detail("asked", new JsonPrimitive(false));
+        e.detail("not_online", new JsonPrimitive(true));
         boolean kept = false;
         if (r.ticket() != null && gate.confirmations() != null) {
             try {
@@ -237,7 +245,7 @@ public final class OwnerAsks {
                 // The ask limits (per player, per hour) were reached: the refusal alone.
             }
         }
-        e.detail("inbox", new com.google.gson.JsonPrimitive(kept));
+        e.detail("inbox", new JsonPrimitive(kept));
         e.detail("plain", "Undo cannot bring this back (" + what + "), so " + names + " decides first, and "
                 + (named.size() > 1 ? "none of them is" : "they are not") + " online now"
                 + (kept ? "; the request waits in " + (named.size() > 1 ? "the" : "their") + " inbox, and " + r.ticket().name() + " was told so." : "."));
@@ -312,8 +320,8 @@ public final class OwnerAsks {
             // The agent's ceiling and floor are the owner's file, and an unverified player is a guest whatever role an
             // admin grants: only an owner can change those. Otherwise owners and the admins online.
             boolean ownerOnly = ceiling || r.ticket() == null || !r.ticket().verified();
-            java.util.List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : needed, r.ticket() == null ? null : r.ticket().player());
-            java.util.List<String> named = new java.util.ArrayList<>();
+            List<String> d = Nodes.deciders(ownerOnly ? Role.OWNER : needed, r.ticket() == null ? null : r.ticket().player());
+            List<String> named = new ArrayList<>();
             for (String n : d) if (n != null) named.add(n);
             named.forEach(who::add);
             names = d.isEmpty() ? null : whoCanAllow(named);

@@ -3,12 +3,31 @@ package ua.zentix.almighty.policy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.act.Absent;
+import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.rights.LiveTable;
+import ua.zentix.almighty.policy.rights.RightsCompiler;
+import ua.zentix.almighty.policy.rights.RightsTable;
+import ua.zentix.almighty.policy.rights.RightsView;
+import ua.zentix.almighty.policy.rights.Usage;
+import ua.zentix.almighty.scope.ScopePaths;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -50,7 +69,7 @@ public final class Gate implements Dispatch.Check {
         this.tickets = tickets;
         this.isBot = isBot;
         // Methods only (no profile, no grants) until the server sets its own table; the holder is the per-player source.
-        this.table = new ua.zentix.almighty.policy.rights.LiveTable(policies::current, () -> null, java.util.List::of, Nodes.live(holder::holds));
+        this.table = new LiveTable(policies::current, () -> null, List::of, Nodes.live(holder::holds));
     }
 
     /** Turn on human confirmation (step 6): irreversible requests wait for their requester, {@code ask_admin} kinds for an admin. */
@@ -76,18 +95,18 @@ public final class Gate implements Dispatch.Check {
         return policies;
     }
 
-    private volatile ua.zentix.almighty.policy.rights.LiveTable table;
+    private volatile LiveTable table;
 
     /**
      * The rights table the gate decides with (E2.2; the server's: its profile and grants). The gate's own, until set,
      * reads the policy and the holder alone.
      */
-    public void table(ua.zentix.almighty.policy.rights.LiveTable table) {
+    public void table(LiveTable table) {
         this.table = table;
     }
 
     /** The table now. */
-    public ua.zentix.almighty.policy.rights.RightsTable table() {
+    public RightsTable table() {
         return table.table();
     }
 
@@ -97,13 +116,13 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** The table's subject for these rights: the requester's role under the ceiling, or the agent unasked at its floor. */
-    public static ua.zentix.almighty.policy.rights.RightsTable.Subject subject(Rights r) {
+    public static RightsTable.Subject subject(Rights r) {
         // The others who bound the call too (P1): every row is read for each of them.
-        java.util.List<ua.zentix.almighty.policy.rights.RightsTable.Subject> also = r.with.isEmpty() ? java.util.List.of()
+        List<RightsTable.Subject> also = r.with.isEmpty() ? List.of()
                 : r.with.stream().map(Gate::subject).toList();
-        if (r.ticket == null) return new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also, r.mind);
+        if (r.ticket == null) return new RightsTable.Subject(r.floor, null, true, r.agent, r.ceiling, 0, r.drop, also, r.mind);
         UUID p = r.ticket.player();
-        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent,
+        return new RightsTable.Subject(Role.min(Nodes.role(p), r.ceiling), p, Identity.verified(p), r.agent,
                 r.ceiling, 0, r.drop, also, r.mind);
     }
 
@@ -112,13 +131,13 @@ public final class Gate implements Dispatch.Check {
      * default (no default row grants a content kind). What {@link ContentLimits#collect} found is refused unless held
      * ({@code Collected.within}); a command's effects meet the same rows in the allowance ({@code Effects.allowance}).
      */
-    public java.util.function.Predicate<String> contentLifted(Rights r) {
+    public Predicate<String> contentLifted(Rights r) {
         return contentLifted(subject(r));
     }
 
     /** As {@link #contentLifted(Rights)} for a subject built elsewhere (a rule's creator). */
-    public java.util.function.Predicate<String> contentLifted(ua.zentix.almighty.policy.rights.RightsTable.Subject s) {
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
+    public Predicate<String> contentLifted(RightsTable.Subject s) {
+        RightsTable t = table();
         long now = now();
         return kind -> t.allows(s, kind, null, now);
     }
@@ -127,11 +146,11 @@ public final class Gate implements Dispatch.Check {
      * The table's subject for an act an agent does with no call (a bot's world act, a rule's fire): the requester's role
      * under the agent's ceiling, else the agent unasked at its floor.
      */
-    public ua.zentix.almighty.policy.rights.RightsTable.Subject subject(String agent, UUID requester) {
+    public RightsTable.Subject subject(String agent, UUID requester) {
         Policy pol = policies.current();
         Role ceiling = pol.ceiling(agent);
         Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
-        return new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+        return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
     /**
@@ -140,8 +159,8 @@ public final class Gate implements Dispatch.Check {
      * node's default role. Decides whether an ask above the requester's rights can be offered at all.
      */
     boolean ceilingHolds(Rights r, Node node) {
-        return table().holds(new ua.zentix.almighty.policy.rights.RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0,
-                Set.of(), java.util.List.of(), r.mind), node.kind(), null, now());
+        return table().holds(new RightsTable.Subject(r.ceiling, null, true, r.agent, r.ceiling, 0,
+                Set.of(), List.of(), r.mind), node.kind(), null, now());
     }
 
     /**
@@ -154,21 +173,21 @@ public final class Gate implements Dispatch.Check {
 
     /** As {@link #lowestHolding(Node)} for a key of the table: an effect kind, a content kind. */
     public Role lowestHolding(String kind) {
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        RightsTable t = table();
         long now = now();
         for (Role role : Role.values()) {
             if (role == Role.OWNER) break;
-            if (t.allows(new ua.zentix.almighty.policy.rights.RightsTable.Subject(role, null, true, null, Role.OWNER, 0), kind, null, now)) return role;
+            if (t.allows(new RightsTable.Subject(role, null, true, null, Role.OWNER, 0), kind, null, now)) return role;
         }
         return Role.OWNER;
     }
 
     /** Whether these rights hold {@code node} (at {@code place}; null: anywhere the call has no box yet). */
-    public boolean holds(Rights r, Node node, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
+    public boolean holds(Rights r, Node node, RightsTable.Place place) {
         return table().holds(subject(r), node.kind(), place, now());
     }
 
-    /** {@link #holds(Rights, Node, ua.zentix.almighty.policy.rights.RightsTable.Place)} anywhere, for many nodes of the same rights at one moment. */
+    /** {@link #holds(Rights, Node, RightsTable.Place)} anywhere, for many nodes of the same rights at one moment. */
     private Predicate<Node> held(Rights r) {
         var t = table();
         var s = subject(r);
@@ -176,10 +195,10 @@ public final class Gate implements Dispatch.Check {
         return n -> t.holds(s, n.kind(), null, now);
     }
 
-    private ua.zentix.almighty.policy.rights.Usage usage;
+    private Usage usage;
 
     /** What subjects used of the table's rate rows, which the gate charges (set by the server; none in unit tests). */
-    public void usage(ua.zentix.almighty.policy.rights.Usage usage) {
+    public void usage(Usage usage) {
         this.usage = usage;
     }
 
@@ -209,8 +228,8 @@ public final class Gate implements Dispatch.Check {
         counters(agent, requester, counters(a, explosions, size), false);
     }
 
-    private static java.util.Map<String, Long> counters(ContentLimits.Amounts a, long explosions, double size) {
-        return java.util.Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
+    private static Map<String, Long> counters(ContentLimits.Amounts a, long explosions, double size) {
+        return Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
                 "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size));
     }
 
@@ -220,12 +239,12 @@ public final class Gate implements Dispatch.Check {
      * specific {@code who} per counter. Keyed {@code <counter>@<window ms>} (live caps: window 0). The subject is below
      * owner (callers charge only there), as the requester capped by the agent's ceiling, or, unasked, the agent's floor.
      */
-    public java.util.Map<String, ua.zentix.almighty.policy.rights.RightsTable.HowMuch> amounts(String agent, UUID requester) {
+    public Map<String, RightsTable.HowMuch> amounts(String agent, UUID requester) {
         Policy pol = policies.current();
         Role ceiling = pol.ceiling(agent);
-        ua.zentix.almighty.policy.rights.RightsTable.Subject s = requester == null
-                ? new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(pol.floor(agent), Role.ADMIN), null, true, agent, ceiling, 0)
-                : new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Role.min(Nodes.role(requester), ceiling), Role.ADMIN),
+        RightsTable.Subject s = requester == null
+                ? new RightsTable.Subject(Role.min(pol.floor(agent), Role.ADMIN), null, true, agent, ceiling, 0)
+                : new RightsTable.Subject(Role.min(Role.min(Nodes.role(requester), ceiling), Role.ADMIN),
                 requester, Identity.verified(requester), agent, ceiling, 0);
         return table().limits(s, now());
     }
@@ -235,22 +254,22 @@ public final class Gate implements Dispatch.Check {
      * amounts, all or nothing: an hourly quota (429 {@code quota}) or an owner limit over its window (429 {@code
      * limit}, with who can raise it). A counter no row bounds is free.
      */
-    public void chargeCounters(String agent, UUID requester, java.util.Map<String, Long> amounts) throws RpcException {
+    public void chargeCounters(String agent, UUID requester, Map<String, Long> amounts) throws RpcException {
         counters(agent, requester, amounts, true);
     }
 
-    private void counters(String agent, UUID requester, java.util.Map<String, Long> amounts, boolean take) throws RpcException {
+    private void counters(String agent, UUID requester, Map<String, Long> amounts, boolean take) throws RpcException {
         if (usage == null) return;
         String who = requester != null ? requester.toString() : "agent:" + agent;
-        java.util.List<ua.zentix.almighty.policy.rights.Usage.Need> needs = new java.util.ArrayList<>();
+        List<Usage.Need> needs = new ArrayList<>();
         for (var lim : amounts(agent, requester).values()) {
             if (!lim.type().equals("rate")) continue;
             long amount = amounts.getOrDefault(lim.counter(), 0L);
             if (!lim.hourly() && amount <= 0) continue;
-            needs.add(new ua.zentix.almighty.policy.rights.Usage.Need(lim, amount));
+            needs.add(new Usage.Need(lim, amount));
         }
         // The order a refusal names them in: the hourly quotas, then the owner's limits.
-        needs.sort(java.util.Comparator.comparingInt(n -> CHARGE_ORDER.indexOf((n.row().hourly() ? "" : "~") + n.row().counter())));
+        needs.sort(Comparator.comparingInt(n -> CHARGE_ORDER.indexOf((n.row().hourly() ? "" : "~") + n.row().counter())));
         var over = take ? usage.charge(who, needs) : usage.over(who, needs);
         if (over != null) throw overLimit(over, requester);
     }
@@ -260,7 +279,7 @@ public final class Gate implements Dispatch.Check {
      * its window, F9), with the numbers and who can raise it (G34: the owner's policy or profile, so the owners; names
      * to friends, nobody named on public is fine: the owner is the server's).
      */
-    static RpcException overLimit(ua.zentix.almighty.policy.rights.Usage.Over o, UUID requester) {
+    static RpcException overLimit(Usage.Over o, UUID requester) {
         var row = o.row();
         boolean limit = !row.hourly();
         long minutes = row.windowMs() / 60_000;
@@ -269,23 +288,23 @@ public final class Gate implements Dispatch.Check {
                 + o.needs() + ")"
                 : "Over the hourly quota " + row.counter() + " (" + o.used() + " of " + row.n() + " used in the last hour; this call needs "
                 + o.needs() + ")");
-        e.detail("counter", new com.google.gson.JsonPrimitive(row.counter()));
-        e.detail("limit", new com.google.gson.JsonPrimitive(row.n()));
-        e.detail("used", new com.google.gson.JsonPrimitive(o.used()));
-        e.detail("needs", new com.google.gson.JsonPrimitive(o.needs()));
-        e.detail("window_minutes", new com.google.gson.JsonPrimitive(minutes));
-        if (ua.zentix.almighty.bridge.Dispatch.ownerDefault(e)) {
+        e.detail("counter", new JsonPrimitive(row.counter()));
+        e.detail("limit", new JsonPrimitive(row.n()));
+        e.detail("used", new JsonPrimitive(o.used()));
+        e.detail("needs", new JsonPrimitive(o.needs()));
+        e.detail("window_minutes", new JsonPrimitive(minutes));
+        if (Dispatch.ownerDefault(e)) {
             JsonArray names = new JsonArray();
-            java.util.List<String> d = Nodes.deciders(Role.OWNER, requester);
+            List<String> d = Nodes.deciders(Role.OWNER, requester);
             for (String n : d) if (n != null) names.add(n);
             e.detail("who_can_allow", names);
             String raise = OwnerAsks.whoCanAllow(d) + " can raise it.";
-            e.detail("plain", new com.google.gson.JsonPrimitive(e.getMessage() + ". " + raise));
+            e.detail("plain", new JsonPrimitive(e.getMessage() + ". " + raise));
         }
         return e;
     }
 
-    private static final java.util.List<String> CHARGE_ORDER = java.util.List.of("give.items", "build.blocks", "summons", "bot_minutes",
+    private static final List<String> CHARGE_ORDER = List.of("give.items", "build.blocks", "summons", "bot_minutes",
             "~explosives", "~explosive_size", "~blocks", "~summons");
 
     /** Content limits of a call's commands before anyone is asked (server's check; nothing in tests). */
@@ -322,23 +341,23 @@ public final class Gate implements Dispatch.Check {
      * The rights a call runs with. {@code drop}: the table's keys a mind's opener took away (gm-sessions WP3), refused
      * whatever else allows them, for its own calls and those it makes for a person.
      */
-    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with,
+    public record Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, List<Rights> with,
                          String mind) {
         public Rights {
             drop = drop == null ? Set.of() : Set.copyOf(drop);
-            with = with == null ? java.util.List.of() : java.util.List.copyOf(with);
+            with = with == null ? List.of() : List.copyOf(with);
         }
 
-        public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, java.util.List<Rights> with) {
+        public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop, List<Rights> with) {
             this(agent, ceiling, floor, ticket, drop, with, null);
         }
 
         public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket, Set<String> drop) {
-            this(agent, ceiling, floor, ticket, drop, java.util.List.of());
+            this(agent, ceiling, floor, ticket, drop, List.of());
         }
 
         public Rights(String agent, Role ceiling, Role floor, Tickets.Ticket ticket) {
-            this(agent, ceiling, floor, ticket, Set.of(), java.util.List.of());
+            this(agent, ceiling, floor, ticket, Set.of(), List.of());
         }
 
         /**
@@ -390,18 +409,18 @@ public final class Gate implements Dispatch.Check {
          */
         @Override
         public boolean equals(Object o) {
-            return o instanceof Actor a && java.util.Objects.equals(person, a.person) && java.util.Objects.equals(via, a.via)
+            return o instanceof Actor a && Objects.equals(person, a.person) && Objects.equals(via, a.via)
                     && drop.equals(a.drop);
         }
 
         @Override
         public int hashCode() {
-            return java.util.Objects.hash(person, via, drop);
+            return Objects.hash(person, via, drop);
         }
 
         /** This actor bounded by a writer's agent and drops as well. */
         public Actor through(String agent, Set<String> dropped) {
-            Set<String> d = new java.util.HashSet<>(drop);
+            Set<String> d = new HashSet<>(drop);
             if (dropped != null) d.addAll(dropped);
             return new Actor(person, name, via != null ? via : agent, d);
         }
@@ -426,9 +445,9 @@ public final class Gate implements Dispatch.Check {
         }
     }
 
-    private volatile java.util.function.Function<String, MindCap> minds = m -> null;
+    private volatile Function<String, MindCap> minds = m -> null;
 
-    public void minds(java.util.function.Function<String, MindCap> minds) {
+    public void minds(Function<String, MindCap> minds) {
         this.minds = minds;
     }
 
@@ -437,17 +456,17 @@ public final class Gate implements Dispatch.Check {
      * powers are those it holds on its own turns ({@link #powers}); {@link #LENT} are those a line's speaker is told they lack
      * ({@code lacks}), since a mind's box and web serve everyone it serves.
      */
-    public static final java.util.List<Node> POWERS = java.util.List.of(Node.WORKSPACE, Node.WEB, Node.ENGINE);
-    public static final java.util.List<Node> LENT = java.util.List.of(Node.WORKSPACE, Node.WEB);
+    public static final List<Node> POWERS = List.of(Node.WORKSPACE, Node.WEB, Node.ENGINE);
+    public static final List<Node> LENT = List.of(Node.WORKSPACE, Node.WEB);
 
     /**
      * The powers ({@link #POWERS} ids) a mind with these caps holds, computed like every right of the mind: its owner's
      * rights (what its own turns act as) under its opener's ceiling, minus its drops. {@code agent}: the transport's,
      * the host agent.
      */
-    public java.util.List<String> powers(String agent, MindCap cap) {
+    public List<String> powers(String agent, MindCap cap) {
         Rights r = owned(agent, cap);
-        java.util.List<String> out = new java.util.ArrayList<>();
+        List<String> out = new ArrayList<>();
         Predicate<Node> held = held(r);
         for (Node n : POWERS) if (held.test(n)) out.add(n.id());
         return out;
@@ -459,12 +478,12 @@ public final class Gate implements Dispatch.Check {
      * reads it in {@code mind.open}'s result ({@code own_turns}) before relying on a right the brief needs (06.12
      * session B4). A person's line still caps the turn it wakes at that person.
      */
-    public com.google.gson.JsonObject ownTurns(String agent, MindCap cap) {
+    public JsonObject ownTurns(String agent, MindCap cap) {
         Rights r = owned(agent, cap);
-        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        JsonObject o = new JsonObject();
         o.addProperty("as", as(r));
-        com.google.gson.JsonArray lacks = new com.google.gson.JsonArray();
-        com.google.gson.JsonArray dropped = new com.google.gson.JsonArray();
+        JsonArray lacks = new JsonArray();
+        JsonArray dropped = new JsonArray();
         Node first = null;
         Predicate<Node> held = held(r);
         for (Node n : Node.values()) {
@@ -479,7 +498,7 @@ public final class Gate implements Dispatch.Check {
         if (!dropped.isEmpty()) o.add("dropped", dropped);
         String who = first == null ? null : asks.canAllow(r, first);
         if (who != null) {
-            com.google.gson.JsonObject w = new com.google.gson.JsonObject();
+            JsonObject w = new JsonObject();
             w.addProperty("node", first.id());
             w.addProperty("who", who);
             o.add("who_can_allow", w);
@@ -517,8 +536,8 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** The table's keys of a mind's drops: each node's key ({@code file:} entries are not the table's). */
-    public static Set<String> dropKeys(java.util.Collection<String> drop) {
-        Set<String> out = new java.util.HashSet<>();
+    public static Set<String> dropKeys(Collection<String> drop) {
+        Set<String> out = new HashSet<>();
         for (String d : drop) {
             Node n = Node.byId(d);
             if (n != null) out.add(n.kind());
@@ -536,7 +555,7 @@ public final class Gate implements Dispatch.Check {
     /** #693: a person who is away and whom the permission plugin has not answered for yet is refused, not guessed. */
     private static void answered(Rights r) throws RpcException {
         if (r.ticket() == null || Nodes.known(r.ticket().player())) return;
-        throw ua.zentix.almighty.act.Absent.away(r.ticket().name(), "the permission plugin has not answered for them yet: try again in a moment");
+        throw Absent.away(r.ticket().name(), "the permission plugin has not answered for them yet: try again in a moment");
     }
 
     private Rights read(Caller caller, JsonObject params) throws RpcException {
@@ -554,7 +573,7 @@ public final class Gate implements Dispatch.Check {
     /** The rights of whoever asked for the call, an admin's yes aside. */
     private Rights asked(Caller caller, JsonObject params) throws RpcException {
         String agent = caller.name();
-        String given = params.get("for") instanceof com.google.gson.JsonPrimitive f && f.isString() ? f.getAsString() : null;
+        String given = params.get("for") instanceof JsonPrimitive f && f.isString() ? f.getAsString() : null;
         if (params.has("for") && !params.get("for").isJsonNull() && given == null) {
             throw RpcException.badRequest(caller.mind() != null ? "for: a person's name" : "for: the ticket of the player's message");
         }
@@ -571,12 +590,12 @@ public final class Gate implements Dispatch.Check {
      * whose request is already fixed (a script's, one that waited for a yes) names nobody else: 403 {@code for}.
      */
     public Caller designate(Caller caller, JsonObject params) throws RpcException {
-        String given = params.get("for") instanceof com.google.gson.JsonPrimitive f && f.isString() ? f.getAsString() : null;
+        String given = params.get("for") instanceof JsonPrimitive f && f.isString() ? f.getAsString() : null;
         boolean click = given != null && caller.mind() != null && tickets.isOwnBy(given, caller.mind());
-        java.util.List<Actor> acts = caller.acts();
+        List<Actor> acts = caller.acts();
         // None: the mind's own turn, its owner's.
         MindCap cap = acts != null && acts.isEmpty() && caller.mind() != null ? minds.apply(caller.mind()) : null;
-        java.util.List<Actor> whose = cap != null ? java.util.List.of(cap.owner()) : acts;
+        List<Actor> whose = cap != null ? List.of(cap.owner()) : acts;
         if (whose != null && given != null && !click && whose.stream().noneMatch(a -> given.equalsIgnoreCase(a.name()))) {
             throw new RpcException(403, "for", "A script's calls are for whoever asked for the script (" + String.join(", ", whose.stream()
                     .map(Actor::toString).toList()) + "): leave for out; what another person asked for is a call of its own, for them");
@@ -584,7 +603,7 @@ public final class Gate implements Dispatch.Check {
         try {
             if (acts == null && click) {
                 Tickets.Ticket t = tickets.check(given, caller.name());
-                acts = java.util.List.of(new Actor(t.player(), t.name()));
+                acts = List.of(new Actor(t.player(), t.name()));
             } else if (acts == null && caller.mind() != null) acts = request(caller.mind(), given);
             Caller fixed = caller.withActs(acts, caller.requester());
             if (caller.requester() != null) return fixed;
@@ -601,14 +620,14 @@ public final class Gate implements Dispatch.Check {
      * the opener's own turn: its owner), and how it came: a person's line, a note somebody wrote for it now, or the note of
      * a rule, its maker's standing order, which nobody asks for at the moment.
      */
-    public record Request(Kind kind, java.util.List<Actor> by) {
+    public record Request(Kind kind, List<Actor> by) {
         public enum Kind { LINE, NOTE, RULE }
     }
 
     /** The requests a mind's current work holds, the one that started it first. */
-    private volatile java.util.function.Function<String, java.util.List<Request>> work = m -> java.util.List.of();
+    private volatile Function<String, List<Request>> work = m -> List.of();
 
-    public void work(java.util.function.Function<String, java.util.List<Request>> work) {
+    public void work(Function<String, List<Request>> work) {
         this.work = work;
     }
 
@@ -617,8 +636,8 @@ public final class Gate implements Dispatch.Check {
      * when nobody spoke, whoever's note started it. A note that arrives meanwhile informs: it changes nothing. Empty: the
      * mind's own turn.
      */
-    public static java.util.List<Actor> asking(java.util.List<Request> work) {
-        java.util.List<Actor> spoke = work.stream().filter(q -> q.kind() == Request.Kind.LINE).flatMap(q -> q.by().stream()).distinct().toList();
+    public static List<Actor> asking(List<Request> work) {
+        List<Actor> spoke = work.stream().filter(q -> q.kind() == Request.Kind.LINE).flatMap(q -> q.by().stream()).distinct().toList();
         return !spoke.isEmpty() || work.isEmpty() ? spoke : work.getFirst().by();
     }
 
@@ -626,8 +645,8 @@ public final class Gate implements Dispatch.Check {
      * The request in {@code work} that {@code person} made: their own line, else a note they alone bound, else the newest
      * that carries them; null: none (a rule of theirs that fired is not their asking).
      */
-    private static java.util.List<Actor> requestOf(java.util.List<Request> work, UUID person) {
-        java.util.List<Actor> out = null;
+    private static List<Actor> requestOf(List<Request> work, UUID person) {
+        List<Actor> out = null;
         for (Request q : work) {
             if (q.kind() == Request.Kind.RULE || q.by().stream().noneMatch(a -> person.equals(a.person()))) continue;
             if (q.kind() == Request.Kind.LINE) return q.by();
@@ -640,16 +659,16 @@ public final class Gate implements Dispatch.Check {
      * Whose request a mind's call serves: with {@code for} the named person's, which must be in its current work (the
      * server's own record of what reached it, never the model's word); else {@link #asking}.
      */
-    private java.util.List<Actor> request(String mind, String named) throws RpcException {
-        java.util.List<Request> held = work.apply(mind);
+    private List<Actor> request(String mind, String named) throws RpcException {
+        List<Request> held = work.apply(mind);
         if (named == null) return asking(held);
-        java.util.List<Actor> people = held.stream().filter(q -> q.kind() != Request.Kind.RULE).flatMap(q -> q.by().stream()).filter(a -> a.person() != null).distinct().toList();
-        java.util.Set<UUID> hit = new java.util.HashSet<>();
+        List<Actor> people = held.stream().filter(q -> q.kind() != Request.Kind.RULE).flatMap(q -> q.by().stream()).filter(a -> a.person() != null).distinct().toList();
+        Set<UUID> hit = new HashSet<>();
         for (Actor a : people) if (named.equals(a.name())) hit.add(a.person());
         if (hit.isEmpty()) for (Actor a : people) if (named.equalsIgnoreCase(a.name())) hit.add(a.person());
         // Whom the call acts for alone anyway (the mind's own turn, its owner's rule): naming them changes nothing.
         MindCap cap = minds.apply(mind);
-        java.util.List<Actor> now = asking(held).isEmpty() && cap != null ? java.util.List.of(cap.owner()) : asking(held);
+        List<Actor> now = asking(held).isEmpty() && cap != null ? List.of(cap.owner()) : asking(held);
         if (hit.isEmpty() && now.size() == 1 && named.equalsIgnoreCase(now.getFirst().name())) return now;
         if (hit.size() == 1) return requestOf(held, hit.iterator().next());
         throw new RpcException(403, "for", "Not allowed: for " + named + ": " + (hit.isEmpty() ? "nothing they asked is in this work"
@@ -663,10 +682,10 @@ public final class Gate implements Dispatch.Check {
      * (a mind never does more than whoever it works for may), under the mind's caps, read now. It is recorded as (its
      * requester: receipts, the journal, quotas, what it makes) the weakest of them by role, a tie going to the newest.
      */
-    private Rights bounded(String agent, String mind, java.util.List<Actor> acts) throws RpcException {
+    private Rights bounded(String agent, String mind, List<Actor> acts) throws RpcException {
         MindCap cap = mind == null ? null : minds.apply(mind);
         if (mind != null && cap == null) throw new RpcException(403, "mind", "Mind " + mind + " is closed: it acts no more");
-        java.util.List<Actor> all = new java.util.ArrayList<>(acts);
+        List<Actor> all = new ArrayList<>(acts);
         if (cap != null && (all.isEmpty() || cap.owner().person() != null && !all.contains(cap.owner()))) all.addFirst(cap.owner());
         Actor first = null;
         Role low = null;
@@ -679,7 +698,7 @@ public final class Gate implements Dispatch.Check {
             }
         }
         Rights main = capped(agent, first, cap);
-        java.util.List<Rights> others = new java.util.ArrayList<>();
+        List<Rights> others = new ArrayList<>();
         for (Actor a : all) if (!a.equals(first)) others.add(capped(agent, a, cap));
         return others.isEmpty() ? main
                 : new Rights(main.agent(), main.ceiling(), main.floor(), main.ticket(), main.drop(), others, main.mind());
@@ -697,13 +716,13 @@ public final class Gate implements Dispatch.Check {
         MindCap cap = r.mind() == null || r.with().isEmpty() ? null : minds.apply(r.mind());
         if (cap == null) return null;
         UUID owner = cap.owner().person();
-        java.util.List<Rights> asked = new java.util.ArrayList<>(r.with());
-        asked.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), java.util.List.of(), r.mind()));
+        List<Rights> asked = new ArrayList<>(r.with());
+        asked.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), List.of(), r.mind()));
         boolean own = asked.stream().anyMatch(w -> w.ticket() != null && w.ticket().player().equals(owner) && !w.effective().atLeast(needed));
         for (Rights w : asked) {
             if (w.ticket() == null || !w.effective().atLeast(needed)) continue;
             String name = w.ticket().name();
-            java.util.List<Actor> theirs = requestOf(work.apply(r.mind()), w.ticket().player());
+            List<Actor> theirs = requestOf(work.apply(r.mind()), w.ticket().player());
             if (theirs == null || theirs.size() > 1) continue;
             return own ? new Narrowed(name, "This mind works for " + cap.owner().name() + " and never does more than they may (%s). " + name
                     + " may, and can ask their own companion for it.")
@@ -724,9 +743,9 @@ public final class Gate implements Dispatch.Check {
             floor = Role.min(floor, policy.floor(a.via()));
         }
         floor = Role.min(floor, ceiling);
-        Set<String> drop = new java.util.HashSet<>(r.drop());
+        Set<String> drop = new HashSet<>(r.drop());
         drop.addAll(dropKeys(a.drop()));
-        return new Rights(r.agent(), ceiling, floor, r.ticket(), drop, java.util.List.of(), r.mind());
+        return new Rights(r.agent(), ceiling, floor, r.ticket(), drop, List.of(), r.mind());
     }
 
     /** A principal as the gate's ticket: who it is, never a capability (no id: it reaches no other call). */
@@ -789,7 +808,7 @@ public final class Gate implements Dispatch.Check {
             floor = Role.min(floor, policy.floor(subject));
         }
         floor = Role.min(floor, ceiling);
-        return new Rights(subject, ceiling, floor, ticket, dropKeys(cap.drop()), java.util.List.of(), cap.name());
+        return new Rights(subject, ceiling, floor, ticket, dropKeys(cap.drop()), List.of(), cap.name());
     }
 
     @Override
@@ -810,13 +829,13 @@ public final class Gate implements Dispatch.Check {
         if (method.equals("bot.act") && !r.owner() && params.get("actions") instanceof JsonArray actions) {
             for (JsonElement a : actions) {
                 if (!(a instanceof JsonObject o)) continue;
-                java.util.List<String> texts = new java.util.ArrayList<>();
-                if (o.get("chat") instanceof com.google.gson.JsonPrimitive chat) texts.add(chat.getAsString());
+                List<String> texts = new ArrayList<>();
+                if (o.get("chat") instanceof JsonPrimitive chat) texts.add(chat.getAsString());
                 for (String k : new String[] {"lines", "text"}) {
                     if (!o.has("sign")) continue;
                     // One line as a plain string too (Steps reads either; final audit m1).
                     if (o.get(k) instanceof JsonArray lines) for (JsonElement l : lines) if (l.isJsonPrimitive()) texts.add(l.getAsString());
-                    if (o.get(k) instanceof com.google.gson.JsonPrimitive line) texts.add(line.getAsString());
+                    if (o.get(k) instanceof JsonPrimitive line) texts.add(line.getAsString());
                 }
                 for (String t : texts) {
                     // Chat and sign lines are text, not commands (a bot's "say hi" in chat is just words).
@@ -838,13 +857,13 @@ public final class Gate implements Dispatch.Check {
                     + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
                     .detail("node", node.key());
         }
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        RightsTable t = table();
         if (ZONED.contains(method)) {
             // Refused everywhere, but a grant inside a zone (a plugin's almighty:zone grant to the requester, or the
             // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()),
             // where a deny zone meeting that box still refuses.
             String k = node.kind();
-            ua.zentix.almighty.policy.rights.RightsTable.Subject s = subject(r);
+            RightsTable.Subject s = subject(r);
             long now = now();
             for (Policy.Zone z : t.zones()) {
                 if (!t.grantedIn(s, k, z, now)) continue;
@@ -857,7 +876,7 @@ public final class Gate implements Dispatch.Check {
         // only kinds the owner listed in ask_admin may go to an admin; the rest is refused. The agent's own asks are
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
         if (!decided && confirmations != null && ceilingHolds(r, node)) {
-            java.util.Set<String> ask = asks.askAdmin();
+            Set<String> ask = asks.askAdmin();
             // A command or function is asked by its effect kinds where it is decided (EffectDecisions.decide); a method by its name.
             if (!method.equals("command") && !method.equals("function") && ask.contains(method)) {
                 contentFirst(caller, method, params, r);
@@ -889,16 +908,16 @@ public final class Gate implements Dispatch.Check {
      * below owner, a zone that meets the box and denies the node refuses it; a call the gate let through only for an
      * {@code agent_may} zone must lie wholly inside such a zone.
      */
-    public void zone(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node, String dim, int[] lo, int[] hi) throws RpcException {
+    public void zone(Caller caller, JsonObject params, Node node, String dim, int[] lo, int[] hi) throws RpcException {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (r.owner()) return;
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        RightsTable t = table();
         // The table at the call's box (E2.2): a zone's deny refuses whatever else allows; a call the gate let through
         // only for a zone must be allowed here, wholly inside one.
         var s = subject(r);
         String k = node.kind();
-        var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi);
+        var place = new RightsTable.Place(dim, lo, hi);
         long now = now();
         String deny = zoneRefusal(t.refusedHere(s, k, place, now), node);
         if (deny != null) throw new RpcException(403, "policy", deny);
@@ -919,33 +938,33 @@ public final class Gate implements Dispatch.Check {
     public String zoneDenies(Role effective, String agent, String mind, Node node, String dim, int[] lo, int[] hi) {
         if (effective == Role.OWNER) return null;
         // The agent too (E2.11): its own deny_in rows hold for its rules and bots.
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0, Set.of(), java.util.List.of(), mind);
+        var s = new RightsTable.Subject(effective, null, true, agent, Role.OWNER, 0, Set.of(), List.of(), mind);
         return zoneRefusal(table().refusedHere(s, node.kind(),
-                new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, lo, hi), now()), node);
+                new RightsTable.Place(dim, lo, hi), now()), node);
     }
 
     /** A zone row's refusal in words, or null when {@code row} is none. */
-    private static String zoneRefusal(ua.zentix.almighty.policy.rights.RightsTable.Row row, Node node) {
+    private static String zoneRefusal(RightsTable.Row row, Node node) {
         if (row == null) return null;
-        String name = row.where() instanceof ua.zentix.almighty.policy.rights.RightsTable.Meets m ? m.z().name() : row.source();
+        String name = row.where() instanceof RightsTable.Meets m ? m.z().name() : row.source();
         return "Zone " + name + " denies " + node.key() + " here";
     }
 
     /** A rule creator's role now (plan 4.12): the agent's floor unasked, else the player's role under the ceiling. */
-    public Role role(String agent, java.util.UUID player) {
+    public Role role(String agent, UUID player) {
         Policy p = policies.current();
         return player == null ? p.floor(agent) : Role.min(Nodes.role(player), p.ceiling(agent));
     }
 
     /** As {@link #role(String, UUID)}, for a creator that is a mind (its opener's rights, capped): GUEST once it closed. */
-    public Role role(String agent, java.util.UUID player, String mind) {
+    public Role role(String agent, UUID player, String mind) {
         if (mind == null) return role(agent, player);
         Rights r = creatorRights(agent, player, mind);
         return r == null ? Role.GUEST : r.effective();
     }
 
     /** Whether a rule creator holds {@code node} now (the same answer a call with their ticket would get). */
-    public boolean holds(String agent, java.util.UUID player, Node node) {
+    public boolean holds(String agent, UUID player, Node node) {
         return holds(agent, player, node, null);
     }
 
@@ -953,17 +972,17 @@ public final class Gate implements Dispatch.Check {
      * As {@link #holds(String, UUID, Node)} for what a mind made (a rule, a button): the mind's rights now, its drops
      * included; nothing once the mind closed.
      */
-    public boolean holds(String agent, java.util.UUID player, Node node, String mind) {
+    public boolean holds(String agent, UUID player, Node node, String mind) {
         return holds(agent, player, node, mind, null);
     }
 
     /** As {@link #holds(String, UUID, Node, String)} at {@code place} (a zone's grant or deny decides there). */
-    public boolean holds(String agent, java.util.UUID player, Node node, String mind, ua.zentix.almighty.policy.rights.RightsTable.Place place) {
+    public boolean holds(String agent, UUID player, Node node, String mind, RightsTable.Place place) {
         Rights r = creatorRights(agent, player, mind);
         return r != null && holds(r, node, place);
     }
 
-    private Rights creatorRights(String agent, java.util.UUID player, String mind) {
+    private Rights creatorRights(String agent, UUID player, String mind) {
         Tickets.Ticket t = player == null ? null : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player));
         try {
             return capped(agent, t, mind);
@@ -978,7 +997,7 @@ public final class Gate implements Dispatch.Check {
     }
 
     /** Refuse unless the call's rights hold {@code node} (checks made inside a method, e.g. another agent's job). */
-    public void require(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node, String why) throws RpcException {
+    public void require(Caller caller, JsonObject params, Node node, String why) throws RpcException {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (holds(r, node, null)) return;
@@ -994,8 +1013,8 @@ public final class Gate implements Dispatch.Check {
      * none), or the calling mind's own whoever it was made for (B1: a mind's call is bound to its person by default).
      */
     public static boolean own(Caller caller, String agent, UUID requester, String scope) {
-        return caller.name().equals(agent) && (java.util.Objects.equals(requester, caller.requester())
-                || ua.zentix.almighty.scope.ScopePaths.ofMind(scope, caller.mind()));
+        return caller.name().equals(agent) && (Objects.equals(requester, caller.requester())
+                || ScopePaths.ofMind(scope, caller.mind()));
     }
 
     /** Refuse unless {@code what} is the caller's {@link #own}: anyone else's needs {@code undo.any}. */
@@ -1008,12 +1027,12 @@ public final class Gate implements Dispatch.Check {
      * ({@code history}); empty: every one of them holds it. Null among them: nobody asked (the agent at its floor), or
      * someone this server cannot verify, so that a taken name reads nothing of the real player's.
      */
-    public java.util.List<UUID> lacking(ua.zentix.almighty.bridge.Caller caller, JsonObject params, Node node) throws RpcException {
-        java.util.List<UUID> out = new java.util.ArrayList<>();
+    public List<UUID> lacking(Caller caller, JsonObject params, Node node) throws RpcException {
+        List<UUID> out = new ArrayList<>();
         if (caller.agent() == null) return out;
         Rights r = rights(caller, params);
-        java.util.List<Rights> all = new java.util.ArrayList<>(r.with());
-        all.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), java.util.List.of(), r.mind()));
+        List<Rights> all = new ArrayList<>(r.with());
+        all.add(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), r.drop(), List.of(), r.mind()));
         for (Rights one : all) {
             if (holds(one, node, null)) continue;
             UUID p = one.ticket() == null ? null : one.ticket().player();
@@ -1028,7 +1047,7 @@ public final class Gate implements Dispatch.Check {
      */
     public long mindsOpen(Rights r) {
         var limits = table().limits(subject(r), now());
-        var row = limits.get(ua.zentix.almighty.policy.rights.RightsCompiler.MINDS_OPEN);
+        var row = limits.get(RightsCompiler.MINDS_OPEN);
         return row == null ? Long.MAX_VALUE : row.n();
     }
 
@@ -1049,11 +1068,11 @@ public final class Gate implements Dispatch.Check {
         var s = subject(agent, requester);
         Role role = s.role();
         if (role == Role.OWNER) return null;
-        var place = new ua.zentix.almighty.policy.rights.RightsTable.Place(dim, pos, pos);
-        ua.zentix.almighty.policy.rights.RightsTable t = table();
+        var place = new RightsTable.Place(dim, pos, pos);
+        RightsTable t = table();
         long now = now();
         if (kind != null && !t.allows(s, kind, place, now)) {
-            return "not allowed: " + ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
+            return "not allowed: " + Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
         }
         if (node != null) {
             String deny = zoneRefusal(t.refusedHere(s, node.kind(), place, now), node);
@@ -1072,19 +1091,19 @@ public final class Gate implements Dispatch.Check {
         if (requester != null && Nodes.role(requester) == Role.OWNER) return null;
         var s = subject(agent, requester);
         if (s.role() == Role.OWNER) return null;
-        if (!table().asks(s, ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE, ua.zentix.almighty.policy.rights.RightsTable.Ask.ON_ALLOW, null, now())
+        if (!table().asks(s, Effect.UNRESTORABLE, RightsTable.Ask.ON_ALLOW, null, now())
                 .contains("owner")) return null;
-        return ua.zentix.almighty.policy.effect.Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
+        return Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
                 + " do it, or to lift the row (owner_decides_unrestorable)";
     }
 
     /** What concerns {@code player} (E10.1): kinds others may use on them and grants lifted for them, with sources. */
-    public java.util.List<String[]> concerning(UUID player) {
+    public List<String[]> concerning(UUID player) {
         Policy pol = policies.current();
-        String agent = ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get();
+        String agent = GmConfig.FEED_DEFAULT_AGENT.get();
         Role ceiling = pol.ceiling(agent);
-        var s = new ua.zentix.almighty.policy.rights.RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
-        java.util.List<String[]> out = new java.util.ArrayList<>(ua.zentix.almighty.policy.rights.RightsView.concerning(table(), s, now()));
+        var s = new RightsTable.Subject(Role.min(Nodes.role(player), ceiling), player, Identity.verified(player), agent, ceiling, 0);
+        List<String[]> out = new ArrayList<>(RightsView.concerning(table(), s, now()));
         // G55: a permission plugin's per-player values are not rows; what it gives the players online is read here.
         out.addAll(Nodes.pluginLifts(player));
         return out;
@@ -1092,16 +1111,16 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * What a joining player is told was lifted (E10.2, G55): each {kind, who, source} of {@link
-     * ua.zentix.almighty.policy.rights.RightsView#liftedForJoin}, and what a permission plugin gives the players online
+     * RightsView#liftedForJoin}, and what a permission plugin gives the players online
      * that concerns others ({@link Nodes#pluginLifts}); empty when every default holds. Server thread.
      */
-    public java.util.List<String[]> liftedForJoin(UUID player) {
-        return ua.zentix.almighty.policy.rights.RightsView.toldAtJoin(concerning(player));
+    public List<String[]> liftedForJoin(UUID player) {
+        return RightsView.toldAtJoin(concerning(player));
     }
 
     /** The rows that apply to {@code s}, in words (E2.13: {@code /almighty rights}, the same view as status's rows). */
-    public java.util.List<String> rightsLines(ua.zentix.almighty.policy.rights.RightsTable.Subject s, String kind) {
-        return ua.zentix.almighty.policy.rights.RightsView.lines(table(), s, kind, now());
+    public List<String> rightsLines(RightsTable.Subject s, String kind) {
+        return RightsView.lines(table(), s, kind, now());
     }
 
     /** {@code status} rights: the agent's floor and ceiling, and what a ticket (if given) allows. */
@@ -1124,8 +1143,8 @@ public final class Gate implements Dispatch.Check {
         }
         out.add("allowed", allowed(r));
         // E2.13: the rows behind the answer, from the same view as /almighty rights, when asked (status {rows: true}).
-        if (params != null && params.get("rows") instanceof com.google.gson.JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
-            out.add("rows", ua.zentix.almighty.policy.rights.RightsView.json(table(), subject(r), new ua.zentix.almighty.bridge.Args(params).string("kind", null), now()));
+        if (params != null && params.get("rows") instanceof JsonPrimitive p && p.isBoolean() && p.getAsBoolean()) {
+            out.add("rows", RightsView.json(table(), subject(r), new Args(params).string("kind", null), now()));
         }
         return out;
     }

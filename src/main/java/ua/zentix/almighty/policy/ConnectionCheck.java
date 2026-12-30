@@ -2,8 +2,11 @@ package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.mcp.signin.SignIn;
 
+import java.net.URI;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Predicate;
 
 /**
@@ -22,10 +25,10 @@ public final class ConnectionCheck {
         JsonObject out = new JsonObject();
         out.addProperty("preset", policy.preset().id());
         out.addProperty("owners", policy.owners().size());
-        out.addProperty("identity", policy.identity().name().toLowerCase(java.util.Locale.ROOT));
+        out.addProperty("identity", policy.identity().name().toLowerCase(Locale.ROOT));
         out.addProperty("online_mode", f.onlineMode());
         // With online-mode=false: whether a mod we know checks who players are (Logins).
-        if (!f.onlineMode()) out.addProperty("login_mod", f.login().name().toLowerCase(java.util.Locale.ROOT));
+        if (!f.onlineMode()) out.addProperty("login_mod", f.login().name().toLowerCase(Locale.ROOT));
         String handler = f.modLoaded().test("luckperms") ? "luckperms"
                 : f.modLoaded().test("fabric-permissions-api-v0") ? "fabric-permissions-api" : "role ladder (/almighty role)";
         out.addProperty("permissions", handler);
@@ -57,7 +60,7 @@ public final class ConnectionCheck {
         }
         Identity.Mode id = policy.identity();
         if (!f.onlineMode() && (id == Identity.Mode.AUTO && f.login() == Logins.Check.NONE || id == Identity.Mode.MOJANG)) {
-            problems.add("online-mode=false with identity " + id.name().toLowerCase(java.util.Locale.ROOT)
+            problems.add("online-mode=false with identity " + id.name().toLowerCase(Locale.ROOT)
                     + ": no player counts as verified, so everyone acts as a guest. Fix: behind Velocity with modern forwarding set"
                     + " identity = \"proxy\"; on a server where a login mod asks for a password, use MixAuth with identity = \"auto\"; on a truly"
                     + " offline server set identity = \"offline\" (anyone can take any name).");
@@ -77,11 +80,11 @@ public final class ConnectionCheck {
             problems.add("Preset public with scripts on (scripts.enabled): an owner-level agent can run code in the server. Fix: set"
                     + " scripts.enabled = false in " + ConfigFiles.SETTINGS_WHERE + " unless you need scripts.");
         }
-        if (!f.publicUrl().isBlank() && f.publicUrl().startsWith("http://") && !ua.zentix.almighty.mcp.signin.SignIn.loopback(host(f.publicUrl()))) {
+        if (!f.publicUrl().isBlank() && f.publicUrl().startsWith("http://") && !SignIn.loopback(host(f.publicUrl()))) {
             problems.add("bridge.public_url is plain http: tokens cross the internet readable. Fix: an https address (a reverse proxy or"
                     + " tunnel with a certificate).");
         }
-        if (!f.tls() && f.plainAllowed() && !ua.zentix.almighty.mcp.signin.SignIn.loopback(f.bridgeHost())) {
+        if (!f.tls() && f.plainAllowed() && !SignIn.loopback(f.bridgeHost())) {
             problems.add("The bridge listens on " + f.bridgeHost() + " without TLS (bridge.allow_plain_http_off_loopback). Fix: keep that"
                     + " address reachable only from this machine, or set bridge.tls_cert and bridge.tls_key.");
         }
@@ -96,7 +99,7 @@ public final class ConnectionCheck {
 
     private static String host(String url) {
         try {
-            String h = java.net.URI.create(url).getHost();
+            String h = URI.create(url).getHost();
             return h == null ? "" : h;
         } catch (IllegalArgumentException e) {
             return "";

@@ -1,14 +1,19 @@
 package ua.zentix.almighty.policy;
 
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.mind.Minds;
+import ua.zentix.almighty.policy.effect.Kinds;
 import ua.zentix.almighty.scope.ScopePaths;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,15 +22,18 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Stream;
 
 /**
@@ -68,11 +76,11 @@ public final class Grants {
 
     static {
         Set<String> k = new LinkedHashSet<>();
-        for (var kind : ua.zentix.almighty.policy.effect.Kinds.ALL) if (kind.id().startsWith("self.")) k.add(kind.id());
+        for (var kind : Kinds.ALL) if (kind.id().startsWith("self.")) k.add(kind.id());
         KINDS = Set.copyOf(k);
         Set<String> all = new LinkedHashSet<>(k);
         all.add(LINES);
-        GRANTABLE = java.util.Collections.unmodifiableSet(all);
+        GRANTABLE = Collections.unmodifiableSet(all);
     }
 
     /** Where a person stands now (null: not online). */
@@ -92,7 +100,7 @@ public final class Grants {
         public boolean sameMind(Function<String, Long> opened) {
             if (since == 0) return true;
             String root = ScopePaths.root(grantee);
-            return root.startsWith("mind:") && java.util.Objects.equals(opened.apply(root.substring(5)), since);
+            return root.startsWith("mind:") && Objects.equals(opened.apply(root.substring(5)), since);
         }
 
         /** Whether it lets someone acting in {@code acting} (scope paths) do {@code kind} to its grantor. */
@@ -126,20 +134,20 @@ public final class Grants {
     }
 
     private final Path dir;
-    private volatile java.util.function.LongSupplier clock;
+    private volatile LongSupplier clock;
     private final Object lock = new Object();
     private volatile Map<String, Grant> byPath = Map.of();
     private volatile boolean stale = true;
     private final List<Leave> leaves = new CopyOnWriteArrayList<>();
 
     /** {@code dir}: the world's tree folder ({@code FileTree.dir()}); its {@code rights/grants/} holds the grants. */
-    public Grants(Path tree, java.util.function.LongSupplier clock) {
+    public Grants(Path tree, LongSupplier clock) {
         this.dir = tree.resolve(DIR);
         this.clock = clock;
     }
 
     /** The clock grants end by (GameTest moves it past an end; null: the system's). */
-    public void clock(java.util.function.LongSupplier c) {
+    public void clock(LongSupplier c) {
         this.clock = c == null ? System::currentTimeMillis : c;
     }
 
@@ -158,7 +166,7 @@ public final class Grants {
             try {
                 l.left(person, name, target);
             } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(Grants.class).warn("Almighty grants: a leave listener failed: {}", e.toString());
+                LoggerFactory.getLogger(Grants.class).warn("Almighty grants: a leave listener failed: {}", e.toString());
             }
         }
     }
@@ -187,8 +195,8 @@ public final class Grants {
                         }
                     }
                 }
-            } catch (IOException | java.io.UncheckedIOException e) {
-                org.slf4j.LoggerFactory.getLogger(Grants.class).warn("Almighty grants: {} not read: {}", dir, e.toString());
+            } catch (IOException | UncheckedIOException e) {
+                LoggerFactory.getLogger(Grants.class).warn("Almighty grants: {} not read: {}", dir, e.toString());
             }
             byPath = Map.copyOf(next);
             stale = false;
@@ -418,7 +426,7 @@ public final class Grants {
         }
         out.addProperty("until", Instant.ofEpochMilli(until).toString());
         // Pretty, so a person or owner reading the file reads it as written.
-        return new Written(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(out), grantorName, grantee);
+        return new Written(new GsonBuilder().setPrettyPrinting().create().toJson(out), grantorName, grantee);
     }
 
     /** A grantee as people read and type it: a mind's name for its tree ({@code judge}), else the scope path. */
@@ -437,7 +445,7 @@ public final class Grants {
             }
         }
         String low = g.toLowerCase(Locale.ROOT);
-        if (!ua.zentix.almighty.mind.Minds.NAME.matcher(low).matches()) throw bad("grantee: a mind's name (judge) or a scope path (mind:alex/bb)");
+        if (!Minds.NAME.matcher(low).matches()) throw bad("grantee: a mind's name (judge) or a scope path (mind:alex/bb)");
         return "mind:" + low;
     }
 

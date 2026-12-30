@@ -6,12 +6,20 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
+import ua.zentix.almighty.documents.DocumentStore;
+import ua.zentix.almighty.policy.effect.Kinds;
+import ua.zentix.almighty.policy.rights.MethodDefaults;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -19,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Roles granted on the ladder without a permission plugin (plan 4.4): {@code /almighty role <player> <role> [duration]},
@@ -67,7 +76,7 @@ public final class Roles {
         // Through the config root's document store (E4.2): a write keeps history; an undo there reads the file again.
         // "No file" counts as a version too (empty deletes), so the first grant can be walked back.
         if (file != null) {
-            ua.zentix.almighty.documents.DocumentStore st = ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent());
+            DocumentStore st = DocumentStore.at(file.toAbsolutePath().getParent());
             st.register(file.getFileName().toString(), Roles::invalidJson, () -> {
                 reloadRoles();
                 return null;
@@ -91,7 +100,7 @@ public final class Roles {
 
     /** Reads roles.json again (an undo through the store): read aside, then swapped in, never empty in between. */
     void reloadRoles() {
-        Map<UUID, Grant> read = new java.util.HashMap<>();
+        Map<UUID, Grant> read = new HashMap<>();
         if (!load(read)) return;   // unreadable: the live grants stay (logged)
         grants.keySet().retainAll(read.keySet());
         grants.putAll(read);
@@ -100,7 +109,7 @@ public final class Roles {
 
     /** Reads kind-grants.json again (an undo through the store), the same way. */
     void reloadKinds() {
-        Map<String, KindGrant> read = new java.util.HashMap<>();
+        Map<String, KindGrant> read = new HashMap<>();
         if (!loadKinds(read)) return;
         kinds.keySet().retainAll(read.keySet());
         kinds.putAll(read);
@@ -114,9 +123,9 @@ public final class Roles {
     }
 
     /** The live kind grants (owner's listing). */
-    public java.util.List<KindGrant> kindGrants() {
+    public List<KindGrant> kindGrants() {
         long now = clockMillis.getAsLong();
-        return kinds.values().stream().filter(g -> g.live(now)).sorted(java.util.Comparator.comparing(KindGrant::node)).toList();
+        return kinds.values().stream().filter(g -> g.live(now)).sorted(Comparator.comparing(KindGrant::node)).toList();
     }
 
     /**
@@ -126,7 +135,7 @@ public final class Roles {
      */
     public synchronized String grantKind(Node node, Role role, long until, String by) {
         // The mod's own default bounds a click (E2.3): a datapack lowering a default never makes a right grantable.
-        if (ua.zentix.almighty.policy.rights.MethodDefaults.builtIn(node).compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
+        if (MethodDefaults.builtIn(node).compareTo(Role.BUILDER) > 0) return node.key() + " is above a builder's rights: never granted to a role by a click";
         if (role == null || role == Role.OWNER || role == Role.GUEST) return "a right is granted to a role between member and admin";
         if (role.atLeast(node.defaultRole())) return role.id() + " already holds " + node.key();
         kinds.put(node.id(), new KindGrant(node.id(), role, until, by));
@@ -157,9 +166,9 @@ public final class Roles {
      * the server, making an operator; agent-safety 2.8). The rest are given only where some role up to a builder holds
      * them in the world's profile ({@code EffectDecisions.decide} checks that).
      */
-    public static final Set<String> NEVER_GRANTED = ua.zentix.almighty.policy.effect.Kinds.ALL.stream()
-            .filter(k -> k.is(ua.zentix.almighty.policy.effect.Kinds.Trait.NEVER_GRANTED))
-            .map(ua.zentix.almighty.policy.effect.Kinds.Kind::id).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    public static final Set<String> NEVER_GRANTED = Kinds.ALL.stream()
+            .filter(k -> k.is(Kinds.Trait.NEVER_GRANTED))
+            .map(Kinds.Kind::id).collect(Collectors.toUnmodifiableSet());
 
     /** Whether a live grant gives effect {@code kind} to {@code role} (any thread). */
     public boolean effectHeld(String kind, Role role) {
@@ -170,7 +179,7 @@ public final class Roles {
     /** The effect kinds granted to {@code role} now (by grants to it or a role below). */
     public Set<String> effectKinds(Role role) {
         long now = clockMillis.getAsLong();
-        Set<String> out = new java.util.HashSet<>();
+        Set<String> out = new HashSet<>();
         kinds.forEach((key, g) -> {
             if (key.startsWith(EFFECT) && g.live(now) && role.atLeast(g.role())) out.add(key.substring(EFFECT.length()));
         });
@@ -179,11 +188,11 @@ public final class Roles {
 
     /** Give effect {@code kind} to {@code role} and above until {@code until} (0: always). Returns null, or why not. */
     public synchronized String grantEffect(String kind, Role role, long until, String by) {
-        return grantEffects(java.util.List.of(kind), role, until, by);
+        return grantEffects(List.of(kind), role, until, by);
     }
 
     /** Give every one of {@code kindsToGive}, or none of them (one ask's kinds). Returns null, or why not. */
-    public synchronized String grantEffects(java.util.List<String> kindsToGive, Role role, long until, String by) {
+    public synchronized String grantEffects(List<String> kindsToGive, Role role, long until, String by) {
         for (String kind : kindsToGive) {
             if (!Profiles.KINDS.contains(kind)) return kind + " is never granted to a role by a click";
             // Principle 2 (G27): no hard-wired ban, so the refusal names where the owner lifts it (a profile's role kinds).
@@ -219,7 +228,7 @@ public final class Roles {
                     continue;
                 }
                 Node n = Node.byId(e.getKey());
-                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || ua.zentix.almighty.policy.rights.MethodDefaults.builtIn(n).compareTo(Role.BUILDER) > 0) continue;
+                if (r == null || r == Role.OWNER || r == Role.GUEST || n == null || MethodDefaults.builtIn(n).compareTo(Role.BUILDER) > 0) continue;
                 kinds.put(n.id(), new KindGrant(n.id(), r, g.has("until") ? g.get("until").getAsLong() : 0, g.has("by") ? g.get("by").getAsString() : ""));
             }
         } catch (IOException | RuntimeException e) {
@@ -257,7 +266,7 @@ public final class Roles {
 
     /** Duration text such as {@code 3h}, {@code 30m}, {@code 2d}, {@code 1h30m}; null for an unparseable text. */
     public static Duration parse(String text) {
-        Matcher m = DURATION.matcher(text.toLowerCase(java.util.Locale.ROOT));
+        Matcher m = DURATION.matcher(text.toLowerCase(Locale.ROOT));
         long seconds = 0;
         int end = 0;
         while (m.find()) {
@@ -362,9 +371,9 @@ public final class Roles {
     private static void write(Path file, JsonObject o) {
         try {
             // Through the config root's document store (E4.2): atomic, the replaced text kept in history.
-            ua.zentix.almighty.documents.DocumentStore.at(file.toAbsolutePath().getParent())
+            DocumentStore.at(file.toAbsolutePath().getParent())
                     .declare(file.getFileName().toString(), true).save(file.getFileName().toString(), GSON.toJson(o));
-        } catch (IOException | ua.zentix.almighty.documents.DocumentStore.Invalid | ua.zentix.almighty.documents.DocumentStore.Conflict e) {
+        } catch (IOException | DocumentStore.Invalid | DocumentStore.Conflict e) {
             LOG.warn("Almighty: cannot write {}: {}", file, e.toString());
         }
     }

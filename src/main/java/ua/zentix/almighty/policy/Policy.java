@@ -2,14 +2,30 @@ package ua.zentix.almighty.policy;
 
 import com.electronwill.nightconfig.core.Config;
 import com.electronwill.nightconfig.toml.TomlParser;
+import com.google.gson.JsonObject;
+import net.minecraft.resources.ResourceLocation;
+import ua.zentix.almighty.GmConfig;
+import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Uuids;
+import ua.zentix.almighty.policy.effect.EffectTable;
+import ua.zentix.almighty.policy.rights.RightsTable;
+import ua.zentix.almighty.world.Dims;
 
+import java.time.DateTimeException;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -18,7 +34,7 @@ import java.util.UUID;
  * and a bad file never replaces a good policy ({@link Policies}).
  */
 public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Map<String, AgentRules> agents, Safety safety,
-                     Map<String, Zone> zones, Limits limits, java.time.ZoneId timezone, Defaults numbers) {
+                     Map<String, Zone> zones, Limits limits, ZoneId timezone, Defaults numbers) {
 
     /**
      * {@code [defaults]}, the component {@code numbers} (E2.8, principle 2: "every number in the mod is either an owner's default or protection of the
@@ -104,7 +120,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
          * Whether any of these zones denies building, commands or an effect kind, or lets the agent use a kind, anywhere (commands then have their
          * coordinates checked, and an execute that moves where it runs is refused: its places are not known first).
          */
-        public static boolean guards(java.util.Collection<Zone> zones) {
+        public static boolean guards(Collection<Zone> zones) {
             for (Zone z : zones) {
                 if (z.deny.contains("build") || z.deny.contains("command")) return true;
                 for (String d : z.deny) if (Profiles.KINDS.contains(d)) return true;
@@ -329,13 +345,13 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * guest. A typo must never open the server wider than the owner chose.
      */
     public static Policy lockdown() {
-        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(),
+        return new Policy(Preset.PUBLIC, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, ZoneId.systemDefault(),
                 Defaults.DEFAULT);
     }
 
     /** The policy when the file has nothing to say: private, no owners, every agent at its default ceiling. */
     public static Policy defaults() {
-        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, java.time.ZoneId.systemDefault(),
+        return new Policy(Preset.PRIVATE, Set.of(), Identity.Mode.AUTO, Map.of(), Safety.NONE, Map.of(), Limits.DEFAULT, ZoneId.systemDefault(),
                 Defaults.DEFAULT);
     }
 
@@ -379,7 +395,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         Object o = c.get("owners");
         if (o instanceof List<?> list) {
             for (Object x : list) {
-                UUID owner = ua.zentix.almighty.platform.Uuids.parse(String.valueOf(x));
+                UUID owner = Uuids.parse(String.valueOf(x));
                 if (owner != null) owners.add(owner);
                 else errors.add("owners: not a UUID: " + x + " (owners are UUIDs, not names: names can be taken by others)");
             }
@@ -395,12 +411,12 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 errors.add("identity: auto, mojang, proxy or offline, not " + id);
             }
         }
-        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        ZoneId zone = ZoneId.systemDefault();
         Object tz = c.get("timezone");
         if (tz != null) {
             try {
-                zone = java.time.ZoneId.of(String.valueOf(tz));
-            } catch (java.time.DateTimeException e) {
+                zone = ZoneId.of(String.valueOf(tz));
+            } catch (DateTimeException e) {
                 errors.add("timezone: a zone such as \"Europe/Warsaw\" or \"UTC\", not " + tz);
             }
         }
@@ -482,7 +498,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 String display = null;
                 Object dn = t.get("display_name");
                 if (dn != null) {
-                    if (dn instanceof String d && ua.zentix.almighty.GmConfig.validName(d.strip())) display = d.strip();
+                    if (dn instanceof String d && GmConfig.validName(d.strip())) display = d.strip();
                     else errors.add("agents." + name + ".display_name: 2 to 24 letters, digits, spaces, _ ' or -, starting with a letter or digit");
                 }
                 agents.put(name, new AgentRules(ceiling, floor, profile, images, List.copyOf(allowFrom), deny, Map.copyOf(grant), Map.copyOf(denyIn),
@@ -518,8 +534,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                     if (!ZONE_KEYS.contains(k.getKey())) errors.add(key + ": unknown key " + k.getKey());
                 }
                 String dim = t.get("dim") == null ? "minecraft:overworld" : String.valueOf(t.<Object>get("dim"));
-                dim = ua.zentix.almighty.world.Dims.id(dim);
-                if (net.minecraft.resources.ResourceLocation.tryParse(dim) == null) errors.add(key + ".dim: a dimension id such as \"overworld\" or \"minecraft:the_nether\"");
+                dim = Dims.id(dim);
+                if (ResourceLocation.tryParse(dim) == null) errors.add(key + ".dim: a dimension id such as \"overworld\" or \"minecraft:the_nether\"");
                 int[] from = point(t.get("from"), key + ".from", errors), to = point(t.get("to"), key + ".to", errors);
                 Set<String> deny = nodes(t.get("deny"), key + ".deny", errors, Zone.DENIABLE),
                         may = nodes(t.get("agent_may"), key + ".agent_may", errors, Zone.MAY);
@@ -647,7 +663,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             boolean known = false;
             for (Node node : Node.values()) if (node.id().equals(n)) known = true;
             if (!known) errors.add(key + ": no node or effect kind " + x);
-            else if (!allowed.contains(n)) errors.add(key + ": " + n + " is not checked by zones (only " + String.join(", ", new java.util.TreeSet<>(allowed)) + ")");
+            else if (!allowed.contains(n)) errors.add(key + ": " + n + " is not checked by zones (only " + String.join(", ", new TreeSet<>(allowed)) + ")");
             else out.add(n);
         }
         return Set.copyOf(out);
@@ -655,7 +671,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /** {@code grant} of an agent or one of its minds: kinds given through it to a role and up. */
     private static Map<Role, Set<String>> grants(Object g, String at, List<String> errors) {
-        Map<Role, Set<String>> grant = new java.util.EnumMap<>(Role.class);
+        Map<Role, Set<String>> grant = new EnumMap<>(Role.class);
         if (g instanceof Config gt) {
             for (Config.Entry ge : gt.entrySet()) {
                 Role r = role(ge.getKey(), at + ".grant", errors);
@@ -687,18 +703,18 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
      * An {@code until}: a TOML date-time ({@code 2026-12-07T23:00:00}, in the policy's {@code timezone} unless it names
      * an offset) or the same as a string; epoch milliseconds, 0 when absent.
      */
-    private static long until(Object v, String key, java.time.ZoneId zone, List<String> errors) {
+    private static long until(Object v, String key, ZoneId zone, List<String> errors) {
         if (v == null) return 0;
         try {
-            if (v instanceof java.time.OffsetDateTime o) return o.toInstant().toEpochMilli();
-            if (v instanceof java.time.LocalDateTime l) return l.atZone(zone).toInstant().toEpochMilli();
+            if (v instanceof OffsetDateTime o) return o.toInstant().toEpochMilli();
+            if (v instanceof LocalDateTime l) return l.atZone(zone).toInstant().toEpochMilli();
             String s = String.valueOf(v).strip();
             try {
-                return java.time.OffsetDateTime.parse(s).toInstant().toEpochMilli();
-            } catch (java.time.format.DateTimeParseException local) {
-                return java.time.LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli();
+                return OffsetDateTime.parse(s).toInstant().toEpochMilli();
+            } catch (DateTimeParseException local) {
+                return LocalDateTime.parse(s).atZone(zone).toInstant().toEpochMilli();
             }
-        } catch (java.time.DateTimeException e) {
+        } catch (DateTimeException e) {
             errors.add(key + ": a date and time such as 2026-12-07T23:00:00, not " + v);
             return 0;
         }
@@ -714,7 +730,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
         Set<String> out = new LinkedHashSet<>();
         for (Object x : l) {
             String n = String.valueOf(x).strip().toLowerCase(Locale.ROOT).replaceFirst("^almighty\\.", "");
-            boolean known = Profiles.KINDS.contains(n) || ua.zentix.almighty.policy.rights.RightsTable.CONTENT.contains(n);
+            boolean known = Profiles.KINDS.contains(n) || RightsTable.CONTENT.contains(n);
             for (Node node : Node.values()) if (node.id().equals(n)) known = true;
             if (n.equals("mods")) errors.add(key + ": mods is never refused by kind (an unclassified mod command runs at the player's own level); name its effect kind in an effect table");
             else if (!known) errors.add(key + ": no effect kind or node " + x);
@@ -734,8 +750,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     private static boolean isMethod(String k) {
         try {
-            return MethodNodes.node(k, new com.google.gson.JsonObject(), n -> false) != null;
-        } catch (ua.zentix.almighty.bridge.RpcException | RuntimeException e) {
+            return MethodNodes.node(k, new JsonObject(), n -> false) != null;
+        } catch (RpcException | RuntimeException e) {
             return false;
         }
     }
@@ -751,7 +767,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
             String k = String.valueOf(x).strip().toLowerCase(Locale.ROOT);
             // An effect kind says what a command does wherever it comes from (/almighty check <player> <command> shows a
             // command's kinds); a method (build, give) is the call itself. A command name is neither.
-            if (!ua.zentix.almighty.policy.effect.EffectTable.KINDS.contains(k) && !isMethod(k)) {
+            if (!EffectTable.KINDS.contains(k) && !isMethod(k)) {
                 errors.add(key + ": not an effect kind or method: " + x + " (a command's kinds: /almighty check <player> <command>)");
             } else out.add(k);
         }

@@ -5,8 +5,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.PlainText;
 
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -43,7 +46,7 @@ public final class Prompts {
     }
 
     private static MutableComponent t(String key, String lang, Object... args) {
-        return ua.zentix.almighty.feed.GmMessages.get(key, lang, args).copy();
+        return GmMessages.get(key, lang, args).copy();
     }
 
     /** Whether the question goes to someone other than the requester (a teleport partner). */
@@ -65,7 +68,7 @@ public final class Prompts {
     public static void ask(MinecraftServer server, Confirmations.Pending p) {
         ServerPlayer player = Logins.player(server, p.confirmer);
         if (player == null) return;
-        String lang = ua.zentix.almighty.feed.GmMessages.language(player);
+        String lang = GmMessages.language(player);
         boolean bedrock = Identity.bedrock(player.getUUID());
         player.sendSystemMessage(question(p, lang, bedrock));
         // The chat line stays: Bedrock, and a dialog closed with Later or Escape leaves the request waiting. Not
@@ -220,7 +223,7 @@ public final class Prompts {
         MutableComponent c = start().append(adminText(p, lang)).append(" ");
         buttons(c, p, lang);
         if (grants && p.grantRole != null) {
-            String role = ua.zentix.almighty.feed.GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
+            String role = GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang);
             String tonight = "/almighty grant " + p.nonce() + " tonight", always = "/almighty grant " + p.nonce() + " always";
             c.append(" ").append(button(t("almighty.prompt.grant_tonight", lang, role), tonight, ChatFormatting.GOLD,
                             t("almighty.prompt.grant_hover", lang, role, p.what != null ? p.what : p.node.description())))
@@ -257,7 +260,7 @@ public final class Prompts {
 
     /** A plain server line in English (owners' and the console's lines). */
     public static Component line(String text) {
-        return line(Component.literal(ua.zentix.almighty.platform.PlainText.fit(text)));
+        return line(Component.literal(PlainText.fit(text)));
     }
 
     /** A server line around text already built (gray unless the text sets its own colour). */
@@ -277,7 +280,7 @@ public final class Prompts {
 
     /** An outcome with names before the call ("Bob said no: …", "Ann allowed Alex's request: …"). */
     public static Component outcome(String key, Object[] names, Confirmations.Pending p, String lang) {
-        Object[] args = java.util.Arrays.copyOf(names, names.length + 1);
+        Object[] args = Arrays.copyOf(names, names.length + 1);
         args[names.length] = done(p.summary, p.facts, p.text, lang);
         return line(t(key, lang, args));
     }

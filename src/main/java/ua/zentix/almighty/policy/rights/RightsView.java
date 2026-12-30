@@ -2,9 +2,15 @@ package ua.zentix.almighty.policy.rights;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.policy.effect.Effect;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The rights table as one view (E2.13, ADR-1 "one view shows it"; principle 6): the compiled rows that apply to a
@@ -31,7 +37,7 @@ public final class RightsView {
             if (h.windowMs() > 0) b.append(" per ").append(h.windowMs() / 60_000).append(" min");
         }
         b.append(" | source ").append(r.source());
-        if (r.until() > 0) b.append(" | until ").append(java.time.Instant.ofEpochMilli(r.until()));
+        if (r.until() > 0) b.append(" | until ").append(Instant.ofEpochMilli(r.until()));
         return b.toString();
     }
 
@@ -39,8 +45,8 @@ public final class RightsView {
      * Lifted defaults that concern every player whatever their source (G35): chat buttons that act as whoever clicks
      * ({@code speak.clicks}) and what undo cannot restore running without the owner's word ({@code undoable.none}).
      */
-    static final java.util.Set<String> ALWAYS_TOLD = java.util.Set.of(ua.zentix.almighty.policy.ContentLimits.CLICKS,
-            ua.zentix.almighty.policy.effect.Effect.UNRESTORABLE);
+    static final Set<String> ALWAYS_TOLD = Set.of(ContentLimits.CLICKS,
+            Effect.UNRESTORABLE);
 
     /**
      * Method nodes that protect players (G55, G83): seeing where they are and what they see, reading their lines to the
@@ -48,8 +54,8 @@ public final class RightsView {
      * them, and bots looking like them. Lowered below the mod's own default (the owner's rights files, a click grant, a
      * permission plugin's value: {@code Nodes.pluginLifts} reads this same list), they concern every player.
      */
-    public static final List<ua.zentix.almighty.policy.Node> PROTECTING = List.of(ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS,
-            ua.zentix.almighty.policy.Node.OBSERVE_LINES, ua.zentix.almighty.policy.Node.UNDO_ANY, ua.zentix.almighty.policy.Node.BOTS_DISGUISE);
+    public static final List<Node> PROTECTING = List.of(Node.OBSERVE_PLAYERS,
+            Node.OBSERVE_LINES, Node.UNDO_ANY, Node.BOTS_DISGUISE);
 
     /**
      * What concerns one player (E10.1, principle 7: a lifted default is seen by the players it affects): every grant of
@@ -63,7 +69,7 @@ public final class RightsView {
         List<String[]> out = new ArrayList<>();
         for (RightsTable.Row r : t.rows()) {
             if (r.grant() != RightsTable.Grant.ALLOW || r.until() != 0 && now >= r.until()) continue;
-            ua.zentix.almighty.policy.Node protecting = protecting(r);
+            Node protecting = protecting(r);
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (protecting != null) out.add(new String[]{"others", protecting.id(), who(r.who()), r.source()});
             else if (ALWAYS_TOLD.contains(r.kind()) && lifted(r)) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
@@ -95,10 +101,10 @@ public final class RightsView {
      * {@code who} reaches a role below the mod's default (a rights file lowering it, a click grant), a single player or
      * an agent. The owner's row is no lift.
      */
-    private static ua.zentix.almighty.policy.Node protecting(RightsTable.Row r) {
-        for (ua.zentix.almighty.policy.Node n : PROTECTING) {
+    private static Node protecting(RightsTable.Row r) {
+        for (Node n : PROTECTING) {
             if (!r.kind().equals(n.kind())) continue;
-            ua.zentix.almighty.policy.Role mod = MethodDefaults.builtIn(n);
+            Role mod = MethodDefaults.builtIn(n);
             if (r.who() instanceof RightsTable.AtLeast a) return a.role().atLeast(mod) ? null : n;
             return lifted(r) ? n : null;
         }
@@ -107,7 +113,7 @@ public final class RightsView {
 
     /** A grant below the owner: who it reaches is not the owner alone (the owner holds every row anyway). */
     private static boolean lifted(RightsTable.Row r) {
-        return !(r.who() instanceof RightsTable.AtLeast a && a.role() == ua.zentix.almighty.policy.Role.OWNER);
+        return !(r.who() instanceof RightsTable.AtLeast a && a.role() == Role.OWNER);
     }
 
     static String who(RightsTable.Who w) {

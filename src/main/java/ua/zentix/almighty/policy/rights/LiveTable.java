@@ -6,6 +6,7 @@ import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Roles;
 
 import java.util.List;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -21,7 +22,7 @@ public final class LiveTable {
     private final Supplier<Profiles.Profile> profile;
     private final Supplier<List<Roles.KindGrant>> grants;
     private final RightsTable.Live live;
-    private final java.util.function.LongSupplier clock;
+    private final LongSupplier clock;
 
     private record Built(long changes, Policy policy, Profiles.Profile profile, RightsTable table) {}
 
@@ -35,7 +36,7 @@ public final class LiveTable {
 
     /** {@code clock}: the time rows are live at (a grant's expiry), the clock the grants were given by. */
     public LiveTable(Supplier<Policy> policy, Supplier<Profiles.Profile> profile, Supplier<List<Roles.KindGrant>> grants, RightsTable.Live live,
-                     java.util.function.LongSupplier clock) {
+                     LongSupplier clock) {
         this.clock = clock;
         this.policy = policy;
         this.profile = profile;

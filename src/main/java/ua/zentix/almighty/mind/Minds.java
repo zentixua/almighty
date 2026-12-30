@@ -598,6 +598,55 @@ public final class Minds {
         }
     }
 
+    /** Background work of a mind, for a person: the mind's name and what a task was started for, or null where only that
+     * it works is theirs to know. */
+    public record Doing(String mind, String text) {}
+
+    /** What {@link #doing} found: at most as many as asked for, and how many it left out. */
+    public record Background(List<Doing> shown, int more) {}
+
+    /**
+     * What the minds that serve this person now ({@link #serves}) do in the background, at most {@code max} lines. A
+     * task does not say who asked for it, so its text is shown only where all of the mind's work is this person's
+     * ({@link #alone}); of a mind that works for others too, only that it works. The text is a model's and goes to chat,
+     * so it is cleaned as a call's summary is ({@link ua.zentix.almighty.policy.Summary#clean}); one that spells the
+     * server's own text is left out.
+     */
+    public Background doing(UUID person, int max) {
+        List<Doing> shown = new ArrayList<>();
+        int more = 0;
+        synchronized (lock) {
+            for (Mind m : live.values()) {
+                if (m.tasks.isEmpty() || !serves(m.name, person)) continue;
+                if (!alone(m, person)) {
+                    if (shown.size() < max) shown.add(new Doing(m.name, null));
+                    else more++;
+                    continue;
+                }
+                for (com.google.gson.JsonElement e : m.tasks) {
+                    if (shown.size() >= max) {
+                        more++;
+                        continue;
+                    }
+                    com.google.gson.JsonElement said = e.getAsJsonObject().get("description");
+                    String text = said == null ? null : ua.zentix.almighty.policy.Summary.clean(said.getAsString());
+                    if (text != null) shown.add(new Doing(m.name, text));
+                }
+            }
+        }
+        return new Background(shown, more);
+    }
+
+    /** Under the lock: nobody but {@code person} is behind the mind's current work and the lines it holds, the server's own
+     * notes and rules included; with neither, the mind's own turns are its owner's. */
+    private static boolean alone(Mind m, UUID person) {
+        for (Gate.Request q : m.work) for (Gate.Actor a : q.by()) if (!person.equals(a.person())) return false;
+        for (Mind.Delivery d : m.inbox.values()) {
+            if (d.person != null ? !person.equals(d.person) : d.by.isEmpty() || !d.by.stream().allMatch(a -> person.equals(a.person()))) return false;
+        }
+        return !m.work.isEmpty() || !m.inbox.isEmpty() || person.equals(m.person);
+    }
+
     // ---- lines and notes (C4) ----
 
     /** The companion mind's name for a person. */

@@ -146,7 +146,7 @@ class DocumentStoreTest {
             Files.setLastModifiedTime(root.resolve("files/a.history/texts/" + DocumentStore.sha(t) + ".md"), java.nio.file.attribute.FileTime.fromMillis(1000));
         }
         st.keep("files/a.md", "two");
-        st.forget(2000);
+        st.forget(2000, java.util.Set.of(DocumentStore.sha("three")));
         assertNull(st.kept("files/a.md", DocumentStore.sha("one")));
         assertEquals("two", st.kept("files/a.md", DocumentStore.sha("two")));
         assertEquals("three", st.kept("files/a.md", DocumentStore.sha("three")));

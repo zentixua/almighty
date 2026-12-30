@@ -248,11 +248,13 @@ public final class GmCommand {
     /**
      * {@code /gm who}: the rules that take this player's lines to the game master (claiming rules, the owner's default
      * route among them), the first that matches taking each line, each but the owner's with [Take back]: a person may always take their
-     * own lines back from a rule (their consent), which leaves everyone else's as they were.
+     * own lines back from a rule (their consent), which leaves everyone else's as they were. Before them, what the minds
+     * working for the player are doing in the background.
      */
     static int who(GmServer gm, ServerPlayer player) {
         java.util.List<String[]> claims = gm.rules().claiming(player.getUUID(), Mc.name(player.getGameProfile()));
         mindRows(gm, player);
+        doing(gm, player);
         if (claims.isEmpty()) {
             player.sendSystemMessage(t("almighty.gm.who.none", player).copy().withStyle(ChatFormatting.GRAY));
             return 0;
@@ -267,6 +269,19 @@ public final class GmCommand {
             player.sendSystemMessage(line);
         }
         return claims.size();
+    }
+
+    /** How many background tasks {@code /gm who} lists; past it their number. */
+    private static final int MAX_DOING = 5;
+
+    /** What the minds working for this player do in the background: in their own words (quoted) where it is all this player's. */
+    private static void doing(GmServer gm, ServerPlayer player) {
+        ua.zentix.almighty.mind.Minds.Background all = gm.minds().doing(player.getUUID(), MAX_DOING);
+        for (var d : all.shown()) {
+            player.sendSystemMessage((d.text() == null ? t("almighty.gm.who.working", player, d.mind()) : t("almighty.gm.who.doing", player, d.mind(), d.text()))
+                    .copy().withStyle(ChatFormatting.GRAY));
+        }
+        if (all.more() > 0) player.sendSystemMessage(t("almighty.gm.who.doing_more", player, all.more()).copy().withStyle(ChatFormatting.GRAY));
     }
 
     /** {@code /gm who release <rule>}: that rule no longer takes this player's lines (theirs only). */

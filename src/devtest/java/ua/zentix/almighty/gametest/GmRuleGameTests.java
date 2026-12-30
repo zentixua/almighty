@@ -275,6 +275,10 @@ public final class GmRuleGameTests {
         // G27: file list shows the GM's datapack documents under the path file takes.
         JsonObject listed = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"list\"}")).join().getAsJsonObject();
         check(listed.toString().contains("\"path\":\"datapacks/e63\""), "file list shows the pack: " + listed);
+        // One file of it by itself, in parts from an offset, with the pack's version.
+        JsonObject whole = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"read\",\"path\":\"datapacks/e63\"}")).join().getAsJsonObject();
+        JsonObject one = GmGameTests.call(h, "file", GmGameTests.params("{\"action\":\"read\",\"path\":\"datapacks/e63/data/e63/function/load.mcfunction\",\"offset\":3}")).join().getAsJsonObject();
+        check(one.get("text").getAsString().startsWith("block ") && one.get("version").equals(whole.get("version")) && !one.has("next_offset"), "one file: " + one);
         long writeChange = -1;
         for (JsonElement c : gm.journal().list(10)) {
             JsonObject o = c.getAsJsonObject();
@@ -362,6 +366,9 @@ public final class GmRuleGameTests {
         write.addProperty("action", "write");
         write.addProperty("path", "datapacks/e64");
         write.addProperty("text", pack.toString());
+        // The classifier stops at 50 ms of wall time (cut_short) and the write keeps that answer. The first run in a process
+        // also loads classes and may take longer on a busy machine: warmed up here, since this test is about the kinds.
+        for (int i = 0; i < 20 && gm.dataPacks().classify(pack.toString()).has("cut_short"); i++) GmGameTests.pace(5);
         try {
             JsonObject out = GmGameTests.call(h, "file", write).join().getAsJsonObject();
             JsonObject c = out.getAsJsonObject("classified");

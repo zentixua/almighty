@@ -33,7 +33,8 @@ journal, so undoing that change puts the file back; a file can also be walked ba
 A file with readers is private: only its creator, its subject and the names listed read it (a player, a mind, an
 agent, `owner` or `all`), another mind included. For anyone else it does not exist: it is missing from lists and
 searches. Only readers who are also its writers change it. An earlier version keeps the readers it had: only they see it
-in the file's history and put it back, also after the file was opened to others.
+in the file's history and put it back, also after the file was opened to others. A private file that was removed, or
+whose creation was undone, stays private: nobody else can write in its place until it is erased.
 
 ### What a player can do about their own
 

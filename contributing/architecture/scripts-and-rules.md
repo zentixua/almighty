@@ -166,9 +166,12 @@ rights keeps none, nor does a call that serves its note, since the drop ends wit
 (`Rule.creatorLacks`: held without it). On a map its person never joined, `Absent` puts them where vanilla would, at the spawn.
 Tests: `KeptRulesTest`, `GmLastingGameTests`.
 
-**Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the `file`
-tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. The text
-never goes to a mind (`Declarative.fileToMind`): a note carries the rule's authority, a file may be anyone's words.
+**Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the
+`file` tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. What
+it read, and whether the conditions on it hold, is kept until one of those files or the policy changes, at most a second
+(`Rule.files`): reading, hashing and parsing the longest file takes 4 to 10 ms of the server thread, a fire that finds it
+kept about 4 µs, as one without files. The text never goes to a mind (`Declarative.fileToMind`): a note carries the rule's
+authority, a file may be anyone's words.
 A `file/<path>` event still carries no text: streams are kept on disk, and a purge must leave no copy.
 
 **A companion opens (#853).** `RuleActions.open`: the creator's own, or for an owner's rule that of the event's player
@@ -191,7 +194,7 @@ bindings and `from` on a person's line) and `then` (`cancel` for loader events, 
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
 buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
-a brief past 4000 characters; `speak.reply` below owner; `Minds.noted`); from a rule a person's request made, the
+a brief past 4000 characters; `speak.reply` below owner; `Minds.note`); from a rule a person's request made, the
 note mints that person's ticket so the mind may act `for` them, capped by their rights
 (`GmRuleGameTests.aDeliverIsANoteToTheMind`). A `file` action writes as the creator (`FileAccess`), as the server for
 the owner's own rules, never the owner's tables, the manual, the catalog or `rights/grants/` (a rule writing as the
@@ -249,7 +252,8 @@ Own work is the thread's CPU time (`work/CpuTime`), not the wall clock, which al
 thread waiting for a core: one such pause used to switch a rule off. What a fire held beyond its CPU time is a wait of its
 own or such a pause, which the JVM does not tell apart for every kind of wait; a wait repeats and a pause does not, so
 `TimeBudget` turns the rule off only when it repeats. Open: a script that waits only in some of its own runs, less than
-once in 10 seconds. Own work turns it off at the third overrun (`TimeBudget.OVERRUNS`), never given back: code that runs for the
+once in 10 seconds. Own work turns it off at the third overrun (`TimeBudget.OVERRUNS`; within one window each further budget taken is one), never given back; what stays
+on past its budget (an owner's file, a guard) says `rule.slow` from that same overrun, and the window keeps its sum for `wholeTicks`: code that runs for the
 first time links Groovy's calls and loads classes on the rule's thread, 5–80 ms and more, and does so with each new way through the
 script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
 untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
@@ -261,6 +265,10 @@ The owner's declarative rule files (`config/almighty/rules/`, datapacks, the shi
 script, which is code that can hold the tick) are the exception to the average-time limit: past it they stay on and say `rule.slow` on `system` (and the log) at most once a minute. The
 default route carries every person's line to their companion, so one player's burst of lines must not switch the
 game master off for everyone (CI found it: a flood test turned it off on a slow runner). The other limits apply.
+So is a guard, a rule whose only action is `cancel` (`Decl.guards`): it protects something, so neither its time nor its
+errors turn it off. Past the budget it reads its files once a second whatever changes, and says `rule.slow`, the first
+time to its mind too (`GmWordsGameTests.aGuardHoldsUnderLoad`). One that alone takes whole ticks, 50 ms each on average
+over 20 (`TimeBudget.wholeTicks`), is turned off: the server could not keep its pace.
 A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).

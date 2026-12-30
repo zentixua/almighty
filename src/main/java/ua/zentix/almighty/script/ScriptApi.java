@@ -28,11 +28,11 @@ import java.util.function.Consumer;
 public final class ScriptApi {
     private final MinecraftServer server;
     private final boolean quiet;
-    private final Consumer<JsonElement> emit;
+    private final Consumer<Json.Read> emit;
     private final java.util.function.Supplier<String> rests;
 
     /** {@code rests}: why the script may do no more, or null while it may; asked before a command that had to wait runs. */
-    public ScriptApi(MinecraftServer server, boolean quiet, Consumer<JsonElement> emit, java.util.function.Supplier<String> rests) {
+    public ScriptApi(MinecraftServer server, boolean quiet, Consumer<Json.Read> emit, java.util.function.Supplier<String> rests) {
         this.server = server;
         this.quiet = quiet;
         this.emit = emit;
@@ -62,7 +62,7 @@ public final class ScriptApi {
 
     /** Write an {@code emit} event to the feed with this data (like a script response: position, entity, event...). */
     public void emit(Object data) {
-        emit.accept(Json.from(data));
+        emit.accept(Json.read(data));
     }
 
     /** Object properties as in the feed (event {@code getX()} methods), as Groovy values. */

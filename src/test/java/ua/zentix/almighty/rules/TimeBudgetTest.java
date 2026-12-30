@@ -17,11 +17,11 @@ class TimeBudgetTest {
         return time.over(tick);
     }
 
-    /** A rule that is slow all the time: 6 ms a tick pass the window's 100 ms with every 17th fire. */
+    /** A rule that is slow all the time: 6 ms a tick pass the window's 100 ms with its 17th fire, once in each window. */
     @Test
     void itsOwnWorkTurnsItOffTheThirdTime() {
-        for (int tick = 0; tick < 50; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
-        String why = fire(50, 6, 6);
+        for (int tick = 0; tick < 56; tick++) assertNull(fire(tick, 6, 6), "tick " + tick);
+        String why = fire(56, 6, 6);
         assertTrue(why != null && why.startsWith("102.0 ms over 20 ticks with a budget of 5.0 ms per tick") && why.contains("3 times"), why);
     }
 
@@ -128,5 +128,29 @@ class TimeBudgetTest {
     @Test
     void aCoarseCpuClockNeverChargesMoreThanTheWallClock() {
         for (int tick = 0; tick < 2000; tick++) assertNull(fire(tick, 1, 16), "tick " + tick);
+    }
+
+    /** Work that goes on in one window takes a further budget with each overrun: three slow fires in a row are enough. */
+    @Test
+    void threeSlowFiresInOneWindowTurnItOff() {
+        assertNull(fire(0, 120, 120));
+        assertNull(fire(1, 1, 1), "the same overrun");
+        assertNull(fire(2, 120, 120));
+        assertTrue(fire(3, 120, 120) != null);
+    }
+
+    /** A guard stays on past its budget, but not when it alone fills every tick of the window: the overruns keep its sum. */
+    @Test
+    void wholeTicksAreFarPastABudget() {
+        TimeBudget b = new TimeBudget(5);
+        b.window(0);
+        String why = null;
+        for (int fire = 1; fire <= 4; fire++) {
+            b.charge(200_000_000L, 200_000_000L, true);
+            why = b.over(1);
+            assertTrue((why != null) == (fire >= 3) && !b.wholeTicks(), "fire " + fire + ": " + why);
+        }
+        b.charge(200_000_000L, 200_000_000L, true);
+        assertTrue(b.over(1) != null && b.wholeTicks());
     }
 }

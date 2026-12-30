@@ -36,15 +36,15 @@ When a mind's work changes by itself, not in reply to a call, the event's source
 `scope`: `rule.off` (budget, errors in a row, an event flood, an off-thread event), `rule.error` (when a rule begins
 to fail or fails in another way; after each note the next waits longer: a minute, ten, up to a day), `work.held` (held
 for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a `job` that ended with
-no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent). One listener on the streams
+no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent), and a guard's first `rule.slow`. One listener on the streams
 (`Minds.unasked`) routes each marked event to the live mind whose tree holds its scope, as a note on `mind/<m>`
-(`text`, the event under `event`) carrying nobody, and so without the fields the event marks `untrusted`: the script
-of a failing rule is told by the error's kind and line, and `events` shows its text. The text is built from the
+(`text`, the event under `event`) carrying nobody, and so without the fields the event marks `untrusted`: a failing
+rule or job is told by the error's kind and line, never with its text, value or output, and `events` shows those. The text is built from the
 event's own fields with no per-type table (`Minds.said`): the subject (`name`, else the field named after the type's
 head; `work.held`, whose head has no field, names its `kind` and `id`), the scope, what happened (`state`, `event` or
 the type's tail) and `reason` or `error` with its `line`: "rule chaos-autopilot in … off: 203.8 ms over 20 ticks",
 "job 38 in … failed: NullPointerException … (line 5)". Replies to calls and planned ends (`Rule.end`: limit, expiry, a
-stop someone asked for) and `rule.slow` carry no mark. A budget hold keeps the mind's deliveries waiting, so it stays
+stop someone asked for) and an owner's file's `rule.slow` carry no mark. A budget hold keeps the mind's deliveries waiting, so it stays
 on `system` and the status line. Not marked yet, each a known gap: a held job acting again (its `job` description
 shows it), a bot program the server ended, and a bot the mind's own `command` kicked (read as the server's). A
 listener's failure is logged and never reaches the source's bookkeeping. A new kind of unasked change only marks its
@@ -80,12 +80,21 @@ records who asked; what those people may do is read live at each check, from the
 
 - Every delivery records whose authority it carries (`Mind.Delivery.by`, `Gate.Actor`): a line its speaker; a note
   its writer (a `say` to the mind: whom the call acts for, or the agent's ticket person, else the agent at its
-  floor, `GmServer.actors`; a rule's `deliver` and `say`: its creator, plus the speaker when the firing event carries a person's
-  words, `RuleActions.noteActors`: the author of any field the event's `untrusted` marker lists, its `uuid` player or
-  else nobody; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
+  floor, `GmServer.actors`; a rule's `deliver` and `say`: its creator, plus whoever's words the firing event holds,
+  `RuleActions.noteBy`; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
   acted as; the server's own change to the mind's work: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
+- Whose words an event holds is said where the event is made and read in one place (`stream/Words`): `untrusted` lists its
+  fields of free text, `@authors` whoever wrote them when that is not the event's own player. A loader event's text
+  (`script/Json` marks the properties that hold a string, a given name or an item's data), a death message, what a script
+  emits, returns or prints, a command's output, a kick's reason and a file's text have an unknown author,
+  `Gate.Actor.FLOOR`; a line on `out/`, `to/` or `mind/` its writer, with the writer's limits. So words handed on through
+  a second stream keep their author. Ids, places, numbers and the names of accounts, files and rules are nobody's words.
+  `@authors` is the server's record: neither `events` nor a note shows it, and no rule can name it. A note reaches a mind
+  only through `Minds.note`, which keeps them on the event too. A new kind of event that can hold free text marks it
+  (`Words.unknown`, `Words.by`). A type of the game or loader whose `toString()` is only ids and numbers is named in
+  `Json.PLAIN` or `GameEvents.plain`; any other counts as text. Tests: `WordsTest`, `GmWordsGameTests`.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
   no person (an agent at its floor opened it): `Gate.Actor.FLOOR`.
 - Its current work holds requests side by side (`Mind.work`, `Gate.Request`: a delivery's authority, and whether it is a

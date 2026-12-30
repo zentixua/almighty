@@ -227,9 +227,11 @@ as its creator, once the conditions on the event itself hold. A `.json` file giv
 ```
 
 A path takes the event's fields as an address does. A file that is missing or not the creator's to read is an absent
-field; one that is not valid JSON is an error of the rule. Reading counts toward `budget_ms`; waiting for a slow disk
-counts as the rule keeping the server waiting ([When a rule turns itself off](#when-a-rule-turns-itself-off)). A note
-to a mind may not carry a file's text: the mind reads the file itself and sees for whom it was written.
+field; one that is not valid JSON is an error of the rule. A change made with the `file` tool holds from the next
+event on; one made on the disk by hand, or by the undo of a change or an import, within a second. Reading counts toward
+`budget_ms`; waiting for a slow disk counts as the rule keeping the server waiting ([When a rule turns itself
+off](#when-a-rule-turns-itself-off)). A note to a mind may not carry a file's text: the mind reads the file itself and
+sees for whom it was written.
 
 ### A rule's script
 
@@ -243,7 +245,7 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 | `state` | A map shared by all rules until the server stops (lasting state belongs in files) |
 | `server` | The `MinecraftServer` |
 | `gm.command('…')`, `gm.commandAs(entity, '…')` | Commands at the Overworld spawn, or as an entity |
-| `gm.emit(data)` | An `emit` event on `game/emit` |
+| `gm.emit(data)` | An `emit` event on `game/emit` (`data` is marked `untrusted` when it holds text: a mind that a rule hands it to acts as for an unknown author) |
 | `gm.fields(object)` | An object's properties as the streams show them |
 | `gm.player(name)`, `gm.level('minecraft:the_nether')` | An online player, a dimension; null if absent |
 | `gm.bot(name)`, `gm.bots()` | Bots; `bot.act(steps[, replace])` runs a step program, `bot.send(packet)` sends a packet |
@@ -259,8 +261,8 @@ Its return value is ignored.
 
 A rule turns off (a `rule.off` event on `system`, with the reason) when:
 
-- it computes above `budget_ms` per tick on average over the last 20 ticks for the third time (the
-  average starts anew after each, the count of times never does);
+- it computes above `budget_ms` per tick on average over the last 20 ticks for the third time (work that
+  goes on counts again with each further budget it takes; the count is never reset);
 - three runs of its script compute over 20 × `budget_ms` (at least 50 ms, at most 10 s) and are interrupted; each counts
   as one of those three times;
 - 10 times it holds the thread for over 20 × `budget_ms` within 20 ticks without computing (it waits for something), and
@@ -281,7 +283,14 @@ may quote a player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
 again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when
-the right comes back. The owner's rule files without a script only say `rule.slow` past their budget and stay on.
+the right comes back.
+
+Two kinds of rules stay on:
+
+- the owner's rule files without a script: from the third time past their budget they only say `rule.slow`, at most once a minute;
+- a rule whose only action is `"cancel"`: it protects something, so neither its budget nor failures turn it off. From
+  the third time past its budget it says `rule.slow` in the same way, and its mind gets a note the first time. It turns off only if it
+  alone computes for whole ticks (50 ms each on average over 20 ticks), or if its event fires off the server thread.
 
 ### Rule files
 

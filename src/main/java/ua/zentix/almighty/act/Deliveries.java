@@ -25,6 +25,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.stream.Streams;
+import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -315,13 +316,12 @@ public final class Deliveries {
                 if (d.text() != null) e.addProperty("text", d.text());
                 else e.add("component", d.component());
                 if (d.as() != null) e.addProperty("as", d.as());
-                long seq = gm.streams().append(d.to(), source, e);
+                // It carries its writer's authority (P1): the turn a note wakes acts as no more than the call that wrote it, and
+                // so does whoever a rule hands an outside line on to.
+                long seq = d.audience() instanceof ToMind m ? gm.minds().note(m.name(), source, e, by, rule)
+                        : gm.streams().append(d.to(), source, Words.by(e, by));
                 result.addProperty("seq", seq);
-                if (d.audience() instanceof ToMind m) {
-                    // The note carries its writer's authority (P1): the turn it wakes acts as no more than the call that wrote it.
-                    gm.minds().noted(m.name(), seq, by, rule);
-                    result.addProperty("delivery", "d" + seq);
-                }
+                if (d.audience() instanceof ToMind) result.addProperty("delivery", "d" + seq);
                 results.add(result);
                 continue;
             }
@@ -334,7 +334,7 @@ public final class Deliveries {
                 e.addProperty("kept", true);
                 // Who speaks, by the name a player reads: shown at the join as it would have been now.
                 e.addProperty("speaker", speaker);
-                gm.streams().append("to/" + r.keptName(), source, e);
+                gm.streams().append("to/" + r.keptName(), source, Words.by(e, by));
                 if (r.keptId() != null) reached.add(r.keptId());
                 result.addProperty("kept", true);
             } else {
@@ -349,7 +349,8 @@ public final class Deliveries {
                     send(p, d, line, speaker, isDirect, buttons);
                     received.add(Mc.name(p.getGameProfile()));
                     reached.add(p.getUUID());
-                    gm.streams().append("to/" + Mc.name(p.getGameProfile()), source, shown(d, line.shown().getString(), Mc.name(p.getGameProfile()), p.getUUID()));
+                    gm.streams().append("to/" + Mc.name(p.getGameProfile()), source,
+                            Words.by(shown(d, line.shown().getString(), Mc.name(p.getGameProfile()), p.getUUID()), by));
                 }
                 if (d.audience() instanceof ToAll && d.style().equals("chat")) server.sendSystemMessage(Chat.speech(d.as() != null ? d.as() : speaker, line.shown()));
             }

@@ -60,6 +60,7 @@ import ua.zentix.almighty.gametest.GmScopeGameTests;
 import ua.zentix.almighty.gametest.GmStreamsGameTests;
 import ua.zentix.almighty.gametest.GmClaimGameTests;
 import ua.zentix.almighty.gametest.GmLastingGameTests;
+import ua.zentix.almighty.gametest.GmWordsGameTests;
 import ua.zentix.almighty.gametest.GmConsentGameTests;
 import ua.zentix.almighty.gametest.GmHistoryGameTests;
 import ua.zentix.almighty.gametest.GmHistoryUndoGameTests;
@@ -92,7 +93,7 @@ public final class GmTestRegistry {
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmSummonGameTests.class, GmAwayGameTests.class, GmGrantGameTests.class, GmIdleGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
-            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmLastingGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
+            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
             GmProfileNamesGameTests.class, GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,
             GmHistoryUndoGameTests.class);
 

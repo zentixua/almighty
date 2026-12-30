@@ -183,3 +183,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A rule no longer switches itself off in its first runs, when its code runs for the first time and is slow. A rule that
   is slow all the time is switched off the third time it passes its budget ([Automatic
   switch-off](../features/scripts-and-rules.md#automatic-switch-off)).
+- Hardens what reaches the game master: every note says whose words it holds, whichever way they came, and the work it
+  starts is bound by those people's rights. The note about a script or a command that ended in the background names
+  what failed; its text, value and output are in the `job` event.
+- Hardens rules that only cancel: past their time budget and after failures they stay on and report `rule.slow` or
+  `rule.error` ([Automatic switch-off](../features/scripts-and-rules.md#automatic-switch-off)). A rule that reads
+  files reads them at most once a second while they do not change, so a long file no longer costs the server time at
+  each firing.

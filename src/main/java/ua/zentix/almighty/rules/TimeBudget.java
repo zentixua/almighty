@@ -9,7 +9,10 @@ import java.util.Locale;
  * its own work, and so is a script run stopped at its limit ({@link #cut}): it is over the {@value #OVERRUNS}rd time it
  * passed the budget. The times before are left to code that runs for the first time, which costs up to a hundred times
  * what it costs later (Groovy links each call, the JVM loads its classes) and comes with each new way through a script,
- * not only with its first run; they are never given back, so a slow rule has them once. The rest of the time its fires held the tick is a wait of its own
+ * not only with its first run; they are never given back, so a slow rule has them once.
+ * Work that goes on within a window passes the budget again with each further budget it takes, and the window keeps its
+ * sum: a rule that stays on past its budget is measured by it ({@link #wholeTicks}).
+ * The rest of the time its fires held the tick is a wait of its own
  * (a lock, a chunk, a reply) or a pause it has no part in (a garbage collection, a machine short of cores), and nothing
  * the JVM offers tells every such wait from a pause. How often it happens does: a pause strikes a rule now and then, a
  * rule that waits does so again and again. So that rest is over only once it passed the budget {@value #STALLS} times
@@ -33,6 +36,8 @@ final class TimeBudget {
     private int stalls, calm;
     /** How often its own work passed the budget, over the rule's life. */
     private int overruns;
+    /** Whole budgets its own work took in this window. */
+    private long taken;
     /** What a run stopped at its limit in this fire said, or null. */
     private String cut;
 
@@ -56,13 +61,13 @@ final class TimeBudget {
     /** A fire in {@code tick}: starts a new window when the last is over. */
     void window(long tick) {
         if (tick - since < Rules.WINDOW) return;
-        if (ran && ++calm >= STALLS) stalls = 0;
+        if (ran && taken == 0 && ++calm >= STALLS) stalls = 0;
         restart(tick);
     }
 
     private void restart(long tick) {
         since = tick;
-        held = cpu = 0;
+        held = cpu = taken = 0;
         ran = false;
     }
 
@@ -82,6 +87,11 @@ final class TimeBudget {
         cut = message;
     }
 
+    /** Whether the work of this window alone fills its ticks (50 ms each): the server cannot keep its pace, whatever else it does. */
+    boolean wholeTicks() {
+        return Math.min(cpu, held) >= Rules.WINDOW * 50_000_000L;
+    }
+
     /** Asked once after each fire, in {@code tick}: why the rule is over its budget, or null while it is within. */
     String over(long tick) {
         // Never more than the wall clock shows: CPU time is coarse on Windows (CpuTime).
@@ -89,9 +99,12 @@ final class TimeBudget {
         if (cut != null || own > limitNanos) {
             String what = cut != null ? cut + " (budget_ms)"
                     : String.format(Locale.ROOT, "%.1f ms over %d ticks with a budget of %.1f ms per tick (budget_ms)", own / 1e6, Rules.WINDOW, budgetMs);
+            long now = (long) (own / limitNanos);
+            // One fire is one overrun, however long.
+            if (cut != null || now > taken) overruns++;
             cut = null;
-            restart(tick);
-            return ++overruns < OVERRUNS ? null : what + ", over it " + overruns + " times so far";
+            taken = now;
+            return overruns < OVERRUNS ? null : what + ", over it " + overruns + " times so far";
         }
         if (rest <= limitNanos) return null;
         stalls++;

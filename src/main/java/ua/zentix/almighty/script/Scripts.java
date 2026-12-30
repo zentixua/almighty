@@ -130,6 +130,11 @@ public final class Scripts {
             return error instanceof TimeoutException;
         }
 
+        /** What failed without the exception's text, which may quote anybody; null when {@link #message} is the mod's own. */
+        public String brief() {
+            return error == null || timedOut() ? null : error.getClass().getSimpleName();
+        }
+
         /** Interrupted at its deadline for its own work. */
         public boolean computedTooLong() {
             return timedOut() && computed;

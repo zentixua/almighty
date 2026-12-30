@@ -940,6 +940,8 @@ public final class Rules {
         }
         long now = clockMillis.getAsLong();
         for (Rule r : List.copyOf(ordered)) {
+            // No copy of a purged file stays.
+            r.forgetStaleFiles();
             if (r.off != null || !rules.containsKey(r.id)) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
             else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
@@ -1028,7 +1030,8 @@ public final class Rules {
                     JsonObject d = new JsonObject();
                     d.add("spec", e);
                     d.addProperty("error", ex.getMessage());
-                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("rule.error", d));
+                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER,
+                            ua.zentix.almighty.stream.Words.unknown(ua.zentix.almighty.GmServer.typed("rule.error", d), "spec", "error"));
                     if (e.isJsonObject()) unloaded.add(d.deepCopy());
                 }
             }
@@ -1056,7 +1059,7 @@ public final class Rules {
                     d.addProperty("name", e.getKey());
                     d.add("file", e.getValue().get("file"));
                     d.addProperty("error", ex.getMessage());
-                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.GmServer.typed("rule.error", d));
+                    streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, ua.zentix.almighty.stream.Words.unknown(ua.zentix.almighty.GmServer.typed("rule.error", d), "error"));
                 }
             }
         } finally {

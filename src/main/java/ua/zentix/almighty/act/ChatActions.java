@@ -118,7 +118,6 @@ public final class ChatActions {
         @Override
         public void run(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
             List<String> a = action.spec().args();
-            String lang = GmMessages.language(player);
             String xyz = String.join(" ", a.subList(0, 3));
             String dim = a.size() == 4 ? Dims.id(a.get(3)) : null;
             if (dim != null) {

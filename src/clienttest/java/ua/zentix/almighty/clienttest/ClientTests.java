@@ -137,7 +137,7 @@ public final class ClientTests {
         for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
+        for (String way : List.of("shown", "scaled", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
             switch (way) {
                 case "typed", "resized" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));

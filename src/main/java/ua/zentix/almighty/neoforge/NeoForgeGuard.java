@@ -22,7 +22,6 @@ import cpw.mods.modlauncher.api.ITransformerActivity;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
-import org.spongepowered.asm.launch.IClassProcessor;
 //?}
 
 /**
@@ -123,11 +122,34 @@ public final class NeoForgeGuard {
         return Launcher.INSTANCE.findLayerManager().flatMap(m -> m.getLayer(IModuleLayerManager.Layer.GAME)).orElseThrow();
     }
 
+    @SuppressWarnings("unchecked")
     private static void join() throws ReflectiveOperationException {
-        append(Launcher.INSTANCE.environment().findLaunchPlugin("mixin").orElseThrow(), "processors", new Processor());
+        Field f = Launcher.class.getDeclaredField("launchPlugins");
+        f.setAccessible(true);
+        Object handler = f.get(Launcher.INSTANCE);
+        Field p = handler.getClass().getDeclaredField("plugins");
+        p.setAccessible(true);
+        java.util.Map<String, ILaunchPluginService> all = new java.util.LinkedHashMap<>((java.util.Map<String, ILaunchPluginService>) p.get(handler));
+        all.put("almighty_guard", new Processor());
+        p.set(handler, all);
     }
 
-    private static final class Processor implements IClassProcessor {
+    private static final class Processor implements ILaunchPluginService {
+        @Override
+        public String name() {
+            return "almighty_guard";
+        }
+
+        @Override
+        public EnumSet<ILaunchPluginService.Phase> handlesClass(Type type, boolean empty) {
+            return NEVER;
+        }
+
+        @Override
+        public int processClassWithFlags(ILaunchPluginService.Phase phase, ClassNode node, Type type, String reason) {
+            return processClass(phase, node, type, reason) ? ILaunchPluginService.ComputeFlags.COMPUTE_MAXS : ILaunchPluginService.ComputeFlags.NO_REWRITE;
+        }
+
         private static final EnumSet<ILaunchPluginService.Phase> AFTER = EnumSet.of(ILaunchPluginService.Phase.AFTER), NEVER = EnumSet.noneOf(ILaunchPluginService.Phase.class);
 
         @Override
@@ -165,16 +187,6 @@ public final class NeoForgeGuard {
             l.visitInsn(87);
             init.instructions.insert(l.instructions);
             init.maxStack = Math.max(init.maxStack, 3);
-        }
-
-        @Override
-        public boolean generatesClass(Type type) {
-            return false;
-        }
-
-        @Override
-        public boolean generateClass(Type type, ClassNode node) {
-            return false;
         }
     }
     //?}

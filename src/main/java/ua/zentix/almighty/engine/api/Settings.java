@@ -49,7 +49,6 @@ public final class Settings {
     public final Setting<Boolean> assumeStep = new Setting<>(false);
     public final Setting<Boolean> assumeSafeWalk = new Setting<>(false);
     public final Setting<Boolean> allowJumpAtBuildLimit = new Setting<>(false);
-    public final Setting<Boolean> allowParkourAscend = new Setting<>(true);
     public final Setting<Boolean> allowDiagonalDescend = new Setting<>(false);
     public final Setting<Boolean> allowDiagonalAscend = new Setting<>(false);
     public final Setting<Boolean> allowDownward = new Setting<>(true);
@@ -69,8 +68,6 @@ public final class Settings {
     public final Setting<Boolean> avoidUpdatingFallingBlocks = new Setting<>(true);
     public final Setting<Boolean> allowVines = new Setting<>(false);
     public final Setting<Boolean> allowWalkOnBottomSlab = new Setting<>(true);
-    public final Setting<Boolean> allowParkour = new Setting<>(false);
-    public final Setting<Boolean> allowParkourPlace = new Setting<>(false);
     public final Setting<Boolean> considerPotionEffects = new Setting<>(true);
     public final Setting<Boolean> sprintAscends = new Setting<>(true);
     public final Setting<Boolean> headHitters = new Setting<>(false);

@@ -21,7 +21,8 @@ MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
     "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
-MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
+MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/movement/CalculationContext.java",
+                                 "pathing/movement/Moves.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -41,7 +42,9 @@ SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
         # Joins a next path to the present one; our PathingBehavior takes the new path instead.
         "SplicedPath.java",
         # Ways round mobs and spawners: the avoidance setting is off.
-        "Avoidance.java"}
+        "Avoidance.java",
+        # Jumps over gaps: the allowParkour setting is off.
+        "MovementParkour.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
 NAMES = [("getUnitVec3i", "getNormal"),
@@ -74,9 +77,20 @@ FILES = {
 """, 1),
         ("    private boolean recalcBP = true;…toWalkInto = new HashSet<>();\n", "", 1),
         ("    public Set<BlockPos> toBreak() {…(toWalkInto);\n    }\n\n", "", 1),
+        # MovementParkour is not taken.
+        (" || next instanceof MovementParkour)", ")", 1),
+        ("                        boolean couldPlaceInstead =…react fast enough\n", "", 1),
+        ("sameFlatDirection && !couldPlaceInstead", "sameFlatDirection", 1),
         # The callers of SplicedPath, which is not taken.
         ("    public PathExecutor trySplice(…        return this;\n    }\n\n", "", 1),
     ],
+    # MovementParkour is not taken.
+    "pathing/movement/Moves.java": [("    },\n\n    PARKOUR_NORTH(…Direction.WEST, result);\n        }\n    };", "    };", 1)],
+    "pathing/movement/CalculationContext.java": [
+        ("    public final boolean allowParkour;\n    public final boolean allowParkourPlace;\n", "", 1),
+        ("    public final boolean allowParkourAscend;\n", "", 1),
+        ("        this.allowParkour = …;\n        this.allowParkourPlace = …;\n", "", 1),
+        ("        this.allowParkourAscend = …;\n", "", 1)],
     "pathing/movement/MovementHelper.java": [
         # Fluids: 26.4 has one object for a fluid where 1.21.1 to 26.3 have a source and a flowing one.
         ("return f == Fluids.WATER || f == Fluids.FLOWING_WATER;", "//? if >=26.4 {\n        /*return f == Fluids.WATER;\n        *///?} else\n        return f.isSame(Fluids.WATER);", 1),

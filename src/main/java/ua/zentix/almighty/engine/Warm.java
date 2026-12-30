@@ -60,7 +60,6 @@ public final class Warm {
             "pathing.movement.movements.MovementDiagonal",
             "pathing.movement.movements.MovementDownward",
             "pathing.movement.movements.MovementFall",
-            "pathing.movement.movements.MovementParkour",
             "pathing.movement.movements.MovementPillar",
             "pathing.movement.movements.MovementTraverse",
             "pathing.path.CutoffPath",

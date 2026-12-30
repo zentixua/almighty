@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-22: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -69,10 +69,7 @@ public class CalculationContext {
     protected final double placeBlockCost; // protected because you should call the function instead
     public final boolean allowBreak;
     public final List<Block> allowBreakAnyway;
-    public final boolean allowParkour;
-    public final boolean allowParkourPlace;
     public final boolean allowJumpAtBuildLimit;
-    public final boolean allowParkourAscend;
     public final boolean assumeWalkOnWater;
     public boolean allowFallIntoLava;
     public final int frostWalker;
@@ -145,10 +142,7 @@ public class CalculationContext {
         this.placeBlockCost = Baritone.settings().blockPlacementPenalty.value;
         this.allowBreak = Baritone.settings().allowBreak.value;
         this.allowBreakAnyway = new ArrayList<>(Baritone.settings().allowBreakAnyway.value);
-        this.allowParkour = Baritone.settings().allowParkour.value;
-        this.allowParkourPlace = Baritone.settings().allowParkourPlace.value;
         this.allowJumpAtBuildLimit = Baritone.settings().allowJumpAtBuildLimit.value;
-        this.allowParkourAscend = Baritone.settings().allowParkourAscend.value;
         this.assumeWalkOnWater = Baritone.settings().assumeWalkOnWater.value;
         this.allowFallIntoLava = false; // Super secret internal setting for ElytraBehavior
         this.frostWalker = frostWalker;

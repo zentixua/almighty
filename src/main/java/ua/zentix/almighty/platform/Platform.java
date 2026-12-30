@@ -91,7 +91,8 @@ public interface Platform {
     }
 
     /**
-     * As {@link #permission} for the node {@code almighty.kind.<kind>} of an effect kind.
+     * As {@link #permission} for the node {@code almighty.kind.<kind>} of an effect kind, but null also when the plugin cannot
+     * answer.
      */
     default Boolean kind(UUID player, ServerPlayer online, String kind) {
         return null;

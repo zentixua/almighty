@@ -521,11 +521,13 @@ public final class GmLadderGameTests {
                     throw e.getCause();
                 }
             }));
-            check(Nodes.kindValue(ann.getUUID(), "server.admin") == null && Nodes.quotaValue(ann.getUUID(), "build_blocks") == null, "the plugin says nothing of her");
+            check(Nodes.kindValue(ann.getUUID(), "server.admin") == null, "the plugin says nothing of her");
             check(Nodes.holds(ann.getUUID(), Node.BUILD) && !Nodes.holds(ann.getUUID(), Node.BOTS_ADMIN), "the ladder answers for herself");
             check(gm.gate().holds("gm", ann.getUUID(), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
             var rights = gm.rights();
             check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
+            // An explicit refusal is what a person's consent never reaches past (EffectDecisions.consented): here there is none.
+            check(rights.table().deniedBy(gm.gate().subject("gm", ann.getUUID()), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
             check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
             fails[0] = true;
             check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");

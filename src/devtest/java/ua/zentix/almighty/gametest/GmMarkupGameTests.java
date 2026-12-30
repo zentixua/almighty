@@ -385,9 +385,10 @@ public final class GmMarkupGameTests {
     }
 
     /**
-     * #774: a click on a button is answered. A mind's button that undoes a change says so once its work is done, in the
-     * words the person clicked, and so does one whose call changes nothing in the world, one that stops a job and one an owner's rule or the server sent; none ends the line that says
-     * the game master is thinking about something else they said.
+     * #774: a click on a button is answered, once, in the words the person clicked: one that undoes a change (once its work
+     * is done), one whose call changes nothing in the world, one that stops a job, one that runs a script, and one the
+     * server sent, whose change is not theirs to undo. None ends the line that says the game master is thinking about
+     * something else they said, nor joins that line's request.
      */
     @GameTest(template = "floor", batch = "gm_markup_answered", timeoutTicks = 600)
     public static void aClickOnAMindsButtonIsAnswered(GameTestHelper h) throws Exception {
@@ -401,9 +402,11 @@ public final class GmMarkupGameTests {
         Runnable cleanup = () -> {
             gm.minds().close(mind, "test end");
             gm.policies().set(before);
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove gm_click");
             server.getPlayerList().remove(ann);
         };
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        String line = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), id, "answer-ann", "gm", 0, true).id();
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + id
                     + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
@@ -426,7 +429,8 @@ public final class GmMarkupGameTests {
             for (String button : List.of("{\"label\": \"Take it back\", \"call\": {\"tool\": \"build\", \"args\": {\"undo_change\": " + change + "}}}",
                     "{\"label\": \"Show my rules\", \"call\": {\"tool\": \"rule\", \"args\": {\"action\": \"list\"}}}",
                     "{\"label\": \"How is it going\", \"call\": {\"tool\": \"job\", \"args\": {\"id\": " + job + "}}}",
-                    "{\"label\": \"Stop the build\", \"call\": {\"tool\": \"job\", \"args\": {\"id\": " + job + ", \"cancel\": true}}}")) {
+                    "{\"label\": \"Stop the build\", \"call\": {\"tool\": \"job\", \"args\": {\"id\": " + job + ", \"cancel\": true}}}",
+                    "{\"label\": \"Score\", \"call\": {\"tool\": \"script\", \"args\": {\"code\": \"gm.command('scoreboard objectives add gm_click dummy')\"}}}")) {
                 gm.dispatch().invoke(c, "say", params("{\"deliveries\": [{\"to\": \"to/answer-ann\", \"text\": \"Well?\", \"buttons\": [" + button + "]}]}")).join();
                 ids.add(ChatActions.newest().id());
             }
@@ -435,6 +439,11 @@ public final class GmMarkupGameTests {
             ids.add(ChatActions.newest().id());
             // The request that made the change is not what this test hears.
             gm.receipts().forget(id);
+            // Something else they said, which the host has taken: it still waits for its answer.
+            gm.minds().line(mind, id, "answer-ann", 1, line, "and what is that tower?", null, null);
+            gm.minds().quiet(() -> 0);
+            gm.dispatch().invoke(GM, "host.poll", params("{\"wait\": 0}")).join();
+            check(line.equals(gm.minds().lineTicket(mind, id)), "the mind holds the line");
             gm.status().heard(ann);
             heard.clear();
             for (String b : ids) click(h, ann, b);
@@ -446,15 +455,17 @@ public final class GmMarkupGameTests {
             if (gm.minds().isLive(mind)) cleanup.run();
         });
         h.startSequence()
-                .thenWaitUntil(() -> GmGameTests.inRealTime(heard.stream().filter(l -> l.contains("Done for you")).count() >= 5,
+                .thenWaitUntil(() -> GmGameTests.inRealTime(heard.stream().filter(l -> l.contains("Done for you")).count() >= 6,
                         "every click is answered: " + heard))
-                .thenExecuteAfter(20, () -> {
+                .thenExecuteAfter(120, () -> {
                     try {
-                        for (String label : List.of("Take it back", "Show my rules", "How is it going", "Stop the build", "Glow")) {
+                        GmGameTests.pace(1);
+                        for (String label : List.of("Take it back", "Show my rules", "How is it going", "Stop the build", "Glow", "Score")) {
                             check(heard.stream().filter(l -> l.contains("Done for you: \u201c" + label + "\u201d")).count() == 1, label + ", once: " + heard);
                         }
-                        check(heard.size() == 5, "and nothing else: " + heard);
+                        check(heard.size() == 6, "and nothing else: " + heard);
                         check(h.getLevel().getBlockState(at).isAir(), "it was undone when the receipt said so");
+                        check(!gm.receipts().waiting(line), "the script's own call is no part of the line's request");
                         check(gm.status().thinking(id), "their own line still waits for its answer");
                     } finally {
                         cleanup.run();

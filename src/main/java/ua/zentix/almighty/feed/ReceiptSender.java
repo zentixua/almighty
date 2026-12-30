@@ -59,7 +59,8 @@ public final class ReceiptSender {
     }
 
     /**
-     * A finished request's undoable changes, newest first, registered so one [Undo] (and /gm undo) reverts them all;
+     * A finished request's undoable changes made for its player (a click on a button of the server's own is not: its undo
+     * is the owner's), newest first, registered so one [Undo] (and /gm undo) reverts them all;
      * returns the newest (the button's), or null.
      */
     private Long group(Receipts.Done done) {
@@ -70,7 +71,8 @@ public final class ReceiptSender {
             JsonObject meta = c.change() > 0 ? journal.describe(c.change()) : null;
             // G85: an undo call of the request is no member: its target already is not (undone), and reverting it would
             // redo the target (a redo is the owner's).
-            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)) {
+            if (meta != null && !meta.has("open") && !meta.has("undone_by") && !ua.zentix.almighty.audit.Journal.isUndo(meta)
+                    && done.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(meta, "requester"))) {
                 undoable = c.change();
                 changes.addFirst(c.change());
             }

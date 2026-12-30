@@ -390,7 +390,7 @@ public final class GmServer {
                     if (joined != null) return joined;
                 }
                 // A script may run a while: "on it" goes out before it starts (brief X5).
-                if (method.equals("script") && caller.requester() != null) {
+                if (method.equals("script") && caller.requester() != null && click(caller, params) == null) {
                     java.util.UUID player = caller.requester();
                     server.execute(() -> status.onIt(player));
                 }
@@ -466,18 +466,24 @@ public final class GmServer {
             }
             boolean looked = Api.readOnly(method, params);
             boolean bookkeeping = ua.zentix.almighty.feed.Receipts.bookkeeping(method);
-            if (caller.requester() == null) return;
+            // A click is the player's own request, apart from any line of theirs that waits for an answer; one on a button the
+            // server or an owner's rule sent runs in-process, for nobody by its caller.
+            String clicked = click(caller, params);
+            ua.zentix.almighty.policy.Tickets.Ticket click = clicked == null ? null : tickets.peek(clicked);
+            java.util.UUID player = caller.requester() != null ? caller.requester() : click == null ? null : click.player();
+            if (player == null) return;
             // What the call did, by its change (a script's calls: the script's), for its receipt; of a list, any line that ran.
             if (error == null && !looked && !bookkeeping && !method.equals("script") && ua.zentix.almighty.policy.Decisions.ranAny(result)) {
                 effectDecisions.decided().done(change, method.equals("command") || method.equals("function"));
             }
-            // A click is the player's own request, apart from any line of theirs that waits for an answer.
-            String clicked = click(caller, params);
+            // A script's own call: part of what the script did, which the script's receipt tells.
+            boolean joined = change > 0 && !method.equals("script") && journal.describe(change) instanceof JsonObject m
+                    && m.get("method").getAsString().equals("script");
             // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it
             // with a reply, or nothing of it makes a receipt): a global setting of it that another request overrode,
             // or overrides later, is told to its player then (VISION V22), after the reply. Queued after the receipt
             // bookkeeping below, so a call that starts a receipt is not taken for an answered request.
-            String answers = looked ? null : ticket(caller, params);
+            String answers = looked || joined ? null : ticket(caller, params);
             try {
                 if (error instanceof RpcException r && r.status() == 403 && r.code().equals("policy")) {
                     // F3: only refusals of what the GM tried to do for the player count as friction; the GM's own
@@ -488,17 +494,16 @@ public final class GmServer {
                     boolean level = r.details().get("layer") instanceof com.google.gson.JsonPrimitive l
                             && l.getAsString().equals(ua.zentix.almighty.policy.effect.Decide.LEVEL);
                     if (!looked && !asked && !level) {
-                        inbox.friction().refused(caller.requester());
+                        inbox.friction().refused(player);
                     }
                     return;
                 }
                 // A question put to the player about their own request (F12 friction).
                 if (error instanceof RpcException r && r.status() == 202 && r.details().get("kind") instanceof com.google.gson.JsonPrimitive k
                         && k.getAsString().equals("requester")) {
-                    inbox.friction().question(caller.requester());
+                    inbox.friction().question(player);
                 }
-                if (error != null) return;
-                java.util.UUID player = caller.requester();
+                if (error != null || joined) return;
                 if (clicked != null) {
                     // What they allowed by it was told in the server's own words (granted), never the button's label.
                     if (method.equals("file") && "write".equals(ua.zentix.almighty.platform.JsonFields.string(params, "action"))

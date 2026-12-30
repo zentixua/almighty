@@ -35,7 +35,7 @@ public interface Guard {
     /**
      * Run a command as the creator (deny list, zones, the creator's own permission level), at the event's place
      * ({@code event} a loader event, or null: the place in {@code fields}, else the world's spawn). {@code rule} names
-     * the rule: its block writes go to that rule's journal change, so they can be undone.
+     * the rule: its block writes go to that rule's journal change, so they can be undone. Whether it ran.
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 

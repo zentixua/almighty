@@ -215,7 +215,7 @@ final class Door {
         f.set(at, now);
         if (now instanceof Screen) Guard.mark(now);
         if (o instanceof Screen) Guard.mark(o); // its text field, say, for one the program filled before
-        if (o instanceof EditBox) Guard.typed(o, null);
+        if (o instanceof EditBox) Guard.typed();
         // What the game writes into the player's settings file: there it must stay the player's own meanwhile.
         if (o instanceof Options || o instanceof KeyMapping) held(Kept.keep(kept, o, f, was, null));
         else changed(new Written(at == null ? null : new WeakReference<>(at), f, was, now));

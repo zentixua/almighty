@@ -172,21 +172,12 @@ public final class Guard {
         MARKED.add(new Ref(o, GONE));
     }
 
-    /**
-     * As the text of a field changes: a window a program typed into is the program's too, for the player's next key would send its
-     * words. So is one whose field takes a text a program brought ({@link #brought}) from where it lay: a draft, what was typed before,
-     * a suggested command. A field a program made is on no window of the player's.
-     */
-    public static void typed(Object field, Object text) {
-        if ((held() || marked(text)) && !marked(field) && window.get() != null) note(window.get());
+    /** After a text field changed: a window a program typed into is the program's too, for the player's next key would send its words. */
+    public static void typed() {
+        if (held()) mark(window.get());
     }
 
-    /** A text on its way from a program into the game: this very object, wherever the game keeps it. */
-    static void brought(String text) {
-        note(text);
-    }
-
-    /** Before the making of a click that acts as whoever clicks it. */
+    /** Before the making of a click that acts as whoever clicks it: the player would, later and with rights of their own. */
     public static void click(Object action) {
         if (held() && !key() && ACTS.matcher(String.valueOf(action)).matches()) refuse("speech", "a click that acts as the player; let your program hear the click");
     }

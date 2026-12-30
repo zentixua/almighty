@@ -154,6 +154,13 @@ public final class PackKinds {
         return kinds;
     }
 
+    /** The path of vanilla's id under {@code key}, as the game reads one ({@code x}, {@code minecraft:x}, {@code :x}); "" for any other. */
+    public static String vanilla(JsonObject o, String key) {
+        String id = ua.zentix.almighty.platform.JsonFields.string(o, key);
+        var at = id == null ? null : net.minecraft.resources.ResourceLocation.tryParse(id);
+        return at != null && at.getNamespace().equals("minecraft") ? at.getPath() : "";
+    }
+
     private static void loot(MinecraftServer server, JsonElement e, Set<String> kinds, int depth) {
         if (e == null || depth > 64) return;
         if (e instanceof JsonArray a) {
@@ -161,17 +168,17 @@ public final class PackKinds {
             return;
         }
         if (!(e instanceof JsonObject o)) return;
-        // A function is named by "function" (1.21.1) or "type" (26.x inline modifiers).
-        String function = ua.zentix.almighty.platform.JsonFields.string(o, "function", ua.zentix.almighty.platform.JsonFields.string(o, "type"));
-        if (function != null && CUSTOM_FUNCTIONS.contains(function.replace("minecraft:", ""))) kinds.add(ContentLimits.ITEMS_CUSTOM);
+        // A function is named by "function" (up to 26.1.2) or "type" (from 26.3); the game ignores the other key.
+        String type = vanilla(o, "type"), function = vanilla(o, "function");
+        if (CUSTOM_FUNCTIONS.contains(function) || CUSTOM_FUNCTIONS.contains(type)) kinds.add(ContentLimits.ITEMS_CUSTOM);
         // set_item turns the stack into another item: that item is checked as an entry's is.
-        if (function != null && function.replace("minecraft:", "").equals("set_item") && ua.zentix.almighty.platform.JsonFields.string(o, "item") instanceof String it) {
+        if ((function.equals("set_item") || type.equals("set_item")) && ua.zentix.almighty.platform.JsonFields.string(o, "item") instanceof String it) {
             JsonObject stack = new JsonObject();
             stack.addProperty("id", it);
             stack.addProperty("count", 1);
             item(server, stack, "set_item", kinds);
         }
-        if (ua.zentix.almighty.platform.JsonFields.string(o, "type", "").replace("minecraft:", "").equals("item") && ua.zentix.almighty.platform.JsonFields.string(o, "name") instanceof String n) {
+        if (type.equals("item") && ua.zentix.almighty.platform.JsonFields.string(o, "name") instanceof String n) {
             JsonObject stack = new JsonObject();
             stack.addProperty("id", n);
             stack.addProperty("count", 1);

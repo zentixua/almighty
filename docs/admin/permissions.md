@@ -58,7 +58,8 @@ A login mod lets players without a licence in with a password on a server with `
 - Everyone it lets in is verified, by licence or by password, so an owner who types a password keeps their rights. If the
   mod is ever missing, nobody is verified.
 - Until a player has logged in, they are not here for Almighty: nothing they send is taken, they do not see what is meant
-  for that name (lines kept for their next join included), and their join is not announced to the game master.
+  for that name (lines kept for their next join included), and their join is not announced to the game master. Only a
+  command the game master runs on that name, such as `tellraw`, still reaches them.
 - **Set the password of every owner who logs in with one before you open the server.** MixAuth gives a name to whoever
   registers it first.
 - MixAuth lets the same account in from the same IP address without a password for 24 hours. If all players reach the

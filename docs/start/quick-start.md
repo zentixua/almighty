@@ -66,9 +66,10 @@ own, with your rights as the most it may do. The server's reply says so: "\<you>
 > On a server with `online-mode=false`, the server cannot verify anyone, so the command is refused in game. Type the
 > same command in the server console instead, then make yourself the owner with `/almighty owner add <your player
 > name>` in the console, once you have joined. An owner who is not verified still acts as a guest (the command says
-> so), unless a [login mod](../admin/permissions.md#login-mods) checks players: set `identity = "offline"` in
-> `config/almighty/policy.toml` (or `"proxy"` behind Velocity's modern forwarding), then type `/almighty reload`.
-> Details: [Verified players](../admin/permissions.md#verified-players).
+> so): set `identity = "offline"` in `config/almighty/policy.toml` (or `"proxy"` behind Velocity's modern forwarding),
+> then type `/almighty reload`. Details: [Verified players](../admin/permissions.md#verified-players).
+> With the login mod MixAuth none of this is needed: leave `identity = "auto"` ([Login
+> mods](../admin/permissions.md#login-mods)).
 
 ## 5. Ask the first questions
 

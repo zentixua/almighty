@@ -56,7 +56,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   server thread never waits on a reader;
   `next` passes events the reader may not see. GameTest servers keep streams in memory only. `StreamsTest`.
 - A typed command (`feed/TypedCommand`, the one function for `game/command`, a rule's fields and `gm.fields`): only a parse
-  that is a whole command, each argument of Brigadier's string type by its name (`CommandWalk.withoutText`), nothing of
+  that is a whole command, each free-text argument (Brigadier's string type, vanilla's message) by its name (`CommandWalk.withoutText`), nothing of
   `msg`, `teammsg`, `gm` and `almighty`. The GM's own commands keep their text in the audit.
   `GmStreamsGameTests.aPasswordIsNeverReadWhateverItsCommand`.
 - Joining beside a login mod (`policy/Logins`): `FeedListeners.onLogin` runs all join handling (`arrived`: `game/join`, the

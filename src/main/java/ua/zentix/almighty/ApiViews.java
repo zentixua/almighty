@@ -66,7 +66,9 @@ final class ApiViews {
                     UUID id = ua.zentix.almighty.platform.Uuids.parse(uuid);
                     if (id == null) throw RpcException.badRequest("uuid: not a UUID: " + uuid);
                     for (ServerLevel l : server.getAllLevels()) if (viewer == null) viewer = l.getEntity(id);
-                    if (viewer == null) throw RpcException.notFound("No loaded entity " + uuid);
+                    if (viewer == null || viewer instanceof ServerPlayer sp && !ua.zentix.almighty.policy.Logins.here(sp)) {
+                        throw RpcException.notFound("No loaded entity " + uuid);
+                    }
                 }
                 level = (ServerLevel) viewer.level();
                 eye = viewer.getEyePosition();

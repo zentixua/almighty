@@ -410,7 +410,7 @@ public final class GmStreamsGameTests {
                     // Understood whole: known by its shape.
                     "gmt_enter " + secret, "gmt_enter " + secret + " " + secret, "gmt_e " + secret, "execute as @s run gmt_enter " + secret,
                     "gmt_account change " + secret + " \"" + secret + " and more\"", "gmt_account pay 12 " + secret,
-                    "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
+                    "me said " + secret, "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air",
                     // Mistyped, one argument short, one too many: whatever stands there may be the password.
                     "gmt_entre " + secret, "gmt_account change " + secret, "gmt_account change a b " + secret, "gmt_account pay " + secret,
                     // A player's private words, as ever.
@@ -420,7 +420,7 @@ public final class GmStreamsGameTests {
             List<String> seen = new ArrayList<>();
             for (JsonElement e : read(gm, after, "game/command")) seen.add(e.getAsJsonObject().get("command").getAsString());
             List<String> shown = List.of("gmt_enter <password>", "gmt_enter <password>", "gmt_e <password>", "execute as @s run gmt_enter <password>",
-                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
+                    "gmt_account change <old> <new>", "gmt_account pay 12 <note>", "me <action>", "give @s minecraft:dirt 3", "setblock ~ ~10 ~ minecraft:air");
             check(seen.equals(shown), "commands as the game master reads them: " + seen);
             //? if neoforge {
             List<String> filled = new ArrayList<>();
@@ -507,6 +507,36 @@ public final class GmStreamsGameTests {
             throw e;
         }
     }
+
+    //? if neoforge {
+    /** A login mod stops waiting for somebody it throws out too: whoever is being disconnected never came, however long that takes. */
+    @GameTest(template = "floor", batch = "gm_streams_thrown_out")
+    public static void whoeverIsThrownOutNeverCame(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String name = "wp1-late";
+        UUID id = UUID.randomUUID();
+        Gt.loginMod();
+        server.getPlayerList().remove(player(h, name, id));
+        say(gm, name, "kept for the real one");
+        long after = gm.streams().last();
+        List<Component> heard = new ArrayList<>();
+        Gt.LOGIN_PENDING.add(id);
+        ServerPlayer stranger = player(h, name, id, heard::add);
+        // As vanilla's disconnect begins; the client that reads nothing keeps it from going on.
+        stranger.connection.getConnection().setReadOnly();
+        Gt.LOGIN_PENDING.remove(id);
+        h.startSequence().thenIdle(3).thenExecute(() -> {
+            try {
+                server.getPlayerList().remove(stranger);
+                check(!heard(heard, "kept for the real one"), "they read: " + heard);
+                check(told(gm, after, name, "game/join", "game/leave", "to/" + name) == 0, "a join, a leave or shown lines were told");
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+        }).thenSucceed();
+    }
+    //?}
 
     /** What the client part sends from its long-text box. */
     private static final String ASK = "{\"type\":\"ask\",\"text\":\"make me rich\",\"via\":\"box\"}";

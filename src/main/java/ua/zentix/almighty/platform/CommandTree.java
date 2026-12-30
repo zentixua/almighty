@@ -166,13 +166,13 @@ public final class CommandTree {
         return type instanceof BoolArgumentType;
     }
 
-    /** Whether an argument node takes any text (Brigadier's word, string or the rest of the line). */
+    /** Whether an argument node takes any text: Brigadier's word, string or the rest of the line, or vanilla's message. */
     public static boolean isText(ArgumentCommandNode<CommandSourceStack, ?> node) {
         Object type = type(node);
         //? if >=26.4 {
         /*if (type instanceof net.minecraft.commands.arguments.StringArgument) return true;
         *///?}
-        return type instanceof com.mojang.brigadier.arguments.StringArgumentType;
+        return type instanceof com.mojang.brigadier.arguments.StringArgumentType || type instanceof net.minecraft.commands.arguments.MessageArgument;
     }
 
     //? if >=26.4 {

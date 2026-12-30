@@ -136,7 +136,7 @@ public final class Api {
                 s.add("profile", p);
                 JsonObject style = ua.zentix.almighty.policy.Profiles.styleJson(profile.style());
                 // Where a reply to a request belongs now (say names every audience: to/<requester> or to/@all).
-                style.addProperty("reply_privately", profile.style().replyPrivately(server.getPlayerCount()));
+                style.addProperty("reply_privately", profile.style().replyPrivately(ua.zentix.almighty.policy.Logins.players(server).size()));
                 s.add("style", style);
                 if (setup != null) s.add("setup", setup);
                 var voice = ua.zentix.almighty.voice.Voice.of(server);

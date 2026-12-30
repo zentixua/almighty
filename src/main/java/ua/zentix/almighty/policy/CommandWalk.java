@@ -222,8 +222,8 @@ public final class CommandWalk {
 
     /**
      * A whole command ({@link #complete}) as it was typed, with the name of each free-text argument in place of its text:
-     * {@code login <password>}. Free text is any argument of Brigadier's string type, a home's name as well as a password:
-     * nothing tells them apart. Everything a typed argument read (a player, a position, an item, a number) stays.
+     * {@code login <password>}. Free text ({@link CommandTree#isText}) is a home's name or a kick's
+     * reason as well as a password: nothing tells them apart. Everything a typed argument read (a player, a position, an item, a number) stays.
      */
     public static String withoutText(ParseResults<CommandSourceStack> parsed) {
         String text = parsed.getReader().getString();

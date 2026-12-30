@@ -267,6 +267,18 @@ public final class Mc {
         //?}
     }
 
+    /**
+     * Whether the server has begun to disconnect a player: vanilla stops reading from them at once and closes the connection
+     * when the reason is sent. Fabric: vanilla keeps the channel to itself; no login mod is supported there.
+     */
+    public static boolean closing(net.minecraft.server.network.ServerGamePacketListenerImpl listener) {
+        //? if neoforge {
+        return !listener.getConnection().channel().config().isAutoRead();
+        //?} else {
+        /*return !listener.isAcceptingMessages();
+        *///?}
+    }
+
     /** Selected hotbar slot. */
     public static int selectedSlot(net.minecraft.world.entity.player.Inventory inventory) {
         //? if >=26.1 {

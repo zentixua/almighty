@@ -81,8 +81,15 @@ public final class Compat {
 
     /** The installed mod that checks who players are, or null. */
     public static ua.zentix.almighty.policy.Logins.Mod loginMod() {
-        //? if mixauth
-        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID)) return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
+        //? if mixauth {
+        if (Platform.get().isModLoaded(ua.zentix.almighty.compat.mixauth.MixAuthLogin.MOD_ID)) {
+            try {
+                return new ua.zentix.almighty.compat.mixauth.MixAuthLogin();
+            } catch (ReflectiveOperationException | LinkageError e) {
+                com.mojang.logging.LogUtils.getLogger().error("Almighty: this version of MixAuth is not supported: bots cannot join, and identity = \"auto\" verifies nobody", e);
+            }
+        }
+        //?}
         return null;
     }
 

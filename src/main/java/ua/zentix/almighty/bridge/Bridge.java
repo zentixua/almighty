@@ -67,6 +67,13 @@ public final class Bridge {
     private static final ThreadLocal<Pool> CURRENT = new ThreadLocal<>();
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
+    static {
+        // Java 21's server sends an answer's headers and its body apart, and without TCP_NODELAY the body then waits for the
+        // client's delayed acknowledgement: 40 ms on every call over a kept connection. A documented property of the
+        // jdk.httpserver module, read once when its first server is made.
+        if (System.getProperty("sun.net.httpserver.nodelay") == null) System.setProperty("sun.net.httpserver.nodelay", "true");
+    }
+
     private final HttpServer http;
     private final boolean tls;
     private final ExecutorService accept;

@@ -28,7 +28,8 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   has no public certificate builder): owners put a reverse proxy or tunnel in front, or bring a certificate.
   `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
 
-- `bridge/`: Java's own HTTP (`com.sun.net.httpserver`): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
+- `bridge/`: Java's own HTTP (`com.sun.net.httpserver`), with `sun.net.httpserver.nodelay` set (on Java 21 each answer
+  otherwise waits 40 ms for the client's acknowledgement): `POST /rpc` `{"method", "params"}` → `{"ok": true, "result"}`
   or `{"ok": false, "error": {code, message}}`. Threads: a 4-thread accept pool checks the request and hands it to one
   of three bounded pools (`bridge/Lanes`, `Api.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `command` (its searches and settled settings), `build`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`)

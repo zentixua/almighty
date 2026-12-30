@@ -119,6 +119,15 @@ class BridgeTest {
         assertEquals("привет", body.getAsJsonObject("result").get("слово").getAsString());
     }
 
+    /**
+     * An answer never waits for the client's delayed acknowledgement (Java 21: 44 ms a call over a kept connection, 0.2 ms
+     * with it). Checked by the property, not the clock: the JDK reads it once per JVM, and another test's server may come first.
+     */
+    @Test
+    void answersAreSentAtOnce() {
+        assertEquals("true", System.getProperty("sun.net.httpserver.nodelay"));
+    }
+
     @Test
     void wrongOrMissingTokenRejected() throws Exception {
         assertEquals(401, post(null, "{\"method\":\"echo\"}").statusCode());

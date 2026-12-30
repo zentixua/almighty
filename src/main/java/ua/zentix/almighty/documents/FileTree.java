@@ -66,11 +66,10 @@ public final class FileTree {
     /** This world's id, made once: names repeat (a new map is "world" again), a copy of the world keeps it. */
     private static final String WORLD_ID = "world.id";
     /**
-     * A file's text, at most. A rule adds a line on the server's tick, and a line costs reading and hashing the whole
-     * file (its version): measured, 1 ms at 64,000 characters and 4 ms at a million, where a rule that adds one every tick
-     * reaches its budget of 5 ms ({@code rules/Rules}).
+     * A file's length, at most. A rule adds a line on the server's tick, and a line costs reading, hashing and writing the
+     * whole file: measured, 2 ms at 64,000 bytes and 7 at a million, 14 in Cyrillic (a rule's budget is 5 ms a tick on average, {@code rules/Rules}).
      */
-    public static final int MAX_CHARS = 1_000_000;
+    public static final int MAX_BYTES = 1_000_000;
     /** The longest part of a text one answer carries ({@code offset} reads on): what a model's client takes whole ({@code mcp/ResultBudget}). */
     public static final int PART_CHARS = 64_000;
     /** Hex digits of a version: 128 bits, since it also says which text a script call runs ({@code script {path, version}}). */
@@ -669,6 +668,11 @@ public final class FileTree {
     static RpcException changed(String path, String base, String now) {
         String have = version(now);
         String what = path + " changed since version " + base + ": not written; it is " + have + " now, ";
+        if (now.length() > PART_CHARS) {
+            // Too long for one answer: a model's read of it gives parts and no version.
+            return RpcException.conflict(what + "too long to read and write back in one call: append adds to it, or a script reads it whole, merges "
+                    + "and writes (gm.call('file', ...))").detail("version", have);
+        }
         if (now.length() > MAX_CONFLICT_TEXT) {
             return RpcException.conflict(what + "read the file again (file {action: \"read\", path}), merge and write with the version it gives")
                     .detail("version", have);
@@ -682,7 +686,8 @@ public final class FileTree {
      */
     private JsonElement write(Args a, String path, FileAccess.Who who, boolean append) throws IOException, RpcException {
         String text = a.string("text");
-        if (text.length() > MAX_CHARS) throw RpcException.badRequest("text: at most " + MAX_CHARS + " characters (split it into files)");
+        int bytes = text.getBytes(StandardCharsets.UTF_8).length;
+        if (bytes > MAX_BYTES) throw RpcException.badRequest("text: " + bytes + " bytes; a file holds at most " + MAX_BYTES + " (split it into files)");
         String base = a.has("base") ? a.string("base").strip().toLowerCase(Locale.ROOT) : null;
         List<String> readers, writers;
         try {
@@ -742,8 +747,9 @@ public final class FileTree {
                 }
             }
             if (append) {
-                if (now.length() + text.length() > MAX_CHARS) {
-                    throw RpcException.badRequest(path + " has " + now.length() + " characters and a file holds at most " + MAX_CHARS
+                long has = now.getBytes(StandardCharsets.UTF_8).length;
+                if (has + bytes > MAX_BYTES) {
+                    throw RpcException.badRequest(path + " has " + has + " bytes and a file holds at most " + MAX_BYTES
                             + ": not added; go on in another file, or write this one shorter");
                 }
                 text = now + text;
@@ -794,7 +800,7 @@ public final class FileTree {
             if (next != null && !text.isEmpty() && !text.equals(now)) next = next.of(ofWorld(path) ? null : here(), who.acting());
             try {
                 metaChanged = next != null && !next.equals(meta) && (meta != null || exists || !text.isEmpty());
-                r = land(store, path, text, base == null ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
+                r = land(store, path, text, base == null && !append ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
             } catch (DocumentStore.Conflict e) {

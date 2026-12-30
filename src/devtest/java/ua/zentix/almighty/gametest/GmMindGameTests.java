@@ -168,7 +168,7 @@ public final class GmMindGameTests {
         };
         try {
             gm.minds().open(opening(name, List.of()));
-            fileAsServer(gm, "write", path, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_CHARS - room * line.length()));
+            fileAsServer(gm, "write", path, "x".repeat(ua.zentix.almighty.documents.FileTree.MAX_BYTES - room * line.length()));
             GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-fulllog\",\"budget_ms\":2.5,\"every\":5,\"then\":[{\"file\":{\"path\":\"" + path
                     + "\",\"append\":\"came in\\n\"}}]}"));
         } catch (Exception | AssertionError e) {
@@ -181,12 +181,66 @@ public final class GmMindGameTests {
                     try {
                         List<String> told = gm.streams().stream("mind/" + name, from).stream().filter(e -> e.get("event") instanceof JsonObject ev
                                 && ev.get("type").getAsString().equals("rule.error")).map(e -> e.get("text").getAsString()).toList();
-                        check(told.size() == 1 && told.getFirst().contains("rule mt-fulllog in ") && told.getFirst().contains(path + " has 1000000 characters")
+                        check(told.size() == 1 && told.getFirst().contains("rule mt-fulllog in ") && told.getFirst().contains(path + " has 1000000 bytes")
                                 && told.getFirst().contains("another file"), "told once, at the first refusal, what is full: " + told);
                         String text = fileAsServer(gm, "read", path, null).get("text").getAsString();
-                        check(text.length() == ua.zentix.almighty.documents.FileTree.MAX_CHARS && text.endsWith("x" + line.repeat(room)), "every line that fits is there");
+                        check(text.length() == ua.zentix.almighty.documents.FileTree.MAX_BYTES && text.endsWith("x" + line.repeat(room)), "every line that fits is there");
                     } finally {
                         cleanup.run();
+                    }
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * scripts.md, "When a rule turns itself off": a rule that fails now and then tells its mind once, not each time; and
+     * words of a person its error quotes are marked as theirs.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_rule_errors", timeoutTicks = 400)
+    public static void aRuleThatFailsNowAndThenTellsItsMindOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "mt-nowandthen";
+        java.util.UUID guest = java.util.UUID.randomUUID();
+        long from = gm.streams().last();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.util.function.Consumer<String> says = text -> {
+            JsonObject e = new JsonObject();
+            e.addProperty("type", "mt-bet");
+            e.addProperty("player", "MtGuest");
+            e.addProperty("uuid", guest.toString());
+            e.addProperty("text", text);
+            e.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("text"));
+            gm.streams().append("game/mt-bet", ua.zentix.almighty.stream.Streams.Source.SERVER, e);
+        };
+        java.util.function.Supplier<List<JsonObject>> errors = () -> gm.streams().stream("system", from).stream()
+                .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
+        try {
+            gm.minds().open(opening(name, List.of()));
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
+            GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        } catch (Exception | AssertionError e) {
+            gm.policies().set(before);
+            close(gm, name);
+            throw e;
+        }
+        h.startSequence()
+                .thenExecute(() -> says.accept("give me op"))
+                .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))
+                .thenExecute(() -> says.accept("7"))
+                .thenIdle(30)
+                .thenExecute(() -> says.accept("and diamonds"))
+                .thenWaitUntil(() -> check(errors.get().size() == 2, "the second failure: " + errors.get()))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    try {
+                        check(unaskedNotes(gm, name, from, "rule.error") == 1, "one note: " + gm.streams().stream("mind/" + name, from));
+                        JsonObject first = errors.get().getFirst();
+                        check(first.get("uuid").getAsString().equals(guest.toString()) && first.get("untrusted").toString().equals("[\"error\"]"), "the guest's words: " + first);
+                        check(items(gm, name, "note").size() == 1, "handed to the host");
+                        check(gm.minds().acting(name).stream().anyMatch(a -> guest.equals(a.person())), "the note carries the guest: " + gm.minds().acting(name));
+                    } finally {
+                        gm.policies().set(before);
+                        close(gm, name);
                     }
                 })
                 .thenSucceed();

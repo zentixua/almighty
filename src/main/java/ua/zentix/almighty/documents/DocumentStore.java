@@ -31,7 +31,7 @@ import java.util.function.Supplier;
  * as it was while that text was there.
  *
  * <p>A text that only grew (a log, line by line) is not kept again for every step: in a folder ({@link #folder}) a write
- * that begins with the text it replaces is added at the end of the file, and its entry, in {@code <name>.history/starts/},
+ * that begins with the text it replaces keeps no copy of that: its entry, in {@code <name>.history/starts/},
  * says how long the earlier text was ({@link Start}): it is still there, as the beginning of the next text kept whole or
  * of the file. Such an entry cannot give its text back once somebody changed that beginning by hand.
  *
@@ -352,8 +352,7 @@ public final class DocumentStore {
             long start = !now.isEmpty() && !kinds.containsKey(path) && kind != null && text.startsWith(now) ? Files.size(file(path)) : -1;
             // A document whose empty text means "none" (norms) keeps "none" as an entry too, so its first write undoes.
             Path saved = exists || emptyDeletes ? save(path, now, before, after, start) : null;
-            if (start < 0) put(path, text, after, kind);
-            else grow(path, text.substring(now.length()), before, after, start, saved);
+            put(path, text, after, kind);
             prune(path);
             told(path, new Changed(now, text, before, after, start));
             return new Result(path, true, saved, before, after, reload ? reload(kind) : null, false);
@@ -602,33 +601,10 @@ public final class DocumentStore {
         return !Files.exists(own) && Files.exists(old) ? old : own;
     }
 
-    private void mark(String path, String sha) throws IOException {
+    private void put(String path, String text, String sha, Kind kind) throws IOException {
         Files.createDirectories(historyDir(path));
         Files.writeString(historyDir(path).resolve("last." + ext(path) + ".sha"), sha + "\n", StandardCharsets.UTF_8);
         Files.deleteIfExists(historyDir(path).resolve("last.sha"));
-    }
-
-    /** Adds {@code more} at the end of the document; when it does not all go in (a full disk) the document is as it was. */
-    private void grow(String path, String more, String before, String after, long size, Path saved) throws IOException {
-        mark(path, after);
-        try (var out = java.nio.channels.FileChannel.open(file(path), java.nio.file.StandardOpenOption.WRITE)) {
-            var bytes = java.nio.ByteBuffer.wrap(more.getBytes(StandardCharsets.UTF_8));
-            out.position(size);
-            try {
-                while (bytes.hasRemaining()) out.write(bytes);
-            } catch (IOException e) {
-                out.truncate(size);
-                throw e;
-            }
-        } catch (IOException e) {
-            drop(saved);
-            mark(path, before);
-            throw e;
-        }
-    }
-
-    private void put(String path, String text, String sha, Kind kind) throws IOException {
-        mark(path, sha);
         Path f = file(path);
         if (text.isEmpty() && kind != null && kind.emptyDeletes) {
             Files.deleteIfExists(f);

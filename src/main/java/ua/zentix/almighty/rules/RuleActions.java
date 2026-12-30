@@ -142,21 +142,8 @@ public final class RuleActions implements Guard {
         // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
         if (c.player() != null) by.add(new ua.zentix.almighty.policy.Gate.Actor(c.player(), c.name()));
         else if (c.agent() != null) by.add(ua.zentix.almighty.policy.Gate.Actor.FLOOR);
-        if (fields == null || !(fields.get("untrusted") instanceof com.google.gson.JsonArray marked)) return by;
-        boolean words = false;
-        for (com.google.gson.JsonElement f : marked) {
-            if (f.isJsonPrimitive() && fields.has(f.getAsString()) && !fields.get(f.getAsString()).isJsonNull()) words = true;
-        }
-        if (!words) return by;
-        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.FLOOR;
-        if (fields.get("uuid") instanceof com.google.gson.JsonPrimitive u && fields.get("player") instanceof com.google.gson.JsonPrimitive n) {
-            try {
-                author = new ua.zentix.almighty.policy.Gate.Actor(java.util.UUID.fromString(u.getAsString()), n.getAsString());
-            } catch (IllegalArgumentException notAPerson) {
-                // Not a player's id: an unknown author, at the floor.
-            }
-        }
-        if (!by.contains(author)) by.add(author);
+        ua.zentix.almighty.policy.Gate.Actor author = ua.zentix.almighty.policy.Gate.Actor.ofWords(fields);
+        if (author != null && !by.contains(author)) by.add(author);
         return by;
     }
 

@@ -212,8 +212,8 @@ gets `requester` (UUID or null) and runs as the owner's code: its calls with the
 A rule disables itself (`rule.off` with a reason; stays in `rules`, listed once with `state: off`; `rules {detail: true}` returns its script text to fix and add
 again; who sees a rule is unchanged: its creator, and with `undo.any` every rule, script text included) on: average time above `budget_ms` per tick
 over the last 20 ticks; one run over 20×`budget_ms` (at least 50 ms; the first such abort emits only `rule.error`);
-10 consecutive errors (`rule.error` at most once a second; `unasked`, so its owning mind gets a note, when the error is not the
-one it was last told of, at most once a minute: `GmMindGameTests.aRuleWhoseLogIsFullTellsItsMind`); over 200 events written in 20 ticks; an event off the
+10 consecutive errors (`rule.error` at most once a second; its owning mind gets a note when the rule begins to fail or fails in another way,
+[at growing intervals](minds.md#the-servers-own-changes-to-a-minds-work): `GmMindGameTests.aRuleWhoseLogIsFullTellsItsMind`); over 200 events written in 20 ticks; an event off the
 server thread. Disabling stops bots its script controlled (`act`, `send`) at the start of their next tick:
 programs removed, keys released (`bot_stopped`, `bots_stopped` in `rule.off`). Otherwise a disabled autopilot's
 controls would stay held (nose-down control → aircraft into the sea). `limit` removes the rule permanently

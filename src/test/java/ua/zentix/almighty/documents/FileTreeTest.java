@@ -455,7 +455,7 @@ class FileTreeTest {
                 "settings.toml", "[voice]\nplayer_minutes_per_hour = 10\n",
                 "policy.toml", "preset = \"friends\"\n[quotas]\n",
                 "rights/secret.json", "{\"voice\": \"owner\"}",
-                "effects/huge.json", "{\"voice\": \"" + "x".repeat(FileTree.MAX_CHARS) + "\"}");
+                "effects/huge.json", "{\"voice\": \"" + "x".repeat(FileTree.MAX_BYTES) + "\"}");
         FileTree t = tree().tables(new FileTree.Tables() {
             @Override
             public JsonObject call(Args a) throws RpcException {
@@ -752,16 +752,16 @@ class FileTreeTest {
     @Test
     void aFileGrowsToItsLimitAndThenSaysSo() throws Exception {
         FileTree t = tree();
-        String big = "x".repeat(FileTree.MAX_CHARS - 10);
+        String big = "x".repeat(FileTree.MAX_BYTES - 10);
         write(t, HOST, "games/raid/state.json", big);
         call(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/state.json\",\"text\":\"0123456789\"}");
         RpcException full = refused(t, HOST, "{\"action\":\"append\",\"path\":\"games/raid/state.json\",\"text\":\"!\"}");
-        assertTrue(full.status() == 400 && full.getMessage().contains("games/raid/state.json has 1000000 characters") && full.getMessage().contains("another file"), full.getMessage());
-        JsonObject end = call(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\",\"offset\":" + (FileTree.MAX_CHARS - 4) + "}");
+        assertTrue(full.status() == 400 && full.getMessage().contains("games/raid/state.json has 1000000 bytes") && full.getMessage().contains("another file"), full.getMessage());
+        JsonObject end = call(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\",\"offset\":" + (FileTree.MAX_BYTES - 4) + "}");
         assertEquals("6789", end.get("text").getAsString());
         assertFalse(end.has("version") || end.has("next_offset"), "a part is not to be written back");
         JsonObject whole = act(t, HOST, "read", "games/raid/state.json");
-        assertEquals(FileTree.MAX_CHARS, whole.get("text").getAsString().length(), "a script reads it whole");
+        assertEquals(FileTree.MAX_BYTES, whole.get("text").getAsString().length(), "a script reads it whole");
         assertEquals(400, refused(t, HOST, "{\"action\":\"read\",\"path\":\"games/raid/state.json\",\"offset\":2000000}").status());
     }
 

@@ -144,17 +144,17 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   removed file with a `subject` stays in `list`, `removed: true`, for who may purge it (`DocumentStore.removed`), else
   "forget everything" would miss it. At most `max_files` files in both roots together (policy, 2000; 429 `limit`).
 - **Files that grow.** `append` is a write whose text is the file's with more at its end: the same rights, checks, journal and
-  event (`action: append`). A write in the tree that begins with the text it replaces, by `append` or whole, adds only the
-  rest to the file, and nothing keeps the earlier text again: it is the beginning of the later one. Its history entry
+  event (`action: append`). When a text in the tree begins with the one it replaces, by `append` or a whole write, nothing
+  keeps the earlier one again: it is the beginning of the later one. Its history entry
   (`<name>.history/starts/<stamp>.<ext>`: bytes, characters, hash) and its pointer in the change (`start`: bytes) hold its length,
   checked by hash when it is put back; additions to one file in a row are one pointer of their change. After a hand edit of
   that beginning such a version is gone, and an undo to it is 409. An undo of a change's additions is a conflict once
-  others added more, as after any later write. The addition itself is not atomic: a crash in the middle may leave a part of it, a
-  full disk leaves the file as it was. The owner's tables keep every text whole.
-- **How long a file may be** (`FileTree.MAX_CHARS`, 1,000,000 characters). Measured (unit-test JVM, 4 cores), one added
-  line, before and after additions were kept as lengths: 1-2 and 1 ms at 64,000 characters, 15 and 4 ms at a million; 60 lines at a
-  million left 112 MB of copies, now none. What is left is reading and hashing the file, since its version is its hash, and at a million
-  characters a rule that adds a line every tick reaches its budget (5 ms a tick). A rewrite of a file (not an addition) still keeps
+  others added more, as after any later write. The file itself is still replaced whole (`AtomicFiles`), so a crash never
+  leaves half a line. The owner's tables keep every text whole.
+- **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:
+  2 ms at 64,000 bytes, 7 ms at the limit and 14 in Cyrillic, which is slower to decode; while every line kept copies of the
+  whole, 15 ms at a million Latin letters, and 60 lines left 112 MB. What is left is reading, hashing and writing the file: its version is its hash, and at the limit a rule that
+  adds a line every tick is past its budget (5 ms a tick) and turns off. A rewrite of a file (not an addition) still keeps
   the old text twice, in the history (50 versions) and for the journal (`journal.max_days`): a large state rewritten often costs that much disk.
   An answer to a model is no reason for a cap: a text that does not fit one (`PART_CHARS`, `mcp/ResultBudget.WHOLE_FILE`)
   is read in parts by `offset` (`chars`, `next_offset`), and a part has no version, so it is never written back as the whole.

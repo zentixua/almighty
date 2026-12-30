@@ -518,10 +518,10 @@ public final class ContentLimits {
         long n = 0;
         if (e instanceof com.google.gson.JsonArray a) {
             for (var x : a) n += rolls(x);
-        } else if (e instanceof JsonObject o) {
+        } else if (e instanceof com.google.gson.JsonObject o) {
             // A number provider is named by "type", a function by "function" up to 26.1.2; the game ignores the other key.
             for (String key : new String[] {"type", "function"}) {
-                switch (id(o, key)) {
+                switch (named(o, key)) {
                     case "binomial" -> n += most(o.get("n"));
                     case "set_random_dyes" -> n += most(o.get("number_of_dyes"));
                     default -> {}
@@ -535,15 +535,15 @@ public final class ContentLimits {
     /** The largest number a provider gives: a constant or the end of a range; of any other, known only when it runs, the largest there is. */
     private static long most(com.google.gson.JsonElement e) {
         if (e instanceof com.google.gson.JsonPrimitive p && p.isNumber()) return Math.max(0, (long) p.getAsDouble());
-        if (e instanceof JsonObject o) {
-            if (id(o, "type").equals("constant")) return most(o.get("value"));
+        if (e instanceof com.google.gson.JsonObject o) {
+            if (named(o, "type").equals("constant")) return most(o.get("value"));
             // Without a type it is a range too.
-            if (id(o, "type").equals("uniform") || !o.has("type")) return Math.max(most(o.get("min")), most(o.get("max")));
+            if (named(o, "type").equals("uniform") || !o.has("type")) return Math.max(most(o.get("min")), most(o.get("max")));
         }
         return Integer.MAX_VALUE;
     }
 
-    private static String id(JsonObject o, String key) {
+    private static String named(com.google.gson.JsonObject o, String key) {
         return ua.zentix.almighty.platform.JsonFields.string(o, key, "").replace("minecraft:", "");
     }
 

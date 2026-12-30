@@ -631,7 +631,7 @@ public final class Box {
 
         Object get(long id) {
             Object v = byId.get(id);
-            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again. Of a long list use each object as you come to it, by its iterator(), or take values alone, by game.table");
+            if (v == null) throw new IllegalArgumentException("this object was let go, " + MAX_HANDLES + " others were used since: get it again. Of a long list take values, with game.table, or work through it in parts: list.stream().skip(n).limit(1000).toList()");
             return v;
         }
 

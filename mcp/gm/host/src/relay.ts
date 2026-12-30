@@ -220,6 +220,9 @@ export class Relay {
   private server: http.Server;
   private readonly told = new Set<string>();
   private held = 0;
+  /** Model calls on their way, and their answers until the meter has them. */
+  private readonly calls = new Set<http.ClientRequest>();
+  private readonly taps = new Set<Promise<void>>();
 
   constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
@@ -234,9 +237,12 @@ export class Relay {
     return this;
   }
 
+  /** Ends every call; once it is done the meter was told of each. */
   async close() {
     this.server.closeAllConnections();
+    for (const up of this.calls) up.destroy();
     await new Promise<void>(r => this.server.close(() => r()));
+    await Promise.all(this.taps);
   }
 
   private refuse(res: http.ServerResponse, code: number, why: string, headers: http.OutgoingHttpHeaders = {}) {
@@ -303,16 +309,30 @@ export class Relay {
     // Only encodings the meter can read.
     if (metered) headers['accept-encoding'] = 'gzip, deflate, br';
     const lib = target.protocol === 'https:' ? https : http;
+    let answer: http.IncomingMessage | undefined;
     const up = lib.request(target, { method, headers, agent: lib === https ? httpsAgent : httpAgent }, r => {
       res.writeHead(r.statusCode ?? 502, r.headers);
-      if (metered) tapUsage(r, String(r.headers['content-type'] ?? ''), String(r.headers['content-encoding'] ?? ''), this.o.meter!);
+      if (metered) {
+        const type = String(r.headers['content-type'] ?? '');
+        const tap = tapUsage(r, type, String(r.headers['content-encoding'] ?? ''), this.o.meter!).finally(() => this.taps.delete(tap));
+        this.taps.add(tap);
+        if (!type.includes('text/event-stream')) answer = r;
+      }
       r.pipe(res);
     });
     up.on('error', e => {
       if (!res.headersSent) res.writeHead(502, { 'content-type': 'text/plain' });
       res.end(`relay: ${e.message}`);
     });
-    res.on('close', () => up.destroy());
+    this.calls.add(up);
+    up.on('close', () => this.calls.delete(up));
+    // A box that hangs up ends its call. An answer that is no stream is made and billed by the time it comes: its
+    // usage, at the end, is still read.
+    res.on('close', () => {
+      if (!answer || answer.complete) { up.destroy(); return; }
+      setImmediate(() => answer!.resume());   // after `pipe` has let go of the box, which pauses it
+      setTimeout(() => up.destroy(), CALL_MS).unref();
+    });
     if (call === undefined) req.pipe(up); else up.end(call);
     return up;
   }
@@ -366,30 +386,39 @@ export class Relay {
 }
 
 /** Reads `usage` from a Messages response as it passes: a JSON body, or the SSE stream's `message_start` and
- * `message_delta` events. A compressed body is decompressed for reading. */
-export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void) {
+ * `message_delta` events. A compressed body is decompressed for reading. Done once the answer has ended, whole or cut. */
+export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: string, meter: (model: string, u: Usage) => void): Promise<void> {
   let src: NodeJS.ReadableStream = r;
   if (encoding === 'gzip') src = r.pipe(zlib.createGunzip());
   else if (encoding === 'br') src = r.pipe(zlib.createBrotliDecompress());
   else if (encoding === 'deflate') src = r.pipe(zlib.createInflate());
-  else if (encoding && encoding !== 'identity') return;
+  else if (encoding && encoding !== 'identity') return Promise.resolve();
   let u: Usage | undefined;
   let model = '';
   const take = (x: Usage | undefined) => {
     if (x) u = { ...u, ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== null)) };
   };
-  /** Bytes of the answer so far, until the API says its tokens: a stream cut before that was billed for them too. */
-  let written = 0;
+  /** What came so far, until the API says what it used: a stream cut before that was billed for it too. Bytes the model
+   * wrote (hidden thinking as its signature), bytes the provider's own tools gave it to read, and web searches. */
+  const seen = { written: 0, read: 0, searches: 0 };
+  const bytes = (x: unknown) => (typeof x === 'string' ? Buffer.byteLength(x) : 0);
   const sse = type.includes('text/event-stream');
+  /** The API said what a stream used. */
+  let whole = false;
   let buf = '';
   const line = (l: string) => {
     if (!l.startsWith('data:')) return;
     try {
       const ev = JSON.parse(l.slice(5));
       if (ev.type === 'message_start') { model = ev.message?.model ?? model; take(ev.message?.usage); }
-      else if (ev.type === 'message_delta') { take(ev.usage); written = 0; }
-      else if (ev.type === 'content_block_delta')
-        for (const text of [ev.delta?.text, ev.delta?.thinking, ev.delta?.partial_json]) if (typeof text === 'string') written += Buffer.byteLength(text);
+      else if (ev.type === 'message_delta') { take(ev.usage); whole = true; }
+      else if (ev.type === 'content_block_delta') for (const [k, v] of Object.entries(ev.delta ?? {})) { if (k !== 'type') seen.written += bytes(v); }
+      else if (ev.type === 'content_block_start') {
+        const b = ev.content_block ?? {};
+        if (String(b.type).endsWith('_tool_result')) seen.read += bytes(JSON.stringify(b.content));
+        else seen.written += bytes(b.data);
+        if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) seen.searches++;
+      }
     } catch { /* not JSON: skip */ }
   };
   src.on('data', (c: Buffer) => {
@@ -401,18 +430,26 @@ export function tapUsage(r: NodeJS.ReadableStream, type: string, encoding: strin
   // Metered once, at the end or when the stream is cut (a stop, or a box that hangs up): what the API reported so far
   // was billed all the same.
   let done = false;
-  const finish = (whole: boolean) => {
+  let ended!: () => void;
+  const end = new Promise<void>(r => (ended = r));
+  const finish = (all: boolean) => {
     if (done) return;
     done = true;
-    if (sse) { if (whole) line(buf.trimEnd()); }
-    else if (whole) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
+    ended();
+    if (sse) { if (all) line(buf.trimEnd()); }
+    else if (all) try { const b = JSON.parse(buf); model = b.model ?? ''; take(b.usage); } catch { /* no usage */ }
     if (!u) return;
-    // About four bytes to a token.
-    if (written) u.output_tokens = Math.max(Number(u.output_tokens) || 0, Math.ceil(written / 4));
+    if (sse && !whole) {
+      // About four bytes to a token.
+      u.output_tokens = Math.max(Number(u.output_tokens) || 0, Math.ceil(seen.written / 4));
+      u.input_tokens = (Number(u.input_tokens) || 0) + Math.ceil(seen.read / 4);
+      if (seen.searches) u.server_tool_use = { ...u.server_tool_use as object, web_search_requests: seen.searches };
+    }
     meter(model, u);
   };
   src.on('end', () => finish(true));
   src.on('error', () => finish(false));
   // A response cut before it was whole (the box hung up, a stop): count what was seen.
   r.on('close', () => { if (!(r as { complete?: boolean }).complete) finish(false); });
+  return end;
 }

@@ -214,9 +214,15 @@ test('the relay sends nothing elsewhere: absolute or // targets, other paths, no
 test('the relay meters every model response from the box (JSON and stream) with every field of its usage, and what a cut stream had written', async () => {
   const up = http.createServer(async (q, r) => {
     for await (const _ of q) { /* drain */ }
-    if (q.headers.accept === 'cut') {
+    if (q.headers.accept === 'cut json') {
+      r.writeHead(200, { 'content-type': 'application/json' });
+      r.write('{"model":"m-4","content":"xxx",');
+      setTimeout(() => r.end('"usage":{"input_tokens":3,"output_tokens":9}}'), 200);
+    } else if (q.headers.accept === 'cut') {
       r.writeHead(200, { 'content-type': 'text/event-stream' });
       r.write('data: {"type":"message_start","message":{"model":"m-3","usage":{"input_tokens":7,"output_tokens":1}}}\n\n');
+      r.write(`data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"${'s'.repeat(400)}"}}\n\n`);
+      r.write(`data: {"type":"content_block_start","index":1,"content_block":{"type":"web_search_tool_result","content":[{"text":"${'r'.repeat(387)}"}]}}\n\n`);
       r.write(`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"${'x'.repeat(400)}"}}\n\n`);
     } else if (q.headers.accept === 'text/event-stream') {
       r.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -234,15 +240,18 @@ test('the relay meters every model response from the box (JSON and stream) with 
   for (const accept of ['text/event-stream', 'application/json'])
     await (await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' })).text();
   // The box takes the answer and hangs up before the provider says what it used.
-  const cut = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept: 'cut' }, body: '{}' });
-  const reader = cut.body!.getReader();
-  for (let read = ''; !read.includes('xxx');) read += Buffer.from((await reader.read()).value!).toString();
-  await reader.cancel();
-  await waitFor(() => got.length === 3, 'the cut answer');
+  for (const [i, accept] of ['cut', 'cut json'].entries()) {
+    const cut = await fetch(`http://127.0.0.1:${relay.port}/v1/messages`, { method: 'POST', headers: { 'x-api-key': relay.key, accept }, body: '{}' });
+    const reader = cut.body!.getReader();
+    for (let read = ''; !read.includes('xxx');) read += Buffer.from((await reader.read()).value!).toString();
+    await reader.cancel();
+    await waitFor(() => got.length === 3 + i, 'the cut answer');
+  }
   assert.deepEqual(got, [
     ['m-1', { input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 20 }],
     ['m-2', { input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 8, cache_creation: { ephemeral_1h_input_tokens: 4 } }],
-    ['m-3', { input_tokens: 7, output_tokens: 100 }],
+    ['m-3', { input_tokens: 107, output_tokens: 200, server_tool_use: { web_search_requests: 1 } }],
+    ['m-4', { input_tokens: 3, output_tokens: 9 }],
   ]);
   await relay.close();
   up.close();

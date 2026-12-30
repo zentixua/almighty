@@ -201,9 +201,10 @@ unattended runs.
   what its relay counted (Claude Code's own calls and any script's). Each call is priced by a Claude Code of the host's
   own, outside every box, which gets the same `usage` from a local stand-in for the provider and says what it costs
   (`meter.ts`: no price or ratio in the host, no paid call, about 20 ms; the process ends after a minute without calls).
-  What a box says of its cost changes nothing, except where a call got no price (`price_error` in `host.jsonl`): its
-  turn's result pays for that. It counts toward `budget_usd_per_hour`: a turn's next call waits for the price of the
-  last, and while the budget is spent the relay answers model calls with 429.
+  What a box says of its cost changes nothing. An answer the box cuts off is charged for what had come, at about four
+  bytes a token. Spend counts toward `budget_usd_per_hour`: a turn's next call waits for the price of the last, and the
+  relay answers model calls with 429 while the budget is spent or, with a budget set, while a call has no price yet. Such
+  a call is asked for again, five times in all (`price_error` in `host.jsonl`; `lost`: it was given up and not counted).
 - **Egress audit:** each destination a box asks for through the proxy (allowed or refused) is counted per mind and
   sent with `host.report {egress: [{host, allowed, denied}]}` every minute; the mod writes it to the audit. A closing
   mind's last counts go to the host's log. WebSearch runs at the provider and is not counted. Visible, not undone.

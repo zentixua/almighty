@@ -16,7 +16,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A boxed mind without the `web` right, or with a `[workspace] domains` list, keeps to that at the model's provider too;
   only web search is not limited by the list ([GM host settings](../reference/gm-host.md)).
 - The GM host tells people at the first refusal that the model provider is overloaded, limited or refuses the account, and
-  Sonnet answers while the game master's own model is overloaded, or Opus where that model is Sonnet. A new model or effort works at once, and a server
+  Sonnet answers while the game master's own model is overloaded, or Opus where that model is Sonnet.
+  A new model or effort works at once, and a server
   restart no longer restarts the game master's conversations. With a subscription, boxed minds use its one-hour cache
   and know when its limit resets; Claude Code's own model settings reach boxes too
   ([Models](../reference/gm-host.md#models)).

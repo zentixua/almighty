@@ -19,44 +19,80 @@ const PRICE_MS = 10_000;
 /** The pricing session ends after this long without a call: it holds some 150 MB. */
 const IDLE_MS = 60_000;
 
+/** A call that got no price is asked for again with the next calls, and given up after this many rounds: one that Claude
+ * Code can never price must not hold the minds for good. */
+const ROUNDS = 5;
+
+interface Call { model: string; usage: Usage; rounds: number; priced: (usd: number) => void }
+
 export class Meter {
-  private queue: Promise<unknown> = Promise.resolve();
+  private calls: Call[] = [];
+  private work: Promise<void> = Promise.resolve();
   private session?: PriceSession;
   private idle?: NodeJS.Timeout;
+  private closed = false;
 
-  /** `dir`: a folder of the pricing session's own. */
-  constructor(private query: QueryFn, private dir: string) {}
+  /** `dir`: a folder of the pricing session's own. `failed`: a call got no price in this round (`lost`: it never will). */
+  constructor(private query: QueryFn, private dir: string,
+              private failed: (model: string, usage: Usage, error: string, lost: boolean) => void) {}
 
-  /** The USD of one model call; one is priced after another. Fails when Claude Code cannot say. */
-  cost(model: string, usage: Usage): Promise<number> {
-    const cost = this.queue.then(() => this.price(model, usage));
-    this.queue = cost.catch(() => {});
-    return cost;
+  /** Asks what one model call cost, after those before it; `priced` is told the USD, once. */
+  add(model: string, usage: Usage, priced: (usd: number) => void) {
+    this.calls.push({ model, usage, rounds: 0, priced });
+    void this.settled();
   }
 
-  /** Once every call counted so far has its price, or has none to get. */
-  async settled(): Promise<void> { await this.queue; }
+  /** Once the calls added so far, and no later one, were asked for: whether none is left without a price. */
+  async settled(): Promise<boolean> {
+    const last = this.calls.at(-1);
+    await (this.work = this.work.then(() => this.round(last)));
+    return !this.calls.some(c => c.rounds);
+  }
 
   close() {
-    clearTimeout(this.idle);
-    this.session?.close();
-    this.session = undefined;
+    this.closed = true;
+    this.drop();
   }
 
-  private async price(model: string, usage: Usage): Promise<number> {
+  private async round(last: Call | undefined) {
     clearTimeout(this.idle);
+    while (last && this.calls.includes(last) && !this.closed) {
+      const c = this.calls[0];
+      let usd: number;
+      try {
+        // Its process may have died since the last call: a new one is asked before the call counts as failed.
+        usd = await this.price(c).catch(() => this.price(c));
+      } catch (e) {
+        this.calls.shift();
+        const lost = ++c.rounds >= ROUNDS;
+        if (!lost) this.calls.push(c);
+        this.failed(c.model, c.usage, String(e), lost);
+        return;
+      }
+      this.calls.shift();
+      c.priced(usd);
+    }
+    if (this.session) this.idle = setTimeout(() => this.drop(), IDLE_MS).unref();
+  }
+
+  private async price(c: Call): Promise<number> {
     let late: NodeJS.Timeout | undefined;
     try {
       this.session ??= new PriceSession(this.query, this.dir);
-      return await Promise.race([this.session.price(model, usage),
+      return await Promise.race([this.session.price(c.model, c.usage),
         new Promise<never>((_, no) => { late = setTimeout(() => no(new Error('Claude Code did not answer')), PRICE_MS); })]);
     } catch (e) {
-      this.close();   // the next call gets a new session
+      this.drop();
       throw e;
     } finally {
       clearTimeout(late);
-      if (this.session) this.idle = setTimeout(() => this.close(), IDLE_MS).unref();
     }
+  }
+
+  private drop() {
+    clearTimeout(this.idle);
+    this.session?.close();
+    this.session = undefined;
   }
 }
 
@@ -67,14 +103,16 @@ class PriceSession {
   private started?: Promise<Query>;
   private results?: AsyncIterator<unknown>;
   private closed = false;
+  private used = false;
   private readonly provider = http.createServer((req, res) => void this.answer(req, res).catch(() => res.destroy()));
 
   constructor(private query: QueryFn, private dir: string) {}
 
   async price(model: string, usage: Usage): Promise<number> {
     const q = await (this.started ??= this.start());
-    // Cleared first: Claude Code sends nothing more in a conversation whose last usage filled its context.
-    const before = await this.turn('/clear');
+    // Claude Code sends nothing more in a conversation whose last usage filled its context.
+    const before = this.used ? await this.turn('/clear') : 0;
+    this.used = true;
     // A model the owner's managed settings keep from Claude Code is priced as one it does not know: at its default's rate.
     await q.setModel(model || undefined).catch(() => q.setModel());
     this.usage = usage;

@@ -431,15 +431,49 @@ test('the hourly budget ends a turn that goes on: the call after the one that re
   assert.equal(model.requests.length, 3);
 });
 
-test('a call Claude Code could not price is paid by the turn\'s result', async () => {
-  const claude = ((p: Parameters<typeof query>[0]) => { if (p.options?.title !== 'alex') throw new Error('no session'); return query(p); }) as QueryFn;
-  const { bridge, dir, acked } = await setup(undefined, {}, {}, [], { claude, boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+test('a pricing session that dies loses no call: a new one prices it, and with a budget the mind waits while none can', async () => {
+  let fail = 0;
+  const sessions: ReturnType<typeof query>[] = [];
+  const claude = ((p: Parameters<typeof query>[0]) => {
+    if (p.options?.title === 'alex') return query(p);
+    if (fail-- > 0) throw new Error('no session');
+    const q = query(p);
+    sessions.push(q);
+    return q;
+  }) as QueryFn;
+  const { bridge, dir, acked } = await setup(undefined, {}, { budget_usd_per_hour: 5, model_limit_pause_s: 1 }, [], { claude, boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  const results = () => log(dir).filter(e => e.kind === 'result');
   bridge.push(line('d1', 'hello'));
   await acked('d1');
-  await waitFor(() => log(dir).some(e => e.kind === 'result'), 'the result', SLOW);
-  const r = log(dir).find(e => e.kind === 'result');
-  assert.ok(log(dir).some(e => e.kind === 'price_error') && r.spend_usd > 0);
-  assert.equal(r.spend_usd, r.cost_total);
+  await waitFor(() => results().length === 1, 'the first result', SLOW);
+  sessions[0].close();
+  bridge.push(line('d2', 'and now?'));
+  await acked('d2');
+  await waitFor(() => results().length === 2, 'the second', SLOW);
+  assert.equal(sessions.length, 2);
+  assert.ok(Math.abs(results()[1].spend_usd - results()[0].spend_usd) < 1e-9);
+  assert.ok(!log(dir).some(e => e.kind === 'price_error'));
+  sessions[1].close();
+  fail = 3;
+  bridge.push(line('d3', 'and now?'));
+  await acked('d3');
+  bridge.push(line('d4', 'and now?'));
+  await acked('d4');
+  const total = () => log(dir).filter(e => e.kind === 'result').reduce((n, r) => n + r.spend_usd, 0);
+  await waitFor(() => Math.abs(total() - 4 * results()[0].spend_usd) < 1e-9, 'every turn once', SLOW);
+  assert.ok(log(dir).some(e => e.kind === 'price_error' && !e.lost));
+});
+
+test('a host that stops in the middle of an answer counts what it had used', async () => {
+  const { model, bridge, host, dir } = await setup(() => ({ text: 'ok', delay: 20_000, usage: { input_tokens: 400_000 } }), {}, {}, [],
+    { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }) });
+  bridge.push(line('d1', 'hello'));
+  await waitFor(() => model.requests.length === 1, 'the call', SLOW);
+  await new Promise(r => setTimeout(r, 200));   // its first event is on the way
+  await host.shutdown();
+  const state = JSON.parse(fs.readFileSync(path.join(dir, 'state', 'host-state.json'), 'utf8'));
+  assert.ok(state.spend.length === 1 && state.spend[0][1] > 0.1, JSON.stringify(state.spend));
+  assert.equal(state.minds.alex.unreported_usd, state.spend[0][1]);
 });
 
 test('a boxed mind on a subscription: the one-hour cache, and a reached limit is known at once with its reset', async () => {

@@ -35,6 +35,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.json;
 
 /** A place saved as a vanilla structure template and put back by a build (ops {@code save} and {@code template}). */
 @GameTestHolder(Almighty.ID)
@@ -64,16 +65,12 @@ public final class GmTemplateGameTests {
         return (RpcException) f.exceptionNow();
     }
 
-    private static String xyz(BlockPos p) {
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
     private static String save(GameTestHelper h, BlockPos a, BlockPos b, String name) {
-        return "{\"op\":\"save\",\"from\":" + xyz(h.absolutePos(a)) + ",\"to\":" + xyz(h.absolutePos(b)) + ",\"template\":\"" + name + "\"}";
+        return "{\"op\":\"save\",\"from\":" + json(h.absolutePos(a)) + ",\"to\":" + json(h.absolutePos(b)) + ",\"template\":\"" + name + "\"}";
     }
 
     private static String template(GameTestHelper h, BlockPos origin, String name) {
-        return "{\"op\":\"template\",\"origin\":" + xyz(h.absolutePos(origin)) + ",\"template\":\"" + name + "\"}";
+        return "{\"op\":\"template\",\"origin\":" + json(h.absolutePos(origin)) + ",\"template\":\"" + name + "\"}";
     }
 
     private static String name(String of) {
@@ -123,10 +120,10 @@ public final class GmTemplateGameTests {
         String name = name("room");
         String p = "{\"op\":\"set\",\"pos\":%s,\"block\":\"%s\"}";
         String room = String.join(",", List.of(
-                String.format(p, xyz(h.absolutePos(wall)), "stone"), String.format(p, xyz(h.absolutePos(wall.west())), "wall_torch[facing=west]"),
-                String.format(p, xyz(h.absolutePos(post)), "stone"), String.format(p, xyz(h.absolutePos(post.west())), "vine[east=true]"),
-                String.format(p, xyz(h.absolutePos(robbed)), "chest"), String.format(p, xyz(h.absolutePos(kept)), "barrel"),
-                String.format(p, xyz(h.absolutePos(door)), "oak_door[half=lower]"), String.format(p, xyz(h.absolutePos(door.above())), "oak_door[half=upper]")));
+                String.format(p, json(h.absolutePos(wall)), "stone"), String.format(p, json(h.absolutePos(wall.west())), "wall_torch[facing=west]"),
+                String.format(p, json(h.absolutePos(post)), "stone"), String.format(p, json(h.absolutePos(post.west())), "vine[east=true]"),
+                String.format(p, json(h.absolutePos(robbed)), "chest"), String.format(p, json(h.absolutePos(kept)), "barrel"),
+                String.format(p, json(h.absolutePos(door)), "oak_door[half=lower]"), String.format(p, json(h.absolutePos(door.above())), "oak_door[half=upper]")));
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, room));
         // Beside the saved box: a player's torch, hung since on a block the template takes away.
         BlockPos since = new BlockPos(2, 4, 3), torch = since.west();
@@ -144,7 +141,7 @@ public final class GmTemplateGameTests {
                 .thenExecute(() -> {
                     JsonObject r = done(f.get());
                     JsonObject saved = r.getAsJsonArray("saved").get(0).getAsJsonObject();
-                    check(saved.get("template").getAsString().equals(name) && saved.get("origin").toString().equals(xyz(h.absolutePos(lo)))
+                    check(saved.get("template").getAsString().equals(name) && saved.get("origin").toString().equals(json(h.absolutePos(lo)))
                             && saved.has("entities_left_out") && saved.get("entities_left_out").getAsInt() == 1, "what was saved: " + r);
                     check(r.get("changed").getAsInt() == 0 && states(h, lo, hi).equals(before.get()), "a save writes nothing: " + r);
                     check(java.nio.file.Files.exists(Mc.templateFile(h.getLevel().getServer(), ResourceLocation.parse(name))), "it is vanilla's file");
@@ -218,7 +215,7 @@ public final class GmTemplateGameTests {
     @GameTest(template = "floor", batch = "gm_build_ticks_race", timeoutTicks = 200_000, skyAccess = true)
     public static void racingTicksDoNotEndAWaitForChunks(GameTestHelper h) {
         BlockPos far = h.absolutePos(new BlockPos(3, 2, 3)).offset(3000, 0, 3000);
-        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + xyz(far) + ",\"block\":\"stone\"}");
+        CompletableFuture<JsonElement> f = build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + json(far) + ",\"block\":\"stone\"}");
         for (int i = 0; i < 3000; i++) gm(h).jobs().tick(0);
         h.startSequence()
                 .thenWaitUntil(() -> done(f))
@@ -271,7 +268,7 @@ public final class GmTemplateGameTests {
                     JsonObject r = undone.get();
                     check(h.getBlockState(copy).isAir() && r.get("conflicts").getAsInt() == 1 && h.getBlockState(opened).is(Blocks.CHEST),
                             "the unopened one goes, the opened one stays: " + r);
-                    f.set(build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + xyz(h.absolutePos(chest)) + ",\"block\":\"stone\"}"));
+                    f.set(build(h, Caller.INTERNAL, "{\"op\":\"set\",\"pos\":" + json(h.absolutePos(chest)) + ",\"block\":\"stone\"}"));
                 })
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
@@ -352,7 +349,7 @@ public final class GmTemplateGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> f.set(build(h, Caller.INTERNAL, template(h, laid, one)
-                        + ",{\"op\":\"set\",\"pos\":" + xyz(h.absolutePos(laid.east())) + ",\"block\":\"oak_fence[west=true]\"},"
+                        + ",{\"op\":\"set\",\"pos\":" + json(h.absolutePos(laid.east())) + ",\"block\":\"oak_fence[west=true]\"},"
                         + save(h, laid, laid.east(), both))))
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {

@@ -12,7 +12,6 @@ import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.Eye;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.view.BlockCount;
 import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.EyeView;
@@ -63,7 +62,7 @@ final class ApiViews {
                 eye = new Vec3(at[0], at[1], at[2]);
             } else {
                 if (name != null) {
-                    viewer = Mc.playerByName(server, name);
+                    viewer = ua.zentix.almighty.policy.Logins.byName(server, name);
                     if (viewer == null) throw RpcException.notFound("Not online: " + name);
                 } else {
                     UUID id = ua.zentix.almighty.platform.Uuids.parse(uuid);

@@ -219,7 +219,7 @@ public final class GmCommand {
         boolean muted = gm.mutes().muted(player.getUUID());
         // 26.x: the dialog with the long-text box and the menu's actions. 1.21.1 with the client part: its box opens,
         // and the chat menu still comes (its actions are not in the client's box).
-        if (LongText.open(player, muted) && Mc.hasDialogs()) return 1;
+        if (LongText.open(player, muted) && ua.zentix.almighty.platform.Dialogs.present()) return 1;
         player.sendSystemMessage(menu(player, muted));
         return 1;
     }

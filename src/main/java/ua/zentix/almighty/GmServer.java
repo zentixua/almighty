@@ -24,7 +24,6 @@ import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policies;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Tickets;
-import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.rules.Rules;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
@@ -270,44 +269,8 @@ public final class GmServer {
         decisions.confirmations().reader((caller, method, params, known) -> method.equals("build")
                 ? List.of(ApiBuild.question(server, new ua.zentix.almighty.bridge.Args(params, caller)))
                 : effectDecisions.effects(caller, method, params, known));
-        this.dispatch = new Dispatch(Api.methods(this), List.of(
-                Dispatch.Check.once((caller, method, params) -> {
-                    // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
-                    // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
-                    // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
-                    // under the ceiling, never in its own window, so a looping worker can be cancelled. So does the
-                    // host's protocol: one GM host speaks for every mind, a few calls a line, and its poll refused for
-                    // the rest of a minute left 50 talking players unheard for 25 s (the load gate). A mind that names
-                    // no scope acts in its own, so one busy mind never uses up the others' minute.
-                    if (caller.agent() != null && !Api.standingPoll(streams, method, params)) {
-                        var limits = policies.current().limits();
-                        boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
-                        long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.callsPerMinute();
-                        String scope = caller.scope() == null && caller.mind() != null ? "mind:" + caller.mind() : caller.scope();
-                        callRate.charge(caller.name(), caller.worker(), scope, own, limits.agentCallsPerMinute());
-                    }
-                }),
-                (caller, method, params) -> {
-                    DenyList.check(method, params);
-                    if (DenyList.COMMAND_METHODS.contains(method)) effectDecisions.denyCommands(method, params);
-                },
-                (caller, method, params) -> {
-                    // Cancelling, releasing and removing only reduce effects: allowed, so a paused agent can clean up.
-                    if (!Methods.readOnly(method, params) && !Methods.is(method, Methods.Trait.CLEANS) && pause.paused(caller.name())) {
-                        throw new RpcException(423, "paused", "Paused by the owner (/almighty resume): only reading is allowed");
-                    }
-                },
-                (caller, method, params) -> {
-                    // A stopped scope's fence (scope stop, /gm stop): nothing more with effects acts there until it lifts.
-                    if (!Methods.readOnly(method, params) && !Methods.passesFence(method) && scopes.fenced(caller)) {
-                        String at = scopes.fencedAt(scopes.acting(caller));
-                        // The one short reply to the person who stopped it (no buttons) still goes.
-                        if (!("say".equals(method) && ua.zentix.almighty.act.Deliveries.onlyTo(params, scopes.stopper(at)))) {
-                            throw ua.zentix.almighty.scope.Scopes.refusal(at);
-                        }
-                    }
-                },
-                gate),
+        this.dispatch = new Dispatch(Api.methods(this),
+                new ua.zentix.almighty.policy.CallChecks(policies, callRate, streams, minds, effectDecisions, pause, scopes, gate).inOrder(),
                 Methods::readOnly);
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());

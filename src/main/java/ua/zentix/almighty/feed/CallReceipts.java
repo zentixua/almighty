@@ -90,7 +90,7 @@ public final class CallReceipts implements Dispatch.Listener {
 
     private void end(List<String> names, boolean bar) {
         for (String name : names) {
-            var p = Mc.playerByName(server, name);
+            var p = ua.zentix.almighty.policy.Logins.byName(server, name);
             if (p != null) gm.status().end(p.getUUID(), !bar);
         }
     }

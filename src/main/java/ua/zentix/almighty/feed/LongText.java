@@ -40,9 +40,9 @@ public final class LongText {
     public static boolean open(ServerPlayer player, boolean muted) {
         String lang = GmMessages.language(player);
         String name = Status.name();
-        java.util.List<Mc.DialogButton> buttons = GmCommand.menuItems(muted).stream()
-                .map(i -> new Mc.DialogButton(t(i.key(), lang), t(i.key() + "_hint", lang, name), i.command())).toList();
-        if (Mc.textDialog(player, Component.literal(name), t("almighty.gm.box.label", lang, name), UiProtocol.MAX_ASK,
+        java.util.List<ua.zentix.almighty.platform.Dialogs.Button> buttons = GmCommand.menuItems(muted).stream()
+                .map(i -> new ua.zentix.almighty.platform.Dialogs.Button(t(i.key(), lang), t(i.key() + "_hint", lang, name), i.command())).toList();
+        if (ua.zentix.almighty.platform.Dialogs.text(player, Component.literal(name), t("almighty.gm.box.label", lang, name), UiProtocol.MAX_ASK,
                 t("almighty.gm.box.send", lang), action(), KEY, buttons, t("almighty.gm.box.close", lang))) return true;
         return UiChannel.compose(player, UiProtocol.MAX_ASK);
     }

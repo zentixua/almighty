@@ -97,7 +97,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   out only without clicks: Bedrock, the console); the exact call on hover and behind `show`; the requester's question
   ends with "You can undo it." for a `build` or a command whose every effect is `blocks` (no `destroy`, no `execute
   store`; set by `EffectDecisions.confirmFirst`), nothing otherwise (`Confirmations.undo`; E3.8 makes it data per kind); on 26.x also a vanilla confirmation dialog with the same
-  buttons and the exact call, `Mc.confirmDialog`, except for Bedrock players). A call of any length is asked for: past
+  buttons and the exact call, `Dialogs.confirm`, except for Bedrock players). A call of any length is asked for: past
   `MAX_SHOWN` (1,000) characters every form shows its first page and names the command for the next (`Pending.page`,
   `/almighty show <nonce> <page>`), so nothing the decider would want to know may stand only in the rest: the facts name
   what is out of the ordinary wherever it stands (`Effect.Unusual`: blocks that burn, flow, explode, are never built for

@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import ua.zentix.almighty.platform.Mc;
@@ -88,11 +89,11 @@ public final class Journal {
     }
 
     /**
-     * A block entity the GM's own operation is about to replace ({@code Mc.replaceBlockEntity}: an undo putting data
+     * A block entity the GM's own operation is about to replace ({@link #replaceBlockEntity}: an undo putting data
      * back): while a change records on this thread, its data now goes into the change once per position (record type
      * 10), so an undo of the undo puts it back.
      */
-    public static void beforeEdit(net.minecraft.world.level.block.entity.BlockEntity be) {
+    public static void beforeEdit(BlockEntity be) {
         Change c = CURRENT.get();
         if (c == null || !(be.getLevel() instanceof net.minecraft.server.level.ServerLevel level)) return;
         String dim = Mc.id(level.dimension()).toString();
@@ -103,6 +104,28 @@ public final class Journal {
             c.unrecorded();
             LOG.warn("Almighty journal: could not keep a block entity at {} before its edit: {}", be.getBlockPos(), e.toString());
         }
+    }
+
+    /**
+     * Put back a block entity from saved data by replacing it, never by loading into the live one: loading merges, so a
+     * name or item added since would survive an undo. Its data now is kept in a running change first (an undo of
+     * the undo). False when the block holds no such entity any more (another block stands there).
+     */
+    public static boolean replaceBlockEntity(net.minecraft.server.level.ServerLevel level, BlockPos pos, CompoundTag tag) {
+        BlockState state = level.getBlockState(pos);
+        BlockEntity now = level.getBlockEntity(pos);
+        if (now == null || !tag.contains("id")
+                || !java.util.Objects.equals(net.minecraft.core.registries.BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(now.getType()),
+                        net.minecraft.resources.ResourceLocation.tryParse(Mc.string(tag, "id")))) {
+            return false;
+        }
+        beforeEdit(now);
+        BlockEntity fresh = BlockEntity.loadStatic(pos, state, tag, level.registryAccess());
+        if (fresh == null) return false;
+        level.setBlockEntity(fresh);
+        fresh.setChanged();
+        level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+        return true;
     }
 
     /** How to read a block entity's data now (dimension → position → data or null), set by the server (E3.3). */

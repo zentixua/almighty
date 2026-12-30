@@ -295,7 +295,7 @@ final class Revert {
             }
             BlockEntity be = level.getBlockEntity(pos);
             if (be != null && e.after() != null && be.saveWithFullMetadata(level.registryAccess()).equals(e.after())
-                    && Mc.replaceBlockEntity(level, pos, e.before())) restored++;
+                    && Journal.replaceBlockEntity(level, pos, e.before())) restored++;
             else conflicts++;
         }
         JsonObject be = new JsonObject();

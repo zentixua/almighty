@@ -11,7 +11,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   or attack target, never the acting player, whose position is only where a rule's commands run, `GameEvents.actor`). `platform/` is the seam: `Platform` (one per
   loader, `Platform.get()`; absent in unit tests, so callers there use `Platform.present()`), `GameEvents` (events
   are plain objects to the core: subscribe, cancel, place, base class), `Setting`, `Reflect` (Mojang-named members;
-  no loader remapping helper), and the small shared helpers every area uses instead of its own copy: `JsonFields`
+  no loader remapping helper), `Dialogs` (vanilla's dialogs, none on 1.21.1), and the small shared helpers every area uses instead of its own copy: `JsonFields`
   (lenient JSON field reads), `AtomicFiles` (every saved file, replaced whole), `PlainText` (code-point-safe clips,
   formatting and control characters out), `PacketText` (a string too long to send does not disconnect its readers: a
   packet of the game that fails in its codec for it alone is encoded again with vanilla's own `StringFallbackDataOutput`,

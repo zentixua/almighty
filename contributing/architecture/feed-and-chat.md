@@ -113,7 +113,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   removed, all of them without a name; `Grants.onLeave` listeners hear it; stream event `gm_leave`; "leave <word>" is a control only when the word
   names a live mind, a scope or something they granted, else it is a message), `/gm undo` their latest change (rules of `/almighty undo`), `/gm mute|unmute`
   hides the GM's lines to everyone from them (`feed/Mutes`, `<world>/almighty/mutes.json`); `/gm` alone opens the long-text box
-  (`feed/LongText`, 06.12 P3: the chat box cuts a typed line at 256): on 26.x a vanilla dialog (`Mc.textDialog`) with a
+  (`feed/LongText`, 06.12 P3: the chat box cuts a typed line at 256): on 26.x a vanilla dialog (`Dialogs.text`) with a
   multiline `minecraft:text` input up to 2000 characters and the menu's actions as buttons, submitted as a custom click
   action (`dynamic/custom`, id `almighty:gm_text`, payload `{text}`; not `run_command`: a command string may not hold a
   line break) that NeoForge's `CustomClickActionEvent` or Fabric's `CustomClickMixin` (no Fabric API event; vanilla's

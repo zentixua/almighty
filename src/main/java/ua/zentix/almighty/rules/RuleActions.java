@@ -86,7 +86,7 @@ public final class RuleActions implements Guard {
                     throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
                 }
             }
-            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), line.where(),
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), gm.place(line, mind),
                     gm.touching(line.person(), line.name(), mind));
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
@@ -145,7 +145,7 @@ public final class RuleActions implements Guard {
         return by;
     }
 
-    /** A world file as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */
+    /** A file of the game masters' tree as the creator (its readers and writers decide), in the rule's change; not the owner's tables or the manual. */
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
@@ -153,7 +153,7 @@ public final class RuleActions implements Guard {
             throw new RpcException(403, "policy", "A rule never writes people's consent (" + clean + "): only their own click does");
         }
         if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith("notes/") || clean.startsWith("catalog")) {
-            throw new RpcException(403, "policy", "A rule writes the world's files, not " + clean + " (the owner's tables, the manual, the catalog)");
+            throw new RpcException(403, "policy", "A rule writes the game masters' files, not " + clean + " (the owner's tables, the manual, the catalog)");
         }
         boolean owner = owner(c);
         ua.zentix.almighty.documents.FileAccess.Who who = owner && c.agent() == null ? ua.zentix.almighty.documents.FileAccess.Who.SERVER

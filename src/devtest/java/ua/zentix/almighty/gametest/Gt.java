@@ -320,6 +320,15 @@ final class Gt {
         //?}
     }
 
+    /** The game's worker threads: chunk generation, and the queue of the players' chunk tickets. */
+    static java.util.concurrent.Executor workers() {
+        //? if >=26.1 {
+        /*return net.minecraft.util.Util.backgroundExecutor();
+        *///?} else {
+        return net.minecraft.Util.backgroundExecutor();
+        //?}
+    }
+
     /** What {@code /whitelist reload} does once the list is read. */
     static void kickUnlisted(MinecraftServer server) {
         //? if >=26.1 {

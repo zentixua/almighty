@@ -303,7 +303,7 @@ public final class MindMethods {
 
     /**
      * {@code drop}: node ids ({@code observe.players}, the rights table's nodes) and {@code file:<path>} (a file or a
-     * folder of the world's tree). Anything else is refused, so a drop never silently fails to keep a secret.
+     * folder of the file tree). Anything else is refused, so a drop never silently fails to keep a secret.
      */
     static List<String> drop(Args a) throws RpcException {
         List<String> given = a.strings("drop");

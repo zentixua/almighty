@@ -25,6 +25,18 @@ class TouchingTest {
         assertTrue(Touching.of(List.of(), List.of(), "x").isEmpty(), "nothing touches: empty (omitted)");
     }
 
+    /** A person sees games, not fragments: what lies below a listed scope goes with it, a bare mind gives way to its game. */
+    @Test
+    void aGameIsNamedOnce() {
+        JsonArray t = Touching.of(List.of(), List.of(new Touching.ScopeAt("mind:war", false), new Touching.ScopeAt("mind:war/game", false),
+                new Touching.ScopeAt("mind:war/game/round1", false), new Touching.ScopeAt("mind:war/game/round2", true),
+                new Touching.ScopeAt("mind:war/game", false), new Touching.ScopeAt("mind:helper", false), new Touching.ScopeAt("mind:me", false),
+                new Touching.ScopeAt("mind:me/house", false)), "me");
+        List<String> paths = new ArrayList<>();
+        t.forEach(e -> paths.add(e.getAsJsonObject().get("path").getAsString() + " " + e.getAsJsonObject().get("state").getAsString()));
+        assertEquals(List.of("mind:war/game live", "mind:war/game/round2 paused", "mind:helper live", "mind:me/house live"), paths);
+    }
+
     @Test
     void bounded() {
         List<Touching.ScopeAt> many = new ArrayList<>();

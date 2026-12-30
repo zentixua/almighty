@@ -59,7 +59,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
   judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
-  mind:raid-host/raid (paused), claim raid-join→raid-host] text`. The host acks a delivery (`host.ack`) with
+  mind:raid-host/raid (paused), claim raid-join→raid-host] text`, and before it where they stood and what their
+  crosshair was on (`at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31`).
+  The host acks a delivery (`host.ack`) with
   the turn that read it: Claude Code says of every message when a turn took it and when it is done with
   (`command_lifecycle`), and the turn is over once its result is here and nothing it read is open. A Claude Code that
   does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. When

@@ -53,6 +53,8 @@ final class Scope {
      * it may be pruned ({@link Scopes#prune}). An explicit open makes it a scope like any other.
      */
     boolean implicit;
+    /** The {@code for-<name>} child the server made for work done for a person ({@code Scopes#personal}); an explicit open makes it a scope like any other. */
+    boolean personal;
     /** Epoch ms a call last acted here or its work last ran (an implicit scope's idleness). */
     long used;
     /** Artifacts that joined by {@link Scopes#join} (kinds without a holder that stamps them): kind → ids. */
@@ -86,6 +88,7 @@ final class Scope {
         if (budgetUsd > 0) o.addProperty("budget_usd", budgetUsd);
         if (tickNanos > 0) o.addProperty("tick_ns", tickNanos);
         if (implicit) o.addProperty("implicit", true);
+        if (personal) o.addProperty("personal", true);
         if (used > 0) o.addProperty("used", used);
         if (!joined.isEmpty()) {
             JsonObject j = new JsonObject();
@@ -113,6 +116,7 @@ final class Scope {
         if (o.has("budget_usd")) s.budgetUsd = o.get("budget_usd").getAsDouble();
         if (o.has("tick_ns")) s.tickNanos = o.get("tick_ns").getAsLong();
         s.implicit = o.has("implicit") && o.get("implicit").getAsBoolean();
+        s.personal = o.has("personal") && o.get("personal").getAsBoolean();
         if (o.has("used")) s.used = o.get("used").getAsLong();
         if (o.get("joined") instanceof JsonObject j) {
             for (var e : j.entrySet()) {

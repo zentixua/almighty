@@ -19,6 +19,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Args;
@@ -117,15 +119,16 @@ public final class Observe {
         return out;
     }
 
-    public static JsonElement player(MinecraftServer server, Args args) throws RpcException {
+    /** {@code players}: whether the caller may see where other players are (observe.players), as {@link #crosshair}. */
+    public static JsonElement player(MinecraftServer server, Args args, boolean players) throws RpcException {
         String name = args.string("name");
         ServerPlayer p = Mc.playerByName(server, name);
         if (p == null) throw RpcException.notFound("Not online: " + name);
-        return details(server, p);
+        return details(server, p, players);
     }
 
-    /** Detailed player data: summary, experience, hotbar, inventory, effects, respawn point and block under the crosshair. */
-    public static JsonObject details(MinecraftServer server, ServerPlayer p) {
+    /** Detailed player data: summary, experience, hotbar, inventory, effects, respawn point and what is under the crosshair. */
+    public static JsonObject details(MinecraftServer server, ServerPlayer p, boolean players) {
         JsonObject out = brief(server, p);
         out.addProperty("xp_level", p.experienceLevel);
         out.addProperty("selected_slot", Mc.selectedSlot(p.getInventory()));
@@ -161,18 +164,40 @@ public final class Observe {
             r.add("pos", pos(respawn));
             out.add("respawn", r);
         }
-        // Use ready chunks: a newly teleported player (bot, /tp) does not yet retain the surrounding chunks.
+        HitResult hit = crosshair(p, players);
+        if (hit != null) out.add("looking_at", lookingAt(p, hit));
+        return out;
+    }
+
+    /** How far {@link #crosshair} looks, in blocks. */
+    static final double LOOK = 20;
+
+    /**
+     * What is under a player's crosshair within {@link #LOOK} blocks: the first block, or an entity before it (one with
+     * parts as a whole); null for nothing. Reads ready chunks only: a newly teleported player (bot, /tp) does not yet
+     * retain the surrounding chunks. Without {@code players} (observe.players) another player there is nothing too, as
+     * {@code see} leaves them out of a person's own eyes; a bot is the agent's own.
+     */
+    public static HitResult crosshair(ServerPlayer p, boolean players) {
         Vec3 eye = p.getEyePosition();
-        Rays.Hit ray = Rays.clip(Mc.level(p), eye, eye.add(p.getViewVector(1.0F).scale(20)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p);
-        if (ray.hit()) {
-            BlockHitResult block = ray.block();
-            JsonObject look = new JsonObject();
+        Rays.Hit ray = Rays.clip(Mc.level(p), eye, eye.add(p.getViewVector(1.0F).scale(LOOK)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, p);
+        EntityHitResult entity = Rays.entity(Mc.level(p), p, eye, ray.block().getLocation());
+        if (entity != null && !players && entity.getEntity() instanceof ServerPlayer && !(entity.getEntity() instanceof ua.zentix.almighty.bot.BotPlayer)) return null;
+        if (entity != null) return new EntityHitResult(ua.zentix.almighty.platform.Platform.get().whole(entity.getEntity()), entity.getLocation());
+        return ray.hit() ? ray.block() : null;
+    }
+
+    /** The {@code looking_at} of a {@link #crosshair}: {@code {entity}}, or {@code {pos, block, face}}. */
+    public static JsonObject lookingAt(ServerPlayer p, HitResult hit) {
+        JsonObject look = new JsonObject();
+        if (hit instanceof EntityHitResult e) {
+            look.add("entity", entity(e.getEntity()));
+        } else if (hit instanceof BlockHitResult block) {
             look.add("pos", pos(block.getBlockPos()));
             look.addProperty("block", BuiltInRegistries.BLOCK.getKey(p.level().getBlockState(block.getBlockPos()).getBlock()).toString());
             look.addProperty("face", block.getDirection().getSerializedName());
-            out.add("looking_at", look);
         }
-        return out;
+        return look;
     }
 
     /**

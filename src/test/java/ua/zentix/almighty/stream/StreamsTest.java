@@ -84,7 +84,7 @@ class StreamsTest {
         assertEquals(List.of("chat", "player/Alex", "game/death", "player/Bob"),
                 streams(s.read(List.of("player/*", "chat", "game/*"), 0, 100, 0, Streams.ALL)));
         assertEquals(List.of("player/Alex", "player/Bob"), streams(s.read(List.of("player/bob", "player/alex"), 0, 100, 0, Streams.ALL)),
-                "exact names read their indexes, merged in seq order");
+                "several names, in seq order");
         assertEquals(5, s.read(List.of("*"), 0, 100, 0, Streams.ALL).getAsJsonArray("events").size());
         assertEquals(List.of("player/Bob"), streams(s.read(List.of("player/*"), 2, 100, 0, Streams.ALL)), "after the cursor only");
     }
@@ -156,6 +156,121 @@ class StreamsTest {
         JsonObject none = s.read(List.of("player/Bob"), 0, 100, 0, onlyAlex);
         assertTrue(none.getAsJsonArray("events").isEmpty());
         assertEquals(3, none.get("next").getAsLong(), "unreadable events are passed, not re-read");
+    }
+
+    /** [streams] max_events: past it the stream with the most events loses its oldest, whatever the streams are named. */
+    @Test
+    void aNoisyStreamPushesOutOnlyItself() throws Exception {
+        Streams s = memory(Streams.MAX_EVENTS, Long.MAX_VALUE);
+        long line = s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        for (int i = 0; i < 100_000; i++) {
+            s.append("game/bot_done", Streams.Source.SERVER, typed("bot_done"));
+            if (i % 1000 == 0) s.append("chat", Streams.Source.player("Alex"), typed("chat"));
+        }
+        assertEquals("gm", s.get(line).get("type").getAsString(), "the first line outlives 100,000 events of another stream");
+        assertEquals(100, s.stream("chat", 0).size());
+        List<JsonObject> noisy = s.stream("game/bot_done", 0);
+        assertEquals(Streams.MAX_EVENTS - 101, noisy.size(), "the limit holds for all of them together");
+        assertEquals(s.last(), noisy.getLast().get("seq").getAsLong(), "the noisy stream keeps its newest");
+
+        // Two noisy ones share what is left; the one that has the most goes first, not the one that spoke last.
+        Streams two = memory(10, Long.MAX_VALUE);
+        two.append("chat", Streams.Source.SERVER, typed("c"));
+        for (int i = 0; i < 9; i++) two.append("game/a", Streams.Source.SERVER, typed("a"));
+        for (int i = 0; i < 20; i++) two.append("game/b", Streams.Source.SERVER, typed("b"));
+        assertEquals(1, two.stream("chat", 0).size());
+        assertEquals(9, two.stream("game/a", 0).size() + two.stream("game/b", 0).size());
+        assertTrue(two.stream("game/a", 0).size() >= 4, "a: " + two.stream("game/a", 0).size());
+    }
+
+    /** The events tool, "dropped counts events removed before you read them": with gaps too, each once over a run of pages. */
+    @Test
+    void droppedCountsEveryGapOnce() throws Exception {
+        Streams s = memory(20, Long.MAX_VALUE);
+        for (int i = 0; i < 300; i++) s.append(i % 30 == 0 ? "chat" : "game/bot_done", Streams.Source.SERVER, typed("t"));
+        for (List<String> patterns : List.of(List.of("*"), List.of("chat"), List.of("ch*"))) {
+            long after = 0, dropped = 0;
+            for (int pages = 0; after < s.last(); pages++) {
+                assertTrue(pages < 100, "the pages end");
+                JsonObject page = s.read(patterns, after, 3, 0, Streams.ALL);
+                dropped += page.get("dropped").getAsLong();
+                after = page.get("next").getAsLong();
+            }
+            assertEquals(280, dropped, "300 appended, 20 kept: " + patterns);
+        }
+        assertEquals(0, s.read(List.of("*"), 295, 100, 0, Streams.ALL).get("dropped").getAsLong(), "a reader who kept up missed nothing");
+        assertEquals(29, s.read(List.of("chat"), 1, 1, 0, Streams.ALL).get("dropped").getAsLong(), "only up to next");
+    }
+
+    /** Retention on disk: segments hold what is kept, not everything since the oldest kept line; a restart reads the same back. */
+    @Test
+    void anOldLineDoesNotKeepTheNoiseOnDisk(@TempDir Path dir) throws Exception {
+        java.util.function.Supplier<Streams.Retention> keep = () -> new Streams.Retention(1000, Long.MAX_VALUE);
+        Streams s = new Streams(dir, keep, now::get);
+        long line = s.append("player/Alex", Streams.Source.player("Alex"), typed("gm"));
+        int noise = StreamFiles.SEGMENT * 5;
+        for (int i = 0; i < noise; i++) s.append("game/bot_done", Streams.Source.SERVER, typed("bot_done"));
+        s.stop();
+        long lines = 0;
+        try (var files = Files.list(dir)) {
+            for (Path f : files.filter(f -> f.toString().endsWith(".jsonl")).toList()) lines += Files.readAllLines(f).size();
+        }
+        assertTrue(lines <= 1000 + 2 * StreamFiles.SEGMENT, "on disk: " + lines);
+        for (int run = 0; run < 2; run++) {
+            Streams again = new Streams(dir, keep, now::get);
+            assertEquals(noise + 1 + run, again.last());
+            assertEquals("gm", again.get(line).get("type").getAsString(), "the old line is still there");
+            JsonObject page = again.read(List.of("*"), 0, 2000, 0, Streams.ALL);
+            assertEquals(1000, page.getAsJsonArray("events").size());
+            assertEquals(again.last() - 1000, page.get("dropped").getAsLong(), "the missed ones are still counted");
+            // The first append of a run cleans up too.
+            again.append("game/bot_done", Streams.Source.SERVER, typed("bot_done"));
+            again.stop();
+        }
+    }
+
+    /** StreamFiles: a damaged byte costs its own line, not the segment, also once the segment is written again. */
+    @Test
+    void aDamagedByteCostsOneLine(@TempDir Path dir) throws Exception {
+        java.util.function.Supplier<Streams.Retention> keep = () -> new Streams.Retention(100_000, Long.MAX_VALUE);
+        Streams s = new Streams(dir, keep, now::get);
+        for (int i = 0; i < 3000; i++) s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.stop();
+        Path segment = dir.resolve("0000000000000001.jsonl");
+        byte[] bytes = Files.readAllBytes(segment);
+        int line = 0, at = 0;
+        while (line < 1499) if (bytes[at++] == '\n') line++;
+        bytes[at] = (byte) 0xff;
+        Files.write(segment, bytes);
+        Streams again = new Streams(dir, keep, now::get);
+        assertEquals(2999, again.stream("chat", 0).size());
+        assertNull(again.get(1500));
+        for (int i = 0; i < StreamFiles.SEGMENT; i++) again.append("chat", Streams.Source.SERVER, typed("c"));
+        again.stop();
+        Streams third = new Streams(dir, keep, now::get);
+        assertEquals(2999 + StreamFiles.SEGMENT, third.stream("chat", 0).size());
+        third.stop();
+    }
+
+    /** StreamFiles: a segment that cannot be read at a start (here a folder in its place) is not written to or removed. */
+    @Test
+    void anUnreadableSegmentIsLeftAlone(@TempDir Path dir) throws Exception {
+        java.util.function.Supplier<Streams.Retention> keep = () -> new Streams.Retention(100_000, Long.MAX_VALUE);
+        Streams s = new Streams(dir, keep, now::get);
+        for (int i = 0; i < StreamFiles.SEGMENT + 10; i++) s.append("chat", Streams.Source.SERVER, typed("c"));
+        s.stop();
+        Path newest = dir.resolve("0000000000004097.jsonl"), aside = dir.resolve("aside");
+        Files.move(newest, aside);
+        Files.createDirectory(newest);
+        Streams again = new Streams(dir, keep, now::get);
+        for (int i = 0; i < StreamFiles.SEGMENT + 10; i++) again.append("chat", Streams.Source.SERVER, typed("c"));
+        again.stop();
+        assertTrue(Files.isDirectory(newest), "left for the next start");
+        Files.delete(newest);
+        Files.move(aside, newest);
+        Streams third = new Streams(dir, keep, now::get);
+        assertEquals(2 * (StreamFiles.SEGMENT + 10), third.stream("chat", 0).size(), "nothing was lost");
+        third.stop();
     }
 
     /** [streams] max_events and days: the oldest go first; a reader behind them learns how many it missed. */

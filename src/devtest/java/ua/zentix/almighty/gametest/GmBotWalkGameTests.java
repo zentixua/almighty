@@ -58,7 +58,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
-import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
 
 /**
  * {@code walk_to} on foot (#740): the way a player would take, and an honest reason where there is none. Every walk here
@@ -193,6 +192,12 @@ public final class GmBotWalkGameTests {
     }
 
     /**
+     * Ticks where the distance to someone on the move is measured take this many ms: the way after them is searched for on
+     * a thread of its own, and a search some milliseconds late would last dozens of empty ticks, in which they walk on.
+     */
+    private static final int PACE = 4;
+
+    /**
      * {@code follow}: after someone round the wall, over the hill and into the house, beside them until {@code max_ticks};
      * and one {@code walk_to} them without it ends once they are reached, though they walked on meanwhile.
      */
@@ -207,6 +212,7 @@ public final class GmBotWalkGameTests {
         double[] most = {0};
         int[] ticks = {0};
         h.onEachTick(() -> {
+            if (friend.online()) GmGameTests.pace(PACE);
             if (ticks[0]++ > 60 && lead.online() && friend.online()) most[0] = Math.max(most[0], lead.player().distanceTo(friend.player()));
         });
         walk(h, "follow", friend, "{\"walk_to\":\"GmWalkLead\",\"follow\":true,\"sprint\":true,\"max_ticks\":700}", r -> {
@@ -226,7 +232,7 @@ public final class GmBotWalkGameTests {
 
     /**
      * Behind someone who walks 130 blocks without a stop: a sprinting bot catches up, and one that follows stays close and
-     * on the move. Ticks take 4 ms here, or a search of some milliseconds would last dozens of them.
+     * on the move.
      */
     @GameTest(template = "floor", batch = "gm_bot_walk_chase", timeoutTicks = 6000, skyAccess = true)
     public static void afterSomeoneWhoNeverStops(GameTestHelper h) {
@@ -239,11 +245,7 @@ public final class GmBotWalkGameTests {
         Vec3[] was = {null};
         h.onEachTick(() -> {
             if (!lead.online() || !friend.online() || way.isDone()) return;
-            try {
-                Thread.sleep(4);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
+            GmGameTests.pace(PACE);
             if (met.isDone() && n[3] == 0) n[3] = n[0];
             Vec3 at = friend.player().position();
             if (++n[0] > 200) {
@@ -746,9 +748,9 @@ public final class GmBotWalkGameTests {
 
     /**
      * A bot in creative would be gone at the touch of a portal: it goes round one, and taken to another dimension in the
-     * middle of a walk it says so instead of walking there.
+     * middle of a walk it says so instead of walking there, whether the place it came to is loaded yet or not.
      */
-    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 40000, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_bot_walk_portal", timeoutTicks = 6000, skyAccess = true)
     public static void roundAPortalAndNotOnElsewhere(GameTestHelper h) {
         box(h, Blocks.STONE, 20, 2, 0, 20, 6, 22);
         for (int y = 2; y <= 5; y++) for (int z = 9; z <= 12; z++) {
@@ -762,11 +764,8 @@ public final class GmBotWalkGameTests {
             arrived(results(f.get(0), bot));
             check(bot.player().level() == h.getLevel(), "still here");
             f.add(act(h, "GmWalkPortal", to(h, 60, 2, 10, "")));
-            // Made before the bot comes: ticks run as fast as they can here, making chunks takes real time.
-            ServerLevel nether = h.getLevel().getServer().getLevel(Level.NETHER);
-            for (int cx = -4; cx <= 4; cx++) for (int cz = -4; cz <= 4; cz++) nether.getChunk(cx, cz);
         }).thenIdle(20).thenExecute(() -> now(call(h, "command", params("{\"commands\":[\"execute in minecraft:the_nether run tp GmWalkPortal 0 200 0\"]}"))))
-                .thenWaitUntil(() -> inRealTime(f.get(1).isDone(), "still walking, at " + (bot.online() ? bot.player().position() : "left"))).thenExecute(() -> {
+                .thenWaitUntil(() -> results(f.get(1), bot)).thenExecute(() -> {
                     JsonArray r = results(f.get(1), bot);
                     leave(h, "GmWalkPortal");
                     ended(r, "another dimension");

@@ -36,7 +36,104 @@ class FileTreeTest {
     private static final FileAccess.Who OWNER = new FileAccess.Who(false, "companion-ann", "gm", "Ann", true);
 
     private FileTree tree() {
-        return new FileTree(root).maxFiles(() -> 100);
+        return new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 100);
+    }
+
+    /** The same server on a map of its own: {@code config/almighty} shared, the world's folder not. */
+    private FileTree on(String map) {
+        return new FileTree(root.resolve("config"), root.resolve(map), "world").maxFiles(() -> 100);
+    }
+
+    private static String quoted(String s) {
+        return new com.google.gson.JsonPrimitive(s).toString();
+    }
+
+    private static JsonObject write(FileTree t, FileAccess.Who who, String path, String text) throws RpcException {
+        return call(t, who, "{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":" + quoted(text) + "}");
+    }
+
+    private static JsonObject act(FileTree t, FileAccess.Who who, String action, String path) throws RpcException {
+        return call(t, who, "{\"action\":\"" + action + "\",\"path\":\"" + path + "\"}");
+    }
+
+    /**
+     * file: "notes/, skills/, memory/ and any other folder are the server's and outlive a world; games/ and world/ go
+     * with theirs"; a file last written in another world (both maps are named "world") says so until it is written here.
+     */
+    @Test
+    void whatIsNotAboutAWorldOutlivesItAndSaysWhereItWasWritten() throws Exception {
+        FileTree old = on("old"), next = on("next");
+        String skill = "---\nname: raid\ndescription: a raid\n---\n1. Start.";
+        for (String p : List.of("skills/raid.md", "notes/house.md", "memory/bob/likes.md", "plans/big.md")) write(old, HOST, p, p.startsWith("skills/") ? skill : "At 10 64 10.");
+        for (String p : List.of("games/raid/state.json", "world/farm.md")) write(old, HOST, p, "At 10 64 10.");
+        assertFalse(act(old, HOST, "read", "notes/house.md").has("world"), "nothing to say in its own world");
+        assertEquals(6, act(old, HOST, "list", "").getAsJsonArray("files").size(), "one list over both homes");
+
+        for (String p : List.of("skills/raid.md", "notes/house.md", "memory/bob/likes.md", "plans/big.md")) {
+            JsonObject r = act(next, OTHER, "read", p);
+            assertTrue(r.get("note").getAsString().contains("another world") && r.get("world").getAsString().startsWith("world ("), r.toString());
+        }
+        for (String p : List.of("games/raid/state.json", "world/farm.md")) assertEquals(404, refused(next, HOST, "{\"action\":\"read\",\"path\":\"" + p + "\"}").status(), p);
+        JsonObject listed = act(next, HOST, "list", "");
+        assertEquals(4, listed.getAsJsonArray("files").size(), listed.toString());
+        assertTrue(listed.getAsJsonArray("files").get(0).getAsJsonObject().has("world"), listed.toString());
+        JsonObject hit = call(next, HOST, "{\"action\":\"search\",\"query\":\"10 64\",\"path\":\"notes/\"}").getAsJsonArray("files").get(0).getAsJsonObject();
+        assertTrue(hit.has("world"), "a found line with coordinates says it too: " + hit);
+
+        write(next, HOST, "notes/house.md", "At 50 64 50.");
+        assertFalse(act(next, HOST, "read", "notes/house.md").has("world"), "written here now");
+        assertTrue(act(old, HOST, "read", "notes/house.md").has("world"), "and the old map hears of the new one");
+        write(next, HOST, "notes/house.md", "At 60 64 60.");
+        act(next, HOST, "undo", "notes/house.md");
+        assertFalse(act(next, HOST, "read", "notes/house.md").has("world"), "one step back: still this map's text");
+        act(next, HOST, "undo", "notes/house.md");
+        JsonObject back = act(next, HOST, "read", "notes/house.md");
+        assertEquals("At 10 64 10.", back.get("text").getAsString());
+        assertTrue(back.has("world"), "two steps back: the old map's text again, and it says so: " + back);
+
+        write(next, HOST, "plans/big.md", "At 10 64 10.");
+        assertFalse(act(next, HOST, "read", "plans/big.md").has("world"), "the same words written again here hold here");
+    }
+
+    /** The world of a text put back is that text's, however fast the writes came (entries within one millisecond). */
+    @Test
+    void anUndoNamesTheRightWorldAfterFastWrites() throws Exception {
+        FileTree old = on("old"), next = on("next");
+        for (int i = 0; i < 40; i++) {
+            String p = "notes/fast" + i + ".md";
+            write(old, HOST, p, "one");
+            write(next, HOST, p, "two");
+            write(next, HOST, p, "three");
+            act(next, HOST, "undo", p);
+            assertFalse(act(next, HOST, "read", p).has("world"), "two was written here");
+            act(next, HOST, "undo", p);
+            assertTrue(act(next, HOST, "read", p).has("world"), "one was written on the old map");
+        }
+    }
+
+    /** An undo takes back a text, never who may read it: only the text's world comes back with it. */
+    @Test
+    void anUndoAcrossWorldsKeepsTheReadersOfNow() throws Exception {
+        write(on("old"), HOST, "memory/bob/fear.md", "Spiders.");
+        FileTree next = on("next");
+        call(next, HOST, "{\"action\":\"write\",\"path\":\"memory/bob/fear.md\",\"text\":\"Heights.\",\"readers\":[\"" + HOST.mind() + "\"]}");
+        act(next, HOST, "undo", "memory/bob/fear.md");
+        assertTrue(act(next, HOST, "read", "memory/bob/fear.md").has("world"));
+        assertEquals(404, refused(next, OTHER, "{\"action\":\"read\",\"path\":\"memory/bob/fear.md\"}").status(), "still private");
+    }
+
+    /** Privacy page: "one request, on any map, erases it everywhere": nothing of a purged text is left under the server's folder or any world's. */
+    @Test
+    void aPurgeOnAnyMapLeavesNoTextAnywhere() throws Exception {
+        write(on("old"), HOST, "memory/bob/secret.md", "zebra one");
+        write(on("old"), HOST, "memory/bob/secret.md", "zebra two");
+        act(on("old"), HOST, "undo", "memory/bob/secret.md");
+        act(on("next"), BOB, "purge", "memory/bob/secret.md");
+        try (var all = java.nio.file.Files.walk(root)) {
+            for (Path p : all.filter(java.nio.file.Files::isRegularFile).toList()) {
+                assertFalse(java.nio.file.Files.readString(p).contains("zebra") || p.toString().contains("secret"), p.toString());
+            }
+        }
     }
 
     private static JsonObject call(FileTree t, FileAccess.Who who, String json) throws RpcException {
@@ -253,7 +350,7 @@ class FileTreeTest {
 
     @Test
     void theOwnersCountBoundsTheTree() throws Exception {
-        FileTree t = new FileTree(root).maxFiles(() -> 2);
+        FileTree t = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 2);
         call(t, HOST, "{\"action\":\"write\",\"path\":\"a.md\",\"text\":\"a\"}");
         call(t, HOST, "{\"action\":\"write\",\"path\":\"b.md\",\"text\":\"b\"}");
         assertEquals(429, refused(t, HOST, "{\"action\":\"write\",\"path\":\"c.md\",\"text\":\"c\"}").status());

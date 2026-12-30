@@ -83,7 +83,7 @@ public final class GmServer {
     private final Tickets tickets = new Tickets(System::currentTimeMillis);
     /** The minds the GM host runs (gm-sessions WP3): their registry, inboxes, tokens and the host protocol. */
     private final ua.zentix.almighty.mind.Minds minds;
-    /** WP5: the world's file tree (memory, games, skills, notes, world facts) beside the owner's tables. */
+    /** WP5: the game masters' file tree (the server's memory, skills and notes, the world's games and facts) beside the owner's tables. */
     private ua.zentix.almighty.documents.FileTree fileTree;
     /** WP8: people's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
@@ -219,19 +219,10 @@ public final class GmServer {
         // Document writes become file pointers of the change that made them (E4.3): undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
                 server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"), server::execute, server::isSameThread);
-        ua.zentix.almighty.documents.DocumentStore.listen(new ua.zentix.almighty.documents.DocumentStore.Listener() {
-            @Override
-            public void changed(ua.zentix.almighty.documents.DocumentStore store, String path, String before, String after) {
-                documents.changed(store, path, before, after);
-                // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
-                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
-            }
-
-            @Override
-            public void purged(ua.zentix.almighty.documents.DocumentStore store, String path, java.util.Set<String> shas) {
-                documents.purged(store, path, shas);
-                if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
-            }
+        ua.zentix.almighty.documents.DocumentStore.listen((store, path, before, after) -> {
+            documents.changed(store, path, before, after);
+            // A grant's file put back by a journal undo (not the file tree's own write): read the grants again (WP8).
+            if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
         });
         // Rules added or removed by a change are undone by the action's inverse (E5.2, ADR-5).
         this.ruleUndo = new ua.zentix.almighty.rules.RuleUndo(journal, server.getWorldPath(LevelResource.ROOT).resolve("almighty").resolve("changes"));
@@ -422,11 +413,12 @@ public final class GmServer {
             }
 
             @Override
-            public void end(Object token) {
+            public CompletableFuture<?> end(Object token) {
                 Journal.Change c = (Journal.Change) token;
                 // Released on the server thread: the change's file is written there.
-                if (server.isSameThread()) c.release();
-                else server.execute(c::release);
+                if (!server.isSameThread()) return server.submit(c::release);
+                c.release();
+                return CompletableFuture.completedFuture(null);
             }
 
             @Override
@@ -529,7 +521,7 @@ public final class GmServer {
         wireMinds();
         // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
         minds.role(() -> ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), minds.hostAgent()));
-        this.fileTree = new ua.zentix.almighty.documents.FileTree(worldAlmighty).tables(files)
+        this.fileTree = new ua.zentix.almighty.documents.FileTree(almightyConfig, worldAlmighty, server.getWorldData().getLevelName()).tables(files)
                 .manual(() -> onMain(() -> ua.zentix.almighty.knowledge.Knowledge.fromData(server))
                         .thenApply(data -> ua.zentix.almighty.knowledge.Knowledge.manual(data, ua.zentix.almighty.knowledge.GmRoles.text(files.dir(), "gm"))))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
@@ -1154,13 +1146,50 @@ public final class GmServer {
             if (c[4].isEmpty()) claims.add(new ua.zentix.almighty.mind.Touching.Claim(c[0], c[5].isEmpty() ? null : c[5], Integer.parseInt(c[3])));
         }
         List<ua.zentix.almighty.mind.Touching.ScopeAt> at = new java.util.ArrayList<>();
-        for (String p : scopes.serving(person)) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        java.util.function.Consumer<String> add = path -> {
+            String p = scopes.opened(path);
+            at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(p, scopes.paused(p)));
+        };
+        scopes.serving(person).forEach(add);
         if (grants != null) {
             for (ua.zentix.almighty.policy.Grants.Grant g : grants.of(person)) {
-                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) at.add(new ua.zentix.almighty.mind.Touching.ScopeAt(g.grantee(), scopes.paused(g.grantee())));
+                if (scopes.exists(g.grantee()) && !scopes.isStopped(g.grantee())) add.accept(g.grantee());
             }
         }
         return ua.zentix.almighty.mind.Touching.of(claims, at, to);
+    }
+
+    /**
+     * Where the person of a line stands and what is under their crosshair as it goes to mind {@code to} ({@code dimension},
+     * {@code x}, {@code y}, {@code z}, {@code looking_at} as {@code status {player}} shows it, an entity with the
+     * {@code scope} that made it when there is one); null when that mind may not look at them (its drops included), as its
+     * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
+     */
+    public JsonObject place(ua.zentix.almighty.rules.Rules.Line line, String to) {
+        if (!gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_SELF, to)) return null;
+        JsonObject out = new JsonObject();
+        for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
+        net.minecraft.server.level.ServerPlayer p = server.getPlayerList().getPlayer(line.person());
+        net.minecraft.world.phys.HitResult hit = p == null ? null : ua.zentix.almighty.world.Observe.crosshair(p,
+                gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, to));
+        if (hit == null) return out;
+        JsonObject look = ua.zentix.almighty.world.Observe.lookingAt(p, hit);
+        // Whose work it is is a look at the world (changes, scope list), a right of its own.
+        if (hit instanceof net.minecraft.world.phys.EntityHitResult e
+                && gate.holds(minds.hostAgent(), line.person(), ua.zentix.almighty.policy.Node.OBSERVE_WORLD, to)) {
+            String scope = scopeOf(e.getEntity());
+            if (scope != null) look.addProperty("scope", scope);
+        }
+        out.add("looking_at", look);
+        return out;
+    }
+
+    /** The scope whose work made this entity (a bot's own, or that of the change that summoned it), or null: none, or gone. */
+    private String scopeOf(net.minecraft.world.entity.Entity e) {
+        ua.zentix.almighty.bot.Bot bot = e instanceof net.minecraft.server.level.ServerPlayer p ? bots.of(p) : null;
+        JsonObject change = bot != null ? null : journal.describe(ua.zentix.almighty.audit.Journal.changeOf(e));
+        String path = bot != null ? bot.scope : change == null ? null : ua.zentix.almighty.platform.JsonFields.string(change, "scope");
+        return path != null && scopes.exists(path) ? scopes.opened(path) : null;
     }
 
     public Areas areas() {

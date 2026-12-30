@@ -41,9 +41,6 @@ public final class DocumentStore {
     /** Told of every write and undo that changed a document (E4.3: the journal's file pointers), inside the store's lock. */
     public interface Listener {
         void changed(DocumentStore store, String path, String before, String after);
-
-        /** A document and its history were removed for good ({@link #purge}): the hashes of every text it held. */
-        default void purged(DocumentStore store, String path, java.util.Set<String> shas) {}
     }
 
     private static volatile Listener listener;
@@ -88,6 +85,8 @@ public final class DocumentStore {
 
     private final Path root;
     private final Object lock = new Object();
+    /** The newest history entry's time (under the lock). */
+    private long stamp;
     private final Map<String, Kind> kinds = new ConcurrentHashMap<>();
 
     private DocumentStore(Path root) {
@@ -271,49 +270,53 @@ public final class DocumentStore {
 
     /**
      * Removes a document and everything the store kept of it (VISION principle 6's exception: a person's right to be
-     * forgotten): the file, its history entries and their marks, its undone texts and its last mark; the history
-     * folder goes when nothing else (a same-named document of another extension) is left in it. The listener hears the
-     * hashes of every text removed, so the journal's copies go too. False when there was nothing to remove.
+     * forgotten): the file, its history entries and their marks, its undone and kept texts and its last mark; the history
+     * folder goes when nothing else (a same-named document of another extension) is left in it. No other copy exists:
+     * the journal of every world names texts by hash and reads them here ({@link #kept}). False when there was nothing to remove.
      */
     public boolean purge(String path) throws IOException {
-        java.util.Set<String> shas = new java.util.TreeSet<>();
-        boolean any;
         synchronized (lock) {
             Path f = file(path);
-            any = Files.exists(f);
-            if (any) shas.add(sha(read(path)));
+            boolean any = Files.exists(f);
             String ext = ext(path);
             for (Path entry : history(path)) {
-                shas.add(sha(Files.readString(entry, StandardCharsets.UTF_8)));
                 Files.deleteIfExists(entry);
                 Files.deleteIfExists(sidecar(entry));
                 any = true;
             }
-            Path undone = historyDir(path).resolve("undone");
-            if (Files.isDirectory(undone)) {
-                try (DirectoryStream<Path> s = Files.newDirectoryStream(undone, "*." + ext)) {
+            for (String folder : List.of("undone", "texts")) {
+                Path dir = historyDir(path).resolve(folder);
+                if (!Files.isDirectory(dir)) continue;
+                try (DirectoryStream<Path> s = Files.newDirectoryStream(dir, "*." + ext)) {
                     for (Path u : s) {
-                        shas.add(sha(Files.readString(u, StandardCharsets.UTF_8)));
                         Files.deleteIfExists(u);
                         any = true;
                     }
                 }
-                deleteIfEmpty(undone);
+                deleteIfEmpty(dir);
             }
             Files.deleteIfExists(historyDir(path).resolve("last." + ext + ".sha"));
             Files.deleteIfExists(f);
             deleteIfEmpty(historyDir(path));
+            return any;
         }
-        shas.remove(sha(""));
-        Listener l = listener;
-        if (any && l != null) {
-            try {
-                l.purged(this, path, shas);
-            } catch (RuntimeException e) {
-                org.slf4j.LoggerFactory.getLogger(DocumentStore.class).warn("Almighty documents: the journal's copies of {} not removed: {}", path, e.toString());
-            }
-        }
-        return any;
+    }
+
+    /** Keeps {@code text} by its hash as long as the document lives (the journal's changes name texts by hash). */
+    void keep(String path, String text) throws IOException {
+        Path f = text(path, sha(text));
+        if (!text.isEmpty() && !Files.exists(f)) ua.zentix.almighty.platform.AtomicFiles.write(f, text);
+    }
+
+    /** The text of the document kept with this hash, or null (never kept, or purged). */
+    String kept(String path, String sha) throws IOException {
+        if (sha.equals(sha(""))) return "";
+        Path f = text(path, sha);
+        return Files.isRegularFile(f) ? Files.readString(f, StandardCharsets.UTF_8) : null;
+    }
+
+    private Path text(String path, String sha) {
+        return historyDir(path).resolve("texts").resolve(sha + "." + ext(path));
     }
 
     private static void deleteIfEmpty(Path dir) throws IOException {
@@ -339,7 +342,8 @@ public final class DocumentStore {
         Path h = historyDir(path);
         Files.createDirectories(h);
         String ext = ext(path);
-        long t = System.currentTimeMillis();
+        // One order for every entry of the store, also within a millisecond: FileTree matches a file's texts with its metadata.
+        long t = Math.max(System.currentTimeMillis(), stamp + 1);
         // Never before the newest entry (a clock that went back would misorder the walk), never two in one name.
         for (Path q : history(path)) {
             String n = q.getFileName().toString();
@@ -347,6 +351,7 @@ public final class DocumentStore {
             if (n.matches("\\d{15}")) t = Math.max(t, Long.parseLong(n) + 1);
         }
         while (Files.exists(h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext)))) t++;
+        stamp = t;
         Path entry = h.resolve(String.format(Locale.ROOT, "%015d.%s", t, ext));
         Files.writeString(entry, old, StandardCharsets.UTF_8);
         Files.writeString(sidecar(entry), afterSha + "\n", StandardCharsets.UTF_8);

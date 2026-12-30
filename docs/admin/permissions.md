@@ -16,7 +16,7 @@ Every player and every agent has one of five roles. Each includes everything bel
 | owner | Players listed in `owners` (verified), the console | Everything: scripts, rules with scripts, any command |
 | admin | Operators of level 3 or 4 | Look at other players, creative bots, undo anyone's changes and remove their rules, read the audit log, decide requests above a player's rights |
 | builder | Operators of level 2 | Keep areas loaded, add rules without scripts, run scripts the owner approved |
-| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the world's files (memory, games, skills, notes) |
+| member | Every verified player on a friends' server, operators of level 1 | Build, give themselves items, bots in survival, speak to everyone, write the game master's files (memory, games, skills, notes) |
 | guest | Every other verified player on a public server, every unverified player | Look at the world, read notes, get private answers, run commands at their own operator level |
 
 Commands always go through vanilla's own permission checks: a request runs its commands at the requester's own
@@ -162,6 +162,11 @@ server reads each command with the game's own parser, names its effect (`self.mo
   at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
   owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
   where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
+- a creature with a name counts as somebody else's, so removing or changing it asks the owner. The exception is one
+  the game master summoned, with that name, at the player's own request: for that player it is a mob like any unnamed
+  one, and claims and zones hold for it as for those. The exception ends when a player clicks the creature and changes
+  it (a name tag, food, a lead), when it holds or wears other items than at first, and when its change leaves the
+  journal (`journal.max_days`, 30 days by default). A trade, or a command run for another player, does not end it;
 - content limits and quotas hold on every path ([Zones, quotas and limits](limits.md)).
 
 A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.

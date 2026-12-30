@@ -39,6 +39,8 @@ export class FakeBridge {
   down = false;
   /** Methods answered with an error (recorded all the same). */
   refuse = new Set<string>();
+  /** The status they are answered with. */
+  refusal = 503;
   /** A mind's current scope as `scopes` answers its own token (absent: its root, `mind:<name>`). */
   current = new Map<string, string>();
   private seq = 0;
@@ -89,7 +91,7 @@ export class FakeBridge {
     const mind = this.minds.find(m => m.token === token);
     if (token !== 'host-token' && !mind) return this.reply(res, 401, { ok: false, error: { code: 'auth', message: 'no' } });
     this.calls.push({ method, params, token });
-    if (this.refuse.has(method)) return this.reply(res, 503, { ok: false, error: { code: 'busy', message: 'refused' } });
+    if (this.refuse.has(method)) return this.reply(res, this.refusal, { ok: false, error: { code: 'busy', message: 'refused' } });
     if (req.url === '/mcp') return this.mcp(res, id, method, params);
     const ok = (result: unknown) => this.reply(res, 200, { ok: true, result });
     switch (method) {

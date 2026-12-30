@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * The threads GM scripts run on, off the server thread (P2, 06.12 review). Prior art: CC:Tweaked's computer threads
+ * The threads GM scripts run on, off the server thread. Prior art: CC:Tweaked's computer threads
  * ({@code computer_threads}) and its {@code TimeoutState} monitor. A script never runs on the server thread, so a long
  * or stuck script never freezes the world; it reaches the world only through bridge methods ({@link ScriptCalls}),
  * which run on the server thread inside the per-tick budget.

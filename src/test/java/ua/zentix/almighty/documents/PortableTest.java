@@ -146,7 +146,7 @@ class PortableTest {
     void packsTravelAndArePinnedByTheirSha(@TempDir Path tmp) throws Exception {
         Path a = source(tmp), zip = tmp.resolve("export.zip");
         byte[] pack = "PK fake resource pack".getBytes();
-        String sha = Portable.sha1(pack);
+        String sha = ua.zentix.almighty.packs.Packs.sha1(pack);
         Path w = a.resolve("world/almighty");
         put(w, "datapacks/almighty-arena.json", "{\"files\":{\"data/arena/function/load.mcfunction\":\"say hi\\n\"}}");
         put(w, "packs.json", "{\"packs\":[{\"name\":\"arena\",\"sha1\":\"" + sha + "\"}]}");

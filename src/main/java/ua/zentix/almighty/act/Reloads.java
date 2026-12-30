@@ -2,6 +2,7 @@ package ua.zentix.almighty.act;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
@@ -53,10 +54,10 @@ public final class Reloads {
     }
 
     /**
-     * The change a parsed line asks for when it is {@code reload} or {@code datapack enable|disable <name>} itself (never
+     * The change a parsed command asks for when it is {@code reload} or {@code datapack enable|disable <name>} itself (never
      * behind {@code execute}); null for any other command. {@code Change(null, …)}: a plain reload.
      */
-    public static Change asked(com.mojang.brigadier.ParseResults<CommandSourceStack> parsed) {
+    public static Change asked(ParseResults<CommandSourceStack> parsed) {
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
         if (c.getChild() != null) return null;

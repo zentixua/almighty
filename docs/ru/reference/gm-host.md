@@ -116,7 +116,7 @@ fallbackModel = ["sonnet", "haiku"]
 
 | Что | Как |
 |---|---|
-| Одна модель для фонового помощника `worker` (по умолчанию Opus) и всех остальных помощников | `CLAUDE_CODE_SUBAGENT_MODEL` вместе с `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
+| Одна модель для фонового помощника `worker` (по умолчанию Opus) и всех остальных помощников; ответвление разума остаётся на модели разума | `CLAUDE_CODE_SUBAGENT_MODEL` вместе с `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | Другое усилие (`medium`) или размер сжатия (120 000 токенов) для `worker` | Скопируйте плагин, измените `agents/worker.md` в копии и назовите её в `plugin_dir`; обновление хоста копию не трогает |
 | Пределы: помощники одновременно, ходы, повторы, длина ответа | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_RETRIES`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` |
 | Письменный список дел для долгой работы, на новых моделях выключен | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` |

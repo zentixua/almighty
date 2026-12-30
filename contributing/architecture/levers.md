@@ -47,6 +47,15 @@ The levers that act on the server as a whole.
   `GmServer.knownPlayer`) read the cache's map and never ask. Not covered: a pack's function (level 2 by default, too
   low for these commands), a bot's or a player's own typed command, which vanilla runs (`GmProfileNamesGameTests`).
 
+- Teleports (`act/Landings`): on NeoForge an entity moved into a chunk that is not loaded loads it there and then
+  (`Entity.setPosRaw`): 1.1-3.5 s of the server thread measured where nobody had been. A `command` call that was allowed
+  such a `teleport` waits for the place as it does for names, after the decision (`Dispatch` starts it over, at most once
+  for names and once for places), held with its ring as a counted lease until 10 s after it loaded; 503 past 20 s. A place
+  that moved on meanwhile, or that the areas have no room for, is run as vanilla runs it. The place comes from the decided `Effect`.
+  Not covered: an `execute`'s other forks, a function, a rule's or script's teleport, a call in-process, and
+  `spreadplayers`, which picks its places as it runs (1.8-2.5 s measured where nothing is generated)
+  (`GmSearchGameTests.aTeleportWaitsForItsPlaceOffTheTick`).
+
 - Restart wrapper (E6.1, ADR-8, `work/Restart`): an agent's `command` call whose only line is `stop` is decided as any
   command (kind `server.restart`, in no template: the owner's, liftable by an owner's profile copy; never given by a
   click) and then runs `GmServer.stopServer`, not vanilla's `stop` at once: a translated countdown line to every player

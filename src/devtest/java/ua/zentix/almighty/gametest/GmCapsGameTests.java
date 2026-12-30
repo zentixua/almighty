@@ -1,14 +1,10 @@
 package ua.zentix.almighty.gametest;
 
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -17,7 +13,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Policy;
-import ua.zentix.almighty.policy.Role;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +21,7 @@ import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * The owner's limits (feedback F9, design 3.5-3.6): summed over a player's requests and refused with the number and who
@@ -36,10 +32,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
 @PrefixGameTestTemplate(false)
 public final class GmCapsGameTests {
     private GmCapsGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     /** Limits alone: what undo cannot restore (an explosive) runs without asking, so only the limits decide. */
     private static final String PROFILE = """

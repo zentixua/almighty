@@ -417,6 +417,23 @@ class StreamsTest {
         assertEquals(List.of(1L), seqs(reading.get(5, java.util.concurrent.TimeUnit.SECONDS)).subList(0, 1));
     }
 
+    /** What a reader gets is its own: changing it changes nothing kept, nulls and all. */
+    @Test
+    void aReadersEventIsItsOwn() throws Exception {
+        Streams s = memory(100, Long.MAX_VALUE);
+        JsonObject fields = typed("chat");
+        fields.add("nothing", com.google.gson.JsonNull.INSTANCE);
+        s.append("chat", Streams.Source.SERVER, fields);
+        s.read(List.of("chat"), 0, 10, 0, e -> {
+            e.remove("type");
+            return e;
+        });
+        assertEquals("chat", s.get(1).get("type").getAsString());
+        assertTrue(s.get(1).get("nothing").isJsonNull());
+        fields.addProperty("type", "changed");
+        assertEquals("chat", s.get(1).get("type").getAsString(), "nor does its writer");
+    }
+
     /** A read past {@link Streams#HOLD} events (several holds of the lock) misses none and keeps order. */
     @Test
     void longReadsSpanSeveralHolds() throws Exception {

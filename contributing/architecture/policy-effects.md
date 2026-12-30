@@ -18,7 +18,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   an `others.*` grant that is not a shipped profile's own: the owner's copy's rows say `profile <name> (owner's copy)`,
   G35; minigames' lifted `owner_decides_unrestorable` is a grant row of `undoable.none`, read by nothing that decides) is told to each
   joining player, not bots, and to players online when it is lifted, each row once a session (G130: `LiftedNotices`,
-  `RightsView.liftedForJoin`; `/almighty whoami` lists it with its
+  `RightsView.toldAtJoin`; `/almighty whoami` lists it with its
   source). Profiles' unused `reach`, `floor` and `notify_victim` are deleted.
   Datapacks may add to the tags. `BuildPlan` keeps a refusal's status (403) and details instead of turning it into 400.
   Liftable defaults (E2.6): every refusal names a content kind (`content_kind`: `blocks.data`, `blocks.never_build`,
@@ -47,7 +47,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   walks the parse with each `execute` fork's own source (`as|at <selector>` resolved per step, at most 65 536 forks),
   shared with the effect reader: a line is parsed once for every check (`CommandWalk.parse`, at level 4) and walked
   once by both (`EffectReader.read`).
-  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Gate.charge` whatever the path (`build`,
+  Quotas (`build_blocks`, `give_items`, `summons` = 300) are charged by `Charges.charge` whatever the path (`build`,
   `setblock`/`fill`/`clone`, `give`/`item replace`, `summon`), times the entities an `execute as|at` runs it for,
   all or nothing (`Usage.charge`; whether a call fits is the row's, `RightsTable.HowMuch.fits`), once the call is decided to run (`EffectDecisions.decide`:
   a command above its level refuses the call; `GmDecideGameTests.memberQuotasChargedByEffect`).

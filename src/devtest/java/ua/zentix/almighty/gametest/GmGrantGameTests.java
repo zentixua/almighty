@@ -13,7 +13,6 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Decisions;
 import ua.zentix.almighty.policy.Node;
@@ -30,6 +29,9 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmDecideGameTests.allOk;
 
 /**
  * F10, the owner's one-line grant: on a friends profile a request beyond the player's rights goes at once to the
@@ -44,22 +46,6 @@ public final class GmGrantGameTests {
     private GmGrantGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
-
-    private static String ticket(GameTestHelper h, GmServer gm, ServerPlayer p, String text) throws InterruptedException {
-        long after = gm.streams().last();
-        h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
-        for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            JsonObject o = e.getAsJsonObject();
-            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(Mc.name(p.getGameProfile()))) {
-                return o.get("ticket").getAsString();
-            }
-        }
-        throw new GameTestAssertException("no /gm event for " + Mc.name(p.getGameProfile()));
-    }
 
     private static RpcException refused(GmServer gm, String method, JsonObject p) {
         try {
@@ -171,19 +157,19 @@ public final class GmGrantGameTests {
         ServerPlayer owner = player(h, "words-owner", ownerId);
         String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
         try {
-            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "members hold no explosives on survival-friends");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "members hold no explosives on survival-friends");
             String t = ticket(h, gm, owner, "raid tonight: members may use TNT until morning");
             JsonObject row = gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
-            check(gm.roles().effectHeld("world.explosive", Role.MEMBER), "applied at once from the owner's request: " + row);
+            check(gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "applied at once from the owner's request: " + row);
             check(row.get("receipt").getAsString().contains("explosions (world.explosive) for members and up, until"), "the server's reading: " + row);
             check(row.has("change") && row.has("until"), "a change to undo and the end: " + row);
             check(gm.roles().kindGrants().stream().anyMatch(g -> g.node().equals("effect:world.explosive") && g.until() > 0
                     && g.by().contains("words-owner")), "a time-bound row with its source: " + gm.roles().kindGrants());
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", row.get("change").getAsLong(), t)).join();
-            check(!gm.roles().effectHeld("world.explosive", Role.MEMBER), "[Undo] takes the row back");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "[Undo] takes the row back");
             RpcException asked = refused(gm, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\"}"));
-            check(asked.status() == 202 && !gm.roles().effectHeld("world.explosive", Role.MEMBER), "unasked: waits for the owner's click: " + asked.status());
+            check(asked.status() == 202 && !gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "unasked: waits for the owner's click: " + asked.status());
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
                     "the owner sees the server's summary");
             // G128: a right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
@@ -332,11 +318,6 @@ public final class GmGrantGameTests {
         return p;
     }
 
-    private static boolean allOk(JsonElement result) {
-        for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
-        return true;
-    }
-
     /**
      * F10 on F5's kinds: a friend's command taking from another player ({@code others.take}, a builder's on
      * survival-friends) asks the owner; [Members, always] runs it once as the friend (their {@code @s}, as [Allow] does)
@@ -364,7 +345,7 @@ public final class GmGrantGameTests {
             check(line.contains("[Members, always]"), "the owner's line: " + line);
             check(!gm.decisions().grant(p.nonce(), friend, true).decided(), "the asker cannot grant");
             check(gm.decisions().grant(p.nonce(), owner, true).decided(), "[Members, always]");
-            check(gm.roles().effectHeld("others.take", Role.MEMBER) && !gm.roles().effectHeld("others.take", Role.GUEST), "members hold others.take");
+            check(gm.roles().effectKinds(Role.MEMBER).contains("others.take") && !gm.roles().effectKinds(Role.GUEST).contains("others.take"), "members hold others.take");
             // The asked call ran once, as the friend: their @s, not the owner's.
             check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 3, "ran once: " + bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT));
             check(friend.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) == 1
@@ -396,7 +377,7 @@ public final class GmGrantGameTests {
             check(p.grantRole == null && p.grantKinds == null, "no grant offered for others.harm");
             check(!Prompts.adminQuestion(p, "en_us", false, true).getString().contains("always"), "only [Allow] [Deny]");
             check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a typed grant is refused");
-            check(!gm.roles().effectHeld("others.harm", Role.MEMBER) && bob.isAlive(), "nothing given, nothing run");
+            check(!gm.roles().effectKinds(Role.MEMBER).contains("others.harm") && bob.isAlive(), "nothing given, nothing run");
             check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
             RpcException later = refused(gm, "command", commands(ticket(h, gm, friend, "please"), "kill eh-bob"));
             check(!later.details().get("asked").getAsBoolean() && later.details().get("plain").getAsString().endsWith("said no to this tonight."),

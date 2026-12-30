@@ -11,7 +11,6 @@ import ua.zentix.almighty.policy.rights.RightsTable;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -41,7 +40,7 @@ public final class Allowances {
                                              UUID player) {
         List<Roles.KindGrant> grants = new ArrayList<>();
         for (String k : granted) grants.add(new Roles.KindGrant(Roles.EFFECT + k, role, 0, "granted"));
-        var t = RightsCompiler.compile(Policy.defaults(), profile, grants, Map.of(),
+        var t = RightsCompiler.compile(Policy.defaults(), profile, grants,
                 player == null ? RightsTable.Live.NONE : Nodes.live(Nodes::holds));
         var s = new RightsTable.Subject(role, player,
                 player == null || Identity.verified(player), null, ceiling, opLevel);

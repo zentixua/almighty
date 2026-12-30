@@ -29,6 +29,8 @@ import java.util.UUID;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.player;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 
 /**
  * Rights by effect (feedback F5): a request within the player's rights runs at
@@ -41,11 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmDecideGameTests {
     private GmDecideGameTests() {}
 
-    private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
+    static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     /** The world on {@code profile} (world.toml), with friends, verified players and one owner. */
     static void byEffect(GameTestHelper h, GmServer gm, String profile, UUID owner) throws Exception {
@@ -71,9 +69,12 @@ public final class GmDecideGameTests {
         long after = gm.streams().last();
         h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "gm " + text);
         for (JsonElement e : gm.streams().read(after, 100, 0).getAsJsonArray("events")) {
-            if (e.getAsJsonObject().get("type").getAsString().equals("gm")) return e.getAsJsonObject().get("ticket").getAsString();
+            JsonObject o = e.getAsJsonObject();
+            if (o.get("type").getAsString().equals("gm") && o.get("player").getAsString().equals(ua.zentix.almighty.platform.Mc.name(p.getGameProfile()))) {
+                return o.get("ticket").getAsString();
+            }
         }
-        throw new GameTestAssertException("no ticket for " + text);
+        throw new GameTestAssertException("no /gm event of theirs for " + text);
     }
 
     static JsonObject commands(String ticket, String... commands) {
@@ -111,10 +112,6 @@ public final class GmDecideGameTests {
     static boolean allOk(JsonElement result) {
         for (JsonElement r : result.getAsJsonArray()) if (!r.getAsJsonObject().get("ok").getAsBoolean()) return false;
         return true;
-    }
-
-    private static String xyz(BlockPos p) {
-        return p.getX() + " " + p.getY() + " " + p.getZ();
     }
 
     private static void remove(GameTestHelper h, ServerPlayer... players) {

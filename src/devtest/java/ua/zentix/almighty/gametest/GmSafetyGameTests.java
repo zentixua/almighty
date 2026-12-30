@@ -19,6 +19,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
 
 /**
  * Server protection that holds for every harness (plan step 2): the deny list at the choke point and for commands that
@@ -28,10 +29,6 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 @PrefixGameTestTemplate(false)
 public final class GmSafetyGameTests {
     private GmSafetyGameTests() {}
-
-    private static void check(boolean ok, String what) {
-        if (!ok) throw new GameTestAssertException(what);
-    }
 
     private static RpcException refused(GmServer gm, String method, JsonObject params) {
         try {

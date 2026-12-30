@@ -4,7 +4,7 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 
 /**
- * One entry of an agent's {@code allow_from} (plan 9.1, scenario F1): an IP address or a CIDR range, IPv4 or IPv6
+ * One entry of an agent's {@code allow_from}: an IP address or a CIDR range, IPv4 or IPv6
  * ({@code 203.0.113.7}, {@code 10.0.0.0/8}, {@code fd00::/8}). Literal addresses only: names are never resolved.
  */
 public record AddressRange(String text, byte[] network, int bits) {

@@ -71,12 +71,12 @@ public final class PackKinds {
             if (CommandContent.rolls(json) > CommandContent.MAX_ROLLS || searches(json)) kinds.add(ContentLimits.UNCHECKED);
             // Start-up data acts at the next start, where a bad one stops it: the owner's code (G99).
             if (DataPacks.startUp(path)) kinds.add("code");
-            if (folder.equals("recipe") || folder.equals("recipes")) {
+            if (folder.equals("recipe")) {
                 recipe(server, json, kinds);
-            } else if (folder.equals("loot_table") || folder.equals("loot_tables") || folder.equals("item_modifier") || folder.equals("item_modifiers")) {
+            } else if (folder.equals("loot_table") || folder.equals("item_modifier")) {
                 // G127: an item modifier is loot functions, read as a loot table's are.
                 loot(server, json, kinds, 0);
-            } else if (folder.equals("advancement") || folder.equals("advancements")) {
+            } else if (folder.equals("advancement")) {
                 // G127: an advancement's rewards are given to whoever earns it: a loot table's roll, experience to
                 // players (any player, whoever is online when it is written).
                 if (json instanceof JsonObject o && o.get("rewards") instanceof JsonObject r) {
@@ -88,10 +88,10 @@ public final class PackKinds {
                         runs.computeIfAbsent("reward", k -> new LinkedHashSet<>()).add(fn);
                     }
                 }
-            } else if ((folder.equals("function") || folder.equals("functions")) && path.endsWith(".mcfunction")) {
+            } else if (folder.equals("function") && path.endsWith(".mcfunction")) {
                 function(server, effects, source, text, kinds, budget);
-            } else if (folder.equals("tags") && seg[1].equals("minecraft") && (seg[3].startsWith("function/") || seg[3].startsWith("functions/"))) {
-                String tag = seg[3].substring(seg[3].indexOf('/') + 1);
+            } else if (folder.equals("tags") && seg[1].equals("minecraft") && seg[3].startsWith("function/")) {
+                String tag = seg[3].substring("function/".length());
                 if (tag.equals("tick.json") || tag.equals("load.json")) {
                     String when = tag.substring(0, tag.length() - ".json".length());
                     if (json instanceof JsonObject o && o.get("values") instanceof JsonArray values) {
@@ -104,28 +104,26 @@ public final class PackKinds {
             }
             if (!kinds.isEmpty()) byFile.put(path, kinds);
         }
-        JsonObject out = new JsonObject();
         Set<String> all = new java.util.TreeSet<>();
         byFile.values().forEach(all::addAll);
-        JsonArray k = new JsonArray();
-        all.forEach(k::add);
-        out.add("kinds", k);
-        JsonObject perFile = new JsonObject();
-        byFile.forEach((p, s) -> {
-            JsonArray a = new JsonArray();
-            s.forEach(a::add);
-            perFile.add(p, a);
-        });
-        out.add("files", perFile);
-        JsonObject r = new JsonObject();
-        runs.forEach((when, ids) -> {
-            JsonArray a = new JsonArray();
-            ids.forEach(a::add);
-            r.add(when, a);
-        });
-        out.add("runs", r);
+        JsonObject out = new JsonObject();
+        out.add("kinds", strings(all));
+        out.add("files", strings(byFile));
+        out.add("runs", strings(runs));
         if (budget.cut) out.addProperty("cut_short", "past " + MAX_LINES + " function lines or " + BUDGET_NANOS / 1_000_000
                 + " ms of the server thread: the rest is content.unchecked");
+        return out;
+    }
+
+    private static JsonArray strings(Set<String> values) {
+        JsonArray out = new JsonArray();
+        values.forEach(out::add);
+        return out;
+    }
+
+    private static JsonObject strings(Map<String, Set<String>> values) {
+        JsonObject out = new JsonObject();
+        values.forEach((k, v) -> out.add(k, strings(v)));
         return out;
     }
 
@@ -270,25 +268,20 @@ public final class PackKinds {
             // Refused below the owner whatever rights there are (text the server never sends, too many forks, an argument
             // past its table's cap): only the owner's to install.
             if (e.refusal() != null) kinds.add(ContentLimits.UNCHECKED);
-            if (e.kind() != null) kinds.add(e.kind());
-            kinds.addAll(e.also());
+            Set<String> its = new LinkedHashSet<>(e.kinds());
             // Whom a selector matches depends on who is online when the pack is written (with nobody on, "kill @a" reads
             // as the source's own): a pack runs later, for whoever is there, so every kind its table entry names for any
             // target counts (review of E6.4).
             var match = e.path() == null ? null : table.lookup(e.path());
             if (match != null) {
-                if (match.entry().kind() != null) kinds.add(match.entry().kind());
-                kinds.addAll(match.entry().byTarget().values());
-            }
-            // D4: what a pack's functions do is never recorded by the journal (they run on the tick, not as the GM's own
-            // operation), so a line that changes anything, for any target it may meet when it runs, is principle 5's:
-            // the row undoable.none, which the owner decides. Only reads and chat are not.
-            java.util.Set<String> its = new java.util.HashSet<>(e.kinds());
-            if (e.kind() != null) its.add(e.kind());
-            if (match != null) {
                 if (match.entry().kind() != null) its.add(match.entry().kind());
                 its.addAll(match.entry().byTarget().values());
             }
+            // A mod command no table names has no kind (null), and may change anything.
+            its.stream().filter(java.util.Objects::nonNull).forEach(kinds::add);
+            // D4: what a pack's functions do is never recorded by the journal (they run on the tick, not as the GM's own
+            // operation), so a line that changes anything, for any target it may meet when it runs, is principle 5's:
+            // the row undoable.none, which the owner decides. Only reads and chat are not.
             if (its.stream().anyMatch(k -> !ua.zentix.almighty.policy.effect.EffectTable.readLike(k) && !k.equals(Effect.UNRESTORABLE))) {
                 kinds.add(Effect.UNRESTORABLE);
             }

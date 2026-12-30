@@ -13,7 +13,6 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.world.Dims;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -74,7 +73,7 @@ public final class LiveMobs {
         for (var e : effects) adding += e.liveSummons();
         if (adding <= 0) return;
         Integer perPlayer = null, perArea = null;
-        for (var h : gm.gate().amounts(agent, requester).values()) {
+        for (var h : gm.charges().amounts(agent, requester).values()) {
             if (!h.type().equals("live")) continue;
             int n = (int) Math.min(Integer.MAX_VALUE, h.n());
             if (h.counter().equals("live_mobs")) perPlayer = n;
@@ -83,9 +82,8 @@ public final class LiveMobs {
         if (perPlayer == null && perArea == null) return;
         List<GmMob> mobs = gmMobs();
         if (perPlayer != null) {
-            Set<String> mine = gm.journal().summonTags(requester, agent);
             long ofMine = 0;
-            for (GmMob m : mobs) if (!Collections.disjoint(m.tags(), mine)) ofMine++;
+            for (GmMob m : mobs) if (m.tags().stream().anyMatch(t -> gm.journal().summonedBy(t, requester, agent))) ofMine++;
             if (ofMine + adding > perPlayer) throw liveRefusal(perPlayer, ofMine, adding, "for one player's requests");
         }
         if (perArea != null) {

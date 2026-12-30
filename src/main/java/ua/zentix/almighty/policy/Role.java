@@ -2,7 +2,7 @@ package ua.zentix.almighty.policy;
 
 import java.util.Locale;
 
-/** The role ladder (plan 4.4) used when no permission plugin answers: each role has every right of those below it. */
+/** The role ladder used when no permission plugin answers: each role has every right of those below it. */
 public enum Role {
     GUEST, MEMBER, BUILDER, ADMIN, OWNER;
 

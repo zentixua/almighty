@@ -4,28 +4,19 @@ import com.mojang.brigadier.ParseResults;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import ua.zentix.almighty.platform.CommandTree;
-import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.platform.DataFiles;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.FunctionLines;
-import ua.zentix.almighty.policy.Identity;
-import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Profiles;
 import ua.zentix.almighty.policy.Role;
-import ua.zentix.almighty.policy.Roles;
-import ua.zentix.almighty.policy.rights.RightsCompiler;
 import ua.zentix.almighty.policy.rights.RightsTable;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -47,8 +38,7 @@ public final class Effects {
     private final MinecraftServer server;
     private final Predicate<String> isBot;
     private final Path ownerDir;
-    private Object seen;
-    private String ownerSeen = "";
+    private final DataFiles.Watch watch = new DataFiles.Watch(".json");
     private EffectTable table = EffectTable.EMPTY;
     private List<String> errors = List.of();
 
@@ -61,44 +51,15 @@ public final class Effects {
     /** The tables of the server's current data and the owner's files (read again after {@code /reload} or an edit). */
     public EffectTable table() {
         var resources = server.getResourceManager();
-        String owner = ownerSignature();
-        if (resources != seen || !owner.equals(ownerSeen)) {
-            ownerSeen = owner;
+        EffectTable read = watch.ifChanged(resources, ownerDir, System.currentTimeMillis(), () -> {
             List<String> errs = new ArrayList<>();
-            table = EffectTable.fromDataAndOwner(resources, ownerDir, errs);
+            EffectTable t = EffectTable.fromDataAndOwner(resources, ownerDir, errs);
             errors = List.copyOf(errs);
             errs.forEach(e -> LOG.warn("Almighty effects: {}", e));
-            seen = resources;
-        }
+            return t;
+        });
+        if (read != null) table = read;
         return table;
-    }
-
-    private long ownerCheckedAt;
-    private String ownerSignature = "";
-
-    /**
-     * The owner's files as names, sizes and times, listed at most every 2 seconds (the server thread decides with the
-     * table per call and per function line): an edit is read within 2 seconds.
-     */
-    private String ownerSignature() {
-        long now = System.currentTimeMillis();
-        if (now - ownerCheckedAt < 2000 && ownerCheckedAt != 0) return ownerSignature;
-        ownerCheckedAt = now;
-        ownerSignature = listOwnerFiles();
-        return ownerSignature;
-    }
-
-    private String listOwnerFiles() {
-        StringBuilder b = new StringBuilder();
-        for (Path f : EffectTable.ownerFiles(ownerDir)) {
-            try {
-                b.append(f.getFileName()).append(':').append(Files.size(f)).append(':')
-                        .append(Files.getLastModifiedTime(f).toMillis()).append(';');
-            } catch (IOException e) {
-                b.append(f.getFileName()).append(":?;");
-            }
-        }
-        return b.toString();
     }
 
     public List<String> errors() {
@@ -156,9 +117,8 @@ public final class Effects {
             kinds = Set.copyOf(EffectTable.KINDS);
             max = 4;
         } else {
-            kinds = asked.stream().filter(k -> RightsTable.CONTENT.contains(k) ? t.evaluate(s, Set.of(k), null, now).allowed() : t.holds(s, k, null, now))
-                    .collect(Collectors.toUnmodifiableSet());
-            var level = t.limits(s, Set.of("*"), null, now).get("level");
+            kinds = asked.stream().filter(k -> t.holds(s, k, null, now)).collect(Collectors.toUnmodifiableSet());
+            var level = t.limits(s, now).get("level");
             max = level == null ? 0 : (int) level.n();
         }
         // Principle 5's row: whether what undo cannot restore asks an owner first for this subject.

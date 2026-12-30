@@ -201,7 +201,7 @@ public final class DenyList {
                     if (ForcedChunks.asked(parsed) != null) continue;
                     // A search line leaves the tick (act/Searches).
                     if (Searches.asked(dispatcher, parsed)) continue;
-                    String why = command(dispatcher, source, c, parsed, false);
+                    String why = command(dispatcher, c, parsed);
                     if (why != null) return why;
                 }
             }
@@ -231,22 +231,23 @@ public final class DenyList {
 
     /** The reason a GM command (with or without {@code /}, {@code execute … run} chains included) is refused, or null (server thread). */
     public static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        return command(dispatcher, source, command, null, false);
-    }
-
-    /** As above with what its caller read of the line: {@code known}, the parse of it that runs. */
-    public static String command(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> known, String command) {
-        return command(dispatcher, known.getContext().getSource(), command, known, false);
+        return command(dispatcher, source, command, false);
     }
 
     /** As {@link #command} for a bot's own typed command: its {@code /gm} is its own message (rehearsals), allowed. */
     public static String botCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
-        return command(dispatcher, source, command, null, true);
+        return command(dispatcher, source, command, true);
     }
 
-    /** {@code known}: the line's parse where its caller has one, so that reading is not parsed again; null: none. */
-    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command,
-                                  ParseResults<CommandSourceStack> known, boolean botGm) {
+    /** The same for a command line parsed already ({@code parsed}, of {@link CommandWalk#unslash}). */
+    public static String command(CommandDispatcher<CommandSourceStack> dispatcher, String command, ParseResults<CommandSourceStack> parsed) {
+        // With blanks around it a line has more readings than the parsed one.
+        if (!Forgery.trim(command).equals(command)) return command(dispatcher, parsed.getContext().getSource(), command, false);
+        String stop = spelledStop(command);
+        return stop != null ? stop : parsed(dispatcher, parsed, false);
+    }
+
+    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
         // characters too, so "\u0001stop" runs stop). Every reading is checked.
@@ -255,16 +256,22 @@ public final class DenyList {
             readings.add(r);
             if (r.startsWith("/")) readings.add(r.substring(1));
         }
-        // The restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which
-        // an agent may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
-        String bare = Forgery.trim(command).replaceFirst("^/+", "");
-        if (bare.equalsIgnoreCase("stop")) return "\"" + clip(command) + "\": " + DENIED.get(List.of("stop"));
+        String stop = spelledStop(command);
+        if (stop != null) return stop;
         for (String text : readings) {
-            boolean read = known != null && known.getReader().getString().equals(text) && CommandWalk.complete(known);
-            String why = parsed(dispatcher, read ? known : dispatcher.parse(text, CommandWalk.full(source)), botGm);
+            String why = parsed(dispatcher, dispatcher.parse(text, CommandWalk.full(source)), botGm);
             if (why != null) return why;
         }
         return null;
+    }
+
+    /**
+     * The restart wrapper takes only the exact line (plainStop); any other spelling of the bare word, which an agent
+     * may mean as stop, is refused rather than left to fail as an unknown command (a plain token).
+     */
+    private static String spelledStop(String command) {
+        String bare = Forgery.trim(command).replaceFirst("^/+", "");
+        return bare.equalsIgnoreCase("stop") ? "\"" + clip(command) + "\": " + DENIED.get(List.of("stop")) : null;
     }
 
     /** The reason a block a build writes ({@code text}, parsed) is refused, or null. */

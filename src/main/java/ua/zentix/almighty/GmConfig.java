@@ -144,7 +144,7 @@ public final class GmConfig {
                         "before). Older changes are dropped, and the server log says how many.");
         JOURNAL_MAX_MB = b.integer("max_mb", 256, 8, 65536, "Megabytes of changes kept undoable on disk. Beyond it the oldest changes are dropped first, and the server log says",
                         "how many; one change records at most half of it (the rest of a larger one is not undoable, and its undo says so).",
-                        "4 million changed blocks take about 73 MB.");
+                        "4 million changed blocks take about 48 MB.");
         b.section("scripts");
         SCRIPTS_ENABLED = b.bool("enabled", true, "Game master scripts (Groovy): the script method and rules with a script. Turn off if a rule disrupts the",
                         "server: rules with a script saved with the world then do not load but stay in the file (rules without a script still load).");

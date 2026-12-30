@@ -723,7 +723,7 @@ public final class EffectDecisions {
         try {
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var takes = ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
-            gm.gate().charge(agent, requester, takes);
+            gm.charges().charge(agent, requester, takes);
             return null;
         } catch (RpcException e) {
             return e.getMessage();

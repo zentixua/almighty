@@ -461,7 +461,7 @@ public final class Bots {
 
     private void chargeMinute(String agent) throws RpcException {
         // A row of the rights table's how_much column ([quotas] bot_minutes), charged like every other amount.
-        gm.gate().chargeCounters(agent, null, java.util.Map.of("bot_minutes", 1L));
+        gm.charges().chargeCounters(agent, null, java.util.Map.of("bot_minutes", 1L));
     }
 
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */
@@ -712,7 +712,7 @@ public final class Bots {
                 && !(act == Act.USE_BLOCK && player.getMainHandItem().getItem() == net.minecraft.world.item.Items.END_CRYSTAL);
         if (why == null && (act == Act.PLACE || explosive) && gm.gate().role(agent, requester) != ua.zentix.almighty.policy.Role.OWNER) {
             try {
-                gm.gate().charge(agent, requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), explosive ? 1 : 0, 0);
+                gm.charges().charge(agent, requester, new ua.zentix.almighty.policy.ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), explosive ? 1 : 0, 0);
             } catch (ua.zentix.almighty.bridge.RpcException e) {
                 why = e.getMessage();
             }
@@ -792,8 +792,7 @@ public final class Bots {
         ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), requester);
         if (p == null) return;
         toldRefused.put(bot.name(), now);
-        p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.bot.refused", ua.zentix.almighty.feed.Inbox.lang(p), bot.name(), plain)
-                .copy().withStyle(net.minecraft.ChatFormatting.GRAY, net.minecraft.ChatFormatting.ITALIC));
+        ua.zentix.almighty.feed.GmMessages.tell(p, "almighty.bot.refused", bot.name(), plain);
     }
 
     /** When each bot's requester was last told of a refused act (G64). */

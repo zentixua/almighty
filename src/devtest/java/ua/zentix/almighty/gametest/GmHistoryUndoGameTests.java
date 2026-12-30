@@ -63,6 +63,8 @@ public final class GmHistoryUndoGameTests {
         final WorldHistory.BlockStep step;
         final int count;
         boolean marked;
+        /** How often it was marked as rolled back. */
+        int marks;
         /** Whether the chunk was loaded whenever the row's items were moved. */
         boolean loaded = true;
 
@@ -121,6 +123,7 @@ public final class GmHistoryUndoGameTests {
             for (Logged r : rows) {
                 if (r.marked != marked || !in(q, r.pos)) continue;
                 r.marked = !marked;
+                if (r.marked) r.marks++;
                 out.add(r);
             }
             return out;
@@ -1056,6 +1059,48 @@ public final class GmHistoryUndoGameTests {
         }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() ->
                 check(!one.marked && two.marked && diamonds(level, used) == 0 && diamonds(level, free) == 4, "stands again once that is undone: " + f.getLast().join())
         ).thenSucceed();
+    }
+
+    /**
+     * Two more rollbacks reach over a row an undo of an undo left standing, neither holding it (another player's, so a log
+     * of their own here), and one of them is undone: the row is not marked, not even for a moment, or nobody could put its
+     * items back any more.
+     */
+    @GameTest(template = "floor", batch = "gm_history_undo", timeoutTicks = LONG)
+    public static void aRowLeftStandingIsNotMarkedByAnUndoOverIt(GameTestHelper h) {
+        GmServer gm = gm(h);
+        ServerLevel level = h.getLevel();
+        Log log = log(h);
+        BlockPos used = h.absolutePos(new BlockPos(2, 2, 2)), free = h.absolutePos(new BlockPos(6, 2, 2));
+        for (BlockPos p : List.of(used, free)) level.setBlock(p, Blocks.CHEST.defaultBlockState(), Block.UPDATE_CLIENTS);
+        Logged one = log.taken(used, 5), two = log.taken(free, 4);
+        // The stand-in knows a log by the corner its box begins at.
+        Log stays = new Log(log.lo.west(1)), undone = new Log(log.lo.west(2));
+        LOGS.add(stays);
+        LOGS.add(undone);
+        stays.block(h.absolutePos(new BlockPos(10, 2, 2)), Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        Logged back = undone.block(h.absolutePos(new BlockPos(12, 2, 2)), Blocks.OAK_PLANKS.defaultBlockState(), Blocks.AIR.defaultBlockState(), null);
+        int[] marks = {0};
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        f.add(rollback(gm, log.lo, log.hi, 50));
+        h.startSequence().thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            long id = done(f.getLast()).get("change").getAsLong();
+            f.add(undoChange(gm, id).thenApply(o -> gm.journal().describe(id)));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            ((Container) level.getBlockEntity(used)).setItem(5, new ItemStack(Items.DIRT));
+            f.add(undoChange(gm, done(f.getLast()).get("undone_by").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(!one.marked && two.marked, "the used chest's row stands: " + f.getLast().join());
+            marks[0] = one.marks;
+            f.add(rollback(gm, stays.lo, log.hi, 50));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> f.add(rollback(gm, undone.lo, log.hi, 50)))
+        .thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(back.marked, "rolled back: " + f.getLast().join());
+            f.add(undoChange(gm, done(f.getLast()).get("change").getAsLong()));
+        }).thenWaitUntil(() -> done(f.getLast())).thenExecute(() -> {
+            check(!back.marked && two.marked, "undone, and the row beside is still rolled back: " + f.getLast().join());
+            check(!one.marked && one.marks == marks[0], "the row left standing was marked " + (one.marks - marks[0]) + " times, now " + one.marked);
+        }).thenSucceed();
     }
 
     /** A script's calls share one change, whose undo could not tell its own container edits from the rollback's. */

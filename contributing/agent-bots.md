@@ -22,9 +22,10 @@ again (a new click for `attack`/`use`).
 - Walking (`Walk`, #740): `walk_to` on foot is driven by `engine/`, the walking core of Baritone (LGPL-3.0). Each tick it
   says where to look and which keys to hold; `Controls` holds them, so it moves as a client does.
   - Source: `scripts/sync_baritone.py <checkout>` writes the vendored files from the pinned commit (`--check` compares);
-    never edit those by hand. Files that say "Written for Almighty" replace upstream's client parts (`PathingBehavior`,
-    `BlockStateInterface`, `IPlayerContext`...). One 1.21.1-form tree serves every node: name changes are plain renames in
-    `stonecutter.gradle`, the few real differences conditions the script writes.
+    never edit those by hand. What our settings keep off is not taken at all (breaking blocks, jumps over gaps, sprint
+    jumps, ways round mobs); to turn one on, take its files again there. Files that say "Written for Almighty" replace
+    upstream's client parts (`PathingBehavior`, `BlockStateInterface`, `IPlayerContext`...). One 1.21.1-form tree serves
+    every node: name changes are plain renames in `stonecutter.gradle`, the few real differences conditions the script writes.
   - Chunks: every block read goes through `getChunkNow` (`EngineSourceTest` has no exemption; `ChunkLoads` sees it at run
     time). The search runs on one low-priority thread for all bots over a copy of 121 columns, taken 24 a tick; the start
     is computed after the copy. Unloaded ground is unknown, so a far goal is walked in parts.

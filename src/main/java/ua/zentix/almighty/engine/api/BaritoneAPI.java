@@ -10,11 +10,10 @@ public final class BaritoneAPI {
     private static final Settings SETTINGS = new Settings();
 
     static {
-        // A bot walks as a polite player: it never breaks or places to get through. Doors and gates it opens by hand.
-        SETTINGS.allowBreak.value = false;
+        // A bot walks as a polite player: it never breaks (that part is not even here, scripts/sync_baritone.py) or places to
+        // get through. Doors and gates it opens by hand.
         SETTINGS.allowPlace.value = false;
         SETTINGS.allowWaterBucketFall.value = false;
-        SETTINGS.autoTool.value = false;
         // Portals are ways to somewhere else (END_PORTAL is refused by the core itself).
         SETTINGS.blocksToAvoid.value = List.of(Blocks.TRIPWIRE, Blocks.NETHER_PORTAL, Blocks.END_GATEWAY);
     }

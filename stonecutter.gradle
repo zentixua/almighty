@@ -43,8 +43,6 @@ stonecutter.parameters {
     replacements.string(v26) { replace 'time query daytime', 'time query time' }
     // The walking engine (engine/, vendored from Baritone's 26.3 branch): scripts/sync_baritone.py writes these names backwards.
     replacements.string(v26) { replace 'getNormal', 'getUnitVec3i' }
-    replacements.string(v26) { replace 'MobEffects.DIG_SPEED', 'MobEffects.HASTE' }
-    replacements.string(v26) { replace 'MobEffects.DIG_SLOWDOWN', 'MobEffects.MINING_FATIGUE' }
     replacements.string(v26) { replace 'WaterlilyBlock', 'LilyPadBlock' }
     boolean v263 = current.parsed.matches('>=26.3')
     boolean v264 = current.parsed.matches('>=26.4')

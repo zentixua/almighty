@@ -69,7 +69,6 @@ public final class Warm {
             "utils.BlockStateInterface",
             "utils.BlockStateInterfaceAccessWrapper",
             "utils.InputOverrideHandler",
-            "utils.ToolSet",
             "utils.accessor.IBlockStateFlags",
             "utils.pathing.BetterWorldBorder",
             "utils.pathing.Favoring",

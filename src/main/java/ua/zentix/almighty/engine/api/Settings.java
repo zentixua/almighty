@@ -30,19 +30,13 @@ import java.util.List;
 /** The settings the pathing core reads, with upstream's defaults; ours are set in {@link BaritoneAPI}. */
 @SuppressWarnings({"cast", "deprecation", "fallthrough", "overloads", "rawtypes", "removal", "static", "try", "unchecked"})
 public final class Settings {
-    public final Setting<Boolean> allowBreak = new Setting<>(true);
-    public final Setting<List<Block>> allowBreakAnyway = new Setting<>(new ArrayList<>());
     public final Setting<Boolean> allowSprint = new Setting<>(true);
     public final Setting<Boolean> allowPlace = new Setting<>(true);
     public final Setting<Boolean> allowPlaceInFluidsSource = new Setting<>(true);
     public final Setting<Boolean> allowPlaceInFluidsFlow = new Setting<>(true);
-    public final Setting<Boolean> assumeExternalAutoTool = new Setting<>(false);
-    public final Setting<Boolean> autoTool = new Setting<>(true);
     public final Setting<Double> blockPlacementPenalty = new Setting<>(20D);
-    public final Setting<Double> blockBreakAdditionalPenalty = new Setting<>(2D);
     public final Setting<Double> jumpPenalty = new Setting<>(2D);
     public final Setting<Double> walkOnWaterOnePenalty = new Setting<>(3D);
-    public final Setting<Boolean> strictLiquidCheck = new Setting<>(false);
     public final Setting<Boolean> allowWaterBucketFall = new Setting<>(true);
     public final Setting<Boolean> assumeWalkOnWater = new Setting<>(false);
     public final Setting<Boolean> assumeWalkOnLava = new Setting<>(false);
@@ -58,17 +52,8 @@ public final class Settings {
     public final Setting<List<Block>> blocksToDisallowBreaking = new Setting<>(new ArrayList<>(
             // Leave Empty by Default
     ));
-    public final Setting<List<Block>> blocksToAvoidBreaking = new Setting<>(new ArrayList<>(Arrays.asList( // TODO can this be a HashSet or ImmutableSet?
-            Blocks.CRAFTING_TABLE,
-            Blocks.FURNACE,
-            Blocks.CHEST,
-            Blocks.TRAPPED_CHEST
-    )));
-    public final Setting<Double> avoidBreakingMultiplier = new Setting<>(.1);
-    public final Setting<Boolean> avoidUpdatingFallingBlocks = new Setting<>(true);
     public final Setting<Boolean> allowVines = new Setting<>(false);
     public final Setting<Boolean> allowWalkOnBottomSlab = new Setting<>(true);
-    public final Setting<Boolean> considerPotionEffects = new Setting<>(true);
     public final Setting<Boolean> sprintAscends = new Setting<>(true);
     public final Setting<Boolean> overshootTraverse = new Setting<>(true);
     public final Setting<Boolean> pauseMiningForFallingBlocks = new Setting<>(true);
@@ -93,11 +78,7 @@ public final class Settings {
     public final Setting<Boolean> remainWithExistingLookDirection = new Setting<>(true);
     public final Setting<Boolean> sprintInWater = new Setting<>(true);
     public final Setting<Boolean> allowSwimming = new Setting<>(false);
-    public final Setting<Boolean> itemSaver = new Setting<>(false);
-    public final Setting<Integer> itemSaverThreshold = new Setting<>(10);
-    public final Setting<Boolean> preferSilkTouch = new Setting<>(false);
     public final Setting<Boolean> walkWhileBreaking = new Setting<>(true);
-    public final Setting<Boolean> useSwordToMine = new Setting<>(true);
     public final Setting<Boolean> allowWalkOnMagmaBlocks = new Setting<>(false);
 
     public static final class Setting<T> {

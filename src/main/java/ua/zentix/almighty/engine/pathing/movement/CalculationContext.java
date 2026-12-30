@@ -26,7 +26,6 @@ import ua.zentix.almighty.engine.api.pathing.movement.ActionCosts;
 import ua.zentix.almighty.engine.cache.WorldData;
 import ua.zentix.almighty.engine.pathing.precompute.PrecomputedData;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
-import ua.zentix.almighty.engine.utils.ToolSet;
 import ua.zentix.almighty.engine.utils.pathing.BetterWorldBorder;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.core.BlockPos;
@@ -62,13 +61,10 @@ public class CalculationContext {
     public final Level world;
     public final WorldData worldData;
     public final BlockStateInterface bsi;
-    public final ToolSet toolSet;
     public final boolean hasWaterBucket;
     public final boolean hasThrowaway;
     public final boolean canSprint;
     protected final double placeBlockCost; // protected because you should call the function instead
-    public final boolean allowBreak;
-    public final List<Block> allowBreakAnyway;
     public final boolean allowJumpAtBuildLimit;
     public final boolean assumeWalkOnWater;
     public boolean allowFallIntoLava;
@@ -80,7 +76,6 @@ public class CalculationContext {
     public int maxFallHeightNoWater;
     public final int maxFallHeightBucket;
     public final double waterWalkSpeed;
-    public final double breakBlockAdditionalCost;
     public double backtrackCostFavoringCoefficient;
     public double jumpPenalty;
     public final double walkOnWaterOnePenalty;
@@ -115,7 +110,6 @@ public class CalculationContext {
                 baritone.getPlayerContext().world(),
                 (WorldData) baritone.getPlayerContext().worldData(),
                 new BlockStateInterface(baritone.getPlayerContext(), forUseOnAnotherThread),
-                new ToolSet(baritone.getPlayerContext().player()),
                 Baritone.settings().allowPlace.value && ((Baritone) baritone).getInventoryBehavior().hasGenericThrowaway(),
                 Baritone.settings().allowWaterBucketFall.value && Inventory.isHotbarSlot(baritone.getPlayerContext().player().getInventory().findSlotMatchingItem(STACK_BUCKET_WATER)) && baritone.getPlayerContext().world().dimension() != Level.NETHER,
                 Baritone.settings().allowSprint.value && baritone.getPlayerContext().player().getFoodData().getFoodLevel() > 6,
@@ -126,22 +120,19 @@ public class CalculationContext {
 
     // everything that needs a player or a world comes in as a parameter so you can build one of these with no game running
     // all the settings get snapshotted in here so nobody can accidentally read them differently
-    protected CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, WorldData worldData, BlockStateInterface bsi, ToolSet toolSet, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier) {
+    protected CalculationContext(IBaritone baritone, boolean forUseOnAnotherThread, Level world, WorldData worldData, BlockStateInterface bsi, boolean hasThrowaway, boolean hasWaterBucket, boolean canSprint, int frostWalker, float waterSpeedMultiplier) {
         this.precomputedData = PrecomputedData.forCurrentSettings();
         this.safeForThreadedUse = forUseOnAnotherThread;
         this.baritone = baritone;
         this.world = world;
         this.worldData = worldData;
         this.bsi = bsi;
-        this.toolSet = toolSet;
         this.hasThrowaway = hasThrowaway;
         this.hasWaterBucket = hasWaterBucket;
         this.canSprint = canSprint;
         this.minY = bsi.minY;
         this.maxY = bsi.maxY;
         this.placeBlockCost = Baritone.settings().blockPlacementPenalty.value;
-        this.allowBreak = Baritone.settings().allowBreak.value;
-        this.allowBreakAnyway = new ArrayList<>(Baritone.settings().allowBreakAnyway.value);
         this.allowJumpAtBuildLimit = Baritone.settings().allowJumpAtBuildLimit.value;
         this.assumeWalkOnWater = Baritone.settings().assumeWalkOnWater.value;
         this.allowFallIntoLava = false; // Super secret internal setting for ElytraBehavior
@@ -158,7 +149,6 @@ public class CalculationContext {
             waterSpeed = Math.min(waterSpeed, ActionCosts.SWIM_ONE_BLOCK_COST);
         }
         this.waterWalkSpeed = waterSpeed;
-        this.breakBlockAdditionalCost = Baritone.settings().blockBreakAdditionalPenalty.value;
         this.backtrackCostFavoringCoefficient = Baritone.settings().backtrackCostFavoringCoefficient.value;
         this.jumpPenalty = Baritone.settings().jumpPenalty.value;
         this.walkOnWaterOnePenalty = Baritone.settings().walkOnWaterOnePenalty.value;
@@ -271,16 +261,6 @@ public class CalculationContext {
             return COST_INF;
         }
         return placeBlockCost;
-    }
-
-    public double breakCostMultiplierAt(int x, int y, int z, BlockState current) {
-        if (!allowBreak && !allowBreakAnyway.contains(current.getBlock())) {
-            return COST_INF;
-        }
-        if (isPossiblyProtected(x, y, z)) {
-            return COST_INF;
-        }
-        return 1;
     }
 
     public double placeBucketCost() {

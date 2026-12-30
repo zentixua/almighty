@@ -708,22 +708,34 @@ public final class Rules {
      * The one taker of a person's line (exactly-one-taker invariant, gm-sessions WP4): the claiming rules matching
      * {@code stream} in order ({@link #claimers}); the first whose {@code when} holds and whose actions all succeed
      * takes it, its deliver handing the line on with the person's ticket. A claimer whose actions fail passes it to the
-     * next. Nobody: {@link Taken#rule} null, and the caller tells the person. {@code event}: the line as appended.
-     * Server thread.
+     * next, also when it first had to wait for a name. Nobody: {@link Taken#rule} null, and the caller tells the person.
+     * {@code event}: the line as appended; {@code taken}: told once, at once unless a claimer waits. Server thread.
      */
-    public Taken take(String stream, JsonObject event, Line line) {
-        String nobody = "route", error = null;
+    public void take(String stream, JsonObject event, Line line, java.util.function.Consumer<Taken> taken) {
+        take(stream, event, line, new java.util.HashSet<>(), "route", null, taken);
+    }
+
+    private void take(String stream, JsonObject event, Line line, java.util.Set<Long> tried, String nobody, String error,
+                      java.util.function.Consumer<Taken> taken) {
         for (Rule r : claimers(stream, line.person())) {
+            if (!tried.add(r.id)) continue;
             Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
             JsonObject f = fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(java.util.Locale.ROOT)));
-            Rule.Fired fired = r.fire(null, f, line);
-            if (fired.done()) return new Taken(r.label(), fired.delivery(), fired.mind(), null, null);
+            Rule.Fired fired = r.fire(null, f, line, late -> {
+                if (late.done()) taken.accept(new Taken(r.label(), late.delivery(), late.mind(), null, null));
+                else take(stream, event, line, tried, late.nobody() != null ? late.nobody() : "error", late.error(), taken);
+            });
+            if (fired.waits()) return;
+            if (fired.done()) {
+                taken.accept(new Taken(r.label(), fired.delivery(), fired.mind(), null, null));
+                return;
+            }
             if (fired.matched()) {
                 nobody = fired.nobody() != null ? fired.nobody() : "error";
                 error = fired.error();
             }
         }
-        return new Taken(null, null, null, nobody, error);
+        taken.accept(new Taken(null, null, null, nobody, error));
     }
 
     /**
@@ -799,7 +811,7 @@ public final class Rules {
                 JsonObject f = new JsonObject();
                 f.addProperty("type", "tick");
                 f.addProperty("tick", tick);
-                r.fire(null, f, null);
+                r.fire(null, f, null, null);
             }
         }
     }
@@ -815,7 +827,7 @@ public final class Rules {
             if (r.label().equals(rule) || !rules.containsKey(r.id)) continue;
             Map<String, String> b = s.match(e);
             if (b == null) continue;
-            r.fire(null, fields(e, b), null);
+            r.fire(null, fields(e, b), null, null);
         }
     }
 
@@ -831,7 +843,7 @@ public final class Rules {
             f.addProperty("time", now);
             f.addProperty("scheduled", java.time.Instant.ofEpochMilli(scheduled).toString());
             if (due.missed() > 0) f.addProperty("missed", due.missed());
-            r.fire(null, f, null);
+            r.fire(null, f, null, null);
         }
         if (due.next() < 0 && rules.containsKey(r.id)) r.ranOut("its time has come (" + r.spec.on() + ")");
     }

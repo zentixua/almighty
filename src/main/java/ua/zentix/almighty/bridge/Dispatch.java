@@ -212,6 +212,25 @@ public final class Dispatch {
     @FunctionalInterface
     public interface Check {
         void check(Caller caller, String method, JsonObject params) throws RpcException;
+
+        /** Whether it counts the call rather than decides it: not asked again when the call starts over ({@link Waits}). */
+        default boolean once() {
+            return false;
+        }
+
+        static Check once(Check count) {
+            return new Check() {
+                @Override
+                public void check(Caller caller, String method, JsonObject params) throws RpcException {
+                    count.check(caller, method, params);
+                }
+
+                @Override
+                public boolean once() {
+                    return true;
+                }
+            };
+        }
     }
 
     static final long KEY_TTL_MS = 10 * 60_000;
@@ -432,8 +451,8 @@ public final class Dispatch {
         }
     }
 
-    private void check(Caller caller, String name, JsonObject params) throws RpcException {
-        for (Check c : checks) c.check(caller, name, params);
+    private void check(Caller caller, String name, JsonObject params, boolean again) throws RpcException {
+        for (Check c : checks) if (!again || !c.once()) c.check(caller, name, params);
     }
 
     /** The checked method; one that first has to know something ({@link Waits}) starts over once it does, its checks included. */
@@ -441,7 +460,7 @@ public final class Dispatch {
         return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
                 : w.until().thenComposeAsync(v -> {
                     try {
-                        check(caller, name, params);
+                        check(caller, name, params, true);
                         return method.call(new Args(params, caller));
                     } catch (RpcException | RuntimeException refused) {
                         return CompletableFuture.failedFuture(refused);
@@ -460,7 +479,7 @@ public final class Dispatch {
             throw RpcException.notFound("No method " + name + "; methods: " + String.join(", ", new TreeSet<>(methods.keySet())));
         }
         JsonObject p = params == null ? new JsonObject() : params;
-        check(caller, name, p);
+        check(caller, name, p, false);
         if (key != null && (key.isEmpty() || key.length() > MAX_KEY_LENGTH)) {
             throw RpcException.badRequest("key: 1 to " + MAX_KEY_LENGTH + " characters");
         }

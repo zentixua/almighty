@@ -299,7 +299,7 @@ public final class GmServer {
         decisions.minds(minds);
         gate.confirmations(decisions.confirmations(), effectDecisions::prompt);
         this.dispatch = new Dispatch(Api.methods(this), List.of(
-                (caller, method, params) -> {
+                Dispatch.Check.once((caller, method, params) -> {
                     // Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it
                     // is only a fairness key, and a caller naming many scopes still meets the agent's ceiling. A
                     // standing feed poll (it parks) is not counted; cleaning up (as a pause allows it) counts only
@@ -309,7 +309,7 @@ public final class GmServer {
                         long own = PAUSE_ALLOWS.contains(method) ? 0 : limits.callsPerMinute();
                         callRate.charge(caller.name(), caller.worker(), caller.scope(), own, limits.agentCallsPerMinute());
                     }
-                },
+                }),
                 (caller, method, params) -> {
                     DenyList.check(method, params);
                     if (DenyList.COMMAND_METHODS.contains(method)) effectDecisions.denyCommands(method, params);
@@ -737,28 +737,27 @@ public final class GmServer {
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code Rules#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them, P1). Nobody: the person is told, in their
-     * language, that nobody is listening and why (never silent). Not for a GM bot's lines.
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
+     * once unless the rule that claims it first waits for a player's name.
      */
-    public ua.zentix.almighty.rules.Rules.Taken heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
+    public void heard(net.minecraft.server.level.ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
+                      java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> then) {
         String text = d.get("text") instanceof com.google.gson.JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = streams.get(lineSeq);
         ua.zentix.almighty.rules.Rules.Line line = new ua.zentix.almighty.rules.Rules.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        ua.zentix.almighty.rules.Rules.Taken taken = event == null ? new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone")
-                : rules.take("player/" + name, event, line);
-        if (taken.rule() == null) {
-            untaken(player, taken.nobody(), taken.error());
-        } else if (taken.delivery() == null) {
-            status.end(player.getUUID(), true);
-        }
-        return taken;
-    }
-
-    /** Tells a person that nobody took their line, and why ({@link ua.zentix.almighty.rules.Rules.Taken#nobody}). */
-    public void untaken(net.minecraft.server.level.ServerPlayer player, String nobody, String error) {
-        status.end(player.getUUID(), true);
-        inbox.noticeAlways(player, "almighty.gm.nobody." + nobody);
-        LOG.info("Almighty: nobody took {}'s line ({}{})", Mc.name(player.getGameProfile()), nobody, error != null ? ": " + error : "");
+        java.util.function.Consumer<ua.zentix.almighty.rules.Rules.Taken> told = taken -> {
+            if (taken.rule() == null) {
+                status.end(player.getUUID(), true);
+                inbox.noticeAlways(player, "almighty.gm.nobody." + taken.nobody());
+                LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+            } else if (taken.delivery() == null) {
+                status.end(player.getUUID(), true);
+            }
+            then.accept(taken);
+        };
+        if (event == null) told.accept(new ua.zentix.almighty.rules.Rules.Taken(null, null, null, "error", "the line is gone"));
+        else rules.take("player/" + name, event, line, told);
     }
 
     /** The key of the line counting kept lines left out at a join ({@code args}: how many). */

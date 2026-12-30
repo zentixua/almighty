@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Consumer;
 
 /**
  * One live rule of {@link Rules}: its subscription (a loader event), counters, budget and state. A fire checks, in
@@ -66,7 +67,7 @@ final class Rule {
 
     void listen() {
         if (spec.trigger() instanceof Trigger.Bus b) {
-            listener = rules.bus.subscribe(b.event(), Rules.busPriority(spec.priority()), false, e -> fire(e, null, null));
+            listener = rules.bus.subscribe(b.event(), Rules.busPriority(spec.priority()), false, e -> fire(e, null, null, null));
         }
     }
 
@@ -79,10 +80,11 @@ final class Rule {
     /**
      * What a fire did: skipped (off, paused, every, rights, not readable), {@code when} did not hold, done (every action
      * ran), or failed (an action refused or errored: {@code nobody} and {@code error} say why). {@code delivery} and
-     * {@code mind}: what its deliver of a claimed line made.
+     * {@code mind}: what its deliver of a claimed line made. {@code waits}: none of it is known yet, the rest of its actions
+     * waits for its commands' names.
      */
-    record Fired(boolean matched, boolean done, String delivery, String mind, String nobody, String error) {
-        static final Fired SKIPPED = new Fired(false, false, null, null, null, null);
+    record Fired(boolean matched, boolean waits, boolean done, String delivery, String mind, String nobody, String error) {
+        static final Fired SKIPPED = new Fired(false, false, false, null, null, null, null);
     }
 
     /** What the current fire's deliver made (a claimed line's delivery) and why one failed; reset at each fire. */
@@ -90,9 +92,10 @@ final class Rule {
 
     /**
      * One fire: a loader {@code event} (its fields read when needed), or {@code fields} of a stream event, a time or a
-     * tick count; {@code line}: the person's line this rule claims (null: a copy or no line).
+     * tick count; {@code line}: the person's line this rule claims (null: a copy or no line). {@code late}: told what a
+     * fire that {@link Fired#waits} did, once it did it.
      */
-    Fired fire(Object event, JsonObject fields, Rules.Line line) {
+    Fired fire(Object event, JsonObject fields, Rules.Line line, Consumer<Fired> late) {
         if (off != null || running) return Fired.SKIPPED;
         Declarative.Creator creator = spec.creator();
         if (paused()) return Fired.SKIPPED;
@@ -107,13 +110,10 @@ final class Rule {
         long tick = rules.server.getTickCount();
         if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
         if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {
-            end("expired (made for " + creator.describe() + "; ttl_hours)");
+            ranOut("expired (made for " + creator.describe() + "; ttl_hours)");
             return Fired.SKIPPED;
         }
-        if (tick - timeTick >= Rules.WINDOW) {
-            timeTick = tick;
-            timeNanos = 0;
-        }
+        window(tick);
         // Everything from here counts toward the budget, a non-matching condition too.
         long start = System.nanoTime();
         // Bound to its creator (plan 4.12): the creator's rights, asked again at most once a second.
@@ -141,22 +141,41 @@ final class Rule {
         lastRun = tick;
         JsonObject args = f != null ? f : event != null && spec.decl().needsFields() ? Json.fields(event) : f;
         CompletableFuture<?> waits = waits(args);
-        boolean ok = run(event, args, line, tick, waits == null ? Part.ALL : Part.CANCELS, start);
+        boolean ok = run(event, args, line, tick, waits == null ? Part.ALL : Part.NOW, start);
         warm = true;
         fired++;
-        // The act is stopped within its event; everything else, and what the rule says of it, once the commands' names are known.
-        if (waits != null && ok) waits.whenCompleteAsync((v, e) -> goOn(event, args, line, e), rules.server);
-        // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer
-        // must not get it too (exactly one taker).
-        if (ok && waits == null && heldFor != null) unhold();
-        Fired out = new Fired(true, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
+        // What must happen within the event did; everything else, and what the rule says of it, once the names are known.
+        boolean later = waits != null && ok;
+        if (later) waits.whenCompleteAsync((v, e) -> goOn(event, args, line, e, late), rules.server);
+        else if (ok && heldFor != null) unhold();
+        Fired out = later ? new Fired(true, true, false, null, null, null, null) : fired(ok);
         if (off != null) return out;
         if (!overBudget() && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
         return out;
     }
 
-    /** Which of its actions a fire runs now: all, or, while it waits for names, first its cancels and then the rest. */
-    private enum Part { ALL, CANCELS, REST }
+    /**
+     * What the last run did. A line handed on is taken, even when a later action failed (reported as the rule's error): the
+     * next claimer must not get it too (exactly one taker).
+     */
+    private Fired fired(boolean ok) {
+        return new Fired(true, false, ok || delivery != null, delivery, deliveredTo, ok ? null : nobody, ok ? null : failure);
+    }
+
+    /** Which of its actions a fire runs: all, or, when it waits for names, first what {@link #now} says and then the rest. */
+    private enum Part { ALL, NOW, REST }
+
+    /** Whether an action works only within a loader's event: stopping it, and a script, which may stop or change it. */
+    private static boolean now(Declarative.Action a, Object event) {
+        return a.kind().equals("cancel") || event != null && a.kind().equals("script");
+    }
+
+    /** Starts a new window of the time budget when the last is over. */
+    private void window(long tick) {
+        if (tick - timeTick < Rules.WINDOW) return;
+        timeTick = tick;
+        timeNanos = 0;
+    }
 
     /** What this fire has to know before its commands are decided ({@link Guard#waits}); null: nothing. */
     private CompletableFuture<?> waits(JsonObject fields) {
@@ -188,23 +207,26 @@ final class Rule {
 
     /**
      * A fire that waited goes on (server thread): the rest of its actions, decided now, unless the rule may no longer act or
-     * what it waited for failed ({@code e}). Then the act it stopped is only stopped, and a line it took found nobody.
+     * what it waited for failed ({@code e}). Then the act it stopped is only stopped.
      */
-    private void goOn(Object event, JsonObject args, Rules.Line line, Throwable e) {
+    private void goOn(Object event, JsonObject args, Rules.Line line, Throwable e, Consumer<Fired> late) {
         long start = System.nanoTime(), tick = rules.server.getTickCount();
+        window(tick);
         String rests = rests();
         boolean ok = false;
         if (rests == null && e == null) {
             ok = run(event, args, line, tick, Part.REST, start);
             if (ok && heldFor != null) unhold();
         } else {
-            delivery = nobody = null;
+            delivery = deliveredTo = nobody = null;
             failure = rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage();
-            if (spec.decl().cancels()) rules.guard.canceled(spec.creator(), event, label(), false);
-            if (rests == null) error(failure, 0, false, tick);
+            if (spec.decl().cancels()) rules.guard.canceled(spec.creator(), event, label(), event != null && spec.scripts());
+            // A rule that rests skips its fire, as ever; one that ended by itself is not there to show why.
+            if (rests == null || ranOut) error(failure, 0, false, tick);
         }
-        if (line != null && !ok && delivery == null) rules.guard.untaken(line, nobody, failure);
+        Fired out = fired(ok);
         if (off == null && rules.has(id)) overBudget();
+        if (late != null) late.accept(out);
     }
 
     /** Whether a pause holds the rule now. */
@@ -231,7 +253,8 @@ final class Rule {
                 ownerChecked = false;
                 return false;
             }
-            hold(creator.describe() + " may no longer have this rule: " + lost, false);
+            // One that ended while a fire waited is no longer there to be held.
+            if (rules.has(id)) hold(creator.describe() + " may no longer have this rule: " + lost, false);
             return false;
         }
         if (heldFor != null) {
@@ -375,10 +398,11 @@ final class Rule {
         Declarative.Creator c = spec.creator();
         Guard guard = rules.guard;
         Declarative.Action current = null;
-        boolean canceled = part == Part.REST && spec.decl().cancels(), instead = false;
+        // The rest follows a first part that ran whole.
+        boolean canceled = part == Part.REST && spec.decl().cancels(), instead = part == Part.REST && event != null && spec.scripts(), told = part != Part.NOW;
         try {
             for (Declarative.Action a : spec.decl().then()) {
-                if (part != Part.ALL && a.kind().equals("cancel") != (part == Part.CANCELS)) continue;
+                if (part != Part.ALL && now(a, event) != (part == Part.NOW)) continue;
                 current = a;
                 switch (a.kind()) {
                     case "cancel" -> {
@@ -408,16 +432,23 @@ final class Rule {
                         ua.zentix.almighty.audit.Journal.Change ran = ua.zentix.almighty.audit.Journal.current();
                         if (ran != null) ran.scripted();
                         // A failed run is the rule's error (its line, a timeout); the actions after it do not run.
-                        if (!script(a.script(), event != null ? event : fields, tick)) return false;
+                        if (!script(a.script(), event != null ? event : fields, tick)) {
+                            told = true;
+                            return false;
+                        }
                         instead = true;
                     }
                     default -> throw new IllegalStateException("unknown action " + a.kind());
                 }
-                if (off != null) return false;
+                if (off != null) {
+                    told = true;
+                    return false;
+                }
             }
-            if (part != Part.CANCELS) errorsInRow = 0;
+            if (part != Part.NOW) errorsInRow = 0;
             return true;
         } catch (RpcException e) {
+            told = true;
             failure = e.getMessage();
             JsonObject details = e.details() != null ? e.details() : new JsonObject();
             // Its creator is away and this command needs them (#693): the fire is skipped, no error of the rule's, which
@@ -426,17 +457,19 @@ final class Rule {
             if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) nobody = n.getAsString();
             // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
             // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text())) {
+            if (details.has(Guard.TURNS_OFF) && current != null && current.kind().equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
                 hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
             } else {
                 error(e.getMessage(), 0, false, tick);
             }
         } catch (Declarative.Unsafe | RuntimeException e) {
+            told = true;
             failure = e.getMessage();
             error(e.getMessage(), 0, false, tick);
         } finally {
-            // Told once its actions ended: whether something came in place of what it stopped.
-            if (canceled && part != Part.CANCELS) guard.canceled(c, event, label(), instead);
+            // Told once its actions ended (a first part's only when it failed: nothing follows it): whether something came in
+            // place of what it stopped.
+            if (canceled && told) guard.canceled(c, event, label(), instead);
         }
         return false;
     }

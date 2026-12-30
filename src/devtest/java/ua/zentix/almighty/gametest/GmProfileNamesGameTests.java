@@ -393,6 +393,114 @@ public final class GmProfileNamesGameTests {
         }
     }
 
+    /** A script of a rule whose command waits for a name still runs within its event, which it may stop. */
+    @GameTest(template = "floor", batch = "gm_names_script", timeoutTicks = LONG)
+    public static void aRulesScriptStaysInItsEvent(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        var p = GmGameTests.player(h, "names-scripted", UUID.randomUUID());
+        Runnable end = () -> {
+            removeRule(gm, "names-script");
+            gm.server().getPlayerList().remove(p);
+        };
+        try {
+            gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"" + Gt.BREAK_EVENT + "\", \"name\": \"names-script\", \"then\": [{\"command\": \"whitelist add known_s\"}, "
+                    + "{\"script\": \"event.canceled = true\"}]}")).join();
+            check(!Gt.breaks(h.getLevel(), h.absolutePos(new net.minecraft.core.BlockPos(3, 2, 3)), net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), p), "the script stopped it");
+            check(whitelisted(h).isEmpty(), "the command waits");
+        } catch (Exception | Error e) {
+            end.run();
+            mojang.close();
+            throw e;
+        }
+        h.runAtTickTime(LONG - 1, end);
+        when(h, mojang, () -> !whitelisted(h).isEmpty(), () -> {
+            end.run();
+            check(whitelisted(h).equals(List.of("known_s")), "and ran: " + whitelisted(h));
+        });
+    }
+
+    /** A person's line whose claiming rule waits for a name nobody has goes on to the next claimer, and is answered once. */
+    @GameTest(template = "floor", batch = "gm_names_claim", timeoutTicks = LONG)
+    public static void aClaimThatFailsLatePassesTheLineOn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Mojang mojang = new Mojang(h, true);
+        List<ua.zentix.almighty.rules.Rules.Taken> taken = new ArrayList<>();
+        var p = GmGameTests.player(h, "names-asker", UUID.randomUUID());
+        List<String> rules = List.of("names-first", "names-second", "names-third");
+        Runnable end = () -> {
+            for (String r : rules) removeRule(gm, r);
+            gm.server().getPlayerList().remove(p);
+        };
+        try {
+            String[] then = {"whitelist add nobody_c", "whitelist add known_c", "whitelist add known_never"};
+            for (int i = 0; i < 3; i++) {
+                gm.dispatch().invoke(Caller.INTERNAL, "rule.add", params("{\"on\": \"player/names-asker\", \"claim\": true, \"priority\": " + (90 - i) + ", \"name\": \"" + rules.get(i)
+                        + "\", \"then\": [{\"command\": \"" + then[i] + "\"}]}")).join();
+            }
+            JsonObject d = new JsonObject();
+            d.addProperty("player", "names-asker");
+            d.addProperty("text", "let them in");
+            long seq = gm.streams().append("player/names-asker", ua.zentix.almighty.stream.Streams.Source.player("names-asker"), GmServer.typed("line", d.deepCopy()));
+            gm.heard(p, d, seq, "none", "command", taken::add);
+            check(taken.isEmpty(), "nobody took it yet: " + taken);
+        } catch (Exception | Error e) {
+            end.run();
+            mojang.close();
+            throw e;
+        }
+        h.runAtTickTime(LONG - 1, end);
+        when(h, mojang, () -> !taken.isEmpty(), () -> {
+            end.run();
+            check(taken.size() == 1 && "names-second".equals(taken.getFirst().rule()), "the next claimer took it: " + taken);
+            check(whitelisted(h).equals(List.of("known_c")), "one taker: " + whitelisted(h));
+        });
+    }
+
+    /** A rule that ended by its limit while its command waits is not held when its creator lost the right: there is nothing to hold. */
+    @GameTest(template = "floor", batch = "gm_names_ended", timeoutTicks = LONG)
+    public static void anEndedRuleIsNotHeld(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        Mojang mojang = new Mojang(h, true);
+        mojang.silent = true;
+        var trusted = ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n");
+        var not = ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"guest\"\nfloor = \"guest\"\n");
+        try {
+            gm.policies().set(trusted);
+            gm.dispatch().invoke(AGENT, "rule.add", params("{\"on\": \"tick:1\", \"limit\": 1, \"name\": \"names-ended\", \"then\": [{\"command\": \"whitelist add known_l\"}]}")).join();
+        } catch (Exception | Error e) {
+            gm.policies().set(before);
+            mojang.close();
+            throw e;
+        }
+        long after = gm.streams().last();
+        h.runAtTickTime(LONG - 1, () -> gm.policies().set(before));
+        boolean[] taken = {false};
+        when(h, mojang, () -> {
+            if (!taken[0] && !mojang.asked.isEmpty()) {
+                taken[0] = true;
+                gm.policies().set(not);
+                mojang.answers.countDown();
+            }
+            return taken[0] && events(gm, after).contains("rule.error");
+        }, () -> {
+            gm.policies().set(before);
+            check(whitelisted(h).isEmpty(), "it did not run: " + whitelisted(h));
+            check(!events(gm, after).contains("rule.held") && gm.rules().describe().toString().indexOf("names-ended") < 0, "said as an error, not held: " + events(gm, after));
+        });
+    }
+
+    private static List<String> events(GmServer gm, long after) {
+        List<String> out = new ArrayList<>();
+        try {
+            for (JsonElement e : gm.streams().read(after, 1000, 0).getAsJsonArray("events")) out.add(e.getAsJsonObject().get("type").getAsString());
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+        return out;
+    }
+
     /** A rule removed while its command waits for a name does not run it. */
     @GameTest(template = "floor", batch = "gm_names_rule_removed", timeoutTicks = LONG)
     public static void aRemovedRuleRunsNothingItWaitedFor(GameTestHelper h) throws Exception {

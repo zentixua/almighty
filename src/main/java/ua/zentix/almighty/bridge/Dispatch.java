@@ -240,7 +240,8 @@ public final class Dispatch {
      * Parameters whose value never reaches a listener (the audit, its files, receipts): a file's text may be a person's
      * private memory or a secret role, and a purge must leave no copy behind (WP5). Listeners see its length instead.
      */
-    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"));
+    static final Map<String, java.util.Set<String>> UNHEARD = Map.of("file", java.util.Set.of("text"),
+            "client", java.util.Set.of("data"));
 
     /** {@code params} as listeners see them: {@link #UNHEARD} values replaced by their length. */
     static JsonObject heard(String method, JsonObject params) {

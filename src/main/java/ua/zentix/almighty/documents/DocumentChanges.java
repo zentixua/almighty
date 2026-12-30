@@ -67,7 +67,7 @@ public final class DocumentChanges implements DocumentStore.Listener {
      * Every document change {@code id} wrote that others may not put back under the usual undo rules (policy, profile,
      * norms, roles, grants, scripts, approvals, the owner's notes, settings, datapacks): who may is the caller's rule
      * per document ({@code ConfigFiles.walksBack}). Empty when every document is one others may restore (the game
-     * masters' file tree, rules.json, packs.json).
+     * masters' file tree, rules.json, packs.json, programs on clients).
      */
     public java.util.List<Doc> restricted(long id) throws IOException {
         java.util.List<Doc> out = new java.util.ArrayList<>();
@@ -83,9 +83,10 @@ public final class DocumentChanges implements DocumentStore.Listener {
             String path = p.get("path").getAsString();
             boolean worldDoc = Path.of(p.get("root").getAsString()).toAbsolutePath().normalize().equals(world);
             // packs.json (E6.6): an undo pops or pushes packs back, under the usual undo rules.
+            // A program on clients (client/) runs with its own maker's rights, whoever puts it back.
             // The file tree (FileTree, the server's part and the world's) under the usual undo rules too.
             if (path.startsWith(FileTree.DIR + "/") || path.startsWith(FileTree.META + "/")) continue;
-            if (!(worldDoc && (path.equals("rules.json") || path.equals("packs.json")))) out.add(new Doc(worldDoc, path));
+            if (!(worldDoc && (path.equals("rules.json") || path.equals("packs.json") || path.startsWith("client/")))) out.add(new Doc(worldDoc, path));
         }
         return out;
     }

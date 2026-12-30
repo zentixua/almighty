@@ -204,7 +204,7 @@ public final class DocumentStore {
     }
 
     /** The text of a history entry; null when it was the beginning of a text somebody changed by hand since. */
-    String text(String path, Path entry) throws IOException {
+    public String text(String path, Path entry) throws IOException {
         if (!isStart(entry)) return Files.readString(entry, StandardCharsets.UTF_8);
         Start start = Start.read(entry);
         String name = entry.getFileName().toString();
@@ -439,7 +439,7 @@ public final class DocumentStore {
     }
 
     /** The removed documents under {@code folder} (a path ending in {@code /}, or empty) of which the store still keeps texts. */
-    List<String> removed(String folder) throws IOException {
+    public List<String> removed(String folder) throws IOException {
         List<String> out = new ArrayList<>();
         walk(file(folder), f -> {}, h -> {
             String name = h.getFileName().toString();

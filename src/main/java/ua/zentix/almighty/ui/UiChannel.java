@@ -4,6 +4,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.clients.Wire;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.voice.AskBridge;
@@ -113,12 +114,16 @@ public final class UiChannel {
         if (gm != null && gm.bots().of(player) != null) return;
         Voice voice = Voice.of(Mc.server(player));
         switch (m.type()) {
+            case Wire.EVENT, Wire.STATE, Wire.RESULT -> {
+                if (gm != null) gm.clients().receive(player, m);
+            }
             case UiProtocol.HELLO -> {
                 GREETED.add(player.getUUID());
                 if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
                 else COMPOSES.remove(player.getUUID());
                 // A client says hello once, as it joins: before the login is done it is answered by arrived.
                 if (Logins.here(player)) send(player, welcome(player, voice));
+                if (gm != null) gm.clients().hello(player, UiProtocol.features(m).contains(Wire.FEATURE));
             }
             case UiProtocol.ASK -> {
                 // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).

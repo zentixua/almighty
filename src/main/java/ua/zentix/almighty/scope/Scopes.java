@@ -143,6 +143,19 @@ public final class Scopes {
         return caller.requester() != null ? personal(at, caller.requester()) : at;
     }
 
+    /**
+     * The scope of something that comes back (an undo, a restart) and was made in {@code path}: that one while it is there and not
+     * stopped, else the maker's own, serving {@code person}, so that their next stop reaches it.
+     */
+    public String back(String path, UUID person) {
+        String root;
+        synchronized (this) {
+            if (exists(path) && !isStopped(path)) return path;
+            root = root(ScopePaths.root(path), null).path;
+        }
+        return person == null ? root : personal(root, person);
+    }
+
     /** Who a person is called in a scope's name (the server's profile cache); null when not known. */
     public void names(java.util.function.Function<UUID, String> names) {
         this.names = names;

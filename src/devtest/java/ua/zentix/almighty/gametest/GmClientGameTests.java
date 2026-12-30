@@ -82,6 +82,13 @@ public final class GmClientGameTests {
             UiChannel.receive(p, UiProtocol.hello(programs ? List.of("voice", "program") : List.of("voice")));
         }
 
+        /** The player leaves and comes back; their client knows nothing. */
+        void rejoin(ServerPlayer p) {
+            UiChannel.left(p);
+            gm(h).clients().left(p);
+            hello(p, true);
+        }
+
         @Override
         public boolean has(ServerPlayer player) {
             return sent.containsKey(player.getUUID());
@@ -89,7 +96,22 @@ public final class GmClientGameTests {
 
         @Override
         public void send(ServerPlayer player, UiPayload payload) {
-            sent.get(player.getUUID()).add(JsonParser.parseString(payload.json()).getAsJsonObject());
+            String text = payload.json();
+            if (text.startsWith("{")) {
+                sent.get(player.getUUID()).add(JsonParser.parseString(text).getAsJsonObject());
+                return;
+            }
+            JsonObject piece = new JsonObject();
+            piece.addProperty("type", "piece");
+            piece.addProperty("part", text.substring(1));
+            sent.get(player.getUUID()).add(piece);
+        }
+
+        /** The one long message this client got, its pieces together. */
+        JsonObject whole(ServerPlayer p) {
+            StringBuilder out = new StringBuilder();
+            for (JsonObject o : sent.get(p.getUUID())) if (o.has("part")) out.append(o.get("part").getAsString());
+            return JsonParser.parseString(out.toString()).getAsJsonObject();
         }
 
         /** What this client was sent about programs since this was last asked. */
@@ -157,6 +179,16 @@ public final class GmClientGameTests {
         }
     }
 
+    /** The newest change of this method. */
+    private static long change(GmServer gm, String method) {
+        for (JsonElement e : gm.journal().list(20)) if (e.getAsJsonObject().get("method").getAsString().equals(method)) return e.getAsJsonObject().get("id").getAsLong();
+        throw new GameTestAssertException("no change of " + method + ": " + gm.journal().list(5));
+    }
+
+    private static java.nio.file.Path world(GameTestHelper h) {
+        return h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty");
+    }
+
     private static List<JsonObject> stream(GmServer gm, String name, long after) {
         return gm.streams().stream("client/" + name, after);
     }
@@ -202,6 +234,8 @@ public final class GmClientGameTests {
 
             // Back in the game: the program as it is now, on a client that knows nothing.
             w.hello(ann, true);
+            check(w.news(ann).isEmpty(), "a hello repeated gets nothing again");
+            w.rejoin(ann);
             JsonObject again = w.one(ann, "program.put");
             check(again.get("data").equals(json("{'price':4,'left':{'bread':1}}")), "with the data of now: " + again);
             w.state(ann, again, "running", null);
@@ -246,10 +280,7 @@ public final class GmClientGameTests {
             var asked = tool(gm, GM, "file", "{'action':'write','path':'client/cu','text':{'players':'all','code':'1'}}");
             w.state(ann, w.one(ann, "program.put"), "running", null);
             done(asked);
-            long change = -1;
-            for (JsonElement e : gm.journal().list(20)) if (change < 0 && e.getAsJsonObject().get("method").getAsString().equals("client")) change = e.getAsJsonObject().get("id").getAsLong();
-            check(change > 0, "the write is a change");
-            JsonObject r = done(tool(gm, GM, "build", "{'undo_change':" + change + "}"));
+            JsonObject r = done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "client") + "}"));
             w.one(ann, "program.stop");
             check(gm.clients().scoped().isEmpty(), "nothing is left of it: " + r);
         }
@@ -373,15 +404,64 @@ public final class GmClientGameTests {
 
             // The right goes: off the client within a second; it returns: on again.
             gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"guest\"\nfloor = \"guest\""));
-            gm.clients().tick();
+            gm.clients().recheck();
             w.one(ann, "program.stop");
             long after = gm.streams().last();
             w.says(ann, "program.event", "{'name':'mine','event':1}");
             check(stream(gm, "mine", after).isEmpty(), "a held program says nothing");
             check(gm.clients().scoped().containsKey("mine"), "it waits");
             gm.policies().set(members);
-            gm.clients().tick();
+            gm.clients().recheck();
             w.one(ann, "program.put");
+        }
+        h.succeed();
+    }
+
+    /**
+     * What a member may know and take: of a program for everyone their own row alone, never what another's client said; and a
+     * name somebody else's program had keeps its versions from them.
+     */
+    @GameTest(template = "floor", batch = "gm_client_others")
+    public static void anothersProgramStaysAnothers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("co-ann", true), bob = w.client("co-bob", true);
+            var asked = tool(gm, GM, "file", "{'action':'write','path':'client/news','text':{'players':'all','code':'1'}}");
+            w.state(ann, w.one(ann, "program.put"), "running", null);
+            w.state(bob, w.one(bob, "program.put"), "ended", "bobs secret");
+            check(done(asked).toString().contains("bobs secret"), "its maker reads why");
+            Policy members = Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"");
+            gm.policies().set(members);
+            Nodes.refresh(h.getLevel().getServer());
+            String t = "'for':'" + ticket(h, gm, ann) + "'";
+            String list = done(tool(gm, GM, "file", "{'path':'client'," + t + "}")).toString();
+            check(list.contains("news") && list.contains("co-ann") && !list.contains("co-bob") && !list.contains("secret"), "Ann's own row: " + list);
+            gm.policies().set(w.policy);
+            done(tool(gm, GM, "file", "{'action':'write','path':'client/news','text':''}"));
+            gm.policies().set(members);
+            for (String call : List.of("'action':'write','text':{'code':'2'}", "'action':'purge'", "'action':'undo'", "'action':'history'")) {
+                check(refused(tool(gm, GM, "file", "{'path':'client/news'," + call + "," + t + "}")) == 403, "a removed one is its maker's: " + call);
+            }
+        }
+        h.succeed();
+    }
+
+    /** A large program for many goes out over ticks, every client gets it, and the answer waits for them all. */
+    @GameTest(template = "floor", batch = "gm_client_large")
+    public static void aLargeProgramForManyTakesTicks(GameTestHelper h) {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            List<ServerPlayer> all = new ArrayList<>();
+            for (int i = 0; i < 12; i++) all.add(w.client("ct-" + i, true));
+            var asked = tool(gm, GM, "file", "{'action':'write','path':'client/big','text':{'players':'all','code':'" + "x".repeat(250_000) + "','data':{'a':'" + "y".repeat(250_000) + "'}}}");
+            List<ServerPlayer> late = all.stream().filter(p -> w.sent.get(p.getUUID()).stream().noneMatch(o -> o.has("part"))).toList();
+            check(!late.isEmpty() && late.size() < 12, "some now, the rest later: " + late.size());
+            for (int i = 0; i < 4; i++) gm.clients().tick();
+            for (ServerPlayer p : all) {
+                check(!asked.isDone(), "it waits for everyone");
+                w.state(p, w.whole(p), "running", null);
+            }
+            check(done(asked).getAsJsonArray("running").size() == 12, "all run it");
         }
         h.succeed();
     }
@@ -398,13 +478,17 @@ public final class GmClientGameTests {
             ann = w.client("cs-ann", true);
             ServerPlayer bob = w.client("cs-bob", true);
             tool(gm, GM, "file", "{'action':'write','path':'client/duel','text':{'players':['cs-ann'],'code':'1'},'scope':'duel'}");
-            w.one(ann, "program.put");
+            JsonObject first = w.one(ann, "program.put");
             done(tool(gm, GM, "scope", "{'action':'pause','name':'duel'}"));
-            gm.clients().tick();
+            gm.clients().recheck();
             w.one(ann, "program.stop");
             done(tool(gm, GM, "scope", "{'action':'resume','name':'duel'}"));
-            gm.clients().tick();
-            w.one(ann, "program.put");
+            gm.clients().recheck();
+            // The client's word about the first start comes only now: it says nothing of the second.
+            JsonObject second = w.one(ann, "program.put");
+            w.state(ann, first, "ended", "stopped");
+            w.state(ann, second, "running", null);
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/duel'}")).get("running").toString().equals("[\"cs-ann\"]"), "it runs");
             JsonObject stopped = done(tool(gm, GM, "scope", "{'action':'stop','name':'duel'}"));
             w.one(ann, "program.stop");
             check(stopped.getAsJsonObject("removed").getAsJsonArray("client").toString().equals("[\"duel\"]") && gm.clients().scoped().isEmpty(), "ended: " + stopped);
@@ -418,6 +502,17 @@ public final class GmClientGameTests {
             h.getLevel().getServer().getCommands().performPrefixedCommand(ann.createCommandSourceStack(), "gm stop");
             w.one(ann, "program.stop");
             check(w.news(bob).isEmpty() && gm.clients().scoped().keySet().equals(java.util.Set.of("bobs")), "Bob's goes on: " + gm.clients().scoped());
+            // Asked back from the scope that was stopped, it is in one her next stop reaches.
+            gm.scopes().heard(ann.getUUID());
+            tool(gm, GM, "file", "{'action':'write','path':'client/back','text':{'code':'1'},'scope':'later','for':'" + ticket(h, gm, ann) + "'}");
+            w.one(ann, "program.put");
+            h.getLevel().getServer().getCommands().performPrefixedCommand(ann.createCommandSourceStack(), "gm stop");
+            w.one(ann, "program.stop");
+            gm.scopes().heard(ann.getUUID());
+            tool(gm, GM, "file", "{'action':'undo','path':'client/back','for':'" + ticket(h, gm, ann) + "'}");
+            w.one(ann, "program.put");
+            h.getLevel().getServer().getCommands().performPrefixedCommand(ann.createCommandSourceStack(), "gm stop");
+            w.one(ann, "program.stop");
         } finally {
             if (ann != null) gm.scopes().heard(ann.getUUID());
         }
@@ -439,6 +534,7 @@ public final class GmClientGameTests {
         done(tool(gm, GM, "rule", "{'action':'add','name':'cl-till','on':'client/till','when':{'type':'event'},'then':[{'file':{'path':'client/till','set':{'data':{'sold':'{event.n}','to':'{player}'}}}}]}"));
         done(tool(gm, OTHER, "rule", "{'action':'add','name':'cl-spy','on':'client/*','then':[{'file':{'path':'world/cl-spy.md','append':'heard'}}]}"));
         long after = gm.streams().last();
+        w.says(ann, "program.event", "{'name':'till','event':{'n':2}}");
         w.says(ann, "program.event", "{'name':'till','event':{'n':3}}");
         Runnable end = () -> {
             gm.rules().removeIn(scope -> scope != null, "test");
@@ -448,13 +544,23 @@ public final class GmClientGameTests {
         Policy low = Policy.parse("preset = \"friends\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"\n[agents.cl-other]\nceiling = \"builder\"\nfloor = \"guest\"");
         h.runAtTickTime(190, end);
         h.startSequence()
-                .thenWaitUntil(() -> check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.get("type").getAsString().equals("program.data")), "no answer yet"))
+                .thenWaitUntil(() -> check(w.sent.get(ann.getUUID()).stream().filter(o -> o.get("type").getAsString().equals("program.data")).count() == 2, "no answer yet"))
                 .thenExecute(() -> {
-                    check(w.one(ann, "program.data").get("patch").equals(json("{'sold':3,'to':'ce-ann'}")), "the number stays a number");
+                    List<JsonObject> data = w.news(ann);
+                    check(data.get(0).get("patch").equals(json("{'sold':2,'to':'ce-ann'}")) && data.get(1).get("patch").equals(json("{'sold':3}")), "the number stays a number: " + data);
+                    // Its fires are one change: undone from the last to the first, with no copy of the program kept for each between.
+                    try (var texts = java.nio.file.Files.list(world(h).resolve("client/till.history/texts"))) {
+                        check(texts.count() == 2, "a copy for each fire");
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                    gm.closeRuleChanges();
+                    done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "rule cl-till") + "}"));
+                    check(w.one(ann, "program.data").get("patch").toString().equals("{\"to\":null,\"sold\":0}"), "as it was before the rule");
                     gm.policies().set(low);
                     JsonObject mine = done(tool(gm, GM, "events", "{'streams':['client/*'],'after':" + after + "}"));
                     JsonObject theirs = done(tool(gm, OTHER, "events", "{'streams':['client/*'],'after':" + after + "}"));
-                    check(mine.getAsJsonArray("events").size() == 1 && theirs.getAsJsonArray("events").isEmpty(), "read by its maker alone: " + mine + theirs);
+                    check(mine.getAsJsonArray("events").size() == 2 && theirs.getAsJsonArray("events").isEmpty(), "read by its maker alone: " + mine + theirs);
                     check(gm.streams().stream("file/world/cl-spy.md", after).isEmpty(), "another's rule hears nothing");
                     end.run();
                 })
@@ -469,8 +575,7 @@ public final class GmClientGameTests {
             ServerPlayer ann = w.client("ck-ann", true);
             tool(gm, GM, "file", "{'action':'write','path':'client/kept','text':{'players':['ck-ann'],'code':'1'}}");
             w.one(ann, "program.put");
-            var world = h.getLevel().getServer().getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).resolve("almighty");
-            check(new ua.zentix.almighty.clients.Clients(gm, world).scoped().containsKey("kept"), "read at the next start");
+            check(new ua.zentix.almighty.clients.Clients(gm, world(h)).scoped().containsKey("kept"), "read at the next start");
         }
         h.succeed();
     }

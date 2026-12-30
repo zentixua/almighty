@@ -7,12 +7,17 @@ import ua.zentix.almighty.ui.UiProtocol;
 final class Wire {
     private Wire() {}
 
-    static String put(Program p, long rev) {
-        JsonObject o = named(p.name());
-        o.addProperty("rev", rev);
+    /** A program's part of {@code program.put}, the same for every client: made once, however many it goes to. */
+    static String body(Program p) {
+        JsonObject o = new JsonObject();
+        o.addProperty("name", p.name());
         o.addProperty("code", p.code());
         o.add("data", p.data());
-        return UiProtocol.emit(UiProtocol.PROGRAM_PUT, o);
+        return o.toString();
+    }
+
+    static String put(String body, long rev) {
+        return "{\"type\":\"" + UiProtocol.PROGRAM_PUT + "\",\"rev\":" + rev + "," + body.substring(1);
     }
 
     static String data(String name, JsonObject patch) {

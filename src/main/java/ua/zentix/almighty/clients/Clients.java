@@ -50,15 +50,20 @@ import java.util.function.Predicate;
  */
 public final class Clients implements UiChannel.Programs {
     private static final Logger LOG = LoggerFactory.getLogger("almighty");
-    /** Programs in all, and for one player's client. */
-    static final int MAX_PROGRAMS = 256, MAX_PER_CLIENT = 32;
+    /**
+     * Programs kept, and those for one player's client: the ones made for that player alone and all the others are counted apart, so
+     * nobody's own keep a program for everyone away. Together they leave the client part, which runs 16, room for those run once.
+     */
+    static final int MAX_PROGRAMS = 256, MAX_PER_CLIENT = 6;
+    /** Characters of programs sent in one tick (one goes whole whatever its size); the rest follow in the next ones. */
+    static final int MAX_PER_TICK = 2 << 20;
     /** Characters of one event's, state's or result's JSON. */
     static final int MAX_EVENT = 32 << 10;
     static final int MAX_REASON = 1000;
     /** Programs run once that one client may still owe an answer to. */
-    static final int MAX_RUNS = 8;
-    /** How long a write waits for its clients to say that the program runs, and a run for its answer. */
-    static final int START_S = 5, RUN_S = 20;
+    static final int MAX_RUNS = 4;
+    /** How long a write waits for its clients to say that the program runs, and a run for its answer (the client ends one after 30 s). */
+    static final int START_S = 5, RUN_S = 35;
 
     /** Whose call or rule acts: who it is, and what it may ({@code require} refuses). */
     interface Who {
@@ -80,32 +85,37 @@ public final class Clients implements UiChannel.Programs {
 
     /** What one client was sent of one program. */
     private static final class Sent {
+        /** Of this one sending: a late word about an earlier one is not about it. */
         final long rev;
+        /** The program's start that was sent ({@link Live#start}). */
+        final long start;
         JsonObject data;
         State state = State.SENT;
         String reason;
 
-        Sent(long rev, JsonObject data) {
+        Sent(long rev, long start, JsonObject data) {
             this.rev = rev;
+            this.start = start;
             this.data = data;
         }
     }
 
     private static final class Live {
         Program program;
-        long rev;
+        /** Counts its starts: another one replaces what runs. */
+        long start;
         /** Why it is on no client now, or null. */
         String off;
 
-        Live(Program program, long rev) {
+        Live(Program program, long start) {
             this.program = program;
-            this.rev = rev;
+            this.start = start;
         }
     }
 
     private record Run(UUID player, CompletableFuture<JsonObject> answer) {}
 
-    private record Starting(String name, long rev, CompletableFuture<Void> done) {}
+    private record Starting(String name, long start, CompletableFuture<Void> done) {}
 
     private final GmServer gm;
     private final DocumentStore store;
@@ -115,7 +125,11 @@ public final class Clients implements UiChannel.Programs {
     private final Map<UUID, EventRate> rates = new HashMap<>();
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
-    private long revs, ids;
+    private long revs, starts, ids;
+    /** The program being written: its document need not be read again. */
+    private Program writing;
+    /** Some client was not sent all of its programs yet ({@link #MAX_PER_TICK}). */
+    private boolean more;
     /** The program a write starts again though its code may be the same. */
     private String again;
 
@@ -143,7 +157,7 @@ public final class Clients implements UiChannel.Programs {
 
     private void declare(String name) {
         String doc = Program.doc(name);
-        store.register(doc, text -> Program.invalid(name, text), () -> {
+        store.register(doc, text -> writing != null && writing.name().equals(name) ? null : Program.invalid(name, text), () -> {
             if (!gm.server().isSameThread()) {
                 gm.server().execute(() -> follow(name));
                 return null;
@@ -158,10 +172,16 @@ public final class Clients implements UiChannel.Programs {
             String text = store.read(Program.doc(name));
             if (text.isBlank()) live.remove(name);
             else {
-                Program p = Program.parse(name, text);
+                Program p = writing != null && writing.name().equals(name) ? writing : Program.parse(name, text);
                 Live l = live.get(name);
-                if (l == null) live.put(name, l = new Live(p, ++revs));
-                else if (name.equals(again) || !l.program.code().equals(p.code())) l.rev = ++revs;
+                // Back from before a stop: into a scope that the next stop reaches.
+                String scope = p.maker().scope();
+                if (scope != null && (l == null || gm.scopes().isStopped(scope))) {
+                    String now = gm.scopes().back(scope, p.maker().player());
+                    if (!now.equals(scope)) p = p.by(p.maker().in(now));
+                }
+                if (l == null) live.put(name, l = new Live(p, ++starts));
+                else if (name.equals(again) || !l.program.code().equals(p.code())) l.start = ++starts;
                 l.program = p;
                 l.off = off(l);
             }
@@ -177,6 +197,7 @@ public final class Clients implements UiChannel.Programs {
     /** Why a program is on no client now (paused, or its maker may no longer), or null. */
     private String off(Live l) {
         Creator by = l.program.maker();
+        if (by.scope() != null && gm.scopes().isStopped(by.scope())) return "its scope " + by.scope() + " was stopped: write it again to run it";
         if (by.scope() != null && gm.scopes().paused(by.scope())) return "paused with its scope " + by.scope();
         if (by.agent() == null) return null;
         if (gm.pause().paused(by.agent())) return "paused by the owner";
@@ -186,8 +207,13 @@ public final class Clients implements UiChannel.Programs {
         return gm.gate().holds(by.agent(), by.player(), node, by.mind()) ? null : by.describe() + " may no longer " + node.description();
     }
 
-    /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
+    /** Every tick: what did not fit into the last one goes on. */
     public void tick() {
+        if (more) sync();
+    }
+
+    /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */
+    public void recheck() {
         boolean changed = false;
         for (Live l : live.values()) {
             String now = off(l);
@@ -198,12 +224,21 @@ public final class Clients implements UiChannel.Programs {
     }
 
     private void sync() {
-        for (ServerPlayer p : Logins.players(gm.server())) sync(p);
+        Sending s = new Sending();
+        for (ServerPlayer p : Logins.players(gm.server())) sync(p, s);
+        more = s.full;
         started();
     }
 
+    /** What one tick sends: each program's message made once, up to {@link #MAX_PER_TICK} characters of them. */
+    private static final class Sending {
+        final Map<String, String> bodies = new HashMap<>();
+        long chars;
+        boolean full;
+    }
+
     /** Brings one client to what it should run: what is not for it stops, another start replaces, changed data goes as a patch. */
-    private void sync(ServerPlayer p) {
+    private void sync(ServerPlayer p, Sending out) {
         Map<String, Sent> sent = clients.get(p.getUUID());
         if (sent == null) return;
         for (String name : List.copyOf(sent.keySet())) {
@@ -215,8 +250,17 @@ public final class Clients implements UiChannel.Programs {
             Live l = wanted(name, p.getUUID());
             if (l == null) continue;
             Sent s = sent.get(name);
-            if (s == null || s.rev != l.rev) {
-                if (UiChannel.send(p, Wire.put(l.program, l.rev))) sent.put(name, new Sent(l.rev, l.program.data()));
+            if (s == null || s.start != l.start) {
+                if (out.chars >= MAX_PER_TICK) {
+                    out.full = true;
+                    continue;
+                }
+                String body = out.bodies.computeIfAbsent(name, k -> Wire.body(l.program));
+                Sent now = new Sent(++revs, l.start, l.program.data());
+                if (UiChannel.send(p, Wire.put(body, now.rev))) {
+                    out.chars += body.length();
+                    sent.put(name, now);
+                }
             } else if (s.state != State.ENDED) {
                 JsonObject patch = MergePatch.between(s.data, l.program.data());
                 if (!patch.isEmpty() && UiChannel.send(p, Wire.data(name, patch))) s.data = l.program.data();
@@ -231,12 +275,10 @@ public final class Clients implements UiChannel.Programs {
 
     // ---- the clients ---------------------------------------------------------------------------------------------------
 
-    /** A client that runs programs is here, and it runs none yet. */
+    /** A client that runs programs is here, and it runs none yet. Once in a connection: a repeated hello is sent nothing again. */
     @Override
     public void ready(ServerPlayer p) {
-        forget(p.getUUID(), "its client started anew");
-        clients.put(p.getUUID(), new HashMap<>());
-        sync(p);
+        if (clients.putIfAbsent(p.getUUID(), new HashMap<>()) == null) sync();
     }
 
     public void left(ServerPlayer p) {
@@ -368,6 +410,11 @@ public final class Clients implements UiChannel.Programs {
         Program was = had == null ? null : had.program;
         Creator me = who.me();
         if (was != null) own(who, was);
+        if (was == null) {
+            // A name keeps its earlier versions: they are its last maker's, and so is the name.
+            Program before = last(name);
+            if (before != null) own(who, before);
+        }
         if (was == null && code == null) throw RpcException.notFound("No program client/" + name + ": a new one needs code");
         if (code != null && code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
         List<Program.Person> to = all ? null : players != null ? players : was != null ? was.players() : null;
@@ -382,34 +429,39 @@ public final class Clients implements UiChannel.Programs {
         // Data alone leaves the program its maker's; new code or new players make it the writer's.
         Program next = new Program(name, to, code != null ? code : was.code(), now, was != null && code == null && !all && players == null ? was.maker() : me);
         allowed(who, next);
-        if (Wire.put(next, Long.MAX_VALUE).length() > UiProtocol.MAX_TO_CLIENT) throw RpcException.badRequest("code and data together are too long for a client's message: say less of them");
+        String text = next.text();
+        // The document holds more than the message does.
+        if (text.length() > UiProtocol.MAX_TO_CLIENT) throw RpcException.badRequest("code and data together are too long for a client's message: say less of them");
         if (was == null || !java.util.Objects.equals(was.players(), to)) room(next);
         again = code != null ? name : null;
+        writing = next;
         try {
-            if (!put(name, next.text()) && code != null) follow(name);
+            if (!put(name, text) && code != null) follow(name);
         } finally {
             again = null;
+            writing = null;
         }
         Live l = live.get(name);
         CompletableFuture<Void> done = new CompletableFuture<>();
-        starting.add(new Starting(name, l == null ? 0 : l.rev, done));
+        starting.add(new Starting(name, l == null ? 0 : l.start, done));
         started();
         return done;
     }
 
-    /** One client holds {@link #MAX_PER_CLIENT} programs, the server {@link #MAX_PROGRAMS}. */
+    /** Whether there is room for {@code next} on the server and on each client it is for ({@link #MAX_PER_CLIENT}). */
     private void room(Program next) throws RpcException {
-        List<Program> others = live.values().stream().map(l -> l.program).filter(p -> !p.name().equals(next.name())).toList();
+        List<Program> others = live.values().stream().map(l -> l.program).filter(p -> !p.name().equals(next.name()) && p.makersOwn() == next.makersOwn()).toList();
         if (others.size() >= MAX_PROGRAMS) throw new RpcException(429, "limit", MAX_PROGRAMS + " client programs are kept already: remove some (file {action: \"list\", path: \"client\"})");
-        long forAll = others.stream().filter(p -> p.players() == null).count();
+        long most = others.stream().filter(p -> p.players() == null).count();
         Set<UUID> whose = new HashSet<>();
         for (Program p : next.players() == null ? others : List.of(next)) if (p.players() != null) p.players().forEach(x -> whose.add(x.id()));
-        long most = whose.stream().mapToLong(id -> others.stream().filter(p -> p.runsFor(id)).count()).max().orElse(forAll);
-        if (most >= MAX_PER_CLIENT) throw new RpcException(429, "limit", "A client runs at most " + MAX_PER_CLIENT + " programs: remove one, or put more into one program");
+        for (UUID id : whose) most = Math.max(most, others.stream().filter(p -> p.runsFor(id)).count());
+        if (most >= MAX_PER_CLIENT) throw new RpcException(429, "limit", "A client is kept at most " + MAX_PER_CLIENT + " programs" + (next.makersOwn() ? " of its own" : "")
+                + ": remove one, or put more into one program");
     }
 
     private void own(Who who, Program p) throws RpcException {
-        if (!Api.sameCreator(p.maker(), who.me(), who.me().mind())) who.require(Node.UNDO_ANY, "client/" + p.name() + " was made for someone else");
+        if (!Api.sameCreator(p.maker(), who.me(), who.me().mind())) who.require(Node.UNDO_ANY, "client/" + p.name() + " was made for someone else (another name is free)");
     }
 
     /** Other players' clients are {@code almighty.client}; the asking player's own, {@code almighty.client.self}. */
@@ -450,6 +502,11 @@ public final class Clients implements UiChannel.Programs {
         Program was = named(name) != null || !forever ? there(name).program : last(name);
         if (was == null) throw RpcException.notFound("Nothing is kept of client/" + name);
         own(who, was);
+        if (forever) {
+            // Its history may hold a version somebody else made.
+            Program before = last(name);
+            if (before != null) own(who, before);
+        }
         if (live.containsKey(name)) put(name, "");
         if (forever) {
             try {
@@ -488,7 +545,7 @@ public final class Clients implements UiChannel.Programs {
         }
         Live l = live.get(name);
         CompletableFuture<Void> done = new CompletableFuture<>();
-        starting.add(new Starting(name, l == null ? 0 : l.rev, done));
+        starting.add(new Starting(name, l == null ? 0 : l.start, done));
         started();
         return done;
     }
@@ -534,7 +591,9 @@ public final class Clients implements UiChannel.Programs {
         UUID me = who.me().player();
         JsonArray out = new JsonArray();
         for (Live l : live.values()) {
-            if (every || me != null && l.program.runsFor(me) || Api.sameCreator(l.program.maker(), who.me(), who.me().mind())) out.add(report(l.program.name()));
+            // What runs on the asking player's client is theirs to know; what the other players' clients said is not.
+            if (every || Api.sameCreator(l.program.maker(), who.me(), who.me().mind())) out.add(report(l.program.name(), null));
+            else if (me != null && l.program.runsFor(me)) out.add(report(l.program.name(), me));
         }
         JsonObject o = new JsonObject();
         o.add("programs", out);
@@ -543,18 +602,23 @@ public final class Clients implements UiChannel.Programs {
 
     /** Who runs a program now, on whom it failed and why, who has no client part. */
     JsonObject report(String name) {
+        return report(name, null);
+    }
+
+    /** {@code only}: of this player alone, null for all. */
+    private JsonObject report(String name, UUID only) {
         JsonObject out = new JsonObject();
         out.addProperty("name", name);
         JsonArray running = new JsonArray(), failed = new JsonArray(), without = new JsonArray();
         Live l = live.get(name);
         if (l != null) {
-            out.add("players", l.program.playersJson());
+            if (only == null) out.add("players", l.program.playersJson());
             out.addProperty("made_by", l.program.maker().describe());
-            if (l.program.maker().scope() != null) out.addProperty("scope", l.program.maker().scope());
+            if (only == null && l.program.maker().scope() != null) out.addProperty("scope", l.program.maker().scope());
             if (l.off != null) out.addProperty("held", l.off);
             Map<UUID, String> here = new LinkedHashMap<>();
             for (ServerPlayer p : Logins.players(gm.server())) {
-                if (gm.bots().of(p) == null && l.program.runsFor(p.getUUID())) here.put(p.getUUID(), Mc.name(p.getGameProfile()));
+                if (gm.bots().of(p) == null && (only == null || only.equals(p.getUUID())) && l.program.runsFor(p.getUUID())) here.put(p.getUUID(), Mc.name(p.getGameProfile()));
             }
             here.forEach((id, player) -> {
                 Map<String, Sent> sent = clients.get(id);
@@ -564,7 +628,7 @@ public final class Clients implements UiChannel.Programs {
                 else if (l.off == null) failed.add(failure(player, s == null ? "it could not be sent" : s.state == State.SENT ? "no answer from the client yet"
                         : s.reason != null ? s.reason : "it ended"));
             });
-            if (l.program.players() != null) for (Program.Person p : l.program.players()) {
+            if (only == null && l.program.players() != null) for (Program.Person p : l.program.players()) {
                 if (!here.containsKey(p.id())) failed.add(failure(p.name(), "not online: it starts when they join"));
             }
         }
@@ -585,10 +649,21 @@ public final class Clients implements UiChannel.Programs {
     private void started() {
         for (Starting w : List.copyOf(starting)) {
             Live l = live.get(w.name());
-            if (l != null && l.rev == w.rev() && clients.values().stream().map(c -> c.get(w.name())).anyMatch(s -> s != null && s.state == State.SENT) && !w.done().isDone()) continue;
+            if (!w.done().isDone() && l != null && l.off == null && l.start == w.start() && waited(l)) continue;
             starting.remove(w);
             w.done().complete(null);
         }
+    }
+
+    /** Whether some client is still to be sent this start of the program, or to say what became of it. */
+    private boolean waited(Live l) {
+        for (ServerPlayer p : Logins.players(gm.server())) {
+            Map<String, Sent> sent = clients.get(p.getUUID());
+            if (sent == null || !l.program.runsFor(p.getUUID()) || !UiChannel.runsPrograms(p)) continue;
+            Sent s = sent.get(l.program.name());
+            if (s == null || s.start != l.start || s.state == State.SENT) return true;
+        }
+        return false;
     }
 
     // ---- scopes --------------------------------------------------------------------------------------------------------

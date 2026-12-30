@@ -28,6 +28,10 @@ record Program(String name, List<Person> players, String code, JsonObject data, 
     /** Copying or writing deeper JSON overflows the server thread's stack. */
     static final int MAX_DEPTH = 64;
 
+    Program by(Creator other) {
+        return new Program(name, players, code, data, other);
+    }
+
     static String doc(String name) {
         return DIR + name + ".json";
     }

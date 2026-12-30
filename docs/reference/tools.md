@@ -75,7 +75,7 @@ Run Groovy on its own thread, never the server's: the world keeps ticking howeve
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `on` | string | Run code once as JavaScript on this player's client instead of Groovy on the server, alone with code: answers {value} (what it returns) or {error} (also when they have no client part). It has what a client/\<name> program has (see file); one that goes on is such a program. Not undoable. Example: {"on": "Alex", "code": "return new Date().getHours()"} |
+| `on` | string | Run code once as JavaScript on this player's client instead of Groovy on the server, alone with code: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/\<name> program has (see file); one that goes on is such a program. Not undoable. Example: {"on": "Alex", "code": "return new Date().getHours()"} |
 | `code` | string | Groovy source; the last expression is the result (with on: JavaScript) |
 | `path` | string | Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version |
 | `version` | string | With path: the file's version you wrote or read (file write and file read answer it), whole; a file changed since is not run (409) |

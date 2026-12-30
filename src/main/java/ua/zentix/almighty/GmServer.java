@@ -1103,6 +1103,7 @@ public final class GmServer {
         ua.zentix.almighty.policy.Logins.tick(server, ua.zentix.almighty.feed.FeedListeners::arrived);
         // Rules on streams (the events appended since the last tick), times and tick counts (gm-sessions WP4).
         rules.tick();
+        clients.tick();
         closeRuleChanges(false);
         // The owner's journal bounds, read again as the config file changes (E3.7).
         if (server.getTickCount() % 20 == 0) journal.limits(journalBytes(), journalAge());
@@ -1126,7 +1127,7 @@ public final class GmServer {
         receiptSender.tick();
         decisions.tick(server.getTickCount());
         if (server.getTickCount() % 20 == 0) {
-            clients.tick();
+            clients.recheck();
             lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
             Nodes.refresh(server);
             ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());

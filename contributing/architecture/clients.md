@@ -11,9 +11,11 @@ report. Package `clients/` is the server's side.
   back, it travels with an export and it is there after a restart. The tool's words are those of `file` on
   `client/<name>` (`mcp/Tools.client` → method `client`) and `script {on, code}` (→ `client.run`); `clients/ClientMethods`.
 - **One step brings a client to what it should run** (`Clients.sync`, server thread): it compares what the client was sent with
-  what is for it now and sends `program.stop`, `program.put` (another start, told by `rev`) or `program.data` (the RFC 7386
+  what is for it now and sends `program.stop`, `program.put` or `program.data` (the RFC 7386
   patch between the two data, `MergePatch`). A write, an undo, a revert, a pause, a lost right, a join: each changes the
-  documents or what is held, then runs this step. `rev` is counted by the running server and only tells one start from another.
+  documents or what is held, then runs this step. Every `program.put` has a `rev` of its own, so a late word about an earlier one is not
+  taken for this one. A program's message is made once for all its clients, and at most 2M characters of them go out in a tick; the rest
+  follow in the next ones (`Clients.tick`). A client gets its programs once in a connection: a repeated `hello` is sent nothing again.
 - **The answer is honest** (`Clients.report`): a write waits up to 5 s for its clients, then says who runs it (`running`), on
   whom not and why (`failed`: the client's error, no answer, not online: it starts when they join) and who has no client part
   (`without`), with `held` when it is on no client now. `read` and `list` say the same at any time.
@@ -29,13 +31,19 @@ report. Package `clients/` is the server's side.
   of the JSON around them.
 - **Rights**: `almighty.client` (admin) for other players' clients, `almighty.client.self` (member) for the asking player's own.
   The gate reads whom the call names (`MethodNodes`); the method asks again with whom the program really reaches
-  (`Clients.allowed`). Somebody else's program needs `undo.any`. Once a second (`Clients.tick`) each program's maker is asked again: a lost
+  (`Clients.allowed`). Somebody else's program needs `undo.any`, and so does a
+  name whose removed program was somebody else's: its versions are still there. `list` tells a member what runs on their own client and
+  nothing another client said. Once a second (`Clients.recheck`) each program's maker is asked again: a lost
   right, a paused agent or a paused scope takes it off the clients (`held`), and it goes on when that ends.
-- **Scope**: kind `client` in `ScopeHolders`. A stop, `/gm stop` included, ends the programs of the scope in that tick.
-- **Bounds**: 256 programs, 32 on one client, 256 KB of code and as much data (`CeilingsTest` gives each its reason).
+- **Scope**: kind `client` in `ScopeHolders`. A stop, `/gm stop` included, ends the programs of the scope in that tick, and nothing
+  runs in a stopped scope: what an undo brings back into one joins its maker's own (`Scopes.back`), which that person's next stop reaches.
+  A program run once is not reached: the messages have no stop for it, and the client ends it after 30 s.
+- **Bounds**: 256 programs, on one client 6 of its player's own and 6 others (the client part runs 16, those run once
+  among them), 256 KB of code and as much data (`CeilingsTest` gives each its reason).
 - **A setting a player wants to keep has no mechanism of its own.** A program changes nothing in the player's files, and what it
   changed goes back when it ends; so a program that sets it, kept for that player, is the kept setting: laid over at each join, listed,
   undone and stopped like any other.
+- An event names its program, not its start: one sent just before a new `program.put` counts as the new one's.
 - Not undone: `script {on}`, which leaves no document.
 - Tests: `ProgramTest` (document, patch, rate, a rule's filled data), `ToolsTest.programsOnClientsAreFilesAndScripts`, GameTest
   `GmClientGameTests` (sending and the answer, undo, forged and late messages, runs, whose rights, scope, rules, restart).

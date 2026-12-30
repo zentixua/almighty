@@ -135,12 +135,22 @@ public final class DocumentChanges implements DocumentStore.Listener {
         try {
             synchronized (lock) {
                 boolean grew = change.start() >= 0;
+                Path list = dir.resolve(c.id + ".files.json");
+                JsonArray all = read(list);
+                // The next step of the same document in the same change (a rule that keeps a client's data current): an undo goes
+                // from the last to the first, so the texts between are not kept, else each second's would stay for days.
+                JsonObject last = all.isEmpty() || FileTree.fileOf(path) != null ? null : all.get(all.size() - 1).getAsJsonObject();
+                if (last != null && !last.has("start") && last.get("root").getAsString().equals(store.root().toString())
+                        && last.get("path").getAsString().equals(path) && last.get("after").getAsString().equals(change.beforeSha())) {
+                    last.addProperty("after", change.afterSha());
+                    write(list, all.toString());
+                    c.keep();
+                    return;
+                }
                 if (!grew) {
                     store.keep(path, change.before());
                     store.keep(path, change.after());
                 }
-                Path list = dir.resolve(c.id + ".files.json");
-                JsonArray all = read(list);
                 JsonObject p = new JsonObject();
                 p.addProperty("root", store.root().toString());
                 p.addProperty("path", path);

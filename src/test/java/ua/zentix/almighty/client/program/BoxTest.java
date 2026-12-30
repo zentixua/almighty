@@ -395,6 +395,11 @@ final class BoxTest {
     }
 
     @Test
+    void aProgramWithoutAPageMeasuresTime() {
+        assertEquals("true", new Run("const t = performance.now(); await new Promise(ok => setTimeout(ok, 20)); return t >= 0 && performance.now() - t >= 19").result());
+    }
+
+    @Test
     void nothingOfTheComputerHasAName() {
         String found = new Run("return Object.getOwnPropertyNames(globalThis).filter(n => /java|javy|plugin|quickjs|require|process|fetch|socket|deno|std|^os$|__box/i.test(n))").result();
         assertEquals("[]", found);

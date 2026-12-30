@@ -104,6 +104,7 @@
   const emit = (v) => ask({ emit: plain(v) }).v;
   const log = (...a) => { ask({ log: a.map((x) => typeof x === 'string' ? x : plain(x)).join(' ') }); };
   const console = { log, info: log, warn: log, error: log, debug: log };
+  const begun = Date.now(), performance = { now: () => Date.now() - begun };
   const timer = (fn, ms, args, every) => {
     ms = Math.max(0, Number(ms) || 0);
     timers.set(nextId, { fn, args, at: Date.now() + ms, every: every ? Math.max(1, ms) : 0 });
@@ -112,7 +113,7 @@
   const setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
   const setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
   const clearTimeout = (id) => { timers.delete(id); }, clearInterval = clearTimeout;
-  assign(globalThis, { on, emit, console, setTimeout, setInterval, clearTimeout, clearInterval });
+  assign(globalThis, { on, emit, console, performance, setTimeout, setInterval, clearTimeout, clearInterval });
 
   const event = ([name, ...args]) => {
     if (name === 'promise') {

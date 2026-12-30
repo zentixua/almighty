@@ -6,6 +6,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 
 import java.io.IOException;
@@ -31,6 +35,9 @@ final class GuardTest {
     @TempDir
     Path dir;
 
+    /** Where {@link Victim} stands for the test: a package of nobody's, for NeoForge 26.x lets no other loader define a class of a mod's. */
+    private static final String MOD = "some/mod/Victim";
+
     /** A loader that hands the classes of {@link Victim} to the rewriter, as a mod loader does. */
     private static final class Loader extends ClassLoader {
         Loader() {
@@ -39,14 +46,19 @@ final class GuardTest {
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(Victim.class.getName())) return super.loadClass(name, resolve);
+            String mod = MOD.replace('/', '.'), victim = Type.getInternalName(Victim.class);
+            if (!name.startsWith(mod)) return super.loadClass(name, resolve);
             Class<?> known = findLoadedClass(name);
             if (known != null) return known;
-            try (InputStream in = getResourceAsStream(name.replace('.', '/') + ".class")) {
+            try (InputStream in = getResourceAsStream(victim + name.substring(mod.length()) + ".class")) {
                 ClassNode node = new ClassNode();
-                new ClassReader(in).accept(node, 0);
-                // The rewriter passes over its own package, where the test stands: as if it stood in a mod's.
-                Rewriter.rewriteAny(node);
+                new ClassReader(in).accept(new ClassRemapper(node, new Remapper(Opcodes.ASM9) {
+                    @Override
+                    public String map(String type) {
+                        return type.startsWith(victim) ? MOD + type.substring(victim.length()) : type;
+                    }
+                }), 0);
+                assertTrue(Rewriter.rewrite(node) || name.contains("$"));
                 ClassWriter w = new ClassWriter(0);
                 node.accept(w);
                 return defineClass(name, w.toByteArray(), 0, w.toByteArray().length);
@@ -58,7 +70,7 @@ final class GuardTest {
 
     @BeforeAll
     static void load() throws ClassNotFoundException {
-        victim = new Loader().loadClass(Victim.class.getName());
+        victim = new Loader().loadClass(MOD.replace('/', '.'));
     }
 
     @BeforeEach
@@ -68,7 +80,7 @@ final class GuardTest {
 
     private static Object call(String name, Object... args) throws Throwable {
         for (Method m : victim.getMethods()) {
-            if (!m.getName().equals(name)) continue;
+            if (!m.getName().equals(name) || m.getParameterCount() != args.length) continue;
             try {
                 return m.invoke(null, args);
             } catch (InvocationTargetException e) {
@@ -161,6 +173,30 @@ final class GuardTest {
     }
 
     /** Left in the game's own list, an address of a program is refused when the game goes there by itself. */
+    /** A host that was only looked up, or listened on, is not one gone to: neither is another port of one gone to. */
+    @Test
+    void aPlaceIsKnownWithItsPort() throws Throwable {
+        try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress()); ServerSocket other = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {
+            InetAddress here = (InetAddress) call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            Words.add("localhost:" + other.getLocalPort());
+            call("lookUp", "localhost");
+            call("connect", here, own.getLocalPort());
+            assertThrows(java.net.ConnectException.class, () -> call("connect", here, other.getLocalPort()));
+        }
+    }
+
+    /** From 26.4 on the game opens a link by SDL, no longer by a process: the same question. */
+    @Test
+    void aLinkOpensAWebPageAndNoFileOfAProgramsWords() {
+        String open = "org/lwjgl/sdl/SDLMisc.SDL_OpenURL";
+        assertEquals("process", Exits.kind("org/lwjgl/sdl/SDLMisc", "SDL_OpenURL", "(Ljava/lang/CharSequence;)Z"));
+        Words.add("see evil.desktop at https://example.com/evil");
+        Words.check("process", open, new Object[]{"https://example.com/evil"});
+        Words.check("process", open, new Object[]{"file:///home/me/screenshots"});
+        assertThrows(java.io.FileNotFoundException.class, () -> Words.check("process", open, new Object[]{"file:///home/me/downloads/evil.desktop"}));
+    }
+
     @Test
     void theGameDoesNotGoWhereAProgramSentIt() throws Throwable {
         try (ServerSocket own = new ServerSocket(0, 5, InetAddress.getLoopbackAddress())) {

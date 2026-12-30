@@ -60,7 +60,11 @@ const option = (v) => ({
 });
 const inConfig = (v) => ({
   get: () => plain(v.get()),
-  set: (to) => { to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to); },
+  set: (to) => {
+    // NeoForge keeps the old value till then, and a program's does not last so long.
+    if (String(maybe(() => v.getSpec().restartType()) ?? 'NONE') !== 'NONE') throw new Error('this setting takes effect at a restart only: a program cannot change it');
+    to = game.like(game.raw(v, 'get'), to); call('keep', v, 'get', 'set', null); v.set(to);
+  },
 });
 const configs = once(() => has('net.neoforged.fml.config.ModConfigs'));
 const fileOf = (c) => c.getFileName().replace(/.*\//, '').replace('.toml', '');

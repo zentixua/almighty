@@ -2,6 +2,11 @@ package ua.zentix.almighty.neoforge;
 
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.loading.FMLLoader;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.door.Rewriter;
 
@@ -20,8 +25,6 @@ import cpw.mods.modlauncher.Launcher;
 import cpw.mods.modlauncher.api.IModuleLayerManager;
 import cpw.mods.modlauncher.api.ITransformerActivity;
 import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
-import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.ClassNode;
 //?}
 
 /**
@@ -71,6 +74,32 @@ public final class NeoForgeGuard {
         throw new NoSuchFieldException(in.getClass().getName() + "." + name);
     }
 
+    /** A library with a module-info of its own does not read ours: its class says so itself, as only its module may. */
+    private static void reads(ClassNode node) {
+        int slash = node.name.lastIndexOf('/');
+        if (slash < 0 || !STRICT.contains(node.name.substring(0, slash).replace('/', '.'))) return;
+        MethodNode init = node.methods.stream().filter(m -> m.name.equals("<clinit>")).findFirst().orElse(null);
+        if (init == null) {
+            init = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+            init.instructions.add(new InsnNode(Opcodes.RETURN));
+            node.methods.add(init);
+        }
+        MethodNode l = new MethodNode(Opcodes.ACC_STATIC, "x", "()V", null, null);
+        Type self = Type.getObjectType(node.name);
+        l.visitLdcInsn(self);
+        l.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getModule", "()Ljava/lang/Module;", false);
+        l.visitInsn(Opcodes.DUP);
+        l.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Module", "getLayer", "()Ljava/lang/ModuleLayer;", false);
+        l.visitLdcInsn(OURS);
+        l.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/ModuleLayer", "findModule", "(Ljava/lang/String;)Ljava/util/Optional;", false);
+        l.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Optional", "get", "()Ljava/lang/Object;", false);
+        l.visitTypeInsn(Opcodes.CHECKCAST, "java/lang/Module");
+        l.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Module", "addReads", "(Ljava/lang/Module;)Ljava/lang/Module;", false);
+        l.visitInsn(Opcodes.POP);
+        init.instructions.insert(l.instructions);
+        init.maxStack = Math.max(init.maxStack, 3);
+    }
+
     //? if >=26.1 {
     /*private static Dist dist() {
         return FMLLoader.getCurrent().getDist();
@@ -110,7 +139,9 @@ public final class NeoForgeGuard {
 
         @Override
         public ComputeFlags processClass(TransformationContext context) {
-            return Rewriter.rewrite(context.node()) ? ComputeFlags.SIMPLE_REWRITE : ComputeFlags.NO_REWRITE;
+            if (!Rewriter.rewrite(context.node())) return ComputeFlags.NO_REWRITE;
+            reads(context.node());
+            return ComputeFlags.SIMPLE_REWRITE;
         }
     }
     *///?} else {
@@ -160,33 +191,8 @@ public final class NeoForgeGuard {
         @Override
         public boolean processClass(ILaunchPluginService.Phase phase, ClassNode node, Type type, String reason) {
             if (phase != ILaunchPluginService.Phase.AFTER || !Rewriter.rewrite(node)) return false;
-            int slash = node.name.lastIndexOf('/');
-            if (slash > 0 && STRICT.contains(node.name.substring(0, slash).replace('/', '.'))) reads(node);
+            reads(node);
             return true;
-        }
-
-        /** A library with a module-info of its own does not read ours: its class says so itself, as only its module may. */
-        private static void reads(ClassNode node) {
-            org.objectweb.asm.tree.MethodNode init = node.methods.stream().filter(m -> m.name.equals("<clinit>")).findFirst().orElse(null);
-            if (init == null) {
-                init = new org.objectweb.asm.tree.MethodNode(8, "<clinit>", "()V", null, null);
-                init.instructions.add(new org.objectweb.asm.tree.InsnNode(177));
-                node.methods.add(init);
-            }
-            org.objectweb.asm.tree.MethodNode l = new org.objectweb.asm.tree.MethodNode(8, "x", "()V", null, null);
-            Type self = Type.getObjectType(node.name);
-            l.visitLdcInsn(self);
-            l.visitMethodInsn(182, "java/lang/Class", "getModule", "()Ljava/lang/Module;", false);
-            l.visitInsn(89);
-            l.visitMethodInsn(182, "java/lang/Module", "getLayer", "()Ljava/lang/ModuleLayer;", false);
-            l.visitLdcInsn(OURS);
-            l.visitMethodInsn(182, "java/lang/ModuleLayer", "findModule", "(Ljava/lang/String;)Ljava/util/Optional;", false);
-            l.visitMethodInsn(182, "java/util/Optional", "get", "()Ljava/lang/Object;", false);
-            l.visitTypeInsn(192, "java/lang/Module");
-            l.visitMethodInsn(182, "java/lang/Module", "addReads", "(Ljava/lang/Module;)Ljava/lang/Module;", false);
-            l.visitInsn(87);
-            init.instructions.insert(l.instructions);
-            init.maxStack = Math.max(init.maxStack, 3);
         }
     }
     //?}

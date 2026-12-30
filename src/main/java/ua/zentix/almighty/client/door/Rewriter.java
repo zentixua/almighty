@@ -100,10 +100,7 @@ public final class Rewriter implements Opcodes {
     public static boolean rewrite(ClassNode node) {
         // The door asks before it acts, and is no door to itself. A library one loader hands over and another does not is
         // judged by Exits on both.
-        return !node.name.startsWith(OURS) && !Exits.library.test(node.name) && rewriteAny(node);
-    }
-
-    static boolean rewriteAny(ClassNode node) {
+        if (node.name.startsWith(OURS) || Exits.library.test(node.name)) return false;
         long start = System.nanoTime();
         Addresses.note(node);
         boolean changed = new Rewriter(node).all();
@@ -235,10 +232,12 @@ public final class Rewriter implements Opcodes {
             l.add(new LdcInsnNode(at.length));
             l.add(new TypeInsnNode(ANEWARRAY, OBJECT));
             for (int k = 0; k < at.length; k++) {
-                if (on.get(k).getSort() < Type.ARRAY) continue;
+                boolean number = on.get(k).getSort() == Type.INT; // a port, say
+                if (on.get(k).getSort() < Type.ARRAY && !number) continue;
                 l.add(new InsnNode(DUP));
                 l.add(new LdcInsnNode(k));
-                l.add(new VarInsnNode(ALOAD, at[k]));
+                l.add(new VarInsnNode(on.get(k).getOpcode(ILOAD), at[k]));
+                if (number) l.add(new MethodInsnNode(INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false));
                 l.add(new InsnNode(AASTORE));
             }
             l.add(new MethodInsnNode(INVOKESTATIC, GUARD, "out", "(L" + STRING + ";L" + STRING + ";[L" + OBJECT + ";)V", false));

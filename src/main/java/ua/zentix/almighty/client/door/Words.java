@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
  */
 final class Words {
     private static final Set<String> WORDS = ConcurrentHashMap.newKeySet();
-    /** Hosts looked up, and hosts with a port gone to, before any program came. */
+    /** Hosts looked up, and hosts with the port gone to, before any program came: one looked up may be looked up again, no more. */
     private static final Set<String> KNOWN = ConcurrentHashMap.newKeySet();
     private static final int MAX_WORDS = 200_000, MAX_KNOWN = 10_000;
     /** The game's own services: named by nobody else, and no place in anyone's home. */
@@ -48,11 +48,13 @@ final class Words {
         if (kind.equals("network")) {
             // The player's own click on a server: a program's click is held, and so is one in a window it opened.
             boolean own = Thread.currentThread().getName().startsWith("Server Connector");
-            for (Object o : args) {
+            for (int i = 0; i < args.length; i++) {
+                Object o = args[i];
                 String host = host(o);
                 if (host == null || MOJANG.matcher(host).matches()) continue;
                 // By its port as well: the machine one plays on has other doors than the game's.
-                String place = o instanceof InetSocketAddress a ? host + ":" + a.getPort() : host;
+                int port = port(o, i + 1 < args.length ? args[i + 1] : null);
+                String place = port < 0 ? host : host + ":" + port;
                 if (own) {
                     SERVERS.add(host);
                     continue;
@@ -106,6 +108,17 @@ final class Words {
             case null, default -> null;
         };
         return host == null || host.isEmpty() ? null : plain(host);
+    }
+
+    /** The port that goes with a host, in it or as the number after it; -1: none is named. */
+    private static int port(Object o, Object next) {
+        return switch (o) {
+            case InetSocketAddress a -> a.getPort();
+            case URL u -> u.getPort() < 0 ? u.getDefaultPort() : u.getPort();
+            case URI u -> u.getPort();
+            case HttpRequest q -> q.uri().getPort();
+            default -> next instanceof Integer port ? port : -1;
+        };
     }
 
     /** Is the word one a program brought, or can it be put together from pieces it brought, typed into a field in any order? */

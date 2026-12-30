@@ -22,7 +22,7 @@ import java.util.List;
  * in-process caller, or a request whose player is an owner): another player's "the owner allowed it" never writes
  * them. A write is not a grant: it changes no right. Written through each level's {@link DocumentStore}: every
  * write keeps the old text in {@code norms.history/} ({@value DocumentStore#KEEP} kept); undo writes the newest saved
- * text back and moves the undone one to {@code norms.history/undone/}, refused (409) when the file was edited by hand
+ * text back, refused (409) when the file was edited by hand
  * since. Small files on the calling thread.
  */
 public final class Norms {
@@ -119,7 +119,7 @@ public final class Norms {
         return done(t.isEmpty() ? "cleared" : "written", world, replaced);
     }
 
-    /** Puts the newest saved text back; the undone text goes to {@code undone/}; 409 after a hand edit since. */
+    /** Puts the newest saved text back; 409 after a hand edit since. */
     public JsonObject undo(boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) throw new RpcException(403, "policy", "The house norms are changed only when the owner asks");
         if (at(world).undo(PATH) == null) throw RpcException.notFound("No earlier house norms saved");

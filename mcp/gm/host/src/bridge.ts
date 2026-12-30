@@ -15,7 +15,7 @@ export const refused = (e: unknown) => e instanceof BridgeError && (e.status ===
 export const BASE_PATH = 'notes/almighty/base.md';
 
 export class Bridge implements HostApi {
-  constructor(public url: string, private token: string, private worker = 'host') {}
+  constructor(public url: string, private token: string) {}
 
   async call(method: string, params: Record<string, unknown> = {}, timeoutMs = 70_000): Promise<any> {
     const r = await fetch(this.url + '/rpc', {
@@ -23,7 +23,7 @@ export class Bridge implements HostApi {
       headers: {
         authorization: `Bearer ${this.token}`,
         'content-type': 'application/json',
-        'x-almighty-worker': this.worker,
+        'x-almighty-worker': 'host',
       },
       body: JSON.stringify({ method, params }),
       signal: AbortSignal.timeout(timeoutMs),

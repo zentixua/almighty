@@ -22,8 +22,6 @@ export interface Config {
   plugin_dir: string;
   /** Time zone of the envelope clock (IANA name); empty: the host's own. */
   time_zone: string;
-  /** The name the bridge counts this host by (`X-Almighty-Worker`). */
-  worker: string;
   /** Seconds one `host.poll` may wait for news. */
   poll_wait_s: number;
   /** Seconds no new turn starts after the provider's rate limit or overload, when the provider names no reset time. */
@@ -78,7 +76,6 @@ export function defaults(): Config {
     effort: 'low',
     plugin_dir: pluginDir(),
     time_zone: '',
-    worker: 'host',
     poll_wait_s: 25,
     model_limit_pause_s: 30,
     control_socket: '',

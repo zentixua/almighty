@@ -74,6 +74,11 @@ public final class Rewriter implements Opcodes {
         return SEEN.contains(name);
     }
 
+    /** As before the first class (tests): else the door would take the game for loaded. */
+    static void forget() {
+        SEEN.clear();
+    }
+
     static int seen() {
         return SEEN.size();
     }

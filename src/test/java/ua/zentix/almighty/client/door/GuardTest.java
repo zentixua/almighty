@@ -287,6 +287,8 @@ final class GuardTest {
                 }
                 assertEquals(List.of(), broken, path.toString());
                 assertTrue(loaded > 7000, loaded + " classes of " + path);
+            } finally {
+                Rewriter.forget();
             }
         }
     }

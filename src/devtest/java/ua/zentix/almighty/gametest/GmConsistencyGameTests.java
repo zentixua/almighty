@@ -33,6 +33,8 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.xyz;
 import static ua.zentix.almighty.gametest.GmGameTests.owners;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * The world stays consistent when several workers act at once (VISION V22, brief X3): two players' builds in one place
@@ -49,20 +51,6 @@ public final class GmConsistencyGameTests {
 
     private static BlockPos abs(GameTestHelper h, int x, int y, int z) {
         return h.absolutePos(new BlockPos(x, y, z));
-    }
-
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = abs(h, x, y, z);
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
-
-    private static void loadNow(GameTestHelper h, int x1, int z1, int x2, int z2) {
-        BlockPos a = abs(h, x1, 0, z1), b = abs(h, x2, 0, z2);
-        for (int cx = (Math.min(a.getX(), b.getX()) >> 4) - 1; cx <= (Math.max(a.getX(), b.getX()) >> 4) + 1; cx++) {
-            for (int cz = (Math.min(a.getZ(), b.getZ()) >> 4) - 1; cz <= (Math.max(a.getZ(), b.getZ()) >> 4) + 1; cz++) {
-                h.getLevel().getChunk(cx, cz);
-            }
-        }
     }
 
     private static CompletableFuture<JsonElement> call(GmServer gm, String method, JsonObject params) {

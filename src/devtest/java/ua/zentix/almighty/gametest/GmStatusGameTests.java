@@ -32,6 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
 import static ua.zentix.almighty.gametest.GmGameTests.loadNow;
 import static ua.zentix.almighty.gametest.GmGameTests.owners;
 import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * What a player sees of the GM's work for them: the "thinking" line after a message the agent took, the echo before
@@ -44,11 +45,6 @@ public final class GmStatusGameTests {
     private GmStatusGameTests() {}
 
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-
-    private static String at(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
-    }
 
     /** A large fill (8192 positions) made for the ticket's player, or unasked with {@code ticket} null. */
     private static void build(GameTestHelper h, GmServer gm, String ticket, int x, int z) throws Exception {

@@ -82,6 +82,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.settled;
+import static ua.zentix.almighty.gametest.GmGameTests.at;
 
 /**
  * GM bots in the world: login, walking, mining and building, chest, chat and whisper, death and respawn,
@@ -96,11 +97,6 @@ public final class GmBotGameTests {
     private static String vec(GameTestHelper h, double x, double y, double z) {
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         return String.format(Locale.ROOT, "[%.3f,%.3f,%.3f]", v.x, v.y, v.z);
-    }
-
-    private static String block(GameTestHelper h, int x, int y, int z) {
-        BlockPos p = h.absolutePos(new BlockPos(x, y, z));
-        return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
     }
 
     /**
@@ -285,7 +281,7 @@ public final class GmBotGameTests {
         Bot bot = spawn(h, "GmTestMiner", 10.5, 10.5, ",\"gamemode\":\"survival\"");
         bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
         CompletableFuture<JsonElement> mine = act(h, "GmTestMiner",
-                "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
+                "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
         AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(mine))
@@ -299,7 +295,7 @@ public final class GmBotGameTests {
                             .equals("[" + abs.getX() + "," + abs.getY() + "," + abs.getZ() + "]"), "broken_at: " + r);
                     check(bot.player().getMainHandItem().getDamageValue() == 1, "pickaxe did not wear: " + bot.player().getMainHandItem());
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
-                    place.set(act(h, "GmTestMiner", "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                    place.set(act(h, "GmTestMiner", "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
@@ -343,7 +339,7 @@ public final class GmBotGameTests {
                 throw new GameTestAssertException("bot.act: " + e.getMessage());
             }
         };
-        String dig = "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]";
+        String dig = "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]";
         AtomicReference<CompletableFuture<JsonElement>> step = new AtomicReference<>();
         Bot[] bot = new Bot[1];
         h.setBlock(stone, Blocks.STONE);
@@ -547,14 +543,14 @@ public final class GmBotGameTests {
         bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIAMOND_PICKAXE));
         ua.zentix.almighty.GmServer gm = gm(h);
         CompletableFuture<JsonElement> mine = act(h, name,
-                "[{\"look_at\":" + block(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
+                "[{\"look_at\":" + at(h, 12, GROUND + 1, 10) + "},{\"hold\":\"attack\"},{\"wait\":20},{\"release\":\"attack\"}]");
         AtomicReference<CompletableFuture<JsonElement>> place = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(mine))
                 .thenExecute(() -> {
                     h.assertBlockPresent(Blocks.AIR, stone);
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
-                    place.set(act(h, name, "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
+                    place.set(act(h, name, "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]"));
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
@@ -601,7 +597,7 @@ public final class GmBotGameTests {
             check(spawned.get("bot").getAsBoolean(), "bot.spawn: " + spawned);
             gm.bots().find("GmTestQuota").player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 1));
             place.set(gm.dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmTestQuota\",\"actions\":%s,\"wait\":50}",
-                    "[{\"look_at\":" + block(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]")));
+                    "[{\"look_at\":" + at(h, 12, GROUND - 1, 10) + "},{\"click\":\"use\"}]")));
         } catch (Exception e) {
             gm.policies().set(before);
             throw new GameTestAssertException("setup: " + e);
@@ -717,7 +713,7 @@ public final class GmBotGameTests {
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
         be.setItem(0, new ItemStack(Items.DIAMOND, 3));
         Bot bot = spawn(h, "GmTestLooter", 10.5, 10.5, ",\"gamemode\":\"survival\"");
-        CompletableFuture<JsonElement> open = act(h, "GmTestLooter", "[{\"click\":\"use\",\"at\":" + block(h, 12, GROUND, 10) + "}]");
+        CompletableFuture<JsonElement> open = act(h, "GmTestLooter", "[{\"click\":\"use\",\"at\":" + at(h, 12, GROUND, 10) + "}]");
         AtomicReference<CompletableFuture<JsonElement>> take = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> finished(open))

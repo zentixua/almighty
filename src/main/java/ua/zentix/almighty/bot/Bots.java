@@ -799,6 +799,11 @@ public final class Bots {
         return kind != null ? kind : literal.equals("damage") ? "others.harm" : "others.move";
     }
 
+    /** Whether a bot is on its way in: its place loads or it logs in, both over ticks. */
+    public boolean arriving() {
+        return !waiting.isEmpty() || !joining.isEmpty();
+    }
+
     /** Login destinations loaded or timed out; continuations (login) run after iteration. */
     private void places() {
         List<Runnable> after = new ArrayList<>();

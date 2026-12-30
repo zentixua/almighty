@@ -72,6 +72,8 @@ public final class GmGameTests {
         for (var job : gm.jobs().active()) if (job.heldFor() != null) gm.jobs().cancel(job.id());
         // Nearly every test calls as agent gm: on a fast machine they make more than its 1200 calls in one minute.
         gm.callRate().forget("gm");
+        // The admins' hourly cap on asks counts for the whole server: each test starts its own hour.
+        gm.decisions().confirmations().forgetHourForTests();
         return gm;
     }
 
@@ -545,8 +547,13 @@ public final class GmGameTests {
                 })
                 .thenWaitUntil(() -> ready(undo.get()))
                 .thenWaitUntil(() -> check(!h.getLevel().getBlockState(h.absolutePos(chest)).is(Blocks.CHEST), "the undo removed the chest"))
-                .thenExecute(() -> check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
-                        new net.minecraft.world.phys.AABB(h.absolutePos(chest)).inflate(4)).isEmpty(), "the undo drops no bread"))
+                .thenExecute(() -> {
+                    var dropped = h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class,
+                            new net.minecraft.world.phys.AABB(h.absolutePos(chest)).inflate(4));
+                    // What the chest and its undo could drop; another test beside this one may have left something of its own.
+                    check(dropped.stream().noneMatch(i -> i.getItem().is(Items.BREAD) || i.getItem().is(Items.CHEST)), "the undo drops no bread, chest at " + h.absolutePos(chest) + ": "
+                            + dropped.stream().map(i -> i.getItem() + " at " + i.position() + " age " + i.getAge()).toList());
+                })
                 .thenSucceed();
     }
 

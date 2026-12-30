@@ -301,7 +301,6 @@ public final class GmPacksGameTests {
         JsonObject p = new JsonObject();
         p.addProperty("code", "try { gm.call('file', [action: 'write', path: 'packs/e66-console', text: '{\"players\":\"all\",\"files\":{\"a.txt\":\"x\"}}']).name } catch (e) { e.message }");
         p.addProperty("for", ticket(h, gm, member, "run this"));
-        gm.decisions().confirmations().forgetHourForTests();
         String id = null;
         try {
             gm.dispatch().invoke(GM, "script", p);
@@ -344,7 +343,6 @@ public final class GmPacksGameTests {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\n[safety]\nask_admin = [\"script\"]"));
         String file = "{\"action\":\"write\",\"path\":\"games/gm-test-asked/a.groovy\",\"text\":\"'%s'\"}";
         String version = gm.dispatch().invoke(Caller.INTERNAL, "file", params(file, "asked about")).join().getAsJsonObject().get("version").getAsString();
-        gm.decisions().confirmations().forgetHourForTests();
         String id = null;
         try {
             gm.dispatch().invoke(GM, "script", params("{\"path\":\"games/gm-test-asked/a.groovy\",\"version\":\"" + version + "\",\"for\":\"%s\"}", ticket(h, gm, member, "run it")));

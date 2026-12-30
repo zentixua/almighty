@@ -43,16 +43,19 @@ export function prepareDirs(stateDir: string, mind: string): MindDirs {
   return d;
 }
 
-/** Claude Code's own settings for models and requests, which an owner sets in the host's environment: a boxed Claude Code
+/** Claude Code's own variables for models, requests and limits, which an owner sets in the host's environment: a boxed Claude Code
  * gets them as an unboxed one does. None names a credential (`ANTHROPIC_CUSTOM_HEADERS` can, so the relay adds those;
  * `CLAUDE_CODE_EXTRA_BODY` can too, and stays out). */
 const OWNER_ENV = new Set(['ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_BETAS', 'API_TIMEOUT_MS',
   'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_WEB_SEARCH_MODEL',
   'CLAUDE_CODE_ALWAYS_ENABLE_EFFORT', 'CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING', 'CLAUDE_CODE_DISABLE_THINKING', 'MAX_THINKING_TOKENS',
-  'CLAUDE_CODE_MAX_CONTEXT_TOKENS', 'CLAUDE_CODE_MAX_OUTPUT_TOKENS', 'CLAUDE_CODE_DISABLE_1M_CONTEXT', 'CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT',
+  'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS', 'CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK',
+  'BASH_DEFAULT_TIMEOUT_MS', 'BASH_MAX_TIMEOUT_MS', 'MAX_MCP_OUTPUT_TOKENS', 'CLAUDE_CODE_DISABLE_1M_CONTEXT', 'CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT',
   'CLAUDE_CODE_PROMPT_CACHE_TTL', 'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL', 'ENABLE_PROMPT_CACHING_1H', 'FORCE_PROMPT_CACHING_5M',
-  'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', 'CLAUDE_CODE_ATTRIBUTION_HEADER', 'CLAUDE_CODE_GATEWAY_HINT_HEADERS', 'ENABLE_TOOL_SEARCH']);
-export const ownerEnv = (name: string) => OWNER_ENV.has(name) || /^ANTHROPIC_DEFAULT_([A-Z0-9]+_)?MODEL$/.test(name);
+  'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', 'CLAUDE_CODE_ATTRIBUTION_HEADER', 'CLAUDE_CODE_GATEWAY_HINT_HEADERS', 'ENABLE_TOOL_SEARCH',
+  'CLAUDE_CODE_ENABLE_TODO_TOOLS', 'CLAUDE_CODE_ENABLE_TASKS']);
+export const ownerEnv = (name: string) => OWNER_ENV.has(name)
+  || /^(ANTHROPIC_DEFAULT_([A-Z0-9]+_)?MODEL|CLAUDE_CODE_MAX_[A-Z_]+|DISABLE_PROMPT_CACHING(_[A-Z]+)?)$/.test(name);
 
 /** The environment a boxed Claude Code gets: nothing of the host's but locale, time zone, the owner's settings for
  * models (`ownerEnv`) and a search path; the relay's key in place of the owner's credential, under its name (the relay
@@ -155,8 +158,9 @@ export function startRunner(specFile: string, cwd: string, onEgress: (e: Egress)
   const sockets = socketDir();
   const child: ChildProcess = spawn(process.execPath, [RUNNER, specFile, sockets], {
     cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
-    // The runner keeps the host's environment: the runtime's proxy forwards through the host's own proxy, if any.
-    env: process.env,
+    // The runner keeps the host's environment: the runtime's proxy forwards through the host's own proxy, if any. Its
+    // search path is the one the probe looks in: a service's own lacks the host user's tool folders.
+    env: { ...process.env, PATH: boxPath() },
   });
   const killGroup = (sig: NodeJS.Signals = 'SIGTERM') => {
     if (child.pid === undefined) return false;

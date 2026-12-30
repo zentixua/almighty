@@ -11,7 +11,7 @@ sdk = "0.3.358"
 verdict = "on"
 why = "Set by `Mind.start`"
 names = [
-  "cwd", "title", "resume", "model", "fallbackModel", "effort", "env", "systemPrompt", "settings",
+  "cwd", "title", "resume", "model", "effort", "env", "systemPrompt", "settings",
   "settingsDelivery", "settingSources", "strictMcpConfig", "mcpServers", "plugins", "hooks", "tools",
   "allowedTools", "disallowedTools", "permissionMode", "allowDangerouslySkipPermissions", "permissionPrompts",
   "stderr", "spawnClaudeCodeProcess",
@@ -22,6 +22,13 @@ verdict = "on"
 why = "Left unset: Claude Code's default is what a mind needs (sessions saved, every discovered skill, adaptive thinking, MCP headers over stdin)"
 names = [
   "persistSession", "skills", "thinking", "mcpServersDelivery", "pluginDelivery",
+]
+
+[[option]]
+verdict = "off"
+why = "The owner's setting of that name (`[claude_code]`) says it; the option would win over it"
+names = [
+  "fallbackModel",
 ]
 
 [[option]]
@@ -293,8 +300,15 @@ names = [
 verdict = "not relevant"
 why = "Claude Code leaves it out here by itself (platform, model, no prompt); a mind with the full toolset gets it once it does not"
 names = [
-  "Glob", "Grep", "PowerShell", "LSP", "ListMcpResourcesTool", "ReadMcpResourceTool", "TaskCreate", "TaskGet",
-  "TaskList", "TaskUpdate", "TodoWrite", "EnterPlanMode", "ExitPlanMode", "WaitForMcpServers",
+  "Glob", "Grep", "PowerShell", "LSP", "ListMcpResourcesTool", "ReadMcpResourceTool", "EnterPlanMode", "ExitPlanMode",
+  "WaitForMcpServers",
+]
+
+[[tool]]
+verdict = "off"
+why = "Claude Code's own default on newer models; the owner turns them on with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`"
+names = [
+  "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite",
 ]
 
 [[tool]]

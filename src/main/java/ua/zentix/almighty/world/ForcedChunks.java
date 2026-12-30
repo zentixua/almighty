@@ -154,7 +154,7 @@ public final class ForcedChunks {
         out.addProperty("job", job.id());
         out.addProperty("loading", lease.chunks());
         lines.add("Loading " + lease.chunks() + " chunks (the box and its ring of neighbours) in the background first; job #" + job.id()
-                + " forces them once they are loaded (job {id} says when).");
+                + " forces them once they are loaded.");
         out.add("output", lines);
         return out;
     }
@@ -266,7 +266,6 @@ public final class ForcedChunks {
         private final Box box;
         private final Areas.Lease lease;
         private final String command;
-        private int waited;
         private int newly = -1;
 
         ForceloadJob(ForcedChunks owner, Box box, Areas.Lease lease, String command) {
@@ -283,6 +282,11 @@ public final class ForcedChunks {
         }
 
         @Override
+        protected boolean working() {
+            return lease.isReady();
+        }
+
+        @Override
         protected void step(Budget budget) {
             if (lease.released()) {
                 fail("The chunks were released before they loaded");
@@ -294,7 +298,7 @@ public final class ForcedChunks {
                 return;
             }
             if (!lease.isReady()) {
-                if (++waited > WAIT_TICKS) fail("The chunks did not load within " + WAIT_TICKS + " ticks; nothing was forced");
+                if (ticks() > WAIT_TICKS) fail("The chunks did not load within " + WAIT_TICKS + " ticks; nothing was forced");
                 return;
             }
             running();

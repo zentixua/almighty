@@ -168,7 +168,7 @@ public final class Confirmations {
 
     /**
      * GameTest: the hourly cap on admin asks is server-wide and every test shares one server; since E2.7 an ask with
-     * nobody online also counts (it waits in the inbox), so a test of asks starts its hour, and each asker's last ask,
+     * nobody online also counts (it waits in the inbox), so every test starts its hour, and each asker's last ask,
      * from none.
      */
     public synchronized void forgetHourForTests() {

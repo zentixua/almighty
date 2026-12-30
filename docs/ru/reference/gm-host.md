@@ -54,9 +54,9 @@ Windows и macOS, где коробок нет, она говорит об эт�
 
 ### `[claude_code]`
 
-Любой ключ [настроек Claude Code](https://code.claude.com/docs/en/settings-reference) (на английском) под его собственным
-именем доходит до каждого разума, в коробке и без неё. Файл настроек (`~/.claude/settings.json`) до разумов не доходит: он
-для вашей собственной работы.
+Любой ключ [настроек Claude Code](https://code.claude.com/docs/en/settings-reference) (на английском) под его
+собственным именем доходит до каждого разума, в коробке и без неё. Файл настроек (`~/.claude/settings.json`) до
+разумов не доходит: он для вашей собственной работы.
 
 ```toml
 [claude_code]
@@ -69,23 +69,23 @@ fallbackModel = ["sonnet", "haiku"]
 | `model` | как в Claude Code | Модель разума, которому сервер её не назвал. |
 | `cleanupPeriodDays` | `30` | Сколько дней хранить записи закрытого разума. Разумы без коробки держат свои в `~/.claude/` этого пользователя, и там Claude Code применяет срок ко всем записям, вашим тоже. |
 
-Некоторые ключи хост оставляет за собой, а при запуске и в `--check` говорит, какие из ваших он не использует и почему:
-`env` и всё, что выдаёт учётные данные (`apiKeyHelper` и подобные; переменные задавайте в окружении хоста), `permissions`,
-`sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`, `allowedMcpServers`,
-`deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`, `agent`, `autoMemoryEnabled` и
-`effortLevel` (вместо него `effort`). Если Claude Code не может прочитать значение, хост не запускается и называет ключ.
-Незнакомый ключ не действует, и Claude Code об этом не сообщает.
+Некоторые ключи хост оставляет за собой, а при запуске и в `--check` говорит, какие из ваших он не использует и
+почему: `env` и всё, что выдаёт учётные данные (`apiKeyHelper` и подобные; переменные задавайте в окружении хоста),
+`permissions`, `sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`,
+`allowedMcpServers`, `deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`,
+`agent`, `autoMemoryEnabled` и `effortLevel` (вместо него `effort`). Если Claude Code не может прочитать значение,
+хост не запускается и называет ключ. Незнакомый ключ не действует, и Claude Code об этом не сообщает.
 
 ## Доступ к Claude
 
 Это не настройки: их хост берёт из своего окружения: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
-`CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude auth login`
-пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
+`CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude auth
+login` пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
 
 ## Модели
 
-Разум работает на модели, которую назвал ему сервер: псевдоним вроде `opus` или полный id уходит в Claude Code как есть. Об
-имени, которое Claude Code отклонил, ведущий узнаёт из ограничения в потоке `system`. Остальное выбираете вы:
+Разум работает на модели, которую назвал ему сервер: псевдоним вроде `opus` или полный id уходит в Claude Code как
+есть. Об имени, которое Claude Code отклонил, ведущий узнаёт из ограничения в потоке `system`. Остальное выбираете вы:
 
 | Что | Как | По умолчанию |
 |---|---|---|
@@ -98,10 +98,11 @@ fallbackModel = ["sonnet", "haiku"]
 | Сколько помощников, ходов, поисков в сети и повторов и какой длины ответ | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` и другие `CLAUDE_CODE_MAX_…` | как в Claude Code |
 | Письменный список дел для долгой работы | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` | на новых моделях выключен, как в Claude Code |
 
-Имена заглавными буквами — собственные [переменные окружения](https://code.claude.com/docs/en/env-vars) Claude Code (на
-английском): задайте их в окружении хоста. Те, что относятся к моделям, запросам и пределам, доходят и до разумов в коробках,
-например `ANTHROPIC_CUSTOM_HEADERS` для шлюза или `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: с ключом API разговор остаётся в кеше
-при паузах до часа, а запись в кеш стоит дороже (у подписки так и без этой переменной). Разумы в коробках ходят к модели
-через ретранслятор хоста, поэтому задайте `ANTHROPIC_MODEL`, если все разумы должны работать на одной модели.
+Имена заглавными буквами — собственные [переменные окружения](https://code.claude.com/docs/en/env-vars) Claude Code
+(на английском): задайте их в окружении хоста. Те, что относятся к моделям, запросам и пределам, доходят и до разумов
+в коробках, например `ANTHROPIC_CUSTOM_HEADERS` для шлюза или `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: с ключом API разговор
+остаётся в кеше при паузах до часа, а запись в кеш стоит дороже (у подписки так и без этой переменной). Разумы в
+коробках ходят к модели через ретранслятор хоста, поэтому задайте `ANTHROPIC_MODEL`, если все разумы должны работать
+на одной модели.
 
 Смотрите также: [Установка хоста ведущего](../install/gm-host.md) · [Режим ведущего](../features/game-master.md)

@@ -54,8 +54,9 @@ macOS, which have no boxes, it says so and only names the credential.
 
 ### `[claude_code]`
 
-Any key of [Claude Code's settings](https://code.claude.com/docs/en/settings-reference), under its own name, reaches every
-mind, with and without a box. A settings file (`~/.claude/settings.json`) does not: that one is for your own work.
+Any key of [Claude Code's settings](https://code.claude.com/docs/en/settings-reference), under its own name, reaches
+every mind, with and without a box. A settings file (`~/.claude/settings.json`) does not: that one is for your own
+work.
 
 ```toml
 [claude_code]
@@ -68,12 +69,12 @@ fallbackModel = ["sonnet", "haiku"]
 | `model` | Claude Code's | The model of a mind the server names none for. |
 | `cleanupPeriodDays` | `30` | Days a closed mind's transcripts are kept. Minds without a box keep theirs in this user's `~/.claude/`, where Claude Code applies it to every transcript, your own too. |
 
-The host keeps some keys to itself and says at start and in `--check` which of yours it does not use, and why: `env` and
-everything that makes credentials (`apiKeyHelper` and the like; set variables in the host's environment), `permissions`,
-`sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`, `allowedMcpServers`,
-`deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`, `agent`, `autoMemoryEnabled` and
-`effortLevel` (use `effort`). A value Claude Code cannot read stops the host at start with the key's name. A key it does not
-know has no effect, and Claude Code does not say so.
+The host keeps some keys to itself and says at start and in `--check` which of yours it does not use, and why: `env`
+and everything that makes credentials (`apiKeyHelper` and the like; set variables in the host's environment),
+`permissions`, `sandbox`, `hooks`, `disableAllHooks`, `crossSessionInbound`, `remoteControlAtStartup`,
+`allowedMcpServers`, `deniedMcpServers`, `enabledPlugins`, `extraKnownMarketplaces`, `additionalMarketplaces`,
+`agent`, `autoMemoryEnabled` and `effortLevel` (use `effort`). A value Claude Code cannot read stops the host at start
+with the key's name. A key it does not know has no effect, and Claude Code does not say so.
 
 ## Credentials
 
@@ -83,8 +84,9 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 ## Models
 
-A mind runs on the model the server names for it: an alias such as `opus`, or a full id, passed to Claude Code as it is. A
-name Claude Code refuses is reported to the game master as a limit on the `system` stream. The rest is yours to choose:
+A mind runs on the model the server names for it: an alias such as `opus`, or a full id, passed to Claude Code as it
+is. A name Claude Code refuses is reported to the game master as a limit on the `system` stream. The rest is yours to
+choose:
 
 | What | How | Default |
 |---|---|---|
@@ -97,10 +99,11 @@ name Claude Code refuses is reported to the game master as a limit on the `syste
 | How many helpers, turns, web searches or retries, and how long an answer | `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`, `CLAUDE_CODE_MAX_TURNS`, `CLAUDE_CODE_MAX_OUTPUT_TOKENS` and the other `CLAUDE_CODE_MAX_…` | Claude Code's |
 | A written task list for long work | `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` | off on newer models, as in Claude Code |
 
-Names in capitals are Claude Code's own [environment variables](https://code.claude.com/docs/en/env-vars): set them in the
-host's environment. Those for models, requests and limits reach boxed minds too, for example `ANTHROPIC_CUSTOM_HEADERS` for a
-gateway, or `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: with an API key it keeps a conversation cached through pauses of up to an
-hour, for dearer cache writes (a subscription has this by itself). Boxed minds reach the model through the host's relay, so
-set `ANTHROPIC_MODEL` if every mind must run on the same model.
+Names in capitals are Claude Code's own [environment variables](https://code.claude.com/docs/en/env-vars): set them in
+the host's environment. Those for models, requests and limits reach boxed minds too, for example
+`ANTHROPIC_CUSTOM_HEADERS` for a gateway, or `CLAUDE_CODE_PROMPT_CACHE_TTL=1h`: with an API key it keeps a
+conversation cached through pauses of up to an hour, for dearer cache writes (a subscription has this by itself).
+Boxed minds reach the model through the host's relay, so set `ANTHROPIC_MODEL` if every mind must run on the same
+model.
 
 See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

@@ -66,8 +66,9 @@ A login mod lets players without a licence in with a password on a server with `
   that name then.
 - MixAuth lets the same account in from the same IP address without a password for 24 hours. If all players reach the
   server from one address (a tunnel, a proxy, Docker's NAT), set `trusted_login_window_hours = 0` in its settings.
-- Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word for
-  word, and goes to its model's provider. What players type does not ([Privacy](privacy.md#what-the-game-master-reads)).
+- Set passwords in the console or in game, not through the game master: what it runs is written to the audit log word
+  for word, and goes to its model's provider. The server does neither with what players type
+  ([Privacy](privacy.md#what-the-game-master-reads)).
 
 With a MixAuth version that Almighty does not support ([which one it
 does](../features/compatibility.md#supported-mods)), it cannot tell who has typed their password. Then it hears only

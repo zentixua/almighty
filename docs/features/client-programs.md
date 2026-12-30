@@ -38,10 +38,10 @@ The settings and values a program writes itself go back when it ends, and the pl
 meanwhile. What it did by clicking in windows or calling the game's functions can stay. To keep
 a setting, the game master keeps the program that sets it.
 
-A program sees what the player's game holds. That includes the chat window with the private messages in it, but not the
-commands and passwords the player types ([Privacy](../admin/privacy.md#what-the-game-master-reads)). The limits above
-are enforced inside the game, by checks that were attacked and tested but are no proof against every trick. Players who
-do not trust a server switch programs off.
+A program can read what is on that client: the chat window with private messages, and what the player types, commands
+and a login mod's password included ([who may send one](#who-may-use-it), [how to switch them off](#stop-a-program)).
+The limits above are enforced inside the game, by checks that were attacked and tested but are no proof against every
+trick. Players who do not trust a server switch programs off.
 
 ## Without the client part
 

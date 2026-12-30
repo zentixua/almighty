@@ -20,16 +20,17 @@ can read:
   blocks and containers inside a claim they belong to. That includes what others did there before it was claimed, and
   every member of the claim who may build in it sees it;
 - public chat, the commands players type, joins and leaves, deaths and advancements;
-- through a [program on a player's client](../features/client-programs.md), what that player's game holds: the chat
-  window with private messages, mods, settings, and the computer's hardware, Java and memory. A
-  player's own request reaches only their own client; other players' need `almighty.client` (admin by default);
+- through a [program on a player's client](../features/client-programs.md), what is on that client: the chat window with
+  private messages, what the player types, commands and a login mod's password included, mods, settings, and the
+  computer's hardware, Java and memory. Who may send one: `almighty.client` (admin by default), on one's own client
+  `almighty.client.self` (member). You switch them all off with `[clients] enabled = false`, a player with **Programs
+  from servers**;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
 server. Of any other command it reads what the server understood, without free text: `/login <password>` in place of the
 password, `/sethome <name>` in place of the name. A mistyped command does not reach it at all. A password typed in
-public chat does. A program on a player's client can read private messages in that player's chat window, but not what is
-typed in a command. An agent with owner rights and scripts can still read anything the server holds
+public chat does. An agent with owner rights and scripts can still read anything the server holds
 ([Safety](safety.md#what-an-agent-can-do)).
 
 ## What goes to the model provider

@@ -162,9 +162,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `identity = "auto"` everyone it lets in counts as verified, owners with a password included. Until a player has logged
   in, nothing they send is taken, no rule hears them and nothing meant for that name is shown to them
   ([Login mods](../admin/permissions.md#login-mods)).
-- **A password typed in a command never reaches the game master**, whatever the command is called. Of what players type
-  it reads only commands the server understood, with the name of each free-text argument in place of its text
-  (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
+- **The server never passes the game master a password typed in a command**, whatever the command is called. Of what
+  players type it reads only commands the server understood, with the name of each free-text argument in place of its
+  text (`/login <password>`); a rule on `CommandEvent` reads the same in its field `command`
   ([Privacy](../admin/privacy.md#what-the-game-master-reads)).
 - Beside a login mod a name means one player: `/almighty owner add`, `/almighty role` and lines for an absent player
   take it letter for letter, never for somebody who did not log in, and ask for a UUID when two players have it. Each
@@ -203,8 +203,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **The game master can run programs in the game of players who have the mod.** It makes windows, panels on the screen
   and boards in the world on the spot, changes settings while a program runs, and finds which mod makes a game lag. On
   Minecraft 1.21.1 a program reaches almost everything in the running game, mods included. The player's own files,
-  network, other programs, account token and chat in their name stay out of reach. A program can see the chat window,
-  private messages included ([Programs on players' clients](../features/client-programs.md)).
+  network, other programs, account token and chat in their name stay out of reach. A program can read the chat window,
+  private messages included, and what the player types ([Programs on players' clients](../features/client-programs.md)).
 - Players stop such a program from the pause menu or turn "Programs from servers" off; you switch all of them off with
   `clients.enabled`, without a restart. By default members ask for their own client (`almighty.client.self`), admins for
   everyone's (`almighty.client`).

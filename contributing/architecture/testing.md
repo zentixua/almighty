@@ -149,7 +149,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   with timed `get`.
 - CI starts every node's development server and client (`scripts/check_dev_runs.sh <node>`, #857) and has the client join the
   server: they run the mod without the GameTest classes, which need mods only the GameTest run has, and no other job loads
-  the client part. The client runs in Xvfb. By hand: `./gradlew :<node>:runClient -PquickPlay=127.0.0.1`.
+  the client part. The client runs in Xvfb. By hand: `./gradlew :<node>:runClient -PquickPlay=127.0.0.1`. Then hostile
+  programs run on that client and it must play on (`tools/client/programs.py`, [clients](clients.md)).
 - Trial server: `./gradlew :1.21.1-neoforge:runServer` (directory `run/1.21.1-neoforge/server`, `eula.txt`,
   `server.properties` with `server-ip=127.0.0.1`), then
   `ALMIGHTY_TOKEN_FILE=run/1.21.1-neoforge/server/config/almighty/token uv run mcp/almighty.py call status`.

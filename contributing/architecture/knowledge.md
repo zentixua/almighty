@@ -45,7 +45,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
 
 - Setup by conversation (feedback F16, `policy/Setup`, note `almighty:setup`): a new world of a server with a choice starts with it, setup done
   (`Profiles.Loaded.fresh`). On a server without one it gets the template its facts suggest at start (`Setup.suggest`: creative, slots, whitelist) with `setup = "pending"`. While pending, `status.setup`,
-  `setup` beside every addressed `events` page, the MCP summary line and the `/almighty approve` reply carry the hint
+  `setup` beside every addressed `events` page, the MCP summary line (pointing to it) and the `/almighty approve` reply carry the hint
   (ask the owner once for two sentences; without an answer the template stays). Only a profile choice (`world.toml`, the
   same profile too) ends it; a norms write while it is open answers `setup` naming that step (G45). A suggestion left `pending` in a world's file is no
   choice: the server's, made later, wins over it. A profile choice that only narrows (here, and against the server's choice every

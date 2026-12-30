@@ -24,6 +24,9 @@ import static ua.zentix.almighty.platform.JsonFields.string;
  * (null). It never throws: a malformed result just has no line.
  */
 final class Brief {
+    /** The hint itself stands in the result; here only that there is one. */
+    private static final String SETUP = "; SETUP NOT DONE (setup.hint says what to do)";
+
     private Brief() {}
 
     static String of(String method, JsonElement result) {
@@ -63,7 +66,7 @@ final class Brief {
             out.append("; ").append(problems.size()).append(problems.size() == 1 ? " setup problem" : " setup problems")
                     .append(" in connection.problems (tell the owner)");
         }
-        if (s.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(s, "setup"), "hint", "?"));
+        if (s.has("setup")) out.append(SETUP);
         return out.append('.').toString();
     }
 
@@ -106,11 +109,14 @@ final class Brief {
             out.append(n).append(n == 1 ? " event (" : " events (").append(tally(types)).append(")");
             if (addressed > 0) out.append("; ").append(addressed).append(" addressed to the game master (on player/<p> each names its agent, its mind when a mind took it, and its ticket unless a bot spoke; chat copies carry neither)");
         }
+        if (page.has("earlier") && page.get("earlier").getAsInt() > 0) out.append("; the latest ones, ").append(num(page, "earlier")).append(" earlier left out (after reads from a cursor, 0 from the start)");
+        if (page.has(ResultBudget.LINES_AFTER)) out.append(", LINES TO THE GAME MASTER AMONG THEM: events {after: ").append(num(page, ResultBudget.LINES_AFTER)).append("}");
+        if (page.has(ResultBudget.SAID_ONCE)) out.append("; an event without source, uuid, verified and lang has those of that player's last one of its type with them");
         out.append("; next after = ").append(num(page, "next"));
         if (page.has("dropped") && page.get("dropped").getAsLong() > 0) out.append("; ").append(num(page, "dropped")).append(" events of any stream were dropped before this read");
         JsonObject norms = object(page, "norms");
         if (norms != null) out.append(norms.has("set") && norms.get("set").getAsBoolean() ? "; house norms beside them (norms)" : "; no house norms yet");
-        if (page.has("setup")) out.append("; SETUP NOT DONE: ").append(string(object(page, "setup"), "hint", "?"));
+        if (page.has("setup")) out.append(SETUP);
         return out.append('.').toString();
     }
 

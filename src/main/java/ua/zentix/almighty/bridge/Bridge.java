@@ -74,7 +74,8 @@ public final class Bridge {
     private static final Pattern WORKER = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
     /** The pool the current thread belongs to, so a call's failure is counted against its pool. */
     private static final ThreadLocal<Pool> CURRENT = new ThreadLocal<>();
-    private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    /** JSON as every answer of this port is written: compact, characters as they are. */
+    public static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
 
     static {
         // Java 21's server sends an answer's headers and its body apart, and without TCP_NODELAY the body then waits for the
@@ -440,6 +441,16 @@ public final class Bridge {
             LOG.warn("Almighty bridge: method {} failed", method, e);
             throw new RpcException(500, "internal", e.getClass().getSimpleName() + ": " + e.getMessage());
         }
+    }
+
+    /** {@code localhost} or a loopback IP literal; a name such as {@code 127.evil.example} is not. */
+    public static boolean loopback(String host) {
+        if (host == null) return false;
+        String h = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        if (h.equalsIgnoreCase("localhost")) return true;
+        if (h.equals("::1") || h.equals("0:0:0:0:0:0:0:1")) return true;
+        return h.matches("127\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})")
+                && java.util.Arrays.stream(h.split("\\.")).allMatch(x -> Integer.parseInt(x) <= 255);
     }
 
     private static void trySend(HttpExchange exchange, RpcException e) {

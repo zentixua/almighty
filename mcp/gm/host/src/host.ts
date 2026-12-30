@@ -11,7 +11,7 @@ import { Folders } from './folders.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
-import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
+import { isNote, Mind, shapeOf, timing, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
@@ -765,7 +765,8 @@ export class Host implements MindEvents {
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
-    if (consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
+    // Nothing read: a finished background task woke the turn.
+    if (!consumed.length || consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
     this.afterIdle(m);
   }
 
@@ -778,17 +779,37 @@ export class Host implements MindEvents {
    * one runs between turns and gives way to a line (`Mind.handOver`). Never after a control's own result, never with a
    * `/compact` already waiting; asked again only after another quarter of the threshold of growth, over what the last
    * compaction left (a session whose summary and tools alone pass the threshold is not compacted every turn) or over
-   * the last ask (one that failed or gave way).
+   * the last ask (one that failed). One that gave way to a line is asked for again once it is quiet.
    */
   private compactIfLarge(m: Mind) {
     const at = this.cfg.compact_at_tokens;
     if (!at || m.context < at) return;
     if (m.context < m.compactFloor + at / 4) return;
-    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) return;
+    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) {
+      if (m.compactGaveWay) this.compactOnceQuiet(m);
+      return;
+    }
     if ([...m.backlog, ...m.outstanding.values()].some(p => p.kind === 'control')) return;
+    this.askCompact(m);
+  }
+
+  private askCompact(m: Mind) {
     m.compactAskedAt = m.context;
+    m.compactGaveWay = false;
     this.store.ev('compact_auto', { mind: m.name, context: m.context });
     this.compact(m.name);
+  }
+
+  /**
+   * A `/compact` takes about a minute, and people in a lively talk cancel one after another. Each is paid for, so the next
+   * waits until nobody has said anything for `timing.quietMs` since the last answer. Waiting for growth instead left
+   * conversations at 140 k to 280 k tokens through pauses of 3 to 12 minutes (a game of 30.12.2026).
+   */
+  private compactOnceQuiet(m: Mind) {
+    const last = m.lastUsed;
+    this.later(() => {
+      if (this.minds.get(m.name) === m && m.still && m.lastUsed === last && m.compactGaveWay) this.askCompact(m);
+    }, timing.quietMs);
   }
 
   cut(m: Mind): Pending {

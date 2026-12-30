@@ -98,7 +98,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
 | A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
-| `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
+| `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`, and one a line cancelled after 30 s without a line; after a tenth of `disk_mb` | They follow the owner's number; a lively talk cancels a `/compact` every few seconds, and each is paid for |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
 | Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |

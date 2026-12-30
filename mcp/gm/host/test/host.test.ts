@@ -916,6 +916,46 @@ test('a mind past compact_at_tokens is compacted once after that turn; a subagen
   await stopAll();
 });
 
+test('a /compact that gave way to a line is asked for again once it is quiet, not only after more growth', async () => {
+  const quiet = timing.quietMs;
+  timing.quietMs = 200;
+  try {
+    const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
+    claude.manual = true;
+    bridge.push(line('alex', 'd1', 'hi'));
+    await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
+    const q = claude.last('alex');
+    const asked = () => q.seen.filter(s => s.text === '/compact').length;
+    q.request(1200);
+    q.finish();
+    await waitFor(() => asked() === 1, '/compact after the turn');
+    q.compactingNow(true);
+    await pause(30);
+    bridge.push(line('alex', 'd2', 'and more'));
+    await waitFor(() => q.seen.length === 3, 'the line cancels it');
+    q.request(1210);
+    await pause(250);
+    q.finish();
+    await waitFor(() => bridge.of('host.ack').length === 2, 'answered');
+    await pause(50);
+    assert.equal(asked(), 1, 'not at once: people are talking');
+    bridge.push(line('alex', 'd3', 'one more thing'));
+    await waitFor(() => q.seen.length === 4, 'a line within the quiet time');
+    await pause(250);
+    assert.equal(asked(), 1, 'the turn on it still runs');
+    q.request(1220);
+    q.finish();
+    await waitFor(() => asked() === 2, 'nobody spoke since the answer: asked again', 2000);
+    q.compacted(1220, 200);
+    q.finish();
+    await pause(300);
+    assert.equal(asked(), 2, 'compacted: nothing is owed');
+    await stopAll();
+  } finally {
+    timing.quietMs = quiet;
+  }
+});
+
 /** A mind in a turn on its first line, driven by hand. */
 async function working() {
   const t = await setup();

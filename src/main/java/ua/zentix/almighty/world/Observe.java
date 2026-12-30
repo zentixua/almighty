@@ -66,7 +66,7 @@ public final class Observe {
         out.addProperty("tps", round(Double.isNaN(tps) ? rate : tps, 2));
         out.addProperty("tps_60s", round(Double.isNaN(tps60) ? rate : tps60, 2));
         JsonArray players = new JsonArray();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) players.add(Mc.name(p.getGameProfile()));
+        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) players.add(Mc.name(p.getGameProfile()));
         out.add("players", players);
         JsonArray levels = new JsonArray();
         for (ServerLevel level : server.getAllLevels()) {
@@ -106,7 +106,7 @@ public final class Observe {
                         id -> ua.zentix.almighty.platform.Platform.present() && ua.zentix.almighty.platform.Platform.get().isModLoaded(id),
                         gm.claims().names(), host, !ua.zentix.almighty.GmConfig.BRIDGE_TLS_CERT.get().isBlank() && !ua.zentix.almighty.GmConfig.BRIDGE_TLS_KEY.get().isBlank(),
                         ua.zentix.almighty.GmConfig.BRIDGE_PLAIN_OFF_LOOPBACK.get(), ua.zentix.almighty.GmConfig.BRIDGE_PUBLIC_URL.get(),
-                        ua.zentix.almighty.GmConfig.SCRIPTS_ENABLED.get()));
+                        ua.zentix.almighty.GmConfig.SCRIPTS_ENABLED.get(), ua.zentix.almighty.policy.Logins.checked()));
         // Whose log answers "who changed this" (view history).
         connection.addProperty("history", gm.history().name() == null ? "none" : gm.history().name());
         out.add("connection", connection);
@@ -115,7 +115,7 @@ public final class Observe {
 
     public static JsonElement players(MinecraftServer server) {
         JsonArray out = new JsonArray();
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) out.add(brief(server, p));
+        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) out.add(brief(server, p));
         return out;
     }
 

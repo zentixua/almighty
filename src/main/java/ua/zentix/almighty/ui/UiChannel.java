@@ -5,6 +5,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.voice.AskBridge;
 import ua.zentix.almighty.voice.Voice;
 
@@ -73,6 +74,11 @@ public final class UiChannel {
         return COMPOSES.contains(player.getUUID()) && send(player, UiProtocol.compose(max));
     }
 
+    /** The player's login is done: a hello that came before it is answered now. */
+    public static void arrived(ServerPlayer player) {
+        if (GREETED.contains(player.getUUID())) send(player, welcome(player, Voice.of(Mc.server(player))));
+    }
+
     static String welcome(ServerPlayer player, Voice voice) {
         if (voice == null) return UiProtocol.welcome(null, "unavailable");
         JsonObject feature = voice.feature(player);
@@ -82,7 +88,7 @@ public final class UiChannel {
     /** Voice changed (key, enabled, model): every online player whose client said hello gets a fresh welcome. */
     public static void welcomeAgain(net.minecraft.server.MinecraftServer server) {
         Voice voice = Voice.of(server);
-        for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+        for (ServerPlayer p : Logins.players(server)) {
             if (GREETED.contains(p.getUUID())) send(p, welcome(p, voice));
         }
     }
@@ -111,7 +117,8 @@ public final class UiChannel {
                 GREETED.add(player.getUUID());
                 if (UiProtocol.features(m).contains(UiProtocol.FEATURE_COMPOSE)) COMPOSES.add(player.getUUID());
                 else COMPOSES.remove(player.getUUID());
-                send(player, welcome(player, voice));
+                // A client says hello once, as it joins: before the login is done it is answered by arrived.
+                if (Logins.here(player)) send(player, welcome(player, voice));
             }
             case UiProtocol.ASK -> {
                 // Written in the long-text box: line breaks kept, refused whole past the cap; else spoken (voice).
@@ -123,7 +130,7 @@ public final class UiChannel {
             }
             case UiProtocol.VOICE_TOKEN -> {
                 long n = UiProtocol.utterance(m);
-                if (voice == null) send(player, UiProtocol.tokenRefused(n, "unavailable"));
+                if (voice == null || !Logins.here(player)) send(player, UiProtocol.tokenRefused(n, "unavailable"));
                 else voice.requestToken(player, n, reply -> send(player, reply));
             }
             case UiProtocol.VOICE_USED -> {

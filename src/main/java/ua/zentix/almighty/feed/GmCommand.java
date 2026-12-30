@@ -145,6 +145,8 @@ public final class GmCommand {
      * reason: {@code not_heard}, {@code limit}); the player was told in chat either way (F12).
      */
     public static String refusal(ServerPlayer player, String text, String via) {
+        // The client part's channel and a dialog's click are no commands: a login mod does not see them.
+        if (!ua.zentix.almighty.policy.Logins.here(player)) return "unavailable";
         GmServer gm = GmServer.of(Mc.server(player));
         if (gm == null) {
             player.sendSystemMessage(GmMessages.unavailable(GmMessages.language(player)));
@@ -384,7 +386,7 @@ public final class GmCommand {
         // Held by the server for a lost right, not by a call: the owning mind hears it (Minds.unasked), once per hold.
         d.addProperty("unasked", true);
         gm.streams().append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, GmServer.typed("work.held", d));
-        for (ServerPlayer p : gm.server().getPlayerList().getPlayers()) {
+        for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(gm.server())) {
             if (p.getUUID().equals(item.person())) {
                 p.sendSystemMessage(t("almighty.gm.held_yours", p, scope).copy().withStyle(ChatFormatting.GRAY));
             } else if (ua.zentix.almighty.policy.Nodes.role(p.getUUID()).atLeast(ua.zentix.almighty.policy.Role.ADMIN)) {

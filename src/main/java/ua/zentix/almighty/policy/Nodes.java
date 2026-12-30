@@ -35,7 +35,7 @@ public final class Nodes {
         // (#693), and a /deop reaches it within the second.
         Map<UUID, Integer> o = new java.util.HashMap<>(Mc.opLevels(s));
         Map<UUID, ServerPlayer> p = new java.util.HashMap<>();
-        for (ServerPlayer sp : s.getPlayerList().getPlayers()) {
+        for (ServerPlayer sp : Logins.players(s)) {
             p.put(sp.getUUID(), sp);
             int level = Mc.opLevel(s, sp.getGameProfile());
             if (level > 0) o.put(sp.getUUID(), level);

@@ -13,6 +13,7 @@ import net.minecraft.world.level.Level;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Identity;
+import ua.zentix.almighty.policy.Logins;
 
 /**
  * Game events to the streams (C3): chat ({@code chat}, and a line addressed to the GM on {@code player/<p>} too:
@@ -24,6 +25,7 @@ public final class FeedListeners {
     private FeedListeners() {}
 
     public static void onChat(ServerPlayer player, String raw) {
+        if (!Logins.here(player)) return;
         JsonObject d = who(player);
         d.addProperty("text", raw);
         d.add("untrusted", Inbox.untrusted("text"));
@@ -31,7 +33,13 @@ public final class FeedListeners {
         if (gm != null) gm.inbox().chat(player, d, raw);
     }
 
+    /** A player is on the server's list: they have come once their login is done, at once or later ({@link Logins}). */
     public static void onLogin(ServerPlayer p) {
+        if (!Logins.waits(p)) arrived(p);
+    }
+
+    /** A player has come and is who they say. */
+    public static void arrived(ServerPlayer p) {
         // The gate's player snapshot follows joins at once (G133: a case twin who just joined is never read as "yourself").
         ua.zentix.almighty.policy.Nodes.refresh(Mc.server(p));
         add(p, "join", where(p));
@@ -49,6 +57,7 @@ public final class FeedListeners {
             com.mojang.authlib.GameProfile host = Mc.server(p).getSingleplayerProfile();
             gm.lanGuest(p, host == null ? null : Mc.id(host), Mc.server(p).isPublished());
         }
+        ua.zentix.almighty.ui.UiChannel.arrived(p);
     }
 
     /**
@@ -77,14 +86,17 @@ public final class FeedListeners {
      * they leave behind (#693). Before {@link #onLogout}, and before a permission plugin lets go of them.
      */
     public static void onLeaving(ServerPlayer p) {
+        // Whoever only had the name leaves everything of the player it belongs to as it is.
+        if (!Logins.here(p)) return;
         ua.zentix.almighty.policy.Nodes.left(p);
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.absent().left(p);
     }
 
     public static void onLogout(ServerPlayer p) {
-        add(p, "leave", where(p));
         ua.zentix.almighty.ui.UiChannel.left(p);
+        if (Logins.left(p)) return;
+        add(p, "leave", where(p));
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.inbox().left(p);
         if (gm != null) gm.packs().left(p);
@@ -154,8 +166,9 @@ public final class FeedListeners {
         return d;
     }
 
-    /** A game event on {@code game/<type>}, its player the source. */
+    /** A game event on {@code game/<type>}, its player the source, who is here. */
     private static void add(ServerPlayer p, String type, JsonObject data) {
+        if (!Logins.here(p)) return;
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.streams().append("game/" + type, ua.zentix.almighty.stream.Streams.Source.player(Mc.name(p.getGameProfile())),
                 GmServer.typed(type, data));

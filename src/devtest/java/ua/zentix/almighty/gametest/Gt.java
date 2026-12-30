@@ -459,6 +459,28 @@ final class Gt {
         //?}
     }
 
+    /** A login mod of the tests' own: whom it still waits for, and by whose name the server vouched for a bot. */
+    static final java.util.Set<java.util.UUID> LOGIN_PENDING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    static final java.util.Map<String, java.util.UUID> LOGIN_VOUCHED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static boolean loginMod;
+
+    /** At work from the first test that needs it: tests run side by side on 26.x, and it lets everyone else in. */
+    static void loginMod() {
+        if (loginMod) return;
+        loginMod = true;
+        ua.zentix.almighty.policy.Logins.use(new ua.zentix.almighty.policy.Logins.Mod() {
+            @Override
+            public void vouch(net.minecraft.network.Connection connection, GameProfile profile) {
+                LOGIN_VOUCHED.put(ua.zentix.almighty.platform.Mc.name(profile), ua.zentix.almighty.platform.Mc.id(profile));
+            }
+
+            @Override
+            public boolean pending(ServerPlayer player) {
+                return LOGIN_PENDING.contains(player.getUUID());
+            }
+        });
+    }
+
     /** The dimension searches look in: with biomes and structures as in any world, unlike the flat ones. */
     //? if >=26.3 {
     /*static final String SEARCHED = "almighty_test:searches";

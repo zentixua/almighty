@@ -14,7 +14,7 @@ import java.util.function.Predicate;
 public final class ConnectionCheck {
     /** Facts about this server that the policy does not hold. */
     public record Facts(boolean onlineMode, Predicate<String> modLoaded, List<String> claimMods, String bridgeHost,
-                        boolean tls, boolean plainAllowed, String publicUrl, boolean scriptsEnabled) {}
+                        boolean tls, boolean plainAllowed, String publicUrl, boolean scriptsEnabled, boolean loginMod) {}
 
     private ConnectionCheck() {}
 
@@ -24,6 +24,8 @@ public final class ConnectionCheck {
         out.addProperty("owners", policy.owners().size());
         out.addProperty("identity", policy.identity().name().toLowerCase(java.util.Locale.ROOT));
         out.addProperty("online_mode", f.onlineMode());
+        // With online-mode=false: whether a mod we know checks who players are (Logins).
+        if (!f.onlineMode()) out.addProperty("login_mod", f.loginMod());
         String handler = f.modLoaded().test("luckperms") ? "luckperms"
                 : f.modLoaded().test("fabric-permissions-api-v0") ? "fabric-permissions-api" : "role ladder (/almighty role)";
         out.addProperty("permissions", handler);
@@ -54,13 +56,16 @@ public final class ConnectionCheck {
                     + " approver becomes the owner and the app gets their rights), or at the console: /almighty owner add <their name>.");
         }
         Identity.Mode id = policy.identity();
-        if (!f.onlineMode() && (id == Identity.Mode.AUTO || id == Identity.Mode.MOJANG)) {
+        if (!f.onlineMode() && (id == Identity.Mode.AUTO && !f.loginMod() || id == Identity.Mode.MOJANG)) {
             problems.add("online-mode=false with identity " + id.name().toLowerCase(java.util.Locale.ROOT)
                     + ": no player counts as verified, so everyone acts as a guest. Fix: behind Velocity with modern forwarding set"
-                    + " identity = \"proxy\"; on a truly offline server set identity = \"offline\" (anyone can take any name).");
+                    + " identity = \"proxy\"; on a server where a login mod asks for a password, use MixAuth with identity = \"auto\"; on a truly"
+                    + " offline server set identity = \"offline\" (anyone can take any name).");
         }
         if (id == Identity.Mode.OFFLINE) {
-            problems.add("identity = \"offline\": anyone can join under any name, owners included. Fix: online-mode=true, or a proxy with"
+            problems.add(f.loginMod() ? "identity = \"offline\": every name is trusted, also if the login mod is ever missing. Fix: identity ="
+                    + " \"auto\", which trusts names only while that mod checks them."
+                    : "identity = \"offline\": anyone can join under any name, owners included. Fix: online-mode=true, or a proxy with"
                     + " forwarding and identity = \"proxy\".");
         }
         if (policy.preset() == Policy.Preset.PUBLIC && f.scriptsEnabled()) {

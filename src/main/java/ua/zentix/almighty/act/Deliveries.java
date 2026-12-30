@@ -400,17 +400,18 @@ public final class Deliveries {
             case ToSelector s -> {
                 try {
                     players.addAll(s.selector().findPlayers(server.createCommandSourceStack()));
+                    players.removeIf(p -> !ua.zentix.almighty.policy.Logins.here(p));
                 } catch (CommandSyntaxException e) {
                     throw RpcException.badRequest("to: " + e.getMessage());
                 }
             }
             case ToNear n -> {
                 var level = ua.zentix.almighty.world.Dims.level(server, n.dimension());
-                for (ServerPlayer p : server.getPlayerList().getPlayers()) {
+                for (ServerPlayer p : ua.zentix.almighty.policy.Logins.players(server)) {
                     if (p.level() == level && p.distanceToSqr(n.x(), n.y(), n.z()) <= n.r() * n.r()) players.add(p);
                 }
             }
-            case ToAll a -> players.addAll(server.getPlayerList().getPlayers());
+            case ToAll a -> players.addAll(ua.zentix.almighty.policy.Logins.players(server));
             default -> throw new IllegalStateException("not a person audience");
         }
         return new Reach(players, null, null);

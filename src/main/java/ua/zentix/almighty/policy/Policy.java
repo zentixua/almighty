@@ -780,7 +780,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # Owners by UUID (in game: /almighty whoami). Names are never trusted: anyone can take a name offline.
                 owners = []
 
-                # Which UUIDs count as verified: auto (Mojang and Floodgate), mojang, proxy (Velocity forwarding), offline.
+                # Which UUIDs count as verified: auto (as the server checks: Mojang, Floodgate, or MixAuth when online-mode is
+                # off), mojang, proxy (Velocity forwarding), offline.
                 identity = "auto"
 
                 # Time zone for audit days and the times the server shows (for example "Europe/Warsaw"). Unset: the

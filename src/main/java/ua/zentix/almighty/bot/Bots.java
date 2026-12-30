@@ -384,7 +384,7 @@ public final class Bots {
         // Before login too (G76): the join line and the name the loader caches at login already see the team's marker.
         labelOverHead(bot, spec.name());
         try {
-            ua.zentix.almighty.compat.Compat.vouch(bot.connection(), profile);
+            ua.zentix.almighty.policy.Logins.vouch(bot.connection(), profile);
             server.getPlayerList().placeNewPlayer(bot.connection(), player, cookie);
             //? if >=26.1 {
             /*// As PrepareSpawnTask after placeNewPlayer: the vehicle and ender pearls saved with the player come back
@@ -790,7 +790,7 @@ public final class Bots {
         long now = System.currentTimeMillis();
         Long last = toldRefused.get(bot.name());
         if (last != null && now - last < 60_000) return;
-        ServerPlayer p = gm.server().getPlayerList().getPlayer(requester);
+        ServerPlayer p = ua.zentix.almighty.policy.Logins.player(gm.server(), requester);
         if (p == null) return;
         toldRefused.put(bot.name(), now);
         p.sendSystemMessage(ua.zentix.almighty.feed.GmMessages.get("almighty.bot.refused", ua.zentix.almighty.feed.Inbox.lang(p), bot.name(), plain)

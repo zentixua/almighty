@@ -69,12 +69,12 @@ public final class Mc {
     }
 
     /**
-     * G133: the online player of this name: an exact match, else the only one matching in another case; null if none or
+     * G133: the player of this name who is online and logged in ({@link ua.zentix.almighty.policy.Logins}): an exact match, else the only one matching in another case; null if none or
      * several. Checks that must weigh every case twin a name may mean ({@code Nodes.isSelf}, {@code Nodes.online},
      * {@code EffectReader}'s targets, {@code Bots.known}, which skips bots) loop over the players themselves.
      */
     public static ServerPlayer playerByName(MinecraftServer server, String name) {
-        return playerByName(server.getPlayerList().getPlayers(), name);
+        return playerByName(ua.zentix.almighty.policy.Logins.players(server), name);
     }
 
     public static ServerPlayer playerByName(java.util.Collection<ServerPlayer> players, String name) {

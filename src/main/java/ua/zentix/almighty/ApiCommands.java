@@ -46,13 +46,13 @@ final class ApiCommands {
             var searches = gm.searches().call(gm);
             Begun begun = Begun.here(server);
             return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> {
-                // E6.1: stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
+                // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
                     if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
                     return gm.stopServer();
                 }
-                // F5: an agent's call is decided by effect in this task, then run. In-process (the console, the server,
+                // An agent's call is decided by effect in this task, then run. In-process (the console, the server,
                 // GameTest) nothing is decided or charged: level 4.
                 EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
                 CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
@@ -116,7 +116,7 @@ final class ApiCommands {
     }
 
     /**
-     * E3.8 (ADR-2): each command's result says what an undo of its change can bring back, its effect's table value
+     * Each command's result says what an undo of its change can bring back, its effect's table value
      * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
      */
     static JsonElement undoable(List<Effect> effects, JsonElement out) {
@@ -143,7 +143,7 @@ final class ApiCommands {
     }
 
     /**
-     * G59: a call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
+     * A call that ran an effect undo does not fully bring back (its table entry's {@code undoable} is none or partial)
      * marks its change partial, so the receipt and the result say "not fully undoable" beside [Undo]. Reads and chat are
      * not counted: nothing of theirs needs bringing back.
      */
@@ -175,7 +175,7 @@ final class ApiCommands {
     /**
      * The owner's function, and one called in-process ({@code r} null: nothing decided), in one go at level 4: vanilla runs
      * its lines. The journal records it around the whole run, its lines' boxes, spawn places and item targets read before it
-     * ({@code CommandRecord.around}), and the global settings they change go into its change (E3.2).
+     * ({@code CommandRecord.around}), and the global settings they change go into its change.
      */
     private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);

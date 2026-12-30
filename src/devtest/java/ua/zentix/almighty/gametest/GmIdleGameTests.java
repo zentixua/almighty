@@ -70,7 +70,7 @@ public class GmIdleGameTests {
     }
 
     /** Between two ticks calls are answered and a build is finished: no tick is needed for either. */
-    @GameTest(template = "floor", batch = "gm_idle_between", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_idle_between", timeoutTicks = 6000, skyAccess = true)
     public static void callsAndABuildEndWithoutATick(GameTestHelper h) {
         h.startSequence().thenWaitUntil(() -> ahead(gm(h))).thenExecute(() -> withoutATick(h)).thenSucceed();
     }
@@ -96,7 +96,7 @@ public class GmIdleGameTests {
     }
 
     /** Undo after a crash: whenever a turn ends, every block it wrote is in the journal's file, before any tick can save the world. */
-    @GameTest(template = "floor", batch = "gm_idle_journal", timeoutTicks = 6000, skyAccess = true)
+    @GameTest(template = "field", batch = "gm_idle_journal", timeoutTicks = 6000, skyAccess = true)
     public static void everyBlockIsInTheJournalFileAfterEachTurn(GameTestHelper h) {
         h.startSequence().thenWaitUntil(() -> ahead(gm(h))).thenExecute(() -> inTheFileAfterEachTurn(h)).thenSucceed();
     }

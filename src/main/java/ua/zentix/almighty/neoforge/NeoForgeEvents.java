@@ -97,7 +97,7 @@ final class NeoForgeEvents implements GameEvents {
         if (e instanceof BlockEvent b && b.getLevel() instanceof ServerLevel l) return new Place(l, b.getPos());
         if (e instanceof ContainerClickEvent c) return c.getPos() != null && c.getEntity().level() instanceof ServerLevel l ? new Place(l, c.getPos()) : null;
         // An attack's place is its target. Any other player event is about the acting player, whose position is
-        // not a place (rights audit m7, as on Fabric): a cancel there would follow the player into any claim.
+        // not a place (as on Fabric): a cancel there would follow the player into any claim.
         if (e instanceof net.neoforged.neoforge.event.entity.player.AttackEntityEvent a) {
             return a.getTarget() != null && a.getTarget().level() instanceof ServerLevel l ? new Place(l, a.getTarget().blockPosition()) : null;
         }

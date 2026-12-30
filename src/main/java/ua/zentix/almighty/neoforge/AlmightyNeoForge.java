@@ -100,7 +100,7 @@ public final class AlmightyNeoForge {
         bus.addListener((ServerStartedEvent e) -> Almighty.started(e.getServer()));
         bus.addListener((ServerTickEvent.Pre e) -> Almighty.tickStart(e.getServer()));
         bus.addListener((ServerTickEvent.Post e) -> Almighty.tickEnd(e.getServer()));
-        // E2.12 (ADR-15): a GM bot's world acts are decided at these events with the driving subject's rights; first
+        // A GM bot's world acts are decided at these events with the driving subject's rights; first
         // (HIGHEST), so a refused act is cancelled before anyone acts on it. Real players' events are untouched.
         //? if >=26.1 {
         /*bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.level.block.BreakBlockEvent e) -> {
@@ -129,7 +129,7 @@ public final class AlmightyNeoForge {
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.EntityInteract e) -> {
             if (Almighty.botActRefused(e.getEntity(), ua.zentix.almighty.bot.Bots.Act.USE_ENTITY, e.getLevel(), e.getTarget().blockPosition(), e.getTarget())) e.setCanceled(true);
         });
-        // G62: what a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
+        // What a GM bot shot, threw or lit hurts someone: decided as its own blow on them would be.
         bus.addListener(EventPriority.HIGHEST, (net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent e) -> {
             if (Almighty.gmDamageRefused(e.getEntity(), e.getSource())) e.setCanceled(true);
         });

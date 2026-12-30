@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * F5 (design 2.4): a function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
+ * A function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
  * commands, each decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
  * first line is the call's (403); a later refused line stops the rest, and the call answers with what ran ({@code ok:
  * false}, {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
@@ -116,7 +116,7 @@ final class FunctionRun extends Job {
     private void line(String line) throws RpcException {
         Args call = oneLine(a, line);
         EffectDecisions.ByEffect decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), List.of(line), ran == 0);
-        // The call's volume bound over its lines so far (E2.10): a line that would pass it stops here.
+        // The call's volume bound over its lines so far: a line that would pass it stops here.
         volume += CommandVolume.of(decided.effects());
         CommandVolume.check(volume);
         // Box holds (VISION V22): a line meeting another request's held box stops here as a refusal would.
@@ -124,7 +124,7 @@ final class FunctionRun extends Job {
         gm.effectDecisions().commandZone(call, decided.as(), false);
         ApiCommands.charge(gm, a, decided);
         CommandRunner runner = CommandRunner.call(gm.server(), call, decided.as(), null);
-        // The lane and the journal (E3.2): the line's global setting is numbered and recorded once it ran.
+        // The lane and the journal: the line's global setting is numbered and recorded once it ran.
         JsonArray one = gm.consistency().runRecorded(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line)));
         ApiCommands.undoable(decided.effects(), one);
         for (JsonElement result : one) {

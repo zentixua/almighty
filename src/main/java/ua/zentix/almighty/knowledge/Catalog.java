@@ -252,7 +252,7 @@ public final class Catalog {
     private static List<Entry> advancements(MinecraftServer server) {
         List<Entry> out = new ArrayList<>();
         for (net.minecraft.advancements.AdvancementHolder a : server.getAdvancements().getAllAdvancements()) {
-            String title = a.value().display().map(Mc::advancementTitle).orElse("");
+            String title = a.value().display().map(d -> Mc.title(d).getString()).orElse("");
             String parent = a.value().parent().map(Object::toString).orElse(null);
             out.add(new Entry("advancements", a.id().toString(), title, () -> {
                 JsonObject d = new JsonObject();
